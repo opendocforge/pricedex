@@ -29,7 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -203,26 +203,33 @@ fun ScannerScreen(
                                     image.close()
                                     if (mode == ScannerMode.CARD) {
                                         val res = engine.scanCardImage(croppedJpeg, 3u)
-                                        candidates = res
-                                        statusMessage = res.firstOrNull()?.let {
-                                            "Match : ${it.nameFr} (${(it.confidence * 100).toInt()}%)"
-                                        } ?: "Aucune correspondance"
+                                        ContextCompat.getMainExecutor(context).execute {
+                                            candidates = res
+                                            statusMessage = res.firstOrNull()?.let {
+                                                "Match : ${it.nameFr} (${(it.confidence * 100).toInt()}%)"
+                                            } ?: "Aucune correspondance"
+                                        }
                                     } else {
                                         val report = engine.analyzeCentering(croppedJpeg)
-                                        centering = report
                                         val bestCardId = candidates.firstOrNull()?.cardId ?: "pkmn-sv3pt5-199"
-                                        gradingRoi = engine.estimateGradingRoi(
+                                        val roi = engine.estimateGradingRoi(
                                             catalogId = bestCardId,
                                             language = "FR",
                                             company = "PSA",
                                             probGrade10 = report.estimatedGrade10Prob
                                         )
-                                        statusMessage = report.summary
+                                        ContextCompat.getMainExecutor(context).execute {
+                                            centering = report
+                                            gradingRoi = roi
+                                            statusMessage = report.summary
+                                        }
                                     }
                                 }
 
                                 override fun onError(exception: ImageCaptureException) {
-                                    statusMessage = "Erreur capture : ${exception.message}"
+                                    ContextCompat.getMainExecutor(context).execute {
+                                        statusMessage = "Erreur capture : ${exception.message}"
+                                    }
                                 }
                             }
                         )
