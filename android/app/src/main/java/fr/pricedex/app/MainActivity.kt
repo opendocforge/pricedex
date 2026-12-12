@@ -6,13 +6,19 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import fr.pricedex.app.ui.BinderGridScreen
+import fr.pricedex.app.ui.QrCodeView
 import fr.pricedex.app.ui.ScannerScreen
 import uniffi.pricedex_ffi.FfiAddCardRequest
 import uniffi.pricedex_ffi.FfiAddSealedRequest
@@ -21,6 +27,7 @@ import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiPortfolioSummary
 import uniffi.pricedex_ffi.FfiSealedProduct
 import uniffi.pricedex_ffi.FfiTradeBalance
+import uniffi.pricedex_ffi.FfiTriggeredAlert
 import uniffi.pricedex_ffi.PriceDexEngine
 import java.io.File
 
@@ -32,10 +39,29 @@ class MainActivity : ComponentActivity() {
         val dbFile = File(filesDir, "pricedex.db")
         engine = PriceDexEngine(dbFile.absolutePath)
 
+        // First-launch merge of bundled offline TCGdex catalog snapshot (FR/EN/JP)
+        mergeBundledCatalogOnce()
+
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 PriceDexRoot(engine = engine)
             }
+        }
+    }
+
+    private fun mergeBundledCatalogOnce() {
+        val marker = File(filesDir, ".catalog_v020_merged")
+        if (marker.exists()) return
+        try {
+            val tmpSnapshot = File(cacheDir, "pricedex-catalog.db")
+            assets.open("pricedex-catalog.db").use { input ->
+                tmpSnapshot.outputStream().use { output -> input.copyTo(output) }
+            }
+            engine.mergeCatalogSnapshot(tmpSnapshot.absolutePath)
+            tmpSnapshot.delete()
+            marker.writeText("ok")
+        } catch (_: Exception) {
+            // Starter seed catalog remains active even if bundled asset is absent.
         }
     }
 }
@@ -45,8 +71,10 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var portfolio by remember { mutableStateOf(engine.getPortfolioSummary("EUR", null)) }
     var binders by remember { mutableStateOf(engine.listBinders()) }
+    var sets by remember { mutableStateOf(engine.listSets()) }
+    var alerts by remember { mutableStateOf(engine.checkTriggeredAlerts()) }
     var query by remember { mutableStateOf("") }
-    var cards by remember { mutableStateOf(engine.searchCards("", 50u)) }
+    var cards by remember { mutableStateOf(engine.searchCards("", 80u)) }
     var sealedProducts by remember { mutableStateOf(engine.listSealedProducts()) }
     var trade by remember { mutableStateOf(engine.createTradeSession("EUR")) }
     var tradeQrUri by remember { mutableStateOf<String?>(null) }
@@ -54,6 +82,8 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     fun refreshAll() {
         portfolio = engine.getPortfolioSummary("EUR", null)
         binders = engine.listBinders()
+        sets = engine.listSets()
+        alerts = engine.checkTriggeredAlerts()
     }
 
     Scaffold(
@@ -68,18 +98,24 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    label = { Text("Scanner") },
-                    icon = { Text("📷") }
+                    label = { Text("Classeur") },
+                    icon = { Text("⊞") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    label = { Text("Catalogue") },
-                    icon = { Text("🔍") }
+                    label = { Text("Scanner") },
+                    icon = { Text("📷") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
+                    label = { Text("Catalogue") },
+                    icon = { Text("🔍") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 4,
+                    onClick = { selectedTab = 4 },
                     label = { Text("Échange") },
                     icon = { Text("⇄") }
                 )
@@ -91,19 +127,37 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                 0 -> PortfolioScreen(
                     summary = portfolio,
                     binders = binders,
+                    alerts = alerts,
+                    onCreateSampleAlert = {
+                        engine.createPriceAlert("pkmn-sv3pt5-199", "FR", "above", 18000L, "EUR")
+                        refreshAll()
+                    },
                     onRemoveEntry = { entryId ->
                         engine.removeCollectionEntry(entryId)
                         refreshAll()
                     }
                 )
-                1 -> ScannerScreen(engine = engine, onCollectionUpdated = { refreshAll() })
-                2 -> CatalogScreen(
+                1 -> BinderGridScreen(
+                    engine = engine,
+                    sets = sets,
+                    onCollectionUpdated = { refreshAll() }
+                )
+                2 -> ScannerScreen(
+                    engine = engine,
+                    onCollectionUpdated = { refreshAll() },
+                    onTradeQrScanned = { uri ->
+                        trade = engine.importTradeQrUri(uri)
+                        tradeQrUri = uri
+                        selectedTab = 4
+                    }
+                )
+                3 -> CatalogScreen(
                     query = query,
                     cards = cards,
                     sealedProducts = sealedProducts,
                     onQueryChange = {
                         query = it
-                        cards = engine.searchCards(it, 50u)
+                        cards = engine.searchCards(it, 80u)
                     },
                     onAddCard = { card, asPsa10 ->
                         engine.addCardToCollection(
@@ -138,7 +192,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                         refreshAll()
                     }
                 )
-                3 -> TradeScreen(
+                4 -> TradeScreen(
                     balance = trade,
                     qrUri = tradeQrUri,
                     cards = cards,
@@ -167,6 +221,8 @@ fun PriceDexRoot(engine: PriceDexEngine) {
 private fun PortfolioScreen(
     summary: FfiPortfolioSummary,
     binders: List<FfiBinder>,
+    alerts: List<FfiTriggeredAlert>,
+    onCreateSampleAlert: () -> Unit,
     onRemoveEntry: (String) -> Unit
 ) {
     LazyColumn(
@@ -174,16 +230,46 @@ private fun PortfolioScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text(
-                "PriceDex Portfolio",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                "Cœur 100% Rust · Hors-ligne · SQLite FTS5",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF38BDF8)
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        "PriceDex v0.2",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Cœur 100% Rust · Hors-ligne · OCR + TCGdex",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF38BDF8)
+                    )
+                }
+                OutlinedButton(onClick = onCreateSampleAlert) {
+                    Text("🔔 Alerte")
+                }
+            }
+        }
+
+        if (alerts.isNotEmpty()) {
+            item {
+                ElevatedCard(
+                    colors = CardDefaults.elevatedCardColors(containerColor = Color(0xFF1E3A5F)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text("🔔 ${alerts.size} alerte(s) de prix déclenchée(s)", fontWeight = FontWeight.Bold, color = Color(0xFFFACC15))
+                        alerts.forEach { a ->
+                            Text(
+                                "${a.catalogId} : ${formatCents(a.currentPriceCents)} (seuil ${a.direction} ${formatCents(a.thresholdCents)})",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         item {
@@ -238,7 +324,7 @@ private fun PortfolioScreen(
 
         item {
             Text(
-                if (summary.entries.isEmpty()) "Ta collection est vide — ajoute une carte depuis le Catalogue ou le Scanner !"
+                if (summary.entries.isEmpty()) "Ta collection est vide — ajoute une carte depuis le Classeur, le Catalogue ou le Scanner !"
                 else "Mes objets (${summary.entries.size})",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
@@ -290,27 +376,44 @@ private fun CatalogScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
-                label = { Text("Recherche hors-ligne (nom, n°, artiste)") },
+                label = { Text("Recherche hors-ligne (nom FR/EN/JP, n°, artiste)") },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(cards) { card ->
+                items(cards, key = { it.id }) { card ->
                     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                            Text("${card.nameFr} (${card.number})", fontWeight = FontWeight.SemiBold)
-                            Text("${card.rarity} · ${card.illustrator ?: "Inconnu"}", style = MaterialTheme.typography.bodySmall)
-                            card.marketPriceEurCents?.let {
-                                Text(
-                                    "Cote FR : ${formatCents(it)} · ${card.sales30d} ventes/30j",
-                                    color = Color(0xFF38BDF8),
-                                    style = MaterialTheme.typography.bodySmall
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (!card.imageUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = card.imageUrl,
+                                    contentDescription = card.nameFr,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .width(54.dp)
+                                        .height(75.dp)
+                                        .clip(RoundedCornerShape(6.dp))
                                 )
                             }
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { onAddCard(card, false) }) { Text("+1 NM") }
-                                OutlinedButton(onClick = { onAddCard(card, true) }) { Text("+1 PSA 10") }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${card.nameFr} (${card.number})", fontWeight = FontWeight.SemiBold)
+                                Text("${card.rarity} · ${card.illustrator ?: card.setId}", style = MaterialTheme.typography.bodySmall)
+                                card.marketPriceEurCents?.let {
+                                    Text(
+                                        "Cote FR : ${formatCents(it)} · ${card.sales30d} ventes/30j",
+                                        color = Color(0xFF38BDF8),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Button(onClick = { onAddCard(card, false) }) { Text("+1 NM") }
+                                    OutlinedButton(onClick = { onAddCard(card, true) }) { Text("+1 PSA 10") }
+                                }
                             }
                         }
                     }
@@ -360,15 +463,21 @@ private fun TradeScreen(
         }
         Spacer(Modifier.height(8.dp))
         ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("Mon côté : ${formatCents(balance.myTotalCents)}")
-                Text("Partenaire : ${formatCents(balance.partnerTotalCents)}")
-                Text("Écart : ${formatCents(balance.deltaForMeCents)} (${String.format("%.1f", balance.imbalancePercent)}%)")
-                Spacer(Modifier.height(6.dp))
-                Text("Verdict : ${balance.verdict}", fontWeight = FontWeight.Bold, color = Color(0xFF34D399))
-                qrUri?.let {
-                    Spacer(Modifier.height(6.dp))
-                    Text("QR hors-ligne prêt (${it.length} car.)", style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Mon côté : ${formatCents(balance.myTotalCents)}")
+                    Text("Partenaire : ${formatCents(balance.partnerTotalCents)}")
+                    Text("Écart : ${formatCents(balance.deltaForMeCents)} (${String.format("%.1f", balance.imbalancePercent)}%)")
+                    Spacer(Modifier.height(4.dp))
+                    Text("Verdict : ${balance.verdict}", fontWeight = FontWeight.Bold, color = Color(0xFF34D399))
+                }
+                qrUri?.let { uri ->
+                    Spacer(Modifier.width(10.dp))
+                    QrCodeView(content = uri, size = 104.dp)
                 }
             }
         }
@@ -376,7 +485,7 @@ private fun TradeScreen(
         Text("Ajouter une carte à l'échange :", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(6.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(cards) { card ->
+            items(cards.take(30)) { card ->
                 ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(10.dp),

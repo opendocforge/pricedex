@@ -19,6 +19,8 @@ struct ContentView: View {
         TabView {
             PortfolioView()
                 .tabItem { Label("Portfolio", systemImage: "chart.line.uptrend.xyaxis") }
+            BinderGridView()
+                .tabItem { Label("Classeur", systemImage: "square.grid.3x3.fill") }
             ScannerView()
                 .tabItem { Label("Scanner", systemImage: "camera.viewfinder") }
             CatalogView()
@@ -35,6 +37,14 @@ struct PortfolioView: View {
     var body: some View {
         NavigationStack {
             List {
+                if !store.alerts.isEmpty {
+                    Section("Alertes de prix") {
+                        ForEach(store.alerts, id: \.alertId) { alert in
+                            Text("🔔 \(alert.catalogId) : \(formatCents(alert.currentPriceCents))")
+                                .font(.subheadline.bold())
+                        }
+                    }
+                }
                 Section("Valeur totale (\(store.portfolio.currency))") {
                     Text(formatCents(store.portfolio.totalMarketValueCents))
                         .font(.largeTitle.bold())
@@ -59,11 +69,23 @@ struct CatalogView: View {
     var body: some View {
         NavigationStack {
             List(store.cards, id: \.id) { card in
-                HStack {
+                HStack(spacing: 10) {
+                    if let urlStr = card.imageUrl, let url = URL(string: urlStr) {
+                        AsyncImage(url: url) { phase in
+                            switch phase {
+                            case .success(let img):
+                                img.resizable().scaledToFill()
+                            default:
+                                Color.secondary.opacity(0.2)
+                            }
+                        }
+                        .frame(width: 44, height: 62)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    }
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(card.nameFr) (\(card.number))")
                             .font(.headline)
-                        Text("\(card.rarity) · \(card.illustrator ?? "Inconnu")")
+                        Text("\(card.rarity) · \(card.illustrator ?? card.setId)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         if let price = card.marketPriceEurCents {
@@ -94,11 +116,16 @@ struct TradeView: View {
                 Text("Salon \(store.trade.roomCode)")
                     .font(.title2.bold())
                 GroupBox {
-                    VStack(alignment: .leading, spacing: 8) {
-                        LabeledContent("Mon côté", value: formatCents(store.trade.myTotalCents))
-                        LabeledContent("Partenaire", value: formatCents(store.trade.partnerTotalCents))
-                        Divider()
-                        Text(store.trade.verdict).font(.headline)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 8) {
+                            LabeledContent("Mon côté", value: formatCents(store.trade.myTotalCents))
+                            LabeledContent("Partenaire", value: formatCents(store.trade.partnerTotalCents))
+                            Divider()
+                            Text(store.trade.verdict).font(.headline)
+                        }
+                        if let qr = store.tradeQrUri {
+                            QrCodeImageView(content: qr, size: 100)
+                        }
                     }
                 }
                 HStack {

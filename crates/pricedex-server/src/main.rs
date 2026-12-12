@@ -1,16 +1,21 @@
+mod connectors;
+mod sync;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
-    routing::get,
+    http::{HeaderMap, StatusCode},
+    routing::{get, post},
     Json, Router,
 };
 use pricedex_db::{seed::seed_pokemon_starter_catalog, PriceDexDb};
 use pricedex_domain::{CardLanguage, GradingCompany, ItemKind};
 use pricedex_pricing::{estimate_grading_roi, FxRates};
 use serde::{Deserialize, Serialize};
+use sync::{AuthRequest, SyncCollectionPayload, SyncStore};
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
@@ -19,6 +24,7 @@ use tracing_subscriber::EnvFilter;
 pub struct AppState {
     pub db: PriceDexDb,
     pub fx: Arc<FxRates>,
+    pub sync_store: SyncStore,
 }
 
 #[derive(Serialize)]
@@ -50,6 +56,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/cards/{id}/grading-roi", get(card_grading_roi))
         .route("/api/v1/sealed", get(list_sealed))
         .route("/api/v1/sealed/barcode/{ean}", get(lookup_sealed_barcode))
+        .route("/api/v1/sync/prices", get(export_latest_prices))
+        .route("/api/v1/sync/prices/refresh", post(trigger_price_refresh))
+        .route("/api/v1/auth/register", post(register))
+        .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/sync/collection", post(sync_collection))
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state)
@@ -144,6 +155,74 @@ async fn lookup_sealed_barcode(
     }
 }
 
+async fn export_latest_prices(
+    State(state): State<AppState>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let cards = state
+        .db
+        .list_all_cards(500)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut quotes = Vec::new();
+    for card in cards {
+        if let Ok(Some(q)) = state.db.latest_price_quote(
+            ItemKind::Card,
+            &card.id,
+            CardLanguage::Fr,
+            card.default_finish,
+            None,
+        ) {
+            quotes.push(q);
+        }
+    }
+    Ok(Json(serde_json::json!({ "quotes": quotes, "count": quotes.len() })))
+}
+
+async fn trigger_price_refresh(
+    State(state): State<AppState>,
+) -> Json<serde_json::Value> {
+    let refreshed = connectors::run_daily_price_refresh(&state.db).await;
+    Json(serde_json::json!({ "status": "ok", "quotes_updated": refreshed }))
+}
+
+async fn register(
+    State(state): State<AppState>,
+    Json(req): Json<AuthRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let res = state
+        .sync_store
+        .register(&req.email, &req.password)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(serde_json::json!(res)))
+}
+
+async fn login(
+    State(state): State<AppState>,
+    Json(req): Json<AuthRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let res = state
+        .sync_store
+        .login(&req.email, &req.password)
+        .map_err(|e| (StatusCode::UNAUTHORIZED, e.to_string()))?;
+    Ok(Json(serde_json::json!(res)))
+}
+
+async fn sync_collection(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<SyncCollectionPayload>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let token = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .ok_or_else(|| (StatusCode::UNAUTHORIZED, "missing Bearer token".into()))?;
+    let result = state
+        .sync_store
+        .sync_collection(token, payload.entries)
+        .map_err(|e| (StatusCode::UNAUTHORIZED, e.to_string()))?;
+    Ok(Json(serde_json::json!(result)))
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
@@ -154,9 +233,22 @@ async fn main() {
     let db = PriceDexDb::open_file(&db_path).expect("failed to open server SQLite database");
     seed_pokemon_starter_catalog(&db).expect("failed to seed catalog");
 
+    // Spawn background daily pricing worker (every 24h)
+    let worker_db = db.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(24 * 3600));
+        interval.tick().await; // skip immediate tick at startup
+        loop {
+            interval.tick().await;
+            let count = connectors::run_daily_price_refresh(&worker_db).await;
+            tracing::info!("Daily price refresh updated {count} quotes");
+        }
+    });
+
     let state = AppState {
         db,
         fx: Arc::new(FxRates::default()),
+        sync_store: SyncStore::default(),
     };
 
     let app = build_router(state);
@@ -170,4 +262,22 @@ async fn main() {
         .await
         .expect("failed to bind TCP listener");
     axum::serve(listener, app).await.expect("server error");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auth_and_lww_sync_roundtrip() {
+        let store = SyncStore::default();
+        let auth = store.register("sacha@pricedex.fr", "pikachu123").unwrap();
+        let login = store.login("sacha@pricedex.fr", "pikachu123").unwrap();
+        assert_eq!(auth.user_id, login.user_id);
+
+        let res = store.sync_collection(&login.bearer_token, vec![]).unwrap();
+        assert_eq!(res.total_cloud_entries, 0);
+        assert!(connectors::is_price_spike(10000, 18000));
+        assert!(!connectors::is_price_spike(10000, 10800));
+    }
 }

@@ -22,3 +22,4 @@ uniffi = { version = "0.28", features = ["cli"] }
 chrono = { workspace = true }
 uuid = { workspace = true }
 thiserror = { workspace = true }
+serde_json = { workspace = true }

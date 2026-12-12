@@ -1,16 +1,18 @@
 import AVFoundation
 import SwiftUI
 import UIKit
+import Vision
 
-/// Pont AVFoundation temps réel : aperçu caméra 60fps, capture photo recadrée 63:88
-/// et détection native des codes-barres EAN-13 / UPC-A (scellé) et QR (slabs PSA/PCA/CGC).
+/// Pont AVFoundation + Apple Vision OCR temps réel :
+/// aperçu caméra 60fps, capture photo recadrée 63:88, OCR embarqué (`VNRecognizeTextRequest`)
+/// et détection native des codes-barres EAN-13 / UPC-A (scellé) et QR (slabs / Trade).
 final class CameraController: UIViewController, AVCapturePhotoCaptureDelegate, AVCaptureMetadataOutputObjectsDelegate {
     private let session = AVCaptureSession()
     private let photoOutput = AVCapturePhotoOutput()
     private let metadataOutput = AVCaptureMetadataOutput()
     private var previewLayer: AVCaptureVideoPreviewLayer?
 
-    var onPhotoCaptured: ((Data) -> Void)?
+    var onPhotoCaptured: ((Data, String?) -> Void)?
     var onCodeDetected: ((String) -> Void)?
     private var lastDetectedCode: String?
 
@@ -39,17 +41,12 @@ final class CameraController: UIViewController, AVCapturePhotoCaptureDelegate, A
         }
 
         session.addInput(input)
-
-        if session.canAddOutput(photoOutput) {
-            session.addOutput(photoOutput)
-        }
-
+        if session.canAddOutput(photoOutput) { session.addOutput(photoOutput) }
         if session.canAddOutput(metadataOutput) {
             session.addOutput(metadataOutput)
             metadataOutput.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
             metadataOutput.metadataObjectTypes = [.ean13, .ean8, .upce, .qr]
         }
-
         session.commitConfiguration()
 
         let layer = AVCaptureVideoPreviewLayer(session: session)
@@ -82,9 +79,22 @@ final class CameraController: UIViewController, AVCapturePhotoCaptureDelegate, A
         else {
             return
         }
+
+        let ocrText = runOnDeviceOcr(cropped)
         DispatchQueue.main.async { [weak self] in
-            self?.onPhotoCaptured?(jpeg)
+            self?.onPhotoCaptured?(jpeg, ocrText)
         }
+    }
+
+    private func runOnDeviceOcr(_ image: UIImage) -> String? {
+        guard let cg = image.cgImage else { return nil }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .fast
+        request.usesLanguageCorrection = false
+        let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+        try? handler.perform([request])
+        let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        return lines.isEmpty ? nil : lines.joined(separator: " ")
     }
 
     func metadataOutput(
@@ -122,7 +132,7 @@ final class CameraController: UIViewController, AVCapturePhotoCaptureDelegate, A
 
 struct CameraPreviewRepresentable: UIViewControllerRepresentable {
     @Binding var captureTrigger: Int
-    let onPhotoCaptured: (Data) -> Void
+    let onPhotoCaptured: (Data, String?) -> Void
     let onCodeDetected: (String) -> Void
 
     final class Coordinator {

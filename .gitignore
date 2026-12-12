@@ -5,10 +5,13 @@
 
 # Local databases
 *.db
+!android/app/src/main/assets/pricedex-catalog.db
+!ios/PriceDexApp/Resources/pricedex-catalog.db
 *.db-shm
 *.db-wal
 
 # Android build artifacts
+*.apk
 android/.gradle/
 android/build/
 android/app/build/

@@ -34,8 +34,8 @@ struct ScannerView: View {
                 ZStack {
                     CameraPreviewRepresentable(
                         captureTrigger: $captureTrigger,
-                        onPhotoCaptured: { data in
-                            handleCapturedImage(data)
+                        onPhotoCaptured: { data, ocrHint in
+                            handleCapturedImage(data, ocrHint: ocrHint)
                         },
                         onCodeDetected: { raw in
                             if mode == .barcode {
@@ -58,7 +58,7 @@ struct ScannerView: View {
                                 .multilineTextAlignment(.center)
                             if mode != .barcode {
                                 Button(mode == .card ? "Scanner la carte" : "Mesurer le centrage + ROI") {
-                                    statusText = "Analyse Rust en cours..."
+                                    statusText = "Vision OCR + Rust en cours..."
                                     captureTrigger += 1
                                 }
                                 .buttonStyle(.borderedProminent)
@@ -76,7 +76,7 @@ struct ScannerView: View {
                         HStack {
                             VStack(alignment: .leading) {
                                 Text("\(best.nameFr) (\(best.number))").font(.headline)
-                                Text("Confiance visuelle : \(Int(best.confidence * 100))%")
+                                Text("\(best.matchedByOcr ? "OCR + Vision" : "Vision") · Confiance \(Int(best.confidence * 100))%")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -106,7 +106,7 @@ struct ScannerView: View {
                             Text("Slab \(slab.company) · Certificat #\(slab.certNumber)")
                                 .font(.headline)
                         } else {
-                            Text("Vise le code-barres d'un coffret scellé ou le QR code d'un boîtier PSA/PCA/CGC.")
+                            Text("Vise le code-barres d'un coffret scellé, un QR Slab ou un QR Échange.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -121,12 +121,12 @@ struct ScannerView: View {
         }
     }
 
-    private func handleCapturedImage(_ data: Data) {
+    private func handleCapturedImage(_ data: Data, ocrHint: String?) {
         if mode == .card {
-            if let matches = try? store.engine.scanCardImage(imageBytes: data, topK: 3) {
+            if let matches = try? store.engine.scanCardHybrid(imageBytes: data, ocrTextHint: ocrHint, topK: 3) {
                 candidates = matches
                 statusText = matches.first.map {
-                    "Match : \($0.nameFr) (\(Int($0.confidence * 100))%)"
+                    "[\($0.matchedByOcr ? "OCR+Vision" : "Vision")] \($0.nameFr) (\(Int($0.confidence * 100))%)"
                 } ?? "Aucune correspondance"
             }
         } else if mode == .pregrade {
@@ -145,6 +145,11 @@ struct ScannerView: View {
     }
 
     private func handleDetectedCode(_ raw: String) {
+        if raw.hasPrefix("pricedex://trade/") {
+            store.importTradeQr(raw)
+            statusText = "✓ Salon d'échange importé !"
+            return
+        }
         scannedSealed = try? store.engine.scanSealedBarcode(rawBarcode: raw)
         parsedSlab = store.engine.parseSlabQr(rawQr: raw)
         if let p = scannedSealed {

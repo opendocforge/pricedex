@@ -4,14 +4,16 @@ use std::sync::{Arc, Mutex};
 use chrono::Utc;
 use pricedex_db::{seed::seed_pokemon_starter_catalog, PriceDexDb};
 use pricedex_domain::{
-    CardCondition, CardFinish, CardLanguage, CollectionEntry, Currency, GradedInfo,
-    GradingCompany, ItemKind,
+    AlertDirection, CardCondition, CardFinish, CardLanguage, CollectionEntry, Currency, GradedInfo,
+    GradingCompany, ItemKind, PriceAlert, PriceQuote,
 };
-use pricedex_pricing::{compute_portfolio, estimate_grading_roi, FxRates, LiquidityTier};
+use pricedex_pricing::{
+    compute_portfolio, estimate_grading_roi, evaluate_price_alerts, FxRates, LiquidityTier,
+};
 use pricedex_trade::{FairnessVerdict, TradeLineItem, TradeSession, TradeSide};
 use pricedex_vision::{
     analyze_card_centering_from_bytes, compute_dhash_from_bytes, match_card_by_dhash,
-    normalize_barcode, parse_slab_qr_or_cert,
+    match_card_hybrid, normalize_barcode, parse_slab_qr_or_cert,
 };
 use thiserror::Error;
 use uuid::Uuid;
@@ -56,6 +58,17 @@ pub struct FfiCard {
     pub image_url: Option<String>,
     pub market_price_eur_cents: Option<i64>,
     pub sales_30d: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiBinderSlot {
+    pub card_id: String,
+    pub number: String,
+    pub name_fr: String,
+    pub rarity: String,
+    pub image_url: Option<String>,
+    pub owned_quantity: u32,
+    pub market_price_eur_cents: Option<i64>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -142,6 +155,7 @@ pub struct FfiScanCandidate {
     pub name_fr: String,
     pub number: String,
     pub confidence: f32,
+    pub matched_by_ocr: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -173,6 +187,25 @@ pub struct FfiGradingRoi {
 pub struct FfiParsedSlab {
     pub company: String,
     pub cert_number: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiPricePoint {
+    pub recorded_at_iso: String,
+    pub price_cents: i64,
+    pub currency: String,
+    pub source: String,
+    pub sales_30d: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiTriggeredAlert {
+    pub alert_id: String,
+    pub catalog_id: String,
+    pub direction: String,
+    pub threshold_cents: i64,
+    pub current_price_cents: i64,
+    pub currency: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -225,6 +258,15 @@ impl PriceDexEngine {
             fx: FxRates::default(),
             trades: Mutex::new(HashMap::new()),
         }))
+    }
+
+    /// Merges a bundled offline SQLite catalog snapshot (e.g., TCGdex FR/EN/JP) into the user DB.
+    pub fn merge_catalog_snapshot(&self, snapshot_path: String) -> Result<u32, FfiError> {
+        let count = self
+            .db
+            .merge_catalog_from_path(&snapshot_path)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(count as u32)
     }
 
     pub fn list_sets(&self) -> Result<Vec<FfiCardSet>, FfiError> {
@@ -281,6 +323,45 @@ impl PriceDexEngine {
             });
         }
         Ok(out)
+    }
+
+    /// Returns every card in a set annotated with the user's owned quantity for the 3x3 Visual Binder.
+    pub fn get_binder_grid(&self, set_id: String) -> Result<Vec<FfiBinderSlot>, FfiError> {
+        let cards = self
+            .db
+            .list_cards_in_set(&set_id)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let entries = self
+            .db
+            .list_collection_entries(None)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+
+        let mut owned_map: HashMap<String, u32> = HashMap::new();
+        for e in entries {
+            if e.item_kind == ItemKind::Card {
+                *owned_map.entry(e.catalog_id).or_insert(0) += e.quantity;
+            }
+        }
+
+        let mut slots = Vec::with_capacity(cards.len());
+        for c in cards {
+            let price_eur = self
+                .db
+                .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?
+                .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
+            let qty = owned_map.get(&c.id).copied().unwrap_or(0);
+            slots.push(FfiBinderSlot {
+                card_id: c.id,
+                number: c.number,
+                name_fr: c.name_fr,
+                rarity: c.rarity,
+                image_url: c.image_url,
+                owned_quantity: qty,
+                market_price_eur_cents: price_eur,
+            });
+        }
+        Ok(slots)
     }
 
     pub fn list_sealed_products(&self) -> Result<Vec<FfiSealedProduct>, FfiError> {
@@ -380,6 +461,42 @@ impl PriceDexEngine {
                 name_fr: m.name_fr,
                 number: m.number,
                 confidence: m.confidence,
+                matched_by_ocr: m.matched_by_ocr,
+            })
+            .collect())
+    }
+
+    /// Hybrid industrial scanner fusing 4-corner perspective rectification + visual hash
+    /// with on-device OCR text hints from ML Kit (Android) or Apple Vision (iOS).
+    pub fn scan_card_hybrid(
+        &self,
+        image_bytes: Vec<u8>,
+        ocr_text_hint: Option<String>,
+        top_k: u32,
+    ) -> Result<Vec<FfiScanCandidate>, FfiError> {
+        let query_hash = if image_bytes.is_empty() {
+            None
+        } else {
+            compute_dhash_from_bytes(&image_bytes).ok()
+        };
+        let cards = self
+            .db
+            .list_all_cards(10_000)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let matches = match_card_hybrid(
+            query_hash,
+            ocr_text_hint.as_deref(),
+            &cards,
+            top_k.max(1) as usize,
+        );
+        Ok(matches
+            .into_iter()
+            .map(|m| FfiScanCandidate {
+                card_id: m.card_id,
+                name_fr: m.name_fr,
+                number: m.number,
+                confidence: m.confidence,
+                matched_by_ocr: m.matched_by_ocr,
             })
             .collect())
     }
@@ -422,6 +539,84 @@ impl PriceDexEngine {
             recommended: roi.recommended,
             verdict: roi.verdict,
         })
+    }
+
+    pub fn get_price_history(
+        &self,
+        catalog_id: String,
+        language: String,
+    ) -> Result<Vec<FfiPricePoint>, FfiError> {
+        let lang = CardLanguage::from_str_code(&language).unwrap_or(CardLanguage::Fr);
+        let quotes = self
+            .db
+            .price_history(ItemKind::Card, &catalog_id, lang, None)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(quotes
+            .into_iter()
+            .map(|q| FfiPricePoint {
+                recorded_at_iso: q.recorded_at.to_rfc3339(),
+                price_cents: q.price_cents,
+                currency: q.currency.as_str().to_string(),
+                source: q.source.as_str().to_string(),
+                sales_30d: q.sales_30d,
+            })
+            .collect())
+    }
+
+    /// Applies a JSON array of `PriceQuote` objects fetched from `pricedex-server`.
+    pub fn apply_price_snapshot_json(&self, snapshot_json: String) -> Result<u32, FfiError> {
+        let quotes: Vec<PriceQuote> =
+            serde_json::from_str(&snapshot_json).map_err(|e| FfiError::InvalidArgument {
+                msg: e.to_string(),
+            })?;
+        for q in &quotes {
+            self.db
+                .insert_price_quote(q)
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        }
+        Ok(quotes.len() as u32)
+    }
+
+    pub fn create_price_alert(
+        &self,
+        catalog_id: String,
+        language: String,
+        direction: String,
+        threshold_cents: i64,
+        currency: String,
+    ) -> Result<String, FfiError> {
+        let id = Uuid::new_v4().to_string();
+        let alert = PriceAlert {
+            id: id.clone(),
+            item_kind: ItemKind::Card,
+            catalog_id,
+            language: CardLanguage::from_str_code(&language).unwrap_or(CardLanguage::Fr),
+            direction: AlertDirection::from_str_code(&direction).unwrap_or(AlertDirection::Below),
+            threshold_cents,
+            currency: Currency::from_str_code(&currency).unwrap_or(Currency::Eur),
+            active: true,
+            created_at: Utc::now(),
+        };
+        self.db
+            .upsert_price_alert(&alert)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(id)
+    }
+
+    pub fn check_triggered_alerts(&self) -> Result<Vec<FfiTriggeredAlert>, FfiError> {
+        let hits = evaluate_price_alerts(&self.db, &self.fx)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(hits
+            .into_iter()
+            .map(|h| FfiTriggeredAlert {
+                alert_id: h.alert.id,
+                catalog_id: h.alert.catalog_id,
+                direction: h.alert.direction.as_str().to_string(),
+                threshold_cents: h.alert.threshold_cents,
+                current_price_cents: h.current_price_cents,
+                currency: h.currency.as_str().to_string(),
+            })
+            .collect())
     }
 
     pub fn add_card_to_collection(&self, input: FfiAddCardRequest) -> Result<String, FfiError> {
@@ -577,6 +772,20 @@ impl PriceDexEngine {
         Ok(count as u32)
     }
 
+    pub fn export_sync_json(&self) -> Result<String, FfiError> {
+        self.db
+            .export_sync_entries_json()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })
+    }
+
+    pub fn merge_sync_json(&self, payload_json: String) -> Result<u32, FfiError> {
+        let merged = self
+            .db
+            .merge_sync_entries_json(&payload_json)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(merged as u32)
+    }
+
     pub fn create_trade_session(&self, currency: String) -> Result<FfiTradeBalance, FfiError> {
         let cur = Currency::from_str_code(&currency).unwrap_or(Currency::Eur);
         let session = TradeSession::new(cur);
@@ -710,6 +919,38 @@ mod tests {
             })
             .unwrap();
         assert!(!entry_id.is_empty());
+
+        // 3x3 Visual Binder Grid shows owned count = 1 for Dracaufeu ex
+        let grid = engine.get_binder_grid("pkmn-sv3pt5".into()).unwrap();
+        let zard = grid.iter().find(|s| s.card_id == "pkmn-sv3pt5-199").unwrap();
+        assert_eq!(zard.owned_quantity, 1);
+
+        // Hybrid OCR scan identifies exact card even without image bytes
+        let hybrid = engine
+            .scan_card_hybrid(vec![], Some("Dracaufeu ex 199/165".to_string()), 3)
+            .unwrap();
+        assert_eq!(hybrid[0].card_id, "pkmn-sv3pt5-199");
+        assert!(hybrid[0].matched_by_ocr);
+
+        // Price alerts fire when market price exceeds threshold
+        engine
+            .create_price_alert(
+                "pkmn-sv3pt5-199".into(),
+                "FR".into(),
+                "above".into(),
+                18000,
+                "EUR".into(),
+            )
+            .unwrap();
+        let triggered = engine.check_triggered_alerts().unwrap();
+        assert_eq!(triggered.len(), 1);
+        assert_eq!(triggered[0].current_price_cents, 19800);
+
+        // Cloud LWW sync roundtrip
+        let sync_json = engine.export_sync_json().unwrap();
+        let engine2 = PriceDexEngine::open_in_memory().unwrap();
+        let merged = engine2.merge_sync_json(sync_json).unwrap();
+        assert_eq!(merged, 1);
 
         let portfolio = engine.get_portfolio_summary("EUR".into(), None).unwrap();
         assert_eq!(portfolio.total_market_value_cents, 19800);

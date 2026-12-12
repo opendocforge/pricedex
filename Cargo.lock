@@ -1179,6 +1179,7 @@ dependencies = [
  "pricedex-pricing",
  "pricedex-trade",
  "pricedex-vision",
+ "serde_json",
  "thiserror 2.0.21",
  "uniffi",
  "uuid",
@@ -1218,16 +1219,19 @@ name = "pricedex-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "chrono",
  "pricedex-db",
  "pricedex-domain",
  "pricedex-pricing",
  "pricedex-vision",
+ "reqwest",
  "serde",
  "serde_json",
  "tokio",
  "tower-http",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

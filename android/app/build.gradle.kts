@@ -12,8 +12,8 @@ android {
         applicationId = "fr.pricedex.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -54,12 +54,23 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.core:core-ktx:1.13.1")
 
     // JNA runtime required by Mozilla UniFFI Kotlin bindings
     implementation("net.java.dev.jna:jna:5.15.0@aar")
+
+    // Coil for async card artwork loading & disk caching
+    implementation("io.coil-kt:coil-compose:2.7.0")
 
     // CameraX for real-time 60fps card scanning & pre-grading centering overlay
     implementation("androidx.camera:camera-camera2:1.4.0")
     implementation("androidx.camera:camera-lifecycle:1.4.0")
     implementation("androidx.camera:camera-view:1.4.0")
+
+    // ML Kit on-device live Barcode/QR + Latin Text OCR (100% offline)
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+
+    // ZXing Core for generating scannable QR codes in Trade Mode
+    implementation("com.google.zxing:core:3.5.3")
 }

@@ -103,3 +103,44 @@ jobs:
         with:
           name: pricedex-android-apk
           path: android/app/build/outputs/apk/release/app-release.apk
+
+  ios-xcframework:
+    name: Build iOS XCFramework (aarch64-apple-ios + Simulator)
+    runs-on: macos-15
+    needs: rust-workspace
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust + iOS targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build static libraries and generate Swift bindings
+        run: |
+          cargo build --release -p pricedex-ffi --lib --target aarch64-apple-ios
+          cargo build --release -p pricedex-ffi --lib --target aarch64-apple-ios-sim
+          cargo build -p pricedex-ffi
+          cargo run -p pricedex-ffi --bin uniffi-bindgen -- generate \
+            --library target/debug/libpricedex_ffi.dylib \
+            --language swift \
+            --out-dir ios/PriceDexApp/Generated
+          mkdir -p ios/Frameworks/Headers
+          cp ios/PriceDexApp/Generated/pricedex_ffiFFI.h ios/Frameworks/Headers/
+          cp ios/PriceDexApp/Generated/pricedex_ffiFFI.modulemap ios/Frameworks/Headers/module.modulemap
+          xcodebuild -create-xcframework \
+            -library target/aarch64-apple-ios/release/libpricedex_ffi.a -headers ios/Frameworks/Headers \
+            -library target/aarch64-apple-ios-sim/release/libpricedex_ffi.a -headers ios/Frameworks/Headers \
+            -output ios/Frameworks/PriceDexCoreFFI.xcframework
+
+      - name: Upload iOS XCFramework artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pricedex-ios-xcframework
+          path: |
+            ios/Frameworks/PriceDexCoreFFI.xcframework
+            ios/PriceDexApp/Generated/pricedex_ffi.swift
