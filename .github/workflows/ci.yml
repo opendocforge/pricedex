@@ -50,3 +50,56 @@ jobs:
           path: |
             android/app/src/main/java/uniffi/
             ios/PriceDexApp/Generated/
+
+  android-apk:
+    name: Build Android APK (arm64-v8a Rust + Jetpack Compose)
+    runs-on: ubuntu-latest
+    needs: rust-workspace
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Rust + Android aarch64 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Set up Android SDK & NDK 27
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 27
+        run: yes | sdkmanager "ndk;27.2.12479018"
+
+      - name: Cross-compile libpricedex_ffi.so (arm64-v8a)
+        run: |
+          NDK_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android26-clang" \
+          AR_aarch64_linux_android="$NDK_BIN/llvm-ar" \
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android26-clang" \
+          cargo build --release -p pricedex-ffi --lib --target aarch64-linux-android
+          "$NDK_BIN/llvm-strip" --strip-unneeded target/aarch64-linux-android/release/libpricedex_ffi.so
+          cp target/aarch64-linux-android/release/libpricedex_ffi.so android/app/src/main/jniLibs/arm64-v8a/
+
+      - name: Setup Gradle 8.8
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.8
+
+      - name: Assemble release APK
+        run: gradle -p android :app:assembleRelease --no-daemon
+
+      - name: Upload PriceDex Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pricedex-android-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
