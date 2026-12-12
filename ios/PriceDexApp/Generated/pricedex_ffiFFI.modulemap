@@ -1,0 +1,4 @@
+module pricedex_ffiFFI {
+    header "pricedex_ffiFFI.h"
+    export *
+}

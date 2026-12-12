@@ -1,0 +1,128 @@
+pub const MIGRATION_V1: &str = r#"
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS schema_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS card_sets (
+    id TEXT PRIMARY KEY,
+    game TEXT NOT NULL,
+    code TEXT NOT NULL,
+    name_fr TEXT NOT NULL,
+    name_en TEXT NOT NULL,
+    series TEXT NOT NULL,
+    total_cards INTEGER NOT NULL,
+    release_date TEXT
+);
+
+CREATE TABLE IF NOT EXISTS cards (
+    id TEXT PRIMARY KEY,
+    game TEXT NOT NULL,
+    set_id TEXT NOT NULL REFERENCES card_sets(id) ON DELETE CASCADE,
+    number TEXT NOT NULL,
+    name_fr TEXT NOT NULL,
+    name_en TEXT NOT NULL,
+    name_jp TEXT,
+    rarity TEXT NOT NULL,
+    illustrator TEXT,
+    pokedex_number INTEGER,
+    default_finish TEXT NOT NULL,
+    image_url TEXT,
+    visual_hash TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_cards_set ON cards(set_id);
+CREATE INDEX IF NOT EXISTS idx_cards_game_number ON cards(game, number);
+CREATE INDEX IF NOT EXISTS idx_cards_illustrator ON cards(illustrator);
+CREATE INDEX IF NOT EXISTS idx_cards_pokedex ON cards(pokedex_number);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS cards_fts USING fts5(
+    card_id UNINDEXED,
+    name_fr,
+    name_en,
+    name_jp,
+    number,
+    set_code,
+    illustrator,
+    rarity
+);
+
+CREATE TABLE IF NOT EXISTS sealed_products (
+    id TEXT PRIMARY KEY,
+    game TEXT NOT NULL,
+    set_id TEXT REFERENCES card_sets(id) ON DELETE SET NULL,
+    name_fr TEXT NOT NULL,
+    name_en TEXT NOT NULL,
+    category TEXT NOT NULL,
+    ean_barcode TEXT,
+    language TEXT NOT NULL,
+    msrp_eur_cents INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_sealed_ean ON sealed_products(ean_barcode);
+
+CREATE TABLE IF NOT EXISTS binders (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    game TEXT NOT NULL,
+    language TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    target_set_id TEXT REFERENCES card_sets(id) ON DELETE SET NULL,
+    target_illustrator TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS collection_entries (
+    id TEXT PRIMARY KEY,
+    binder_id TEXT REFERENCES binders(id) ON DELETE SET NULL,
+    item_kind TEXT NOT NULL,
+    catalog_id TEXT NOT NULL,
+    language TEXT NOT NULL,
+    finish TEXT NOT NULL,
+    condition TEXT NOT NULL,
+    graded_company TEXT,
+    graded_score REAL,
+    graded_cert TEXT,
+    quantity INTEGER NOT NULL CHECK(quantity > 0),
+    purchase_price_cents INTEGER,
+    purchase_currency TEXT NOT NULL,
+    acquired_at TEXT,
+    notes TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_collection_catalog ON collection_entries(item_kind, catalog_id);
+CREATE INDEX IF NOT EXISTS idx_collection_binder ON collection_entries(binder_id);
+
+CREATE TABLE IF NOT EXISTS price_quotes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_kind TEXT NOT NULL,
+    catalog_id TEXT NOT NULL,
+    language TEXT NOT NULL,
+    finish TEXT NOT NULL,
+    graded_key TEXT,
+    source TEXT NOT NULL,
+    price_cents INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    sales_30d INTEGER NOT NULL DEFAULT 0,
+    recorded_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_prices_lookup
+    ON price_quotes(item_kind, catalog_id, language, finish, graded_key, recorded_at DESC);
+
+CREATE TABLE IF NOT EXISTS price_alerts (
+    id TEXT PRIMARY KEY,
+    item_kind TEXT NOT NULL,
+    catalog_id TEXT NOT NULL,
+    language TEXT NOT NULL,
+    direction TEXT NOT NULL,
+    threshold_cents INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+"#;

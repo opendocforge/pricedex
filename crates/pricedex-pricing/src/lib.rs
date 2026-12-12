@@ -1,0 +1,504 @@
+use std::collections::HashMap;
+
+use pricedex_db::{DbError, PriceDexDb};
+use pricedex_domain::{
+    format_graded_key, AlertDirection, CardLanguage, CollectionEntry, Currency, GradingCompany,
+    ItemKind, PriceAlert, PriceQuote,
+};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum PricingError {
+    #[error("database error: {0}")]
+    Db(#[from] DbError),
+}
+
+/// Offline-capable FX table (relative to EUR) that can be refreshed from the backend.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FxRates {
+    /// Units of currency per 1.00 EUR.
+    rates_per_eur: HashMap<Currency, f64>,
+}
+
+impl Default for FxRates {
+    fn default() -> Self {
+        let mut rates_per_eur = HashMap::new();
+        rates_per_eur.insert(Currency::Eur, 1.0);
+        rates_per_eur.insert(Currency::Usd, 1.08);
+        rates_per_eur.insert(Currency::Jpy, 162.0);
+        rates_per_eur.insert(Currency::Gbp, 0.85);
+        rates_per_eur.insert(Currency::Chf, 0.94);
+        rates_per_eur.insert(Currency::Cad, 1.50);
+        Self { rates_per_eur }
+    }
+}
+
+impl FxRates {
+    pub fn convert_minor(&self, amount_minor: i64, from: Currency, to: Currency) -> i64 {
+        if from == to {
+            return amount_minor;
+        }
+        let from_major = to_major(amount_minor, from);
+        let rate_from = self.rates_per_eur.get(&from).copied().unwrap_or(1.0);
+        let rate_to = self.rates_per_eur.get(&to).copied().unwrap_or(1.0);
+        let in_eur = from_major / rate_from;
+        let in_target = in_eur * rate_to;
+        from_major_to_minor(in_target, to)
+    }
+}
+
+fn to_major(minor: i64, currency: Currency) -> f64 {
+    match currency {
+        Currency::Jpy => minor as f64,
+        _ => minor as f64 / 100.0,
+    }
+}
+
+fn from_major_to_minor(major: f64, currency: Currency) -> i64 {
+    match currency {
+        Currency::Jpy => major.round() as i64,
+        _ => (major * 100.0).round() as i64,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LiquidityTier {
+    /// High turnover (40+ sales / 30d): sells in hours/days near market price.
+    High,
+    /// Medium turnover (12-39 sales / 30d): sells in 1-2 weeks.
+    Medium,
+    /// Low turnover (3-11 sales / 30d): niche/collector demand.
+    Low,
+    /// Illiquid (< 3 sales / 30d): price is indicative only.
+    Illiquid,
+}
+
+impl LiquidityTier {
+    pub fn from_sales_30d(sales_30d: u32) -> Self {
+        match sales_30d {
+            40.. => Self::High,
+            12..=39 => Self::Medium,
+            3..=11 => Self::Low,
+            _ => Self::Illiquid,
+        }
+    }
+
+    pub fn score_0_to_100(sales_30d: u32) -> u8 {
+        ((sales_30d as f64 / 60.0).min(1.0) * 100.0).round() as u8
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ValuedEntry {
+    pub entry_id: String,
+    pub catalog_id: String,
+    pub item_kind: ItemKind,
+    pub quantity: u32,
+    pub unit_market_value_cents: i64,
+    pub total_market_value_cents: i64,
+    pub cost_basis_cents: Option<i64>,
+    pub unrealized_pnl_cents: Option<i64>,
+    pub liquidity_tier: LiquidityTier,
+    pub liquidity_score: u8,
+    pub currency: Currency,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PortfolioSummary {
+    pub currency: Currency,
+    pub total_items: u32,
+    pub unique_entries: u32,
+    pub total_market_value_cents: i64,
+    pub total_cost_basis_cents: i64,
+    pub unrealized_pnl_cents: i64,
+    pub roi_percent: f32,
+    pub singles_value_cents: i64,
+    pub graded_value_cents: i64,
+    pub sealed_value_cents: i64,
+    pub average_liquidity_score: u8,
+    pub entries: Vec<ValuedEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GradingRoiEstimate {
+    pub company: GradingCompany,
+    pub raw_value_cents: i64,
+    pub grading_fee_cents: i64,
+    pub estimated_grade_10_value_cents: i64,
+    pub estimated_grade_9_value_cents: i64,
+    pub net_profit_if_10_cents: i64,
+    pub net_profit_if_9_cents: i64,
+    pub expected_value_cents: i64,
+    pub recommended: bool,
+    pub verdict: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TriggeredAlert {
+    pub alert: PriceAlert,
+    pub current_price_cents: i64,
+    pub currency: Currency,
+}
+
+/// Computes market value of a single `CollectionEntry` in `target_currency`.
+pub fn value_entry(
+    db: &PriceDexDb,
+    entry: &CollectionEntry,
+    target_currency: Currency,
+    fx: &FxRates,
+) -> Result<ValuedEntry, PricingError> {
+    let graded_key = entry.graded.as_ref().map(format_graded_key);
+    let quote: Option<PriceQuote> = db.latest_price_quote(
+        entry.item_kind,
+        &entry.catalog_id,
+        entry.language,
+        entry.finish,
+        graded_key.as_deref(),
+    )?;
+
+    let (unit_market_value_cents, sales_30d) = match quote {
+        Some(q) => {
+            let base_in_target = fx.convert_minor(q.price_cents, q.currency, target_currency);
+            // Apply condition multiplier only to ungraded single cards.
+            let adjusted = if entry.item_kind == ItemKind::Card && entry.graded.is_none() {
+                (base_in_target as f64 * entry.condition.price_multiplier()).round() as i64
+            } else {
+                base_in_target
+            };
+            (adjusted, q.sales_30d)
+        }
+        None => (0, 0),
+    };
+
+    let total_market_value_cents = unit_market_value_cents * entry.quantity as i64;
+    let cost_basis_cents = entry.purchase_price_cents.map(|unit_cost| {
+        fx.convert_minor(unit_cost, entry.purchase_currency, target_currency)
+            * entry.quantity as i64
+    });
+    let unrealized_pnl_cents = cost_basis_cents.map(|cost| total_market_value_cents - cost);
+
+    Ok(ValuedEntry {
+        entry_id: entry.id.clone(),
+        catalog_id: entry.catalog_id.clone(),
+        item_kind: entry.item_kind,
+        quantity: entry.quantity,
+        unit_market_value_cents,
+        total_market_value_cents,
+        cost_basis_cents,
+        unrealized_pnl_cents,
+        liquidity_tier: LiquidityTier::from_sales_30d(sales_30d),
+        liquidity_score: LiquidityTier::score_0_to_100(sales_30d),
+        currency: target_currency,
+    })
+}
+
+/// Computes the complete Portfolio valuation (stock-like dashboard with P&L, split & liquidity).
+pub fn compute_portfolio(
+    db: &PriceDexDb,
+    binder_id: Option<&str>,
+    target_currency: Currency,
+    fx: &FxRates,
+) -> Result<PortfolioSummary, PricingError> {
+    let entries = db.list_collection_entries(binder_id)?;
+    let mut valued = Vec::with_capacity(entries.len());
+
+    let mut total_items = 0u32;
+    let mut total_market_value_cents = 0i64;
+    let mut total_cost_basis_cents = 0i64;
+    let mut singles_value_cents = 0i64;
+    let mut graded_value_cents = 0i64;
+    let mut sealed_value_cents = 0i64;
+    let mut liquidity_weighted_sum = 0f64;
+
+    for entry in &entries {
+        let v = value_entry(db, entry, target_currency, fx)?;
+        total_items += entry.quantity;
+        total_market_value_cents += v.total_market_value_cents;
+        if let Some(cost) = v.cost_basis_cents {
+            total_cost_basis_cents += cost;
+        }
+        match (entry.item_kind, entry.graded.is_some()) {
+            (ItemKind::Sealed, _) => sealed_value_cents += v.total_market_value_cents,
+            (ItemKind::Card, true) => graded_value_cents += v.total_market_value_cents,
+            (ItemKind::Card, false) => singles_value_cents += v.total_market_value_cents,
+        }
+        liquidity_weighted_sum += v.liquidity_score as f64 * (v.total_market_value_cents.max(1) as f64);
+        valued.push(v);
+    }
+
+    let unrealized_pnl_cents = total_market_value_cents - total_cost_basis_cents;
+    let roi_percent = if total_cost_basis_cents > 0 {
+        (unrealized_pnl_cents as f32 / total_cost_basis_cents as f32) * 100.0
+    } else {
+        0.0
+    };
+
+    let average_liquidity_score = if total_market_value_cents > 0 {
+        (liquidity_weighted_sum / total_market_value_cents as f64).round() as u8
+    } else {
+        0
+    };
+
+    Ok(PortfolioSummary {
+        currency: target_currency,
+        total_items,
+        unique_entries: entries.len() as u32,
+        total_market_value_cents,
+        total_cost_basis_cents,
+        unrealized_pnl_cents,
+        roi_percent,
+        singles_value_cents,
+        graded_value_cents,
+        sealed_value_cents,
+        average_liquidity_score,
+        entries: valued,
+    })
+}
+
+/// Evaluates whether sending a raw card to a grading company is financially worthwhile
+/// given the estimated probability (0.0..=1.0) of achieving a Grade 10 from pre-grading.
+pub fn estimate_grading_roi(
+    db: &PriceDexDb,
+    catalog_id: &str,
+    language: CardLanguage,
+    company: GradingCompany,
+    prob_grade_10: f32,
+    fx: &FxRates,
+) -> Result<GradingRoiEstimate, PricingError> {
+    let prob_10 = prob_grade_10.clamp(0.0, 1.0);
+    let prob_9 = 1.0 - prob_10;
+
+    let raw_quote = db.latest_price_quote(
+        ItemKind::Card,
+        catalog_id,
+        language,
+        pricedex_domain::CardFinish::AltArt,
+        None,
+    )?;
+    let raw_value_cents = raw_quote
+        .as_ref()
+        .map(|q| fx.convert_minor(q.price_cents, q.currency, Currency::Eur))
+        .unwrap_or(0);
+
+    let key_10 = format!("{}:10.0", company.as_str());
+    let key_9 = format!("{}:9.0", company.as_str());
+
+    let grade_10_cents = db
+        .latest_price_quote(
+            ItemKind::Card,
+            catalog_id,
+            language,
+            pricedex_domain::CardFinish::AltArt,
+            Some(&key_10),
+        )?
+        .map(|q| fx.convert_minor(q.price_cents, q.currency, Currency::Eur))
+        .unwrap_or_else(|| (raw_value_cents as f64 * 2.3).round() as i64);
+
+    let grade_9_cents = db
+        .latest_price_quote(
+            ItemKind::Card,
+            catalog_id,
+            language,
+            pricedex_domain::CardFinish::AltArt,
+            Some(&key_9),
+        )?
+        .map(|q| fx.convert_minor(q.price_cents, q.currency, Currency::Eur))
+        .unwrap_or_else(|| (raw_value_cents as f64 * 1.1).round() as i64);
+
+    let grading_fee_cents = company.typical_fee_eur_cents();
+    let net_profit_if_10_cents = grade_10_cents - raw_value_cents - grading_fee_cents;
+    let net_profit_if_9_cents = grade_9_cents - raw_value_cents - grading_fee_cents;
+
+    let expected_gross =
+        (grade_10_cents as f64 * prob_10 as f64) + (grade_9_cents as f64 * prob_9 as f64);
+    let expected_value_cents = expected_gross.round() as i64 - raw_value_cents - grading_fee_cents;
+    let recommended = expected_value_cents > 1500; // > +15.00 EUR expected upside
+
+    let verdict = if recommended {
+        format!(
+            "Rentable : espérance nette +{:.2} € chez {} (prob. 10 : {:.0}%)",
+            expected_value_cents as f64 / 100.0,
+            company.as_str(),
+            prob_10 * 100.0
+        )
+    } else if net_profit_if_10_cents > 0 {
+        format!(
+            "Risqué : rentable uniquement en {} 10 (+{:.2} €), perte probable en 9 ({:.2} €)",
+            company.as_str(),
+            net_profit_if_10_cents as f64 / 100.0,
+            net_profit_if_9_cents as f64 / 100.0
+        )
+    } else {
+        "Non rentable financièrement : mieux vaut conserver ou vendre la carte raw.".into()
+    };
+
+    Ok(GradingRoiEstimate {
+        company,
+        raw_value_cents,
+        grading_fee_cents,
+        estimated_grade_10_value_cents: grade_10_cents,
+        estimated_grade_9_value_cents: grade_9_cents,
+        net_profit_if_10_cents,
+        net_profit_if_9_cents,
+        expected_value_cents,
+        recommended,
+        verdict,
+    })
+}
+
+/// Checks all active alerts against the latest market quotes.
+pub fn evaluate_price_alerts(
+    db: &PriceDexDb,
+    fx: &FxRates,
+) -> Result<Vec<TriggeredAlert>, PricingError> {
+    let alerts = db.list_active_alerts()?;
+    let mut triggered = Vec::new();
+
+    for alert in alerts {
+        if let Some(quote) = db.latest_price_quote(
+            alert.item_kind,
+            &alert.catalog_id,
+            alert.language,
+            pricedex_domain::CardFinish::Normal,
+            None,
+        )? {
+            let current = fx.convert_minor(quote.price_cents, quote.currency, alert.currency);
+            let hit = match alert.direction {
+                AlertDirection::Above => current >= alert.threshold_cents,
+                AlertDirection::Below => current <= alert.threshold_cents,
+            };
+            if hit {
+                triggered.push(TriggeredAlert {
+                    currency: alert.currency,
+                    alert,
+                    current_price_cents: current,
+                });
+            }
+        }
+    }
+
+    Ok(triggered)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+    use pricedex_db::seed::seed_pokemon_starter_catalog;
+    use pricedex_domain::{CardCondition, CardFinish, GradedInfo};
+
+    #[test]
+    fn portfolio_calculates_pnl_splits_and_liquidity() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        let now = Utc::now();
+
+        // Add 1 raw Dracaufeu ex FR (market 198€, bought 150€)
+        db.upsert_collection_entry(&CollectionEntry {
+            id: "c1".into(),
+            binder_id: None,
+            item_kind: ItemKind::Card,
+            catalog_id: "pkmn-sv3pt5-199".into(),
+            language: CardLanguage::Fr,
+            finish: CardFinish::AltArt,
+            condition: CardCondition::NM,
+            graded: None,
+            quantity: 1,
+            purchase_price_cents: Some(15000),
+            purchase_currency: Currency::Eur,
+            acquired_at: None,
+            notes: None,
+            created_at: now,
+            updated_at: now,
+        })
+        .unwrap();
+
+        // Add 1 PSA 10 Dracaufeu ex FR (market 495€, bought 400€)
+        db.upsert_collection_entry(&CollectionEntry {
+            id: "c2".into(),
+            binder_id: None,
+            item_kind: ItemKind::Card,
+            catalog_id: "pkmn-sv3pt5-199".into(),
+            language: CardLanguage::Fr,
+            finish: CardFinish::AltArt,
+            condition: CardCondition::MT,
+            graded: Some(GradedInfo {
+                company: GradingCompany::Psa,
+                grade: 10.0,
+                cert_number: Some("91234567".into()),
+            }),
+            quantity: 1,
+            purchase_price_cents: Some(40000),
+            purchase_currency: Currency::Eur,
+            acquired_at: None,
+            notes: None,
+            created_at: now,
+            updated_at: now,
+        })
+        .unwrap();
+
+        // Add 2 ETB 151 FR (market 132€ each, bought 60€ each)
+        db.upsert_collection_entry(&CollectionEntry {
+            id: "s1".into(),
+            binder_id: None,
+            item_kind: ItemKind::Sealed,
+            catalog_id: "sealed-sv3pt5-etb-fr".into(),
+            language: CardLanguage::Fr,
+            finish: CardFinish::Normal,
+            condition: CardCondition::NM,
+            graded: None,
+            quantity: 2,
+            purchase_price_cents: Some(6000),
+            purchase_currency: Currency::Eur,
+            acquired_at: None,
+            notes: None,
+            created_at: now,
+            updated_at: now,
+        })
+        .unwrap();
+
+        let fx = FxRates::default();
+        let summary = compute_portfolio(&db, None, Currency::Eur, &fx).unwrap();
+
+        assert_eq!(summary.total_items, 4);
+        assert_eq!(summary.singles_value_cents, 19800);
+        assert_eq!(summary.graded_value_cents, 49500);
+        assert_eq!(summary.sealed_value_cents, 26400);
+        assert_eq!(summary.total_market_value_cents, 95700);
+        assert_eq!(summary.total_cost_basis_cents, 67000);
+        assert_eq!(summary.unrealized_pnl_cents, 28700);
+        assert!(summary.average_liquidity_score > 40);
+    }
+
+    #[test]
+    fn grading_roi_recommends_only_when_expected_value_is_positive() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        let fx = FxRates::default();
+
+        let good = estimate_grading_roi(
+            &db,
+            "pkmn-sv3pt5-199",
+            CardLanguage::Fr,
+            GradingCompany::Psa,
+            0.75,
+            &fx,
+        )
+        .unwrap();
+        assert!(good.recommended);
+        assert!(good.expected_value_cents > 15000);
+
+        let risky = estimate_grading_roi(
+            &db,
+            "pkmn-sv3pt5-199",
+            CardLanguage::Fr,
+            GradingCompany::Psa,
+            0.05,
+            &fx,
+        )
+        .unwrap();
+        assert!(!risky.recommended);
+    }
+}

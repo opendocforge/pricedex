@@ -1,0 +1,39 @@
+# PriceDex
+
+Application TCG nouvelle génération (Pokémon TCG FR/EN/JP + architecture multi-TCG) avec **cœur 100 % Rust** partagé sur **Android (Jetpack Compose)** et **iOS (SwiftUI)** via **Mozilla UniFFI**, plus un **backend Rust Axum**.
+
+## Architecture du Workspace
+
+- `crates/pricedex-domain` — Modèles multi-TCG (`Pokemon`, `OnePiece`, `Lorcana`, `YuGiOh`, `Magic`, `Riftbound`, `FleshAndBlood`), cartes, variantes, produits scellés, cartes gradées, classeurs guidés, cotes et alertes.
+- `crates/pricedex-db` — Base locale **offline-first SQLite + FTS5** (recherche instantanée hors-ligne par nom FR/EN/JP, numéro, code d'extension ou illustrateur), catalogue Pokémon de démarrage, progression de Master Set, et **import/export CSV ouvert**.
+- `crates/pricedex-pricing` — Moteur **Portfolio & P&L** multi-devises, **Indice de liquidité** basé sur les ventes 30j, évaluateur d'alertes de prix, et **calculateur de ROI de gradation** (PSA / PCA / BGS / CGC).
+- `crates/pricedex-vision` — Vision par ordinateur **100 % Rust pur** : empreinte visuelle `dHash` pour le scan hors-ligne, **pré-gradation de centrage** (ratios G/D & H/B, éligibilité PSA 10 / BGS Black Label), parseur QR de certificats de slabs et normaliseur EAN/UPC.
+- `crates/pricedex-trade` — **Mode Échange (Trade Room)** avec calcul d'équilibre (±5 %) et encodage QR hors-ligne `pricedex://trade/...`.
+- `crates/pricedex-ffi` — Bridge **UniFFI** exposant `PriceDexEngine` vers Kotlin (Android) et Swift (iOS) + CLI `uniffi-bindgen`.
+- `crates/pricedex-server` — API REST Rust (**Axum**) pour synchronisation du catalogue, historiques de prix, lookup code-barres et ROI de gradation.
+- `crates/pricedex-importer` — CLI async d'import du catalogue Pokémon TCG (**FR / EN / JP**) depuis **TCGdex** vers un snapshot SQLite hors-ligne avec pré-calcul optionnel des empreintes visuelles `dHash`.
+- `android/` — Application Android native (Kotlin + Jetpack Compose + **Scanner CameraX avec overlay de centrage PSA/BGS**).
+- `ios/` — Application iOS native (SwiftUI + **Scanner AVFoundation avec overlay de centrage PSA/BGS** + SwiftPM XCFramework).
+- `.github/workflows/ci.yml` — Pipeline CI GitHub Actions (Clippy, tests workspace et génération automatique des bindings Kotlin/Swift).
+
+## Commandes rapides
+
+```bash
+# Lancer tous les tests unitaires & d'intégration Rust
+make test
+
+# Importer des extensions Pokémon TCG (FR/EN/JP) depuis TCGdex en snapshot hors-ligne
+make import-catalog
+
+# Générer les bindings natifs Kotlin (Android) et Swift (iOS) depuis Rust
+make bindgen
+
+# Lancer le serveur API Rust localement (http://localhost:8080)
+make server
+
+# Compiler les .so Android (nécessite cargo-ndk + Android NDK)
+make android-libs
+
+# Compiler le XCFramework iOS (nécessite macOS + Xcode)
+make ios-xcframework
+```

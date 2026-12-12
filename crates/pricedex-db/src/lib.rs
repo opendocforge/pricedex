@@ -1,0 +1,897 @@
+pub mod csv_io;
+pub mod schema;
+pub mod seed;
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use chrono::{DateTime, NaiveDate, Utc};
+use pricedex_domain::{
+    AlertDirection, Binder, BinderMode, BinderProgress, Card, CardCondition, CardFinish,
+    CardLanguage, CardSet, CollectionEntry, Currency, GradedInfo, GradingCompany, ItemKind,
+    PriceAlert, PriceQuote, PriceSource, SealedCategory, SealedProduct, TcgGame,
+};
+use rusqlite::{params, Connection, OptionalExtension};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum DbError {
+    #[error("sqlite error: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("csv error: {0}")]
+    Csv(String),
+    #[error("invalid stored data: {0}")]
+    CorruptData(String),
+    #[error("mutex poisoned")]
+    LockPoisoned,
+}
+
+impl From<csv::Error> for DbError {
+    fn from(value: csv::Error) -> Self {
+        Self::Csv(value.to_string())
+    }
+}
+
+/// Thread-safe handle to the offline-first PriceDex SQLite database.
+#[derive(Clone)]
+pub struct PriceDexDb {
+    conn: Arc<Mutex<Connection>>,
+}
+
+impl PriceDexDb {
+    pub fn open_file<P: AsRef<Path>>(path: P) -> Result<Self, DbError> {
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        Self::init(conn)
+    }
+
+    pub fn open_in_memory() -> Result<Self, DbError> {
+        let conn = Connection::open_in_memory()?;
+        Self::init(conn)
+    }
+
+    fn init(conn: Connection) -> Result<Self, DbError> {
+        conn.execute_batch(schema::MIGRATION_V1)?;
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('schema_version', '1')",
+            [],
+        )?;
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+        })
+    }
+
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>, DbError> {
+        self.conn.lock().map_err(|_| DbError::LockPoisoned)
+    }
+
+    pub fn upsert_set(&self, set: &CardSet) -> Result<(), DbError> {
+        let conn = self.lock()?;
+        conn.execute(
+            r#"
+            INSERT INTO card_sets (id, game, code, name_fr, name_en, series, total_cards, release_date)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            ON CONFLICT(id) DO UPDATE SET
+                game = excluded.game,
+                code = excluded.code,
+                name_fr = excluded.name_fr,
+                name_en = excluded.name_en,
+                series = excluded.series,
+                total_cards = excluded.total_cards,
+                release_date = excluded.release_date
+            "#,
+            params![
+                set.id,
+                set.game.as_str(),
+                set.code,
+                set.name_fr,
+                set.name_en,
+                set.series,
+                set.total_cards,
+                set.release_date.map(|d| d.to_string()),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_sets(&self, game: Option<TcgGame>) -> Result<Vec<CardSet>, DbError> {
+        let conn = self.lock()?;
+        let mut results = Vec::new();
+        let sql = match game {
+            Some(_) => "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date FROM card_sets WHERE game = ?1 ORDER BY release_date DESC",
+            None => "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date FROM card_sets ORDER BY release_date DESC",
+        };
+        let mut stmt = conn.prepare(sql)?;
+        let rows = if let Some(g) = game {
+            stmt.query_map(params![g.as_str()], row_to_set)?
+        } else {
+            stmt.query_map([], row_to_set)?
+        };
+        for row in rows {
+            results.push(row?);
+        }
+        Ok(results)
+    }
+
+    pub fn upsert_card(&self, card: &Card) -> Result<(), DbError> {
+        let conn = self.lock()?;
+        let hash_hex = card.visual_hash.map(|h| format!("{h:016x}"));
+        conn.execute(
+            r#"
+            INSERT INTO cards (
+                id, game, set_id, number, name_fr, name_en, name_jp, rarity,
+                illustrator, pokedex_number, default_finish, image_url, visual_hash
+            )
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+            ON CONFLICT(id) DO UPDATE SET
+                game = excluded.game,
+                set_id = excluded.set_id,
+                number = excluded.number,
+                name_fr = excluded.name_fr,
+                name_en = excluded.name_en,
+                name_jp = excluded.name_jp,
+                rarity = excluded.rarity,
+                illustrator = excluded.illustrator,
+                pokedex_number = excluded.pokedex_number,
+                default_finish = excluded.default_finish,
+                image_url = excluded.image_url,
+                visual_hash = excluded.visual_hash
+            "#,
+            params![
+                card.id,
+                card.game.as_str(),
+                card.set_id,
+                card.number,
+                card.name_fr,
+                card.name_en,
+                card.name_jp,
+                card.rarity,
+                card.illustrator,
+                card.pokedex_number,
+                card.default_finish.as_str(),
+                card.image_url,
+                hash_hex,
+            ],
+        )?;
+
+        let set_code: String = conn
+            .query_row(
+                "SELECT code FROM card_sets WHERE id = ?1",
+                params![card.set_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_default();
+
+        conn.execute("DELETE FROM cards_fts WHERE card_id = ?1", params![card.id])?;
+        conn.execute(
+            r#"
+            INSERT INTO cards_fts (card_id, name_fr, name_en, name_jp, number, set_code, illustrator, rarity)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "#,
+            params![
+                card.id,
+                card.name_fr,
+                card.name_en,
+                card.name_jp.as_deref().unwrap_or(""),
+                card.number,
+                set_code,
+                card.illustrator.as_deref().unwrap_or(""),
+                card.rarity,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_card(&self, card_id: &str) -> Result<Option<Card>, DbError> {
+        let conn = self.lock()?;
+        conn.query_row(
+            r#"
+            SELECT id, game, set_id, number, name_fr, name_en, name_jp, rarity,
+                   illustrator, pokedex_number, default_finish, image_url, visual_hash
+            FROM cards WHERE id = ?1
+            "#,
+            params![card_id],
+            row_to_card,
+        )
+        .optional()
+        .map_err(DbError::from)
+    }
+
+    /// Instant offline full-text search across FR/EN/JP names, card numbers, set codes, and illustrators.
+    pub fn search_cards(&self, query: &str, limit: usize) -> Result<Vec<Card>, DbError> {
+        let conn = self.lock()?;
+        let trimmed = query.trim();
+        let limit_i64 = limit.max(1) as i64;
+
+        if trimmed.is_empty() {
+            let mut stmt = conn.prepare(
+                r#"
+                SELECT id, game, set_id, number, name_fr, name_en, name_jp, rarity,
+                       illustrator, pokedex_number, default_finish, image_url, visual_hash
+                FROM cards
+                ORDER BY set_id, number
+                LIMIT ?1
+                "#,
+            )?;
+            let rows = stmt.query_map(params![limit_i64], row_to_card)?;
+            return rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from);
+        }
+
+        // Build safe FTS5 prefix tokens (e.g., "drac 199" -> "\"drac\"* \"199\"*").
+        let fts_query = trimmed
+            .split_whitespace()
+            .map(|tok| format!("\"{}\"*", tok.replace('"', "")))
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT c.id, c.game, c.set_id, c.number, c.name_fr, c.name_en, c.name_jp, c.rarity,
+                   c.illustrator, c.pokedex_number, c.default_finish, c.image_url, c.visual_hash
+            FROM cards_fts f
+            JOIN cards c ON c.id = f.card_id
+            WHERE cards_fts MATCH ?1
+            ORDER BY bm25(cards_fts)
+            LIMIT ?2
+            "#,
+        )?;
+        let rows = stmt.query_map(params![fts_query, limit_i64], row_to_card)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    pub fn list_cards_with_visual_hashes(&self) -> Result<Vec<(Card, u64)>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, game, set_id, number, name_fr, name_en, name_jp, rarity,
+                   illustrator, pokedex_number, default_finish, image_url, visual_hash
+            FROM cards
+            WHERE visual_hash IS NOT NULL
+            "#,
+        )?;
+        let rows = stmt.query_map([], row_to_card)?;
+        let mut out = Vec::new();
+        for card in rows {
+            let c = card?;
+            if let Some(h) = c.visual_hash {
+                out.push((c, h));
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_sealed_product(&self, product: &SealedProduct) -> Result<(), DbError> {
+        let conn = self.lock()?;
+        conn.execute(
+            r#"
+            INSERT INTO sealed_products (
+                id, game, set_id, name_fr, name_en, category, ean_barcode, language, msrp_eur_cents
+            )
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            ON CONFLICT(id) DO UPDATE SET
+                game = excluded.game,
+                set_id = excluded.set_id,
+                name_fr = excluded.name_fr,
+                name_en = excluded.name_en,
+                category = excluded.category,
+                ean_barcode = excluded.ean_barcode,
+                language = excluded.language,
+                msrp_eur_cents = excluded.msrp_eur_cents
+            "#,
+            params![
+                product.id,
+                product.game.as_str(),
+                product.set_id,
+                product.name_fr,
+                product.name_en,
+                product.category.as_str(),
+                product.ean_barcode,
+                product.language.as_str(),
+                product.msrp_eur_cents,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn find_sealed_by_ean(&self, ean: &str) -> Result<Option<SealedProduct>, DbError> {
+        let conn = self.lock()?;
+        conn.query_row(
+            r#"
+            SELECT id, game, set_id, name_fr, name_en, category, ean_barcode, language, msrp_eur_cents
+            FROM sealed_products
+            WHERE ean_barcode = ?1
+            "#,
+            params![ean.trim()],
+            row_to_sealed,
+        )
+        .optional()
+        .map_err(DbError::from)
+    }
+
+    pub fn list_sealed_products(&self) -> Result<Vec<SealedProduct>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, game, set_id, name_fr, name_en, category, ean_barcode, language, msrp_eur_cents
+            FROM sealed_products
+            ORDER BY name_fr
+            "#,
+        )?;
+        let rows = stmt.query_map([], row_to_sealed)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    pub fn upsert_binder(&self, binder: &Binder) -> Result<(), DbError> {
+        let conn = self.lock()?;
+        conn.execute(
+            r#"
+            INSERT INTO binders (id, name, game, language, mode, target_set_id, target_illustrator, created_at)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                game = excluded.game,
+                language = excluded.language,
+                mode = excluded.mode,
+                target_set_id = excluded.target_set_id,
+                target_illustrator = excluded.target_illustrator
+            "#,
+            params![
+                binder.id,
+                binder.name,
+                binder.game.as_str(),
+                binder.language.as_str(),
+                binder.mode.as_str(),
+                binder.target_set_id,
+                binder.target_illustrator,
+                binder.created_at.to_rfc3339(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_binders(&self) -> Result<Vec<Binder>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, name, game, language, mode, target_set_id, target_illustrator, created_at FROM binders ORDER BY created_at ASC",
+        )?;
+        let rows = stmt.query_map([], row_to_binder)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    pub fn binder_progress(&self, binder_id: &str) -> Result<Option<BinderProgress>, DbError> {
+        let conn = self.lock()?;
+        let binder: Option<Binder> = conn
+            .query_row(
+                "SELECT id, name, game, language, mode, target_set_id, target_illustrator, created_at FROM binders WHERE id = ?1",
+                params![binder_id],
+                row_to_binder,
+            )
+            .optional()?;
+
+        let Some(binder) = binder else {
+            return Ok(None);
+        };
+
+        let owned_unique: u32 = conn.query_row(
+            "SELECT COUNT(DISTINCT catalog_id) FROM collection_entries WHERE binder_id = ?1 AND item_kind = 'card'",
+            params![binder.id],
+            |r| r.get(0),
+        )?;
+
+        let total_target: u32 = match (binder.mode, binder.target_set_id.as_deref(), binder.target_illustrator.as_deref()) {
+            (BinderMode::MasterSet, Some(set_id), _) => conn
+                .query_row(
+                    "SELECT total_cards FROM card_sets WHERE id = ?1",
+                    params![set_id],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .unwrap_or(owned_unique),
+            (BinderMode::Illustrator, _, Some(artist)) => conn.query_row(
+                "SELECT COUNT(*) FROM cards WHERE illustrator = ?1",
+                params![artist],
+                |r| r.get(0),
+            )?,
+            (BinderMode::Pokedex, _, _) => 1025,
+            _ => owned_unique,
+        };
+
+        let completion_percent = if total_target == 0 {
+            0.0
+        } else {
+            ((owned_unique as f32 / total_target as f32) * 100.0).min(100.0)
+        };
+
+        Ok(Some(BinderProgress {
+            binder_id: binder.id,
+            owned_unique,
+            total_target,
+            completion_percent,
+        }))
+    }
+
+    pub fn upsert_collection_entry(&self, entry: &CollectionEntry) -> Result<(), DbError> {
+        let conn = self.lock()?;
+        let (g_company, g_score, g_cert) = match &entry.graded {
+            Some(g) => (
+                Some(g.company.as_str().to_string()),
+                Some(g.grade),
+                g.cert_number.clone(),
+            ),
+            None => (None, None, None),
+        };
+        conn.execute(
+            r#"
+            INSERT INTO collection_entries (
+                id, binder_id, item_kind, catalog_id, language, finish, condition,
+                graded_company, graded_score, graded_cert, quantity,
+                purchase_price_cents, purchase_currency, acquired_at, notes, created_at, updated_at
+            )
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+            ON CONFLICT(id) DO UPDATE SET
+                binder_id = excluded.binder_id,
+                language = excluded.language,
+                finish = excluded.finish,
+                condition = excluded.condition,
+                graded_company = excluded.graded_company,
+                graded_score = excluded.graded_score,
+                graded_cert = excluded.graded_cert,
+                quantity = excluded.quantity,
+                purchase_price_cents = excluded.purchase_price_cents,
+                purchase_currency = excluded.purchase_currency,
+                acquired_at = excluded.acquired_at,
+                notes = excluded.notes,
+                updated_at = excluded.updated_at
+            "#,
+            params![
+                entry.id,
+                entry.binder_id,
+                entry.item_kind.as_str(),
+                entry.catalog_id,
+                entry.language.as_str(),
+                entry.finish.as_str(),
+                entry.condition.as_str(),
+                g_company,
+                g_score,
+                g_cert,
+                entry.quantity,
+                entry.purchase_price_cents,
+                entry.purchase_currency.as_str(),
+                entry.acquired_at.map(|d| d.to_string()),
+                entry.notes,
+                entry.created_at.to_rfc3339(),
+                entry.updated_at.to_rfc3339(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_collection_entry(&self, entry_id: &str) -> Result<bool, DbError> {
+        let conn = self.lock()?;
+        let affected = conn.execute(
+            "DELETE FROM collection_entries WHERE id = ?1",
+            params![entry_id],
+        )?;
+        Ok(affected > 0)
+    }
+
+    pub fn list_collection_entries(
+        &self,
+        binder_id: Option<&str>,
+    ) -> Result<Vec<CollectionEntry>, DbError> {
+        let conn = self.lock()?;
+        let sql = match binder_id {
+            Some(_) => {
+                r#"
+                SELECT id, binder_id, item_kind, catalog_id, language, finish, condition,
+                       graded_company, graded_score, graded_cert, quantity,
+                       purchase_price_cents, purchase_currency, acquired_at, notes, created_at, updated_at
+                FROM collection_entries
+                WHERE binder_id = ?1
+                ORDER BY updated_at DESC
+                "#
+            }
+            None => {
+                r#"
+                SELECT id, binder_id, item_kind, catalog_id, language, finish, condition,
+                       graded_company, graded_score, graded_cert, quantity,
+                       purchase_price_cents, purchase_currency, acquired_at, notes, created_at, updated_at
+                FROM collection_entries
+                ORDER BY updated_at DESC
+                "#
+            }
+        };
+        let mut stmt = conn.prepare(sql)?;
+        let rows = if let Some(bid) = binder_id {
+            stmt.query_map(params![bid], row_to_collection_entry)?
+        } else {
+            stmt.query_map([], row_to_collection_entry)?
+        };
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    pub fn insert_price_quote(&self, quote: &PriceQuote) -> Result<(), DbError> {
+        let conn = self.lock()?;
+        conn.execute(
+            r#"
+            INSERT INTO price_quotes (
+                item_kind, catalog_id, language, finish, graded_key,
+                source, price_cents, currency, sales_30d, recorded_at
+            )
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            "#,
+            params![
+                quote.item_kind.as_str(),
+                quote.catalog_id,
+                quote.language.as_str(),
+                quote.finish.as_str(),
+                quote.graded_key,
+                quote.source.as_str(),
+                quote.price_cents,
+                quote.currency.as_str(),
+                quote.sales_30d,
+                quote.recorded_at.to_rfc3339(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Retrieves the latest quote matching item + language + finish + optional graded key.
+    /// Falls back to any finish in the same language if no exact finish quote exists.
+    pub fn latest_price_quote(
+        &self,
+        item_kind: ItemKind,
+        catalog_id: &str,
+        language: CardLanguage,
+        finish: CardFinish,
+        graded_key: Option<&str>,
+    ) -> Result<Option<PriceQuote>, DbError> {
+        let conn = self.lock()?;
+        let exact: Option<PriceQuote> = conn
+            .query_row(
+                r#"
+                SELECT item_kind, catalog_id, language, finish, graded_key,
+                       source, price_cents, currency, sales_30d, recorded_at
+                FROM price_quotes
+                WHERE item_kind = ?1
+                  AND catalog_id = ?2
+                  AND language = ?3
+                  AND finish = ?4
+                  AND ((?5 IS NULL AND graded_key IS NULL) OR graded_key = ?5)
+                ORDER BY recorded_at DESC
+                LIMIT 1
+                "#,
+                params![
+                    item_kind.as_str(),
+                    catalog_id,
+                    language.as_str(),
+                    finish.as_str(),
+                    graded_key,
+                ],
+                row_to_price_quote,
+            )
+            .optional()?;
+
+        if exact.is_some() {
+            return Ok(exact);
+        }
+
+        // Fallback: same language and graded_key, any finish.
+        conn.query_row(
+            r#"
+            SELECT item_kind, catalog_id, language, finish, graded_key,
+                   source, price_cents, currency, sales_30d, recorded_at
+            FROM price_quotes
+            WHERE item_kind = ?1
+              AND catalog_id = ?2
+              AND language = ?3
+              AND ((?4 IS NULL AND graded_key IS NULL) OR graded_key = ?4)
+            ORDER BY recorded_at DESC
+            LIMIT 1
+            "#,
+            params![
+                item_kind.as_str(),
+                catalog_id,
+                language.as_str(),
+                graded_key,
+            ],
+            row_to_price_quote,
+        )
+        .optional()
+        .map_err(DbError::from)
+    }
+
+    pub fn price_history(
+        &self,
+        item_kind: ItemKind,
+        catalog_id: &str,
+        language: CardLanguage,
+        graded_key: Option<&str>,
+    ) -> Result<Vec<PriceQuote>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT item_kind, catalog_id, language, finish, graded_key,
+                   source, price_cents, currency, sales_30d, recorded_at
+            FROM price_quotes
+            WHERE item_kind = ?1
+              AND catalog_id = ?2
+              AND language = ?3
+              AND ((?4 IS NULL AND graded_key IS NULL) OR graded_key = ?4)
+            ORDER BY recorded_at ASC
+            "#,
+        )?;
+        let rows = stmt.query_map(
+            params![item_kind.as_str(), catalog_id, language.as_str(), graded_key],
+            row_to_price_quote,
+        )?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    pub fn upsert_price_alert(&self, alert: &PriceAlert) -> Result<(), DbError> {
+        let conn = self.lock()?;
+        conn.execute(
+            r#"
+            INSERT INTO price_alerts (
+                id, item_kind, catalog_id, language, direction,
+                threshold_cents, currency, active, created_at
+            )
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            ON CONFLICT(id) DO UPDATE SET
+                direction = excluded.direction,
+                threshold_cents = excluded.threshold_cents,
+                currency = excluded.currency,
+                active = excluded.active
+            "#,
+            params![
+                alert.id,
+                alert.item_kind.as_str(),
+                alert.catalog_id,
+                alert.language.as_str(),
+                alert.direction.as_str(),
+                alert.threshold_cents,
+                alert.currency.as_str(),
+                if alert.active { 1 } else { 0 },
+                alert.created_at.to_rfc3339(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_active_alerts(&self) -> Result<Vec<PriceAlert>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, item_kind, catalog_id, language, direction,
+                   threshold_cents, currency, active, created_at
+            FROM price_alerts
+            WHERE active = 1
+            ORDER BY created_at DESC
+            "#,
+        )?;
+        let rows = stmt.query_map([], row_to_price_alert)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+}
+
+fn parse_dt(s: String) -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339(&s)
+        .map(|dt| dt.with_timezone(&Utc))
+        .unwrap_or_else(|_| Utc::now())
+}
+
+fn row_to_set(row: &rusqlite::Row<'_>) -> rusqlite::Result<CardSet> {
+    let game_str: String = row.get(1)?;
+    let release_str: Option<String> = row.get(7)?;
+    Ok(CardSet {
+        id: row.get(0)?,
+        game: TcgGame::from_str_code(&game_str).unwrap_or(TcgGame::Pokemon),
+        code: row.get(2)?,
+        name_fr: row.get(3)?,
+        name_en: row.get(4)?,
+        series: row.get(5)?,
+        total_cards: row.get(6)?,
+        release_date: release_str.and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok()),
+    })
+}
+
+fn row_to_card(row: &rusqlite::Row<'_>) -> rusqlite::Result<Card> {
+    let game_str: String = row.get(1)?;
+    let finish_str: String = row.get(10)?;
+    let hash_str: Option<String> = row.get(12)?;
+    let visual_hash = hash_str.and_then(|h| u64::from_str_radix(&h, 16).ok());
+    Ok(Card {
+        id: row.get(0)?,
+        game: TcgGame::from_str_code(&game_str).unwrap_or(TcgGame::Pokemon),
+        set_id: row.get(2)?,
+        number: row.get(3)?,
+        name_fr: row.get(4)?,
+        name_en: row.get(5)?,
+        name_jp: row.get(6)?,
+        rarity: row.get(7)?,
+        illustrator: row.get(8)?,
+        pokedex_number: row.get(9)?,
+        default_finish: CardFinish::from_str_code(&finish_str).unwrap_or(CardFinish::Normal),
+        image_url: row.get(11)?,
+        visual_hash,
+    })
+}
+
+fn row_to_sealed(row: &rusqlite::Row<'_>) -> rusqlite::Result<SealedProduct> {
+    let game_str: String = row.get(1)?;
+    let cat_str: String = row.get(5)?;
+    let lang_str: String = row.get(7)?;
+    Ok(SealedProduct {
+        id: row.get(0)?,
+        game: TcgGame::from_str_code(&game_str).unwrap_or(TcgGame::Pokemon),
+        set_id: row.get(2)?,
+        name_fr: row.get(3)?,
+        name_en: row.get(4)?,
+        category: SealedCategory::from_str_code(&cat_str).unwrap_or(SealedCategory::CollectionBox),
+        ean_barcode: row.get(6)?,
+        language: CardLanguage::from_str_code(&lang_str).unwrap_or(CardLanguage::Fr),
+        msrp_eur_cents: row.get(8)?,
+    })
+}
+
+fn row_to_binder(row: &rusqlite::Row<'_>) -> rusqlite::Result<Binder> {
+    let game_str: String = row.get(2)?;
+    let lang_str: String = row.get(3)?;
+    let mode_str: String = row.get(4)?;
+    let created_str: String = row.get(7)?;
+    Ok(Binder {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        game: TcgGame::from_str_code(&game_str).unwrap_or(TcgGame::Pokemon),
+        language: CardLanguage::from_str_code(&lang_str).unwrap_or(CardLanguage::Fr),
+        mode: BinderMode::from_str_code(&mode_str).unwrap_or(BinderMode::Custom),
+        target_set_id: row.get(5)?,
+        target_illustrator: row.get(6)?,
+        created_at: parse_dt(created_str),
+    })
+}
+
+fn row_to_collection_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<CollectionEntry> {
+    let kind_str: String = row.get(2)?;
+    let lang_str: String = row.get(4)?;
+    let finish_str: String = row.get(5)?;
+    let cond_str: String = row.get(6)?;
+    let g_company: Option<String> = row.get(7)?;
+    let g_score: Option<f32> = row.get(8)?;
+    let g_cert: Option<String> = row.get(9)?;
+    let cur_str: String = row.get(12)?;
+    let acq_str: Option<String> = row.get(13)?;
+    let created_str: String = row.get(15)?;
+    let updated_str: String = row.get(16)?;
+
+    let graded = match (g_company, g_score) {
+        (Some(c), Some(grade)) => GradingCompany::from_str_code(&c).map(|company| GradedInfo {
+            company,
+            grade,
+            cert_number: g_cert,
+        }),
+        _ => None,
+    };
+
+    Ok(CollectionEntry {
+        id: row.get(0)?,
+        binder_id: row.get(1)?,
+        item_kind: ItemKind::from_str_code(&kind_str).unwrap_or(ItemKind::Card),
+        catalog_id: row.get(3)?,
+        language: CardLanguage::from_str_code(&lang_str).unwrap_or(CardLanguage::Fr),
+        finish: CardFinish::from_str_code(&finish_str).unwrap_or(CardFinish::Normal),
+        condition: CardCondition::from_str_code(&cond_str).unwrap_or(CardCondition::NM),
+        graded,
+        quantity: row.get(10)?,
+        purchase_price_cents: row.get(11)?,
+        purchase_currency: Currency::from_str_code(&cur_str).unwrap_or(Currency::Eur),
+        acquired_at: acq_str.and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok()),
+        notes: row.get(14)?,
+        created_at: parse_dt(created_str),
+        updated_at: parse_dt(updated_str),
+    })
+}
+
+fn row_to_price_quote(row: &rusqlite::Row<'_>) -> rusqlite::Result<PriceQuote> {
+    let kind_str: String = row.get(0)?;
+    let lang_str: String = row.get(2)?;
+    let finish_str: String = row.get(3)?;
+    let source_str: String = row.get(5)?;
+    let cur_str: String = row.get(7)?;
+    let recorded_str: String = row.get(9)?;
+    Ok(PriceQuote {
+        item_kind: ItemKind::from_str_code(&kind_str).unwrap_or(ItemKind::Card),
+        catalog_id: row.get(1)?,
+        language: CardLanguage::from_str_code(&lang_str).unwrap_or(CardLanguage::Fr),
+        finish: CardFinish::from_str_code(&finish_str).unwrap_or(CardFinish::Normal),
+        graded_key: row.get(4)?,
+        source: PriceSource::from_str_code(&source_str).unwrap_or(PriceSource::CardmarketFloorNm),
+        price_cents: row.get(6)?,
+        currency: Currency::from_str_code(&cur_str).unwrap_or(Currency::Eur),
+        sales_30d: row.get(8)?,
+        recorded_at: parse_dt(recorded_str),
+    })
+}
+
+fn row_to_price_alert(row: &rusqlite::Row<'_>) -> rusqlite::Result<PriceAlert> {
+    let kind_str: String = row.get(1)?;
+    let lang_str: String = row.get(3)?;
+    let dir_str: String = row.get(4)?;
+    let cur_str: String = row.get(6)?;
+    let active_int: i64 = row.get(7)?;
+    let created_str: String = row.get(8)?;
+    Ok(PriceAlert {
+        id: row.get(0)?,
+        item_kind: ItemKind::from_str_code(&kind_str).unwrap_or(ItemKind::Card),
+        catalog_id: row.get(2)?,
+        language: CardLanguage::from_str_code(&lang_str).unwrap_or(CardLanguage::Fr),
+        direction: AlertDirection::from_str_code(&dir_str).unwrap_or(AlertDirection::Above),
+        threshold_cents: row.get(5)?,
+        currency: Currency::from_str_code(&cur_str).unwrap_or(Currency::Eur),
+        active: active_int != 0,
+        created_at: parse_dt(created_str),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seed_and_fts_search_work_offline() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed::seed_pokemon_starter_catalog(&db).unwrap();
+
+        let dracaufeu = db.search_cards("Dracaufeu", 10).unwrap();
+        assert_eq!(dracaufeu.len(), 2);
+
+        let by_artist = db.search_cards("Mitsuhiro Arita", 10).unwrap();
+        assert_eq!(by_artist.len(), 2);
+
+        let by_number = db.search_cards("199/165", 10).unwrap();
+        assert_eq!(by_number[0].id, "pkmn-sv3pt5-199");
+
+        let sealed = db.find_sealed_by_ean("0820650556845").unwrap().unwrap();
+        assert_eq!(sealed.id, "sealed-sv3pt5-etb-fr");
+    }
+
+    #[test]
+    fn csv_roundtrip_preserves_collection() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed::seed_pokemon_starter_catalog(&db).unwrap();
+
+        let now = Utc::now();
+        db.upsert_collection_entry(&CollectionEntry {
+            id: "entry-1".into(),
+            binder_id: Some("binder-default-151-fr".into()),
+            item_kind: ItemKind::Card,
+            catalog_id: "pkmn-sv3pt5-199".into(),
+            language: CardLanguage::Fr,
+            finish: CardFinish::AltArt,
+            condition: CardCondition::NM,
+            graded: None,
+            quantity: 2,
+            purchase_price_cents: Some(15000),
+            purchase_currency: Currency::Eur,
+            acquired_at: NaiveDate::from_ymd_opt(2025, 3, 10),
+            notes: Some("Tiré en booster".into()),
+            created_at: now,
+            updated_at: now,
+        })
+        .unwrap();
+
+        let csv_out = db.export_collection_csv().unwrap();
+        assert!(csv_out.contains("pkmn-sv3pt5-199"));
+
+        let db2 = PriceDexDb::open_in_memory().unwrap();
+        seed::seed_pokemon_starter_catalog(&db2).unwrap();
+        let imported = db2.import_collection_csv(&csv_out, None).unwrap();
+        assert_eq!(imported, 1);
+
+        let items = db2.list_collection_entries(None).unwrap();
+        assert_eq!(items[0].quantity, 2);
+        assert_eq!(items[0].purchase_price_cents, Some(15000));
+    }
+}

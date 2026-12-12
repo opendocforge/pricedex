@@ -1,0 +1,559 @@
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum DomainError {
+    #[error("invalid value for {field}: {reason}")]
+    Validation { field: &'static str, reason: String },
+    #[error("unsupported currency conversion from {from:?} to {to:?}")]
+    CurrencyConversion { from: Currency, to: Currency },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TcgGame {
+    Pokemon,
+    OnePiece,
+    Lorcana,
+    YuGiOh,
+    Magic,
+    Riftbound,
+    FleshAndBlood,
+}
+
+impl TcgGame {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Pokemon => "pokemon",
+            Self::OnePiece => "one_piece",
+            Self::Lorcana => "lorcana",
+            Self::YuGiOh => "yugioh",
+            Self::Magic => "magic",
+            Self::Riftbound => "riftbound",
+            Self::FleshAndBlood => "flesh_and_blood",
+        }
+    }
+
+    pub fn from_str_code(code: &str) -> Option<Self> {
+        match code.to_ascii_lowercase().as_str() {
+            "pokemon" | "pkmn" => Some(Self::Pokemon),
+            "one_piece" | "onepiece" | "op" => Some(Self::OnePiece),
+            "lorcana" => Some(Self::Lorcana),
+            "yugioh" | "yu_gi_oh" => Some(Self::YuGiOh),
+            "magic" | "mtg" => Some(Self::Magic),
+            "riftbound" => Some(Self::Riftbound),
+            "flesh_and_blood" | "fab" => Some(Self::FleshAndBlood),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum CardLanguage {
+    Fr,
+    En,
+    Jp,
+    De,
+    Es,
+    It,
+    Kr,
+    Zh,
+}
+
+impl CardLanguage {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Fr => "FR",
+            Self::En => "EN",
+            Self::Jp => "JP",
+            Self::De => "DE",
+            Self::Es => "ES",
+            Self::It => "IT",
+            Self::Kr => "KR",
+            Self::Zh => "ZH",
+        }
+    }
+
+    pub fn from_str_code(code: &str) -> Option<Self> {
+        match code.to_ascii_uppercase().as_str() {
+            "FR" => Some(Self::Fr),
+            "EN" => Some(Self::En),
+            "JP" | "JA" => Some(Self::Jp),
+            "DE" => Some(Self::De),
+            "ES" => Some(Self::Es),
+            "IT" => Some(Self::It),
+            "KR" | "KO" => Some(Self::Kr),
+            "ZH" | "CN" => Some(Self::Zh),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CardFinish {
+    Normal,
+    ReverseHolo,
+    Holo,
+    FullArt,
+    AltArt,
+    SecretRare,
+    FirstEdition,
+    StampedPromo,
+}
+
+impl CardFinish {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::ReverseHolo => "reverse_holo",
+            Self::Holo => "holo",
+            Self::FullArt => "full_art",
+            Self::AltArt => "alt_art",
+            Self::SecretRare => "secret_rare",
+            Self::FirstEdition => "first_edition",
+            Self::StampedPromo => "stamped_promo",
+        }
+    }
+
+    pub fn from_str_code(code: &str) -> Option<Self> {
+        match code.to_ascii_lowercase().as_str() {
+            "normal" => Some(Self::Normal),
+            "reverse_holo" | "reverse" => Some(Self::ReverseHolo),
+            "holo" => Some(Self::Holo),
+            "full_art" | "fullart" => Some(Self::FullArt),
+            "alt_art" | "altart" | "sir" | "sar" => Some(Self::AltArt),
+            "secret_rare" | "secret" => Some(Self::SecretRare),
+            "first_edition" | "1st_ed" => Some(Self::FirstEdition),
+            "stamped_promo" | "promo" => Some(Self::StampedPromo),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum CardCondition {
+    MT,
+    NM,
+    EX,
+    GD,
+    LP,
+    PL,
+    PO,
+}
+
+impl CardCondition {
+    /// Typical Cardmarket price multiplier relative to a Near Mint (NM) baseline.
+    pub fn price_multiplier(&self) -> f64 {
+        match self {
+            Self::MT => 1.12,
+            Self::NM => 1.00,
+            Self::EX => 0.85,
+            Self::GD => 0.68,
+            Self::LP => 0.52,
+            Self::PL => 0.36,
+            Self::PO => 0.22,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::MT => "MT",
+            Self::NM => "NM",
+            Self::EX => "EX",
+            Self::GD => "GD",
+            Self::LP => "LP",
+            Self::PL => "PL",
+            Self::PO => "PO",
+        }
+    }
+
+    pub fn from_str_code(code: &str) -> Option<Self> {
+        match code.to_ascii_uppercase().as_str() {
+            "MT" | "MINT" => Some(Self::MT),
+            "NM" | "NEAR_MINT" => Some(Self::NM),
+            "EX" | "EXCELLENT" => Some(Self::EX),
+            "GD" | "GOOD" => Some(Self::GD),
+            "LP" | "LIGHT_PLAYED" => Some(Self::LP),
+            "PL" | "PLAYED" => Some(Self::PL),
+            "PO" | "POOR" => Some(Self::PO),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum Currency {
+    Eur,
+    Usd,
+    Jpy,
+    Gbp,
+    Chf,
+    Cad,
+}
+
+impl Currency {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Eur => "EUR",
+            Self::Usd => "USD",
+            Self::Jpy => "JPY",
+            Self::Gbp => "GBP",
+            Self::Chf => "CHF",
+            Self::Cad => "CAD",
+        }
+    }
+
+    pub fn from_str_code(code: &str) -> Option<Self> {
+        match code.to_ascii_uppercase().as_str() {
+            "EUR" => Some(Self::Eur),
+            "USD" => Some(Self::Usd),
+            "JPY" => Some(Self::Jpy),
+            "GBP" => Some(Self::Gbp),
+            "CHF" => Some(Self::Chf),
+            "CAD" => Some(Self::Cad),
+            _ => None,
+        }
+    }
+
+    pub fn symbol(&self) -> &'static str {
+        match self {
+            Self::Eur => "€",
+            Self::Usd => "$",
+            Self::Jpy => "¥",
+            Self::Gbp => "£",
+            Self::Chf => "CHF",
+            Self::Cad => "CA$",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum GradingCompany {
+    Psa,
+    Pca,
+    Bgs,
+    Cgc,
+    CollectAura,
+    Ace,
+}
+
+impl GradingCompany {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Psa => "PSA",
+            Self::Pca => "PCA",
+            Self::Bgs => "BGS",
+            Self::Cgc => "CGC",
+            Self::CollectAura => "COLLECTAURA",
+            Self::Ace => "ACE",
+        }
+    }
+
+    pub fn from_str_code(code: &str) -> Option<Self> {
+        match code.to_ascii_uppercase().as_str() {
+            "PSA" => Some(Self::Psa),
+            "PCA" => Some(Self::Pca),
+            "BGS" | "BECKETT" => Some(Self::Bgs),
+            "CGC" => Some(Self::Cgc),
+            "COLLECTAURA" => Some(Self::CollectAura),
+            "ACE" => Some(Self::Ace),
+            _ => None,
+        }
+    }
+
+    /// Standard grading service fee in EUR cents (used by the ROI estimator).
+    pub fn typical_fee_eur_cents(&self) -> i64 {
+        match self {
+            Self::Psa => 2800,
+            Self::Pca => 1800,
+            Self::Bgs => 3500,
+            Self::Cgc => 2200,
+            Self::CollectAura => 1600,
+            Self::Ace => 2000,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GradedInfo {
+    pub company: GradingCompany,
+    pub grade: f32,
+    pub cert_number: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardSet {
+    pub id: String,
+    pub game: TcgGame,
+    pub code: String,
+    pub name_fr: String,
+    pub name_en: String,
+    pub series: String,
+    pub total_cards: u32,
+    pub release_date: Option<NaiveDate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Card {
+    pub id: String,
+    pub game: TcgGame,
+    pub set_id: String,
+    pub number: String,
+    pub name_fr: String,
+    pub name_en: String,
+    pub name_jp: Option<String>,
+    pub rarity: String,
+    pub illustrator: Option<String>,
+    pub pokedex_number: Option<u32>,
+    pub default_finish: CardFinish,
+    pub image_url: Option<String>,
+    /// Optional 64-bit perceptual hash (dHash) for instant offline scanner matching.
+    pub visual_hash: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SealedProduct {
+    pub id: String,
+    pub game: TcgGame,
+    pub set_id: Option<String>,
+    pub name_fr: String,
+    pub name_en: String,
+    pub category: SealedCategory,
+    pub ean_barcode: Option<String>,
+    pub language: CardLanguage,
+    pub msrp_eur_cents: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SealedCategory {
+    BoosterBox,
+    EliteTrainerBox,
+    BoosterBundle,
+    Blister,
+    Tin,
+    CollectionBox,
+    Case,
+}
+
+impl SealedCategory {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::BoosterBox => "booster_box",
+            Self::EliteTrainerBox => "elite_trainer_box",
+            Self::BoosterBundle => "booster_bundle",
+            Self::Blister => "blister",
+            Self::Tin => "tin",
+            Self::CollectionBox => "collection_box",
+            Self::Case => "case",
+        }
+    }
+
+    pub fn from_str_code(code: &str) -> Option<Self> {
+        match code.to_ascii_lowercase().as_str() {
+            "booster_box" | "display" => Some(Self::BoosterBox),
+            "elite_trainer_box" | "etb" => Some(Self::EliteTrainerBox),
+            "booster_bundle" | "bundle" => Some(Self::BoosterBundle),
+            "blister" => Some(Self::Blister),
+            "tin" => Some(Self::Tin),
+            "collection_box" | "coffret" => Some(Self::CollectionBox),
+            "case" => Some(Self::Case),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemKind {
+    Card,
+    Sealed,
+}
+
+impl ItemKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Card => "card",
+            Self::Sealed => "sealed",
+        }
+    }
+
+    pub fn from_str_code(code: &str) -> Option<Self> {
+        match code.to_ascii_lowercase().as_str() {
+            "card" => Some(Self::Card),
+            "sealed" => Some(Self::Sealed),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionEntry {
+    pub id: String,
+    pub binder_id: Option<String>,
+    pub item_kind: ItemKind,
+    /// References either `Card.id` or `SealedProduct.id`.
+    pub catalog_id: String,
+    pub language: CardLanguage,
+    pub finish: CardFinish,
+    pub condition: CardCondition,
+    pub graded: Option<GradedInfo>,
+    pub quantity: u32,
+    /// Optional acquisition price per unit in minor units (cents).
+    pub purchase_price_cents: Option<i64>,
+    pub purchase_currency: Currency,
+    pub acquired_at: Option<NaiveDate>,
+    pub notes: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BinderMode {
+    Custom,
+    MasterSet,
+    Pokedex,
+    Illustrator,
+    Wishlist,
+}
+
+impl BinderMode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Custom => "custom",
+            Self::MasterSet => "master_set",
+            Self::Pokedex => "pokedex",
+            Self::Illustrator => "illustrator",
+            Self::Wishlist => "wishlist",
+        }
+    }
+
+    pub fn from_str_code(code: &str) -> Option<Self> {
+        match code.to_ascii_lowercase().as_str() {
+            "custom" => Some(Self::Custom),
+            "master_set" => Some(Self::MasterSet),
+            "pokedex" => Some(Self::Pokedex),
+            "illustrator" => Some(Self::Illustrator),
+            "wishlist" => Some(Self::Wishlist),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Binder {
+    pub id: String,
+    pub name: String,
+    pub game: TcgGame,
+    pub language: CardLanguage,
+    pub mode: BinderMode,
+    pub target_set_id: Option<String>,
+    pub target_illustrator: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PriceSource {
+    CardmarketFloorNm,
+    CardmarketTrend,
+    EbaySoldAvg,
+    TcgPlayerMarket,
+    MercariJp,
+}
+
+impl PriceSource {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::CardmarketFloorNm => "cardmarket_floor_nm",
+            Self::CardmarketTrend => "cardmarket_trend",
+            Self::EbaySoldAvg => "ebay_sold_avg",
+            Self::TcgPlayerMarket => "tcgplayer_market",
+            Self::MercariJp => "mercari_jp",
+        }
+    }
+
+    pub fn from_str_code(code: &str) -> Option<Self> {
+        match code.to_ascii_lowercase().as_str() {
+            "cardmarket_floor_nm" => Some(Self::CardmarketFloorNm),
+            "cardmarket_trend" => Some(Self::CardmarketTrend),
+            "ebay_sold_avg" => Some(Self::EbaySoldAvg),
+            "tcgplayer_market" => Some(Self::TcgPlayerMarket),
+            "mercari_jp" => Some(Self::MercariJp),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PriceQuote {
+    pub item_kind: ItemKind,
+    pub catalog_id: String,
+    pub language: CardLanguage,
+    pub finish: CardFinish,
+    pub graded_key: Option<String>,
+    pub source: PriceSource,
+    /// Price in minor currency units (e.g., 12500 = 125.00 EUR, or 15000 = 15000 JPY).
+    pub price_cents: i64,
+    pub currency: Currency,
+    /// Sales volume over the last 30 days (drives PriceDex's Liquidity Index).
+    pub sales_30d: u32,
+    pub recorded_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlertDirection {
+    Above,
+    Below,
+}
+
+impl AlertDirection {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Above => "above",
+            Self::Below => "below",
+        }
+    }
+
+    pub fn from_str_code(code: &str) -> Option<Self> {
+        match code.to_ascii_lowercase().as_str() {
+            "above" => Some(Self::Above),
+            "below" => Some(Self::Below),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PriceAlert {
+    pub id: String,
+    pub item_kind: ItemKind,
+    pub catalog_id: String,
+    pub language: CardLanguage,
+    pub direction: AlertDirection,
+    pub threshold_cents: i64,
+    pub currency: Currency,
+    pub active: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BinderProgress {
+    pub binder_id: String,
+    pub owned_unique: u32,
+    pub total_target: u32,
+    pub completion_percent: f32,
+}
+
+/// Formats a `GradedInfo` into a stable lookup key like `"PSA:10.0"`.
+pub fn format_graded_key(info: &GradedInfo) -> String {
+    format!("{}:{:.1}", info.company.as_str(), info.grade)
+}

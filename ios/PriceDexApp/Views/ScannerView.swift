@@ -1,0 +1,204 @@
+import SwiftUI
+
+enum IOSScannerMode: String, CaseIterable, Identifiable {
+    case card = "Carte"
+    case pregrade = "Centrage PSA/BGS"
+    case barcode = "Scellé / Slab"
+
+    var id: String { rawValue }
+}
+
+struct ScannerView: View {
+    @EnvironmentObject var store: PriceDexStore
+
+    @State private var mode: IOSScannerMode = .card
+    @State private var captureTrigger: Int = 0
+    @State private var candidates: [FfiScanCandidate] = []
+    @State private var centering: FfiCenteringReport?
+    @State private var gradingRoi: FfiGradingRoi?
+    @State private var scannedSealed: FfiSealedProduct?
+    @State private var parsedSlab: FfiParsedSlab?
+    @State private var statusText: String = "Aligne ta carte dans le cadre 63×88 mm"
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("Mode", selection: $mode) {
+                    ForEach(IOSScannerMode.allCases) { m in
+                        Text(m.rawValue).tag(m)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(10)
+
+                ZStack {
+                    CameraPreviewRepresentable(
+                        captureTrigger: $captureTrigger,
+                        onPhotoCaptured: { data in
+                            handleCapturedImage(data)
+                        },
+                        onCodeDetected: { raw in
+                            if mode == .barcode {
+                                handleDetectedCode(raw)
+                            }
+                        }
+                    )
+
+                    CenteringOverlayView(
+                        showCenteringGuides: mode == .pregrade,
+                        psaEligible: centering?.psa10Eligible
+                    )
+
+                    VStack {
+                        Spacer()
+                        VStack(spacing: 8) {
+                            Text(statusText)
+                                .font(.caption)
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
+                            if mode != .barcode {
+                                Button(mode == .card ? "Scanner la carte" : "Mesurer le centrage + ROI") {
+                                    statusText = "Analyse Rust en cours..."
+                                    captureTrigger += 1
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity)
+                        .background(.black.opacity(0.65))
+                    }
+                }
+
+                // Résultats sous la caméra
+                VStack(alignment: .leading, spacing: 6) {
+                    if mode == .card, let best = candidates.first {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text("\(best.nameFr) (\(best.number))").font(.headline)
+                                Text("Confiance visuelle : \(Int(best.confidence * 100))%")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Ajouter") {
+                                store.addScannedCard(best)
+                                statusText = "✓ \(best.nameFr) ajoutée à ta collection !"
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    } else if mode == .pregrade, let c = centering {
+                        Text("G/D \(Int(c.horizontalLeftPct))/\(Int(c.horizontalRightPct)) · H/B \(Int(c.verticalTopPct))/\(Int(c.verticalBottomPct)) · Note \(String(format: "%.1f", c.centeringSubgrade))/10")
+                            .font(.subheadline.bold())
+                        if let roi = gradingRoi {
+                            Text(roi.verdict)
+                                .font(.caption)
+                                .foregroundStyle(roi.recommended ? .green : .orange)
+                        }
+                    } else if mode == .barcode {
+                        if let p = scannedSealed {
+                            Text("Scellé : \(p.nameFr)").font(.headline)
+                            if let price = p.marketPriceEurCents {
+                                Text("Cote : \(String(format: "%.2f €", Double(price) / 100.0))")
+                                    .font(.subheadline)
+                            }
+                        } else if let slab = parsedSlab {
+                            Text("Slab \(slab.company) · Certificat #\(slab.certNumber)")
+                                .font(.headline)
+                        } else {
+                            Text("Vise le code-barres d'un coffret scellé ou le QR code d'un boîtier PSA/PCA/CGC.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.ultraThinMaterial)
+            }
+            .navigationTitle("Scanner")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func handleCapturedImage(_ data: Data) {
+        if mode == .card {
+            if let matches = try? store.engine.scanCardImage(imageBytes: data, topK: 3) {
+                candidates = matches
+                statusText = matches.first.map {
+                    "Match : \($0.nameFr) (\(Int($0.confidence * 100))%)"
+                } ?? "Aucune correspondance"
+            }
+        } else if mode == .pregrade {
+            if let report = try? store.engine.analyzeCentering(imageBytes: data) {
+                centering = report
+                let cardId = candidates.first?.cardId ?? "pkmn-sv3pt5-199"
+                gradingRoi = try? store.engine.estimateGradingRoi(
+                    catalogId: cardId,
+                    language: "FR",
+                    company: "PSA",
+                    probGrade10: report.estimatedGrade10Prob
+                )
+                statusText = report.summary
+            }
+        }
+    }
+
+    private func handleDetectedCode(_ raw: String) {
+        scannedSealed = try? store.engine.scanSealedBarcode(rawBarcode: raw)
+        parsedSlab = store.engine.parseSlabQr(rawQr: raw)
+        if let p = scannedSealed {
+            statusText = "Scellé identifié : \(p.nameFr)"
+        } else if let s = parsedSlab {
+            statusText = "Certificat détecté : \(s.company) #\(s.certNumber)"
+        } else {
+            statusText = "Code lu : \(raw)"
+        }
+    }
+}
+
+struct CenteringOverlayView: View {
+    let showCenteringGuides: Bool
+    let psaEligible: Bool?
+
+    var body: some View {
+        GeometryReader { geo in
+            let aspect: CGFloat = 63.0 / 88.0
+            let maxH = geo.size.height * 0.70
+            let width = min(geo.size.width * 0.74, maxH * aspect)
+            let height = width / aspect
+            let borderColor: Color = {
+                switch psaEligible {
+                case .some(true): return .green
+                case .some(false): return .orange
+                case .none: return .white
+                }
+            }()
+
+            ZStack {
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(borderColor, lineWidth: 3)
+                    .frame(width: width, height: height)
+
+                if showCenteringGuides {
+                    // Tolérance PSA 10 (55/45)
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(Color.cyan.opacity(0.85), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                        .frame(width: width * 0.85, height: height * 0.87)
+
+                    // Croix centrale 50/50
+                    Path { p in
+                        p.move(to: CGPoint(x: width / 2, y: 0))
+                        p.addLine(to: CGPoint(x: width / 2, y: height))
+                        p.move(to: CGPoint(x: 0, y: height / 2))
+                        p.addLine(to: CGPoint(x: width, y: height / 2))
+                    }
+                    .stroke(Color.white.opacity(0.45), lineWidth: 1)
+                    .frame(width: width, height: height)
+                }
+            }
+            .position(x: geo.size.width / 2, y: geo.size.height / 2 - 16)
+        }
+        .allowsHitTesting(false)
+    }
+}

@@ -1,0 +1,52 @@
+name: PriceDex CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-workspace:
+    name: Rust Core Tests, Clippy & UniFFI Bindings
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Clippy across workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run all workspace tests
+        run: cargo test --workspace
+
+      - name: Build FFI shared library & generate Kotlin/Swift bindings
+        run: |
+          cargo build -p pricedex-ffi
+          cargo run -p pricedex-ffi --bin uniffi-bindgen -- generate \
+            --library target/debug/libpricedex_ffi.so \
+            --language kotlin \
+            --out-dir android/app/src/main/java
+          cargo run -p pricedex-ffi --bin uniffi-bindgen -- generate \
+            --library target/debug/libpricedex_ffi.so \
+            --language swift \
+            --out-dir ios/PriceDexApp/Generated
+
+      - name: Upload generated Kotlin & Swift bindings
+        uses: actions/upload-artifact@v4
+        with:
+          name: uniffi-mobile-bindings
+          path: |
+            android/app/src/main/java/uniffi/
+            ios/PriceDexApp/Generated/

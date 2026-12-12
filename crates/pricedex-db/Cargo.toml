@@ -1,0 +1,15 @@
+[package]
+name = "pricedex-db"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pricedex-domain = { path = "../pricedex-domain" }
+rusqlite = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+csv = { workspace = true }

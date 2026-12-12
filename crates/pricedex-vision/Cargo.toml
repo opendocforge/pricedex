@@ -1,0 +1,11 @@
+[package]
+name = "pricedex-vision"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pricedex-domain = { path = "../pricedex-domain" }
+image = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }

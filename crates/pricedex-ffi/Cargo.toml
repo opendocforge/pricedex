@@ -1,0 +1,24 @@
+[package]
+name = "pricedex-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "pricedex_ffi"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi_bindgen.rs"
+
+[dependencies]
+pricedex-domain = { path = "../pricedex-domain" }
+pricedex-db = { path = "../pricedex-db" }
+pricedex-pricing = { path = "../pricedex-pricing" }
+pricedex-vision = { path = "../pricedex-vision" }
+pricedex-trade = { path = "../pricedex-trade" }
+uniffi = { version = "0.28", features = ["cli"] }
+chrono = { workspace = true }
+uuid = { workspace = true }
+thiserror = { workspace = true }

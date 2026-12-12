@@ -1,0 +1,48 @@
+.PHONY: test check build server import-catalog bindgen-kotlin bindgen-swift bindgen android-libs ios-xcframework
+
+test:
+	cargo test --workspace
+
+check:
+	cargo check --workspace
+
+build:
+	cargo build --workspace
+
+server:
+	cargo run -p pricedex-server
+
+import-catalog:
+	cargo run -p pricedex-importer -- --output pricedex-catalog.db --sets sv03.5,sv08.5 --fetch-details
+
+bindgen-kotlin:
+	cargo build -p pricedex-ffi
+	cargo run -p pricedex-ffi --bin uniffi-bindgen -- generate \
+		--library target/debug/libpricedex_ffi.so \
+		--language kotlin \
+		--out-dir android/app/src/main/java
+
+bindgen-swift:
+	cargo build -p pricedex-ffi
+	cargo run -p pricedex-ffi --bin uniffi-bindgen -- generate \
+		--library target/debug/libpricedex_ffi.so \
+		--language swift \
+		--out-dir ios/PriceDexApp/Generated
+
+bindgen: bindgen-kotlin bindgen-swift
+
+# Requires cargo-ndk + Android NDK + targets:
+# rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+android-libs:
+	cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o android/app/src/main/jniLibs \
+		build --release -p pricedex-ffi
+
+# Requires macOS + Xcode + targets:
+# rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+ios-xcframework:
+	cargo build --release -p pricedex-ffi --target aarch64-apple-ios
+	cargo build --release -p pricedex-ffi --target aarch64-apple-ios-sim
+	xcodebuild -create-xcframework \
+		-library target/aarch64-apple-ios/release/libpricedex_ffi.a -headers ios/PriceDexApp/Generated \
+		-library target/aarch64-apple-ios-sim/release/libpricedex_ffi.a -headers ios/PriceDexApp/Generated \
+		-output ios/Frameworks/PriceDexCoreFFI.xcframework
