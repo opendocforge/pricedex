@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun mergeBundledCatalogOnce() {
-        val marker = File(filesDir, ".catalog_v060_merged")
+        val marker = File(filesDir, ".catalog_v071_merged")
         if (marker.exists()) return
         try {
             val tmpSnapshot = File(cacheDir, "pricedex-catalog.db")
@@ -1004,13 +1004,28 @@ private fun ObsidianSearchScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (!card.imageUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = card.imageUrl,
-                                    contentDescription = card.nameFr,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.width(48.dp).height(67.dp).clip(RoundedCornerShape(7.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(48.dp)
+                                    .height(67.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(ObsidianPalette.SurfaceElevated),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = card.number.substringBefore("/").take(6),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ObsidianPalette.ChampagneGold.copy(alpha = 0.65f)
                                 )
+                                if (!card.imageUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = card.imageUrl,
+                                        contentDescription = card.nameFr,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                             }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(

@@ -1054,14 +1054,37 @@ private fun BinderCardTile(
             .padding(5.dp)
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(RoundedCornerShape(6.dp)).background(ObsidianPalette.SurfaceElevated)
+            modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(RoundedCornerShape(6.dp)).background(ObsidianPalette.SurfaceElevated),
+            contentAlignment = Alignment.Center
         ) {
-            AsyncImage(
-                model = slot.imageUrl,
-                contentDescription = slot.nameFr,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().alpha(if (owned) 1f else 0.30f)
-            )
+            Column(
+                modifier = Modifier.padding(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = slot.number,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ObsidianPalette.ChampagneGold.copy(alpha = 0.65f),
+                    maxLines = 1
+                )
+                Text(
+                    text = slot.nameFr,
+                    fontSize = 9.sp,
+                    color = ObsidianPalette.TextMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (!slot.imageUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = slot.imageUrl,
+                    contentDescription = slot.nameFr,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().alpha(if (owned) 1f else 0.35f)
+                )
+            }
             if (owned) {
                 Text(
                     text = "×${slot.ownedQuantity}",

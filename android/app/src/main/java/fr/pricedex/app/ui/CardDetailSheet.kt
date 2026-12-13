@@ -219,7 +219,8 @@ fun CardDetailSheet(
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         HoloTiltCardImage(
                             imageUrl = current.card.imageUrl,
-                            contentDescription = current.card.nameFr
+                            contentDescription = current.card.nameFr,
+                            cardNumber = current.card.number
                         )
                     }
 
@@ -650,7 +651,11 @@ private fun MarketLinkChip(
 }
 
 @Composable
-private fun HoloTiltCardImage(imageUrl: String?, contentDescription: String) {
+private fun HoloTiltCardImage(
+    imageUrl: String?,
+    contentDescription: String,
+    cardNumber: String = ""
+) {
     val context = LocalContext.current
     var tiltX by remember { mutableFloatStateOf(0f) }
     var tiltY by remember { mutableFloatStateOf(0f) }
@@ -698,14 +703,46 @@ private fun HoloTiltCardImage(imageUrl: String?, contentDescription: String) {
                     end = Offset(shiftX + size.width * 0.5f, shiftY + size.height * 0.5f)
                 )
                 drawRect(brush = holoBrush, blendMode = BlendMode.Screen)
-            }
+            },
+        contentAlignment = Alignment.Center
     ) {
-        AsyncImage(
-            model = imageUrl,
-            contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        Column(
+            modifier = Modifier.padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (cardNumber.isNotBlank()) {
+                Text(
+                    text = "#$cardNumber",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ObsidianPalette.ChampagneGold,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Text(
+                text = contentDescription,
+                style = MaterialTheme.typography.bodyMedium,
+                color = ObsidianPalette.TextSecondary,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            if (imageUrl.isNullOrBlank()) {
+                Text(
+                    text = "Visuel non archivé",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ObsidianPalette.TextMuted
+                )
+            }
+        }
+        if (!imageUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 

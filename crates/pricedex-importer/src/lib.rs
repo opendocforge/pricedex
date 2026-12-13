@@ -174,6 +174,18 @@ pub fn merge_tcgdex_set(
             let image_url = brief
                 .image
                 .as_ref()
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    en_by_local_id
+                        .get(brief.local_id.as_str())
+                        .and_then(|c| c.image.as_ref())
+                        .filter(|s| !s.is_empty())
+                })
+                .or_else(|| {
+                    detail
+                        .and_then(|d| d.image.as_ref())
+                        .filter(|s| !s.is_empty())
+                })
                 .map(|base| format!("{base}/high.webp"));
 
             Card {
