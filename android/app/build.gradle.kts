@@ -12,8 +12,8 @@ android {
         applicationId = "fr.pricedex.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.8.1"
+        versionCode = 14
+        versionName = "0.8.2"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
