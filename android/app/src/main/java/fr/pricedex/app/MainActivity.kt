@@ -53,6 +53,7 @@ import uniffi.pricedex_ffi.FfiSealedProduct
 import uniffi.pricedex_ffi.FfiTradeBalance
 import uniffi.pricedex_ffi.FfiTriggeredAlert
 import uniffi.pricedex_ffi.PriceDexEngine
+import kotlinx.coroutines.launch
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -68,6 +69,7 @@ class MainActivity : ComponentActivity() {
         val dbFile = File(filesDir, "pricedex.db")
         engine = PriceDexEngine(dbFile.absolutePath)
         mergeBundledCatalogOnce()
+        applyBundledPricesIfEmpty()
 
         setContent {
             PriceDexObsidianTheme {
@@ -91,12 +93,23 @@ class MainActivity : ComponentActivity() {
             // Starter seed catalog remains active even if bundled asset is absent.
         }
     }
+
+    private fun applyBundledPricesIfEmpty() {
+        if (engine.priceFeedUpdatedAt() != null) return
+        try {
+            val json = assets.open("prices.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            engine.applyPriceFeedJson(json)
+        } catch (_: Exception) {
+            // Live network sync will populate prices when online.
+        }
+    }
 }
 
 private data class NavDestination(val label: String, val icon: ImageVector)
 
 @Composable
 fun PriceDexRoot(engine: PriceDexEngine) {
+    val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
     var portfolio by remember { mutableStateOf(engine.getPortfolioSummary("EUR", null)) }
     var binders by remember { mutableStateOf(engine.listBinders()) }
@@ -107,6 +120,8 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     var sealedProducts by remember { mutableStateOf(engine.listSealedProducts()) }
     var trade by remember { mutableStateOf(engine.createTradeSession("EUR")) }
     var tradeQrUri by remember { mutableStateOf<String?>(null) }
+    var priceFeedUpdatedAt by remember { mutableStateOf(engine.priceFeedUpdatedAt()) }
+    var isSyncingPrices by remember { mutableStateOf(false) }
 
     val cardIndex = remember(cards) { cards.associateBy { it.id } }
 
@@ -115,6 +130,28 @@ fun PriceDexRoot(engine: PriceDexEngine) {
         binders = engine.listBinders()
         sets = engine.listSets()
         alerts = engine.checkTriggeredAlerts()
+        cards = engine.searchCards(query, 80u)
+        priceFeedUpdatedAt = engine.priceFeedUpdatedAt()
+    }
+
+    fun syncPricesNow() {
+        if (isSyncingPrices) return
+        scope.launch {
+            isSyncingPrices = true
+            try {
+                val res = PriceFeedClient.syncFromNetwork(engine)
+                priceFeedUpdatedAt = res.updatedAt
+                if (res.updatedCards > 0) {
+                    refreshAll()
+                }
+            } finally {
+                isSyncingPrices = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        syncPricesNow()
     }
 
     val destinations = remember {
@@ -184,6 +221,9 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     binders = binders,
                     alerts = alerts,
                     cardLookup = cardIndex,
+                    priceFeedDate = PriceFeedClient.formatShortDate(priceFeedUpdatedAt),
+                    isSyncingPrices = isSyncingPrices,
+                    onSyncPrices = { syncPricesNow() },
                     onCreateSampleAlert = {
                         engine.createPriceAlert("pkmn-sv3pt5-199", "FR", "above", 18000L, "EUR")
                         refreshAll()
@@ -280,6 +320,9 @@ private fun ObsidianPortfolioScreen(
     binders: List<FfiBinder>,
     alerts: List<FfiTriggeredAlert>,
     cardLookup: Map<String, FfiCard>,
+    priceFeedDate: String,
+    isSyncingPrices: Boolean,
+    onSyncPrices: () -> Unit,
     onCreateSampleAlert: () -> Unit,
     onRemoveEntry: (String) -> Unit,
     onGoToCatalog: () -> Unit
@@ -315,10 +358,10 @@ private fun ObsidianPortfolioScreen(
             ) {
                 Column {
                     Text(
-                        text = "PATRIMOINE TCG",
+                        text = "PATRIMOINE TCG · COTES $priceFeedDate",
                         style = MaterialTheme.typography.labelSmall,
                         color = ObsidianPalette.TextMuted,
-                        letterSpacing = 1.4.sp
+                        letterSpacing = 1.2.sp
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -337,6 +380,27 @@ private fun ObsidianPortfolioScreen(
                         textColor = if (isPositive) ObsidianPalette.EmeraldBright else ObsidianPalette.Danger,
                         backgroundColor = if (isPositive) ObsidianPalette.EmeraldTint else ObsidianPalette.DangerTint
                     )
+                    Surface(
+                        onClick = onSyncPrices,
+                        shape = RoundedCornerShape(12.dp),
+                        color = ObsidianPalette.Surface,
+                        border = BorderStroke(1.dp, ObsidianPalette.Border)
+                    ) {
+                        if (isSyncingPrices) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.padding(10.dp).size(17.dp),
+                                strokeWidth = 2.dp,
+                                color = ObsidianPalette.ChampagneGold
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Actualiser les prix du marché",
+                                tint = ObsidianPalette.TextSecondary,
+                                modifier = Modifier.padding(9.dp).size(19.dp)
+                            )
+                        }
+                    }
                     Surface(
                         onClick = onCreateSampleAlert,
                         shape = RoundedCornerShape(12.dp),

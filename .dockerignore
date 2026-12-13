@@ -1,0 +1,6 @@
+target
+android/app/build
+android/.gradle
+ios
+*.apk
+.git

@@ -269,6 +269,21 @@ impl PriceDexEngine {
         Ok(count as u32)
     }
 
+    /// Applique le flux de prix quotidien (`prices.json` publié par GitHub Actions).
+    /// Retourne le nombre de cartes mises à jour (0 si ce flux était déjà appliqué).
+    pub fn apply_price_feed_json(&self, json: String) -> Result<u32, FfiError> {
+        let stats = self
+            .db
+            .apply_price_feed_json(&json)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(stats.cards_updated as u32)
+    }
+
+    /// Date (RFC 3339) du dernier flux de prix appliqué, pour afficher « Prix du … ».
+    pub fn price_feed_updated_at(&self) -> Option<String> {
+        self.db.price_feed_generated_at().ok().flatten()
+    }
+
     pub fn list_sets(&self) -> Result<Vec<FfiCardSet>, FfiError> {
         let sets = self
             .db

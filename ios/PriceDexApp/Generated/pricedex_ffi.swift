@@ -560,6 +560,12 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func analyzeCentering(imageBytes: Data) throws  -> FfiCenteringReport
     
     /**
+     * Applique le flux de prix quotidien (`prices.json` publié par GitHub Actions).
+     * Retourne le nombre de cartes mises à jour (0 si ce flux était déjà appliqué).
+     */
+    func applyPriceFeedJson(json: String) throws  -> UInt32
+    
+    /**
      * Applies a JSON array of `PriceQuote` objects fetched from `pricedex-server`.
      */
     func applyPriceSnapshotJson(snapshotJson: String) throws  -> UInt32
@@ -605,6 +611,11 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func mergeSyncJson(payloadJson: String) throws  -> UInt32
     
     func parseSlabQr(rawQr: String)  -> FfiParsedSlab?
+    
+    /**
+     * Date (RFC 3339) du dernier flux de prix appliqué, pour afficher « Prix du … ».
+     */
+    func priceFeedUpdatedAt()  -> String?
     
     func removeCollectionEntry(entryId: String) throws  -> Bool
     
@@ -723,6 +734,18 @@ open func analyzeCentering(imageBytes: Data)throws  -> FfiCenteringReport {
     return try  FfiConverterTypeFfiCenteringReport.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_analyze_centering(self.uniffiClonePointer(),
         FfiConverterData.lower(imageBytes),$0
+    )
+})
+}
+    
+    /**
+     * Applique le flux de prix quotidien (`prices.json` publié par GitHub Actions).
+     * Retourne le nombre de cartes mises à jour (0 si ce flux était déjà appliqué).
+     */
+open func applyPriceFeedJson(json: String)throws  -> UInt32 {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_apply_price_feed_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(json),$0
     )
 })
 }
@@ -888,6 +911,16 @@ open func parseSlabQr(rawQr: String) -> FfiParsedSlab? {
     return try!  FfiConverterOptionTypeFfiParsedSlab.lift(try! rustCall() {
     uniffi_pricedex_ffi_fn_method_pricedexengine_parse_slab_qr(self.uniffiClonePointer(),
         FfiConverterString.lower(rawQr),$0
+    )
+})
+}
+    
+    /**
+     * Date (RFC 3339) du dernier flux de prix appliqué, pour afficher « Prix du … ».
+     */
+open func priceFeedUpdatedAt() -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_price_feed_updated_at(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -3267,6 +3300,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_analyze_centering() != 14775) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_feed_json() != 65243) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_snapshot_json() != 27319) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3322,6 +3358,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_parse_slab_qr() != 2974) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_price_feed_updated_at() != 53045) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry() != 1370) {

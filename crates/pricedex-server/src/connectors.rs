@@ -3,6 +3,10 @@ use pricedex_db::PriceDexDb;
 use pricedex_domain::{CardFinish, CardLanguage, Currency, ItemKind, PriceQuote, PriceSource};
 use serde::Deserialize;
 
+/// Flux de prix quotidien publié par `.github/workflows/prices.yml` (hébergement gratuit GitHub).
+pub const DEFAULT_PRICE_FEED_URL: &str =
+    "https://raw.githubusercontent.com/opendocforge/pricedex/price-feed/prices.json";
+
 #[derive(Debug, Deserialize)]
 struct CardmarketGuidePayload {
     #[serde(default)]
@@ -120,7 +124,25 @@ pub async fn run_daily_price_refresh(db: &PriceDexDb) -> usize {
         }
     }
 
-    // 2. Refresh sample cards via TCGdex v2 pricing field (Cardmarket EUR + TCGplayer USD)
+    // 2. Flux quotidien publié gratuitement par GitHub Actions (source unique app + serveur)
+    let feed_url = std::env::var("PRICE_FEED_URL").unwrap_or_else(|_| DEFAULT_PRICE_FEED_URL.to_string());
+    if let Ok(resp) = client.get(&feed_url).send().await {
+        if let Ok(body) = resp.text().await {
+            match db.apply_price_feed_json(&body) {
+                Ok(stats) => {
+                    tracing::info!(
+                        "flux de prix appliqué : {} cartes (déjà appliqué : {})",
+                        stats.cards_updated,
+                        stats.skipped_already_applied
+                    );
+                    return inserted + stats.quotes_inserted;
+                }
+                Err(err) => tracing::warn!("flux de prix invalide ({feed_url}) : {err}"),
+            }
+        }
+    }
+
+    // 3. Secours : interrogation directe de TCGdex (Cardmarket EUR + TCGplayer USD)
     if let Ok(cards) = db.list_all_cards(40) {
         let now = Utc::now();
         for card in cards {

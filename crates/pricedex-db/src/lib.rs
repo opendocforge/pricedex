@@ -1,4 +1,5 @@
 pub mod csv_io;
+pub mod feed;
 pub mod schema;
 pub mod seed;
 

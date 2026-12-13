@@ -1,0 +1,14 @@
+# Blueprint Render (offre gratuite) : https://render.com/deploy?repo=https://github.com/opendocforge/pricedex
+# Limites du gratuit : mise en veille après 15 min d'inactivité, disque éphémère.
+# Les prix ne sont pas perdus : ils sont rechargés au réveil depuis le flux GitHub (price-feed).
+services:
+  - type: web
+    name: pricedex-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PRICE_FEED_URL
+        value: https://raw.githubusercontent.com/opendocforge/pricedex/price-feed/prices.json

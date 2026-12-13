@@ -774,6 +774,10 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -809,6 +813,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_analyze_centering(`ptr`: Pointer,`imageBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_apply_price_feed_json(`ptr`: Pointer,`json`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_apply_price_snapshot_json(`ptr`: Pointer,`snapshotJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_check_triggered_alerts(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -846,6 +852,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_merge_sync_json(`ptr`: Pointer,`payloadJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_parse_slab_qr(`ptr`: Pointer,`rawQr`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_price_feed_updated_at(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_remove_collection_entry(`ptr`: Pointer,`entryId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -977,6 +985,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_analyze_centering(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_feed_json(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_snapshot_json(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_check_triggered_alerts(
@@ -1014,6 +1024,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_merge_sync_json(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_parse_slab_qr(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_price_feed_updated_at(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry(
     ): Short
@@ -1056,6 +1068,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_analyze_centering() != 14775.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_feed_json() != 65243.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_snapshot_json() != 27319.toShort()) {
@@ -1113,6 +1128,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_parse_slab_qr() != 2974.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_price_feed_updated_at() != 53045.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry() != 1370.toShort()) {
@@ -1550,6 +1568,12 @@ public interface PriceDexEngineInterface {
     fun `analyzeCentering`(`imageBytes`: kotlin.ByteArray): FfiCenteringReport
     
     /**
+     * Applique le flux de prix quotidien (`prices.json` publié par GitHub Actions).
+     * Retourne le nombre de cartes mises à jour (0 si ce flux était déjà appliqué).
+     */
+    fun `applyPriceFeedJson`(`json`: kotlin.String): kotlin.UInt
+    
+    /**
      * Applies a JSON array of `PriceQuote` objects fetched from `pricedex-server`.
      */
     fun `applyPriceSnapshotJson`(`snapshotJson`: kotlin.String): kotlin.UInt
@@ -1595,6 +1619,11 @@ public interface PriceDexEngineInterface {
     fun `mergeSyncJson`(`payloadJson`: kotlin.String): kotlin.UInt
     
     fun `parseSlabQr`(`rawQr`: kotlin.String): FfiParsedSlab?
+    
+    /**
+     * Date (RFC 3339) du dernier flux de prix appliqué, pour afficher « Prix du … ».
+     */
+    fun `priceFeedUpdatedAt`(): kotlin.String?
     
     fun `removeCollectionEntry`(`entryId`: kotlin.String): kotlin.Boolean
     
@@ -1750,6 +1779,23 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_analyze_centering(
         it, FfiConverterByteArray.lower(`imageBytes`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Applique le flux de prix quotidien (`prices.json` publié par GitHub Actions).
+     * Retourne le nombre de cartes mises à jour (0 si ce flux était déjà appliqué).
+     */
+    @Throws(FfiException::class)override fun `applyPriceFeedJson`(`json`: kotlin.String): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_apply_price_feed_json(
+        it, FfiConverterString.lower(`json`),_status)
 }
     }
     )
@@ -2005,6 +2051,21 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_parse_slab_qr(
         it, FfiConverterString.lower(`rawQr`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Date (RFC 3339) du dernier flux de prix appliqué, pour afficher « Prix du … ».
+     */override fun `priceFeedUpdatedAt`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_price_feed_updated_at(
+        it, _status)
 }
     }
     )

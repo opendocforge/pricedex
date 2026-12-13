@@ -1,0 +1,42 @@
+name: prix-quotidiens
+
+# Serveur de prix 100 % gratuit : GitHub Actions (illimité sur dépôt public) génère
+# prices.json chaque jour depuis TCGdex (Cardmarket + TCGplayer) et le publie sur la
+# branche `price-feed`, servie par raw.githubusercontent.com à l'app et au serveur.
+on:
+  schedule:
+    - cron: "30 13 * * *" # 14h30 Paris (hiver), après la mise à jour Cardmarket de TCGdex
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: price-feed
+  cancel-in-progress: false
+
+jobs:
+  feed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Générer prices.json
+        run: |
+          cp android/app/src/main/assets/pricedex-catalog.db /tmp/catalog.db
+          cargo run --release -p pricedex-importer --bin pricedex-pricefeed -- \
+            --catalog /tmp/catalog.db --out feed/prices.json
+          jq '{generated_at, source, cards: (.entries | length)}' feed/prices.json | tee feed/status.json
+
+      - name: Publier sur la branche price-feed
+        run: |
+          cd feed
+          git init -q -b price-feed
+          git config user.name "pricedex-bot"
+          git config user.email "pricedex-bot@users.noreply.github.com"
+          git add prices.json status.json
+          git commit -q -m "prix du $(date -u +%Y-%m-%d)"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" price-feed

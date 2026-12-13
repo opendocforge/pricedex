@@ -233,15 +233,24 @@ async fn main() {
     let db = PriceDexDb::open_file(&db_path).expect("failed to open server SQLite database");
     seed_pokemon_starter_catalog(&db).expect("failed to seed catalog");
 
-    // Spawn background daily pricing worker (every 24h)
+    // Catalogue complet embarqué (image Docker) : indispensable sur les hébergeurs gratuits
+    // à disque éphémère (Render Free…), où la base repart de zéro à chaque redémarrage.
+    if let Ok(catalog) = std::env::var("PRICEDEX_CATALOG_PATH") {
+        match db.merge_catalog_from_path(&catalog) {
+            Ok(n) => tracing::info!("catalogue fusionné : {n} éléments depuis {catalog}"),
+            Err(err) => tracing::warn!("catalogue introuvable ({catalog}) : {err}"),
+        }
+    }
+
+    // Worker de prix : rafraîchit immédiatement au démarrage (le serveur peut sortir de veille),
+    // puis toutes les 6 h (le flux étant idempotent, les doublons sont ignorés).
     let worker_db = db.clone();
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(24 * 3600));
-        interval.tick().await; // skip immediate tick at startup
+        let mut interval = tokio::time::interval(Duration::from_secs(6 * 3600));
         loop {
             interval.tick().await;
             let count = connectors::run_daily_price_refresh(&worker_db).await;
-            tracing::info!("Daily price refresh updated {count} quotes");
+            tracing::info!("Price refresh updated {count} quotes");
         }
     });
 
@@ -252,8 +261,11 @@ async fn main() {
     };
 
     let app = build_router(state);
+    // Render / Koyeb / Fly injectent $PORT ; PRICEDEX_BIND reste prioritaire.
     let addr: SocketAddr = std::env::var("PRICEDEX_BIND")
-        .unwrap_or_else(|_| "0.0.0.0:8080".into())
+        .ok()
+        .or_else(|| std::env::var("PORT").ok().map(|p| format!("0.0.0.0:{p}")))
+        .unwrap_or_else(|| "0.0.0.0:8080".into())
         .parse()
         .expect("invalid PRICEDEX_BIND address");
 

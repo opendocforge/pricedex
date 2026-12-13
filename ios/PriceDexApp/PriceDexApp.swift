@@ -86,7 +86,7 @@ struct PortfolioView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     // Valeur totale
                     VStack(alignment: .leading, spacing: 6) {
-                        SectionLabel(text: "Valeur du portefeuille")
+                        SectionLabel(text: "Valeur du portefeuille · Cotes \(store.shortPriceFeedDate)")
                         Text(formatEuro(store.portfolio.totalMarketValueCents))
                             .font(.system(size: 40, weight: .semibold, design: .rounded))
                             .monospacedDigit()
@@ -154,6 +154,21 @@ struct PortfolioView: View {
             }
             .background(Obsidian.background)
             .navigationTitle("PriceDex")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await store.syncPricesFromNetwork() }
+                    } label: {
+                        if store.isSyncingPrices {
+                            ProgressView().tint(Obsidian.gold)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                    }
+                }
+            }
+            .refreshable { await store.syncPricesFromNetwork() }
+            .task { await store.syncPricesFromNetwork() }
             .onAppear { store.refreshPortfolio() }
         }
     }
