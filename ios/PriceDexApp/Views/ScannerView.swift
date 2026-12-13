@@ -29,7 +29,8 @@ struct ScannerView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .padding(10)
+                .padding(12)
+                .background(Obsidian.background)
 
                 ZStack {
                     CameraPreviewRepresentable(
@@ -54,19 +55,19 @@ struct ScannerView: View {
                         VStack(spacing: 8) {
                             Text(statusText)
                                 .font(.caption)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Obsidian.textSecondary)
                                 .multilineTextAlignment(.center)
                             if mode != .barcode {
                                 Button(mode == .card ? "Scanner la carte" : "Mesurer le centrage + ROI") {
                                     statusText = "Vision OCR + Rust en cours..."
                                     captureTrigger += 1
                                 }
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(GoldButtonStyle())
                             }
                         }
-                        .padding(12)
+                        .padding(14)
                         .frame(maxWidth: .infinity)
-                        .background(.black.opacity(0.65))
+                        .background(Obsidian.background.opacity(0.82))
                     }
                 }
 
@@ -78,14 +79,14 @@ struct ScannerView: View {
                                 Text("\(best.nameFr) (\(best.number))").font(.headline)
                                 Text("\(best.matchedByOcr ? "OCR + Vision" : "Vision") · Confiance \(Int(best.confidence * 100))%")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Obsidian.textMuted)
                             }
                             Spacer()
                             Button("Ajouter") {
                                 store.addScannedCard(best)
                                 statusText = "✓ \(best.nameFr) ajoutée à ta collection !"
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(GoldButtonStyle())
                         }
                     } else if mode == .pregrade, let c = centering {
                         Text("G/D \(Int(c.horizontalLeftPct))/\(Int(c.horizontalRightPct)) · H/B \(Int(c.verticalTopPct))/\(Int(c.verticalBottomPct)) · Note \(String(format: "%.1f", c.centeringSubgrade))/10")
@@ -93,7 +94,7 @@ struct ScannerView: View {
                         if let roi = gradingRoi {
                             Text(roi.verdict)
                                 .font(.caption)
-                                .foregroundStyle(roi.recommended ? .green : .orange)
+                                .foregroundStyle(roi.recommended ? Obsidian.emerald : Obsidian.gold)
                         }
                     } else if mode == .barcode {
                         if let p = scannedSealed {
@@ -108,13 +109,15 @@ struct ScannerView: View {
                         } else {
                             Text("Vise le code-barres d'un coffret scellé, un QR Slab ou un QR Échange.")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Obsidian.textMuted)
                         }
                     }
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.ultraThinMaterial)
+                .foregroundStyle(Obsidian.textPrimary)
+                .background(Obsidian.surface)
+                .overlay(Rectangle().frame(height: 1).foregroundStyle(Obsidian.border), alignment: .top)
             }
             .navigationTitle("Scanner")
             .navigationBarTitleDisplayMode(.inline)
@@ -174,21 +177,21 @@ struct CenteringOverlayView: View {
             let height = width / aspect
             let borderColor: Color = {
                 switch psaEligible {
-                case .some(true): return .green
-                case .some(false): return .orange
-                case .none: return .white
+                case .some(true): return Obsidian.emerald
+                case .some(false): return Obsidian.danger
+                case .none: return Obsidian.gold
                 }
             }()
 
             ZStack {
                 RoundedRectangle(cornerRadius: 16)
-                    .stroke(borderColor, lineWidth: 3)
+                    .stroke(borderColor, lineWidth: 2)
                     .frame(width: width, height: height)
 
                 if showCenteringGuides {
                     // Tolérance PSA 10 (55/45)
                     RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color.cyan.opacity(0.85), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                        .stroke(Obsidian.gold.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
                         .frame(width: width * 0.85, height: height * 0.87)
 
                     // Croix centrale 50/50

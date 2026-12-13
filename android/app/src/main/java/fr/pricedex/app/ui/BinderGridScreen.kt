@@ -1,5 +1,6 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +11,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +27,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import fr.pricedex.app.ui.theme.HairlineCard
+import fr.pricedex.app.ui.theme.ObsidianPalette
+import fr.pricedex.app.ui.theme.StatusPill
 import uniffi.pricedex_ffi.FfiAddCardRequest
 import uniffi.pricedex_ffi.FfiBinderSlot
 import uniffi.pricedex_ffi.FfiCardSet
@@ -42,57 +49,152 @@ fun BinderGridScreen(
         slots = engine.getBinderGrid(selectedSetId)
     }
 
+    val currentSet = sets.find { it.id == selectedSetId }
     val ownedCount = slots.count { it.ownedQuantity > 0u }
     val totalCount = slots.size.coerceAtLeast(1)
     val progress = ownedCount.toFloat() / totalCount.toFloat()
     val visibleSlots = if (onlyMissing) slots.filter { it.ownedQuantity == 0u } else slots
+    val missingValueCents = slots
+        .filter { it.ownedQuantity == 0u }
+        .sumOf { it.marketPriceEurCents ?: 0L }
 
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-        Text("Classeur Visuel 3×3", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
-
-        // Sélecteur d'extension horizontal
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(sets) { set ->
-                FilterChip(
-                    selected = selectedSetId == set.id,
-                    onClick = { selectedSetId = set.id },
-                    label = { Text(set.code) }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianPalette.Background)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        // Header editorial
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "MASTER SET · FR",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ObsidianPalette.TextMuted,
+                    letterSpacing = 1.2.sp
                 )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = currentSet?.nameFr ?: "Classeur 3×3",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = ObsidianPalette.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            StatusPill(
+                text = "$ownedCount / ${slots.size}",
+                textColor = ObsidianPalette.EmeraldBright,
+                backgroundColor = ObsidianPalette.EmeraldTint
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Barre de progression fine émeraude
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+                .clip(RoundedCornerShape(50))
+                .background(ObsidianPalette.SurfaceElevated)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progress.coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(50))
+                    .background(ObsidianPalette.Emerald)
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // Sélecteur d'extensions horizontal (pills hairline)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(sets) { set ->
+                val selected = selectedSetId == set.id
+                Surface(
+                    onClick = { selectedSetId = set.id },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) ObsidianPalette.SurfaceElevated else ObsidianPalette.Surface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (selected) ObsidianPalette.Emerald else ObsidianPalette.Border
+                    )
+                ) {
+                    Text(
+                        text = set.code,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                    )
+                }
             }
         }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(10.dp))
+
+        // Barre de synthèse + filtre Manquantes
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "$ownedCount / ${slots.size} cartes (${(progress * 100).toInt()}%)",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
+                text = if (missingValueCents > 0L)
+                    "Reste estimé : ${String.format("%.0f €", missingValueCents / 100.0)}"
+                else
+                    "${(progress * 100).toInt()} % complété · Tape +1",
+                style = MaterialTheme.typography.bodySmall,
+                color = ObsidianPalette.TextSecondary
             )
-            FilterChip(
-                selected = onlyMissing,
-                onClick = { onlyMissing = !onlyMissing },
-                label = { Text("Manquantes") }
-            )
-        }
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
-        )
 
-        // Grille réaliste 3 colonnes façon page de classeur 9 pochettes
+            Surface(
+                onClick = { onlyMissing = !onlyMissing },
+                shape = RoundedCornerShape(50),
+                color = if (onlyMissing) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
+                border = BorderStroke(
+                    1.dp,
+                    if (onlyMissing) ObsidianPalette.ChampagneGold else ObsidianPalette.Border
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = if (onlyMissing) Icons.Rounded.Check else Icons.Rounded.FilterList,
+                        contentDescription = null,
+                        tint = if (onlyMissing) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Manquantes",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (onlyMissing) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Grille 3 colonnes façon classeur de prestige
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
             items(visibleSlots, key = { it.cardId }) { slot ->
-                BinderPocketCard(
+                ObsidianBinderPocket(
                     slot = slot,
                     onQuickAdd = {
                         engine.addCardToCollection(
@@ -121,69 +223,94 @@ fun BinderGridScreen(
 }
 
 @Composable
-private fun BinderPocketCard(slot: FfiBinderSlot, onQuickAdd: () -> Unit) {
+private fun ObsidianBinderPocket(slot: FfiBinderSlot, onQuickAdd: () -> Unit) {
     val owned = slot.ownedQuantity > 0u
-    val borderColor = if (owned) Color(0xFF38BDF8) else Color(0xFF334155)
+    val isHighEnd = (slot.marketPriceEurCents ?: 0L) >= 10000L
+    val borderColor = when {
+        owned && isHighEnd -> ObsidianPalette.ChampagneGold
+        owned -> ObsidianPalette.Emerald
+        else -> ObsidianPalette.Border
+    }
 
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF1E293B))
-            .border(if (owned) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(10.dp))
-            .clickable { onQuickAdd() }
-            .padding(4.dp)
+    HairlineCard(
+        cornerRadius = 12.dp,
+        borderColor = borderColor,
+        backgroundColor = ObsidianPalette.Surface,
+        modifier = Modifier.clickable { onQuickAdd() }
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(63f / 88f)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color(0xFF0F172A))
-        ) {
-            if (!slot.imageUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = slot.imageUrl,
-                    contentDescription = slot.nameFr,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .alpha(if (owned) 1f else 0.35f)
-                )
-            } else {
-                Text(
-                    text = slot.number,
-                    color = Color(0xFF64748B),
-                    fontSize = 11.sp,
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            }
+        Column(modifier = Modifier.padding(5.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(63f / 88f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(ObsidianPalette.Background)
+            ) {
+                if (!slot.imageUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = slot.imageUrl,
+                        contentDescription = slot.nameFr,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(if (owned) 1f else 0.28f)
+                    )
+                } else {
+                    Text(
+                        text = slot.number,
+                        color = ObsidianPalette.TextMuted,
+                        fontSize = 11.sp,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
 
-            if (owned) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(3.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xDD0284C7))
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                ) {
-                    Text("×${slot.ownedQuantity}", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                if (owned) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(4.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                if (isHighEnd) ObsidianPalette.ChampagneGold else ObsidianPalette.Emerald
+                            )
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = "×${slot.ownedQuantity}",
+                            color = Color(0xFF09090B),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
-        }
 
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = slot.nameFr,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(slot.number, fontSize = 9.sp, color = Color(0xFF94A3B8))
-            slot.marketPriceEurCents?.let {
-                Text(String.format("%.0f€", it / 100.0), fontSize = 9.sp, color = Color(0xFF34D399))
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = slot.nameFr,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (owned) ObsidianPalette.TextPrimary else ObsidianPalette.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = slot.number,
+                    fontSize = 9.sp,
+                    color = ObsidianPalette.TextMuted
+                )
+                slot.marketPriceEurCents?.let {
+                    Text(
+                        text = String.format("%.0f €", it / 100.0),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isHighEnd) ObsidianPalette.ChampagneGold else ObsidianPalette.EmeraldBright
+                    )
+                }
             }
         }
     }
