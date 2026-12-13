@@ -706,43 +706,13 @@ private fun HoloTiltCardImage(
             },
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (cardNumber.isNotBlank()) {
-                Text(
-                    text = "#$cardNumber",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ObsidianPalette.ChampagneGold,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            Text(
-                text = contentDescription,
-                style = MaterialTheme.typography.bodyMedium,
-                color = ObsidianPalette.TextSecondary,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-            if (imageUrl.isNullOrBlank()) {
-                Text(
-                    text = "Visuel non archivé",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ObsidianPalette.TextMuted
-                )
-            }
-        }
-        if (!imageUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+        CardArtworkImage(
+            imageUrl = imageUrl,
+            cardName = contentDescription,
+            cardNumber = cardNumber.ifBlank { "" },
+            thumbnail = false,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 

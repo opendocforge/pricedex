@@ -1,5 +1,6 @@
 package fr.pricedex.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -140,6 +141,10 @@ fun BinderGridScreen(
     }
     val groupedSets = remember(filteredSets) {
         filteredSets.groupBy { it.series.ifBlank { "Autres extensions" } }
+    }
+
+    BackHandler(enabled = dest != CollectionDest.Hub) {
+        dest = CollectionDest.Hub
     }
 
     Column(
@@ -714,11 +719,13 @@ fun BinderGridScreen(
                             Box(
                                 modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(RoundedCornerShape(6.dp)).background(ObsidianPalette.SurfaceElevated)
                             ) {
-                                AsyncImage(
-                                    model = slot.imageUrl,
-                                    contentDescription = slot.nameFr,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize().alpha(if (owned) 1f else 0.25f)
+                                CardArtworkImage(
+                                    imageUrl = slot.imageUrl,
+                                    cardName = slot.nameFr,
+                                    cardNumber = "#${slot.pokedexNumber}",
+                                    imageAlpha = if (owned) 1f else 0.30f,
+                                    thumbnail = true,
+                                    modifier = Modifier.fillMaxSize()
                                 )
                                 Text(
                                     text = "#${slot.pokedexNumber}",
@@ -784,7 +791,13 @@ fun BinderGridScreen(
                                 Box(
                                     modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(RoundedCornerShape(6.dp)).background(ObsidianPalette.SurfaceElevated)
                                 ) {
-                                    AsyncImage(model = item.card.imageUrl, contentDescription = item.card.nameFr, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    CardArtworkImage(
+                                        imageUrl = item.card.imageUrl,
+                                        cardName = item.card.nameFr,
+                                        cardNumber = item.card.number,
+                                        thumbnail = true,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                     Icon(Icons.Rounded.Favorite, contentDescription = null, tint = ObsidianPalette.Danger, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(15.dp))
                                 }
                                 Spacer(Modifier.height(4.dp))
@@ -1057,34 +1070,14 @@ private fun BinderCardTile(
             modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(RoundedCornerShape(6.dp)).background(ObsidianPalette.SurfaceElevated),
             contentAlignment = Alignment.Center
         ) {
-            Column(
-                modifier = Modifier.padding(6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = slot.number,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = ObsidianPalette.ChampagneGold.copy(alpha = 0.65f),
-                    maxLines = 1
-                )
-                Text(
-                    text = slot.nameFr,
-                    fontSize = 9.sp,
-                    color = ObsidianPalette.TextMuted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (!slot.imageUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = slot.imageUrl,
-                    contentDescription = slot.nameFr,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().alpha(if (owned) 1f else 0.35f)
-                )
-            }
+            CardArtworkImage(
+                imageUrl = slot.imageUrl,
+                cardName = slot.nameFr,
+                cardNumber = slot.number,
+                imageAlpha = if (owned) 1f else 0.42f,
+                thumbnail = true,
+                modifier = Modifier.fillMaxSize()
+            )
             if (owned) {
                 Text(
                     text = "×${slot.ownedQuantity}",

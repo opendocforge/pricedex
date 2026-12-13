@@ -5,6 +5,7 @@ import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import fr.pricedex.app.ui.AnalyticsCsvSheet
 import fr.pricedex.app.ui.BinderGridScreen
+import fr.pricedex.app.ui.CardArtworkImage
 import fr.pricedex.app.ui.CardDetailSheet
 import fr.pricedex.app.ui.CloudSyncSheet
 import fr.pricedex.app.ui.CollectionQuickJump
@@ -94,7 +96,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun mergeBundledCatalogOnce() {
-        val marker = File(filesDir, ".catalog_v071_merged")
+        val marker = File(filesDir, ".catalog_v072_merged")
         if (marker.exists()) return
         try {
             val tmpSnapshot = File(cacheDir, "pricedex-catalog.db")
@@ -230,6 +232,13 @@ fun PriceDexRoot(engine: PriceDexEngine) {
             NavDestination("Recherche", Icons.Rounded.Search),
             NavDestination("Plus", Icons.Rounded.Tune)
         )
+    }
+
+    BackHandler(enabled = selectedTab != 0) {
+        collectionJump = null
+        showTradeRoom = false
+        selectedTab = 0
+        refreshAll()
     }
 
     Scaffold(
@@ -825,11 +834,13 @@ private fun ObsidianPortfolioScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (!cardMeta?.imageUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = cardMeta?.imageUrl,
-                                contentDescription = cardMeta?.nameFr,
-                                contentScale = ContentScale.Crop,
+                        if (cardMeta != null) {
+                            CardArtworkImage(
+                                imageUrl = cardMeta.imageUrl,
+                                cardName = cardMeta.nameFr,
+                                cardNumber = cardMeta.number,
+                                thumbnail = true,
+                                compactPlaceholder = true,
                                 modifier = Modifier.width(40.dp).height(56.dp).clip(RoundedCornerShape(6.dp))
                             )
                         }
@@ -1004,29 +1015,17 @@ private fun ObsidianSearchScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
+                            CardArtworkImage(
+                                imageUrl = card.imageUrl,
+                                cardName = card.nameFr,
+                                cardNumber = card.number,
+                                thumbnail = true,
+                                compactPlaceholder = true,
                                 modifier = Modifier
                                     .width(48.dp)
                                     .height(67.dp)
                                     .clip(RoundedCornerShape(7.dp))
-                                    .background(ObsidianPalette.SurfaceElevated),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = card.number.substringBefore("/").take(6),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ObsidianPalette.ChampagneGold.copy(alpha = 0.65f)
-                                )
-                                if (!card.imageUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = card.imageUrl,
-                                        contentDescription = card.nameFr,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                            }
+                            )
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = card.nameFr,
