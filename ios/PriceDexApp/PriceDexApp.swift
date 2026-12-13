@@ -38,15 +38,15 @@ struct ContentView: View {
     var body: some View {
         TabView {
             PortfolioView()
-                .tabItem { Label("Portfolio", systemImage: "chart.line.uptrend.xyaxis") }
+                .tabItem { Label("Accueil", systemImage: "chart.line.uptrend.xyaxis") }
             BinderGridView()
-                .tabItem { Label("Classeur", systemImage: "square.grid.3x3") }
+                .tabItem { Label("Collection", systemImage: "square.grid.2x2") }
             ScannerView()
                 .tabItem { Label("Scanner", systemImage: "viewfinder") }
             CatalogView()
-                .tabItem { Label("Catalogue", systemImage: "magnifyingglass") }
+                .tabItem { Label("Recherche", systemImage: "magnifyingglass") }
             TradeView()
-                .tabItem { Label("Échange", systemImage: "arrow.left.arrow.right") }
+                .tabItem { Label("Plus", systemImage: "slider.horizontal.3") }
         }
     }
 }

@@ -1,0 +1,520 @@
+package fr.pricedex.app.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import fr.pricedex.app.ui.theme.HairlineCard
+import fr.pricedex.app.ui.theme.ObsidianPalette
+import fr.pricedex.app.ui.theme.StatusPill
+import uniffi.pricedex_ffi.FfiCard
+import uniffi.pricedex_ffi.FfiCatalogStats
+import uniffi.pricedex_ffi.FfiTradeBalance
+import uniffi.pricedex_ffi.FfiTradeRecord
+
+@Composable
+fun ToolsAndSettingsScreen(
+    selectedCurrency: String,
+    privacyMode: Boolean,
+    cloudConnected: Boolean,
+    cloudEmail: String?,
+    priceFeedDate: String,
+    isSyncingPrices: Boolean,
+    activeAlertCount: Int,
+    catalogStats: FfiCatalogStats,
+    showTradeRoom: Boolean,
+    tradeBalance: FfiTradeBalance,
+    tradeQrUri: String?,
+    tradeCards: List<FfiCard>,
+    tradeHistory: List<FfiTradeRecord>,
+    onToggleTradeRoom: (Boolean) -> Unit,
+    onAddTradeItem: (String, FfiCard) -> Unit,
+    onCompleteTrade: () -> Unit,
+    onResetTrade: () -> Unit,
+    onCurrencyChange: (String) -> Unit,
+    onTogglePrivacy: () -> Unit,
+    onSyncPrices: () -> Unit,
+    onOpenCloud: () -> Unit,
+    onOpenAnalytics: () -> Unit,
+    onOpenAlerts: () -> Unit,
+    onOpenShare: () -> Unit
+) {
+    if (showTradeRoom) {
+        TradeRoomDetailScreen(
+            balance = tradeBalance,
+            qrUri = tradeQrUri,
+            cards = tradeCards,
+            history = tradeHistory,
+            onBack = { onToggleTradeRoom(false) },
+            onAddItem = onAddTradeItem,
+            onCompleteTrade = onCompleteTrade,
+            onReset = onResetTrade
+        )
+        return
+    }
+
+    val currencies = listOf("EUR", "USD", "CHF", "GBP", "JPY", "CAD")
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianPalette.Background)
+            .padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "OUTILS & PRÉFÉRENCES",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ObsidianPalette.ChampagneGold,
+                    letterSpacing = 1.2.sp
+                )
+                Text(
+                    text = "Plus",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = ObsidianPalette.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // Section Outils Collectionneur
+        item {
+            SectionTitle("Outils collectionneur")
+            Spacer(Modifier.height(8.dp))
+            HairlineCard(cornerRadius = 16.dp, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsRow(
+                        icon = Icons.Rounded.SwapHoriz,
+                        iconTint = ObsidianPalette.EmeraldBright,
+                        title = "Mode Échange (P2P · QR)",
+                        subtitle = "Compare un échange en direct avec QR code",
+                        onClick = { onToggleTradeRoom(true) }
+                    )
+                    RowDivider()
+                    SettingsRow(
+                        icon = Icons.Rounded.Analytics,
+                        iconTint = ObsidianPalette.ChampagneGold,
+                        title = "Analyse P&L & Import/Export CSV",
+                        subtitle = "Profits réalisés, movers 30j, PokéCardex / PokéItem",
+                        onClick = onOpenAnalytics
+                    )
+                    RowDivider()
+                    SettingsRow(
+                        icon = Icons.Rounded.Share,
+                        iconTint = Color(0xFF38BDF8),
+                        title = "Partager ma collection",
+                        subtitle = "Lien web public, Carte PNG ou PDF",
+                        onClick = onOpenShare
+                    )
+                    RowDivider()
+                    SettingsRow(
+                        icon = Icons.Rounded.NotificationsActive,
+                        iconTint = ObsidianPalette.ChampagneGold,
+                        title = "Alertes de prix",
+                        subtitle = if (activeAlertCount > 0) "$activeAlertCount alerte(s) active(s) · Vérif. auto 6h" else "Être prévenu quand une carte atteint ton seuil",
+                        onClick = onOpenAlerts
+                    )
+                }
+            }
+        }
+
+        // Section Compte & Données
+        item {
+            SectionTitle("Compte & Marché")
+            Spacer(Modifier.height(8.dp))
+            HairlineCard(cornerRadius = 16.dp, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsRow(
+                        icon = if (cloudConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                        iconTint = if (cloudConnected) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary,
+                        title = if (cloudConnected) "Synchro Cloud active" else "Sauvegarde Cloud gratuite",
+                        subtitle = cloudEmail ?: "Connecte un compte pour synchroniser tes appareils",
+                        onClick = onOpenCloud
+                    )
+                    RowDivider()
+                    SettingsRow(
+                        icon = Icons.Rounded.Refresh,
+                        iconTint = ObsidianPalette.TextPrimary,
+                        title = if (isSyncingPrices) "Actualisation des cotes…" else "Actualiser les cotes du marché",
+                        subtitle = "Dernière mise à jour : $priceFeedDate · ${catalogStats.totalCards} cartes (${catalogStats.totalSets} sets)",
+                        onClick = onSyncPrices
+                    )
+                }
+            }
+        }
+
+        // Section Affichage
+        item {
+            SectionTitle("Affichage")
+            Spacer(Modifier.height(8.dp))
+            HairlineCard(cornerRadius = 16.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Devise d'affichage",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ObsidianPalette.TextPrimary
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(currencies) { cur ->
+                                val active = cur == selectedCurrency
+                                Surface(
+                                    onClick = { onCurrencyChange(cur) },
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated,
+                                    border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                                ) {
+                                    Text(
+                                        text = cur,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(thickness = 1.dp, color = ObsidianPalette.BorderSubtle)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = if (privacyMode) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = null,
+                                tint = if (privacyMode) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Mode discret",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ObsidianPalette.TextPrimary
+                                )
+                                Text(
+                                    text = "Masque la valeur sur l'app et le widget",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ObsidianPalette.TextMuted
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = privacyMode,
+                            onCheckedChange = { onTogglePrivacy() },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = ObsidianPalette.Background,
+                                checkedTrackColor = ObsidianPalette.ChampagneGold
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "PriceDex v0.7.0 · 100 % gratuit & hors-ligne · ${catalogStats.hashedCards} empreintes visuelles",
+                style = MaterialTheme.typography.labelSmall,
+                color = ObsidianPalette.TextMuted,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = ObsidianPalette.TextMuted,
+        letterSpacing = 1.1.sp,
+        modifier = Modifier.padding(horizontal = 4.dp)
+    )
+}
+
+@Composable
+private fun RowDivider() {
+    HorizontalDivider(
+        thickness = 1.dp,
+        color = ObsidianPalette.BorderSubtle,
+        modifier = Modifier.padding(horizontal = 14.dp)
+    )
+}
+
+@Composable
+private fun SettingsRow(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = iconTint.copy(alpha = 0.12f)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.padding(8.dp).size(19.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = ObsidianPalette.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = ObsidianPalette.TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = ObsidianPalette.TextMuted,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun TradeRoomDetailScreen(
+    balance: FfiTradeBalance,
+    qrUri: String?,
+    cards: List<FfiCard>,
+    history: List<FfiTradeRecord>,
+    onBack: () -> Unit,
+    onAddItem: (String, FfiCard) -> Unit,
+    onCompleteTrade: () -> Unit,
+    onReset: () -> Unit
+) {
+    val isBalanced = balance.imbalancePercent <= 5f
+    val hasItems = balance.myTotalCents > 0L || balance.partnerTotalCents > 0L
+    var confirmArmed by remember(balance.sessionId) { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianPalette.Background)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    onClick = onBack,
+                    shape = RoundedCornerShape(10.dp),
+                    color = ObsidianPalette.Surface,
+                    border = BorderStroke(1.dp, ObsidianPalette.Border)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Retour",
+                        tint = ObsidianPalette.TextPrimary,
+                        modifier = Modifier.padding(8.dp).size(18.dp)
+                    )
+                }
+                Column {
+                    Text("MODE ÉCHANGE · P2P", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                    Text("Salon ${balance.roomCode}", style = MaterialTheme.typography.titleLarge, color = ObsidianPalette.TextPrimary)
+                }
+            }
+            Surface(
+                onClick = onReset,
+                shape = RoundedCornerShape(10.dp),
+                color = ObsidianPalette.Surface,
+                border = BorderStroke(1.dp, ObsidianPalette.Border)
+            ) {
+                Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, tint = ObsidianPalette.TextSecondary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Reset", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextSecondary)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        HairlineCard(
+            cornerRadius = 18.dp,
+            borderColor = if (isBalanced) ObsidianPalette.Emerald.copy(alpha = 0.6f) else ObsidianPalette.ChampagneGold.copy(alpha = 0.6f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Mon côté : ${fmtEur(balance.myTotalCents)}", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
+                        Text("Partenaire : ${fmtEur(balance.partnerTotalCents)}", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
+                        Text(
+                            "Écart : ${fmtEur(balance.deltaForMeCents)} (${String.format("%.1f", balance.imbalancePercent)} %)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ObsidianPalette.TextMuted
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        StatusPill(
+                            text = balance.verdict,
+                            textColor = if (isBalanced) ObsidianPalette.EmeraldBright else ObsidianPalette.ChampagneGold,
+                            backgroundColor = if (isBalanced) ObsidianPalette.EmeraldTint else ObsidianPalette.ChampagneTint
+                        )
+                    }
+                    qrUri?.let { uri ->
+                        Spacer(Modifier.width(12.dp))
+                        QrCodeView(content = uri, size = 100.dp)
+                    }
+                }
+
+                if (hasItems) {
+                    Button(
+                        onClick = {
+                            if (confirmArmed) {
+                                confirmArmed = false
+                                onCompleteTrade()
+                            } else {
+                                confirmArmed = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (confirmArmed) ObsidianPalette.Emerald else ObsidianPalette.ChampagneGold,
+                            contentColor = ObsidianPalette.Background
+                        )
+                    ) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (confirmArmed) "Confirmer & transférer les cartes" else "Finaliser l'échange",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+            if (history.isNotEmpty()) {
+                item {
+                    SectionTitle("Journal des échanges (${history.size})")
+                }
+                items(history.take(3), key = { it.id }) { rec ->
+                    HairlineCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Salon ${rec.roomCode}", style = MaterialTheme.typography.labelMedium, color = ObsidianPalette.ChampagneGold)
+                                Text("${fmtEur(rec.myTotalCents)} ⇄ ${fmtEur(rec.partnerTotalCents)}", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.EmeraldBright)
+                            }
+                            Text("Reçu : ${rec.partnerSummary}", style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+
+            item {
+                Spacer(Modifier.height(4.dp))
+                Text("Ajouter une carte à la table", style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
+            }
+
+            items(cards.take(30), key = { it.id }) { card ->
+                HairlineCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(card.nameFr, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(fmtEur(card.marketPriceEurCents ?: 0L), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = ObsidianPalette.EmeraldBright)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(
+                                onClick = { onAddItem("mine", card) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = ObsidianPalette.Emerald
+                            ) {
+                                Text("Moi", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = Color(0xFF042F1E), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
+                            Surface(
+                                onClick = { onAddItem("partner", card) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = ObsidianPalette.SurfaceElevated,
+                                border = BorderStroke(1.dp, ObsidianPalette.Border)
+                            ) {
+                                Text("Lui", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = ObsidianPalette.TextPrimary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun fmtEur(cents: Long): String = String.format("%.2f €", cents / 100.0)

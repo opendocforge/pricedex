@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -12,10 +13,16 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CatchingPokemon
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,12 +46,16 @@ import uniffi.pricedex_ffi.FfiBinderSlot
 import uniffi.pricedex_ffi.FfiCardSet
 import uniffi.pricedex_ffi.PriceDexEngine
 
-private enum class BinderViewMode(val label: String) {
-    SETS("Sets"),
-    MASTER("Master"),
-    POKEDEX("Pokédex"),
-    WISHLIST("Wishlist"),
-    DUPLICATES("Doublons")
+enum class CollectionQuickJump { POKEDEX, WISHLIST, DUPLICATES, MASTER }
+
+private sealed interface CollectionDest {
+    data object Hub : CollectionDest
+    data class SetDetail(val set: FfiCardSet) : CollectionDest
+    data class CustomBinderDetail(val binderId: String) : CollectionDest
+    data object MasterSet : CollectionDest
+    data object Pokedex : CollectionDest
+    data object Wishlist : CollectionDest
+    data object Duplicates : CollectionDest
 }
 
 @Composable
@@ -51,63 +63,84 @@ fun BinderGridScreen(
     engine: PriceDexEngine,
     sets: List<FfiCardSet>,
     initialCustomBinderId: String? = null,
+    initialQuickJump: CollectionQuickJump? = null,
     onOpenCard: (String) -> Unit,
     onCollectionUpdated: () -> Unit
 ) {
-    var viewMode by remember { mutableStateOf(BinderViewMode.SETS) }
+    var hubTab by remember { mutableIntStateOf(0) } // 0 = Extensions, 1 = Mes Listes
+    var dest by remember(initialCustomBinderId, initialQuickJump) {
+        val start: CollectionDest = when {
+            initialCustomBinderId != null -> CollectionDest.CustomBinderDetail(initialCustomBinderId)
+            initialQuickJump == CollectionQuickJump.POKEDEX -> CollectionDest.Pokedex
+            initialQuickJump == CollectionQuickJump.WISHLIST -> CollectionDest.Wishlist
+            initialQuickJump == CollectionQuickJump.DUPLICATES -> CollectionDest.Duplicates
+            initialQuickJump == CollectionQuickJump.MASTER -> CollectionDest.MasterSet
+            else -> CollectionDest.Hub
+        }
+        mutableStateOf(start)
+    }
+
     var gridCols by remember { mutableIntStateOf(3) }
     var selectedGame by remember { mutableStateOf<String?>(null) }
-    val filteredSets = remember(sets, selectedGame) {
-        if (selectedGame == null) sets else runCatching { engine.listSetsByGame(selectedGame) }.getOrDefault(sets)
-    }
-    var selectedSetId by remember(sets) { mutableStateOf(sets.firstOrNull()?.id ?: "pkmn-sv03.5") }
-    var slots by remember(selectedSetId) { mutableStateOf(engine.getBinderGrid(selectedSetId)) }
+    var setSearch by remember { mutableStateOf("") }
+    var onlyMissing by remember { mutableStateOf(false) }
+
     var customBinders by remember { mutableStateOf(runCatching { engine.listBinders() }.getOrDefault(emptyList())) }
-    var activeCustomBinderId by remember(initialCustomBinderId) { mutableStateOf(initialCustomBinderId) }
-    var customBinderSlots by remember(activeCustomBinderId) {
-        mutableStateOf(
-            activeCustomBinderId?.let { runCatching { engine.getCustomBinderGrid(it) }.getOrDefault(emptyList()) }
-                ?: emptyList()
-        )
-    }
-    var showRenameDialog by remember { mutableStateOf(false) }
-    var renameText by remember { mutableStateOf("") }
+    var setSlots by remember { mutableStateOf<List<FfiBinderSlot>>(emptyList()) }
+    var customSlots by remember { mutableStateOf<List<FfiBinderSlot>>(emptyList()) }
     var masterQuery by remember { mutableStateOf("Dracaufeu") }
-    var masterSlots by remember { mutableStateOf(engine.getPokemonMasterSet("Dracaufeu")) }
+    var masterSlots by remember { mutableStateOf(runCatching { engine.getPokemonMasterSet("Dracaufeu") }.getOrDefault(emptyList())) }
     var pokedex by remember { mutableStateOf(engine.getPokedexSummary()) }
     var wishlist by remember { mutableStateOf(engine.listWishlist()) }
     var duplicates by remember { mutableStateOf(engine.listDuplicates()) }
-    var onlyMissing by remember { mutableStateOf(false) }
+
     var showCreateBinder by remember { mutableStateOf(false) }
     var newBinderName by remember { mutableStateOf("") }
     var newBinderGame by remember { mutableStateOf("pokemon") }
     var newBinderLang by remember { mutableStateOf("FR") }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameText by remember { mutableStateOf("") }
 
-    LaunchedEffect(filteredSets) {
-        if (filteredSets.none { it.id == selectedSetId }) {
-            filteredSets.firstOrNull()?.let { selectedSetId = it.id }
-        }
-    }
-
-    fun reloadCurrent() {
+    fun reloadDestination(current: CollectionDest = dest) {
         customBinders = runCatching { engine.listBinders() }.getOrDefault(emptyList())
-        activeCustomBinderId?.let { id ->
-            customBinderSlots = runCatching { engine.getCustomBinderGrid(id) }.getOrDefault(emptyList())
-        }
-        when (viewMode) {
-            BinderViewMode.SETS -> slots = engine.getBinderGrid(selectedSetId)
-            BinderViewMode.MASTER -> masterSlots = if (masterQuery.isBlank()) emptyList() else engine.getPokemonMasterSet(masterQuery.trim())
-            BinderViewMode.POKEDEX -> pokedex = engine.getPokedexSummary()
-            BinderViewMode.WISHLIST -> wishlist = engine.listWishlist()
-            BinderViewMode.DUPLICATES -> duplicates = engine.listDuplicates()
+        when (current) {
+            is CollectionDest.Hub -> {
+                pokedex = engine.getPokedexSummary()
+                wishlist = engine.listWishlist()
+                duplicates = engine.listDuplicates()
+            }
+            is CollectionDest.SetDetail -> {
+                setSlots = engine.getBinderGrid(current.set.id)
+            }
+            is CollectionDest.CustomBinderDetail -> {
+                customSlots = runCatching { engine.getCustomBinderGrid(current.binderId) }.getOrDefault(emptyList())
+            }
+            is CollectionDest.MasterSet -> {
+                masterSlots = if (masterQuery.isBlank()) emptyList() else engine.getPokemonMasterSet(masterQuery.trim())
+            }
+            is CollectionDest.Pokedex -> pokedex = engine.getPokedexSummary()
+            is CollectionDest.Wishlist -> wishlist = engine.listWishlist()
+            is CollectionDest.Duplicates -> duplicates = engine.listDuplicates()
         }
     }
 
-    LaunchedEffect(viewMode, selectedSetId, masterQuery, activeCustomBinderId) {
-        reloadCurrent()
+    LaunchedEffect(dest, masterQuery) {
+        reloadDestination(dest)
     }
 
-    val currentSet = filteredSets.find { it.id == selectedSetId } ?: sets.find { it.id == selectedSetId }
+    val filteredSets = remember(sets, selectedGame, setSearch) {
+        val byGame = if (selectedGame == null) sets else runCatching { engine.listSetsByGame(selectedGame) }.getOrDefault(sets)
+        val q = setSearch.trim()
+        if (q.isEmpty()) byGame
+        else byGame.filter {
+            it.nameFr.contains(q, ignoreCase = true) ||
+                it.code.contains(q, ignoreCase = true) ||
+                it.series.contains(q, ignoreCase = true)
+        }
+    }
+    val groupedSets = remember(filteredSets) {
+        filteredSets.groupBy { it.series.ifBlank { "Autres extensions" } }
+    }
 
     Column(
         modifier = Modifier
@@ -115,272 +148,326 @@ fun BinderGridScreen(
             .background(ObsidianPalette.Background)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Sélecteur 5 vues (Sets / Master / Pokédex / Wishlist / Doublons)
-        HairlineCard(
-            cornerRadius = 12.dp,
-            backgroundColor = ObsidianPalette.Surface,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                BinderViewMode.entries.forEach { m ->
-                    val active = viewMode == m
-                    Surface(
-                        onClick = { viewMode = m },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(9.dp),
-                        color = if (active) ObsidianPalette.SurfaceElevated else Color.Transparent,
-                        border = if (active) BorderStroke(1.dp, ObsidianPalette.Border) else null
+        when (val current = dest) {
+            // ================= NIVEAU 1 : HUB COLLECTION =================
+            is CollectionDest.Hub -> {
+                Text(
+                    text = "Collection",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = ObsidianPalette.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(10.dp))
+
+                // Switch sobre 2 choix : Extensions / Mes Listes
+                HairlineCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = m.label,
-                                fontSize = 10.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted,
-                                maxLines = 1
+                        listOf(0 to "Extensions (${sets.size})", 1 to "Mes Listes").forEach { (idx, label) ->
+                            val active = hubTab == idx
+                            Surface(
+                                onClick = { hubTab = idx },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (active) ObsidianPalette.SurfaceElevated else Color.Transparent,
+                                border = if (active) BorderStroke(1.dp, ObsidianPalette.Border) else null
+                            ) {
+                                Box(Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (active) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                if (hubTab == 0) {
+                    // Recherche d'extension + filtre jeu propre
+                    OutlinedTextField(
+                        value = setSearch,
+                        onValueChange = { setSearch = it },
+                        placeholder = { Text("Filtrer une extension (151, Évolution Céleste…)", color = ObsidianPalette.TextMuted, fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted, modifier = Modifier.size(19.dp)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = ObsidianPalette.Surface,
+                            unfocusedContainerColor = ObsidianPalette.Surface,
+                            focusedBorderColor = ObsidianPalette.ChampagneGold,
+                            unfocusedBorderColor = ObsidianPalette.Border,
+                            focusedTextColor = ObsidianPalette.TextPrimary,
+                            unfocusedTextColor = ObsidianPalette.TextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(
+                            listOf<Pair<String?, String>>(
+                                null to "Tous",
+                                "pokemon" to "Pokémon",
+                                "one_piece" to "One Piece",
+                                "lorcana" to "Lorcana"
                             )
+                        ) { (code, label) ->
+                            val active = selectedGame == code
+                            Surface(
+                                onClick = { selectedGame = code },
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
+                                border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                            ) {
+                                Text(
+                                    text = label,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    // Liste verticale d'extensions groupées par Bloc / Série
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        groupedSets.forEach { (seriesName, seriesSets) ->
+                            item(key = "hdr_$seriesName") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = seriesName.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ObsidianPalette.ChampagneGold,
+                                        letterSpacing = 1.1.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "${seriesSets.size} ext.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ObsidianPalette.TextMuted
+                                    )
+                                }
+                            }
+                            items(seriesSets, key = { it.id }) { set ->
+                                HairlineCard(
+                                    cornerRadius = 14.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onlyMissing = false
+                                            dest = CollectionDest.SetDetail(set)
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(9.dp),
+                                            color = ObsidianPalette.SurfaceElevated,
+                                            border = BorderStroke(1.dp, ObsidianPalette.Border)
+                                        ) {
+                                            Text(
+                                                text = set.code.take(7),
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = ObsidianPalette.ChampagneGold
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = set.nameFr,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = ObsidianPalette.TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${set.totalCards} cartes · ${gameLabel(set.game)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ObsidianPalette.TextMuted
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Rounded.ChevronRight,
+                                            contentDescription = null,
+                                            tint = ObsidianPalette.TextMuted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Onglet "Mes Listes" : 4 grandes tuiles 2×2 + Mes Classeurs personnalisés
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    ListTileCard(
+                                        icon = Icons.Rounded.CatchingPokemon,
+                                        accent = ObsidianPalette.EmeraldBright,
+                                        title = "Pokédex National",
+                                        subtitle = "${pokedex.ownedSpecies} / ${pokedex.nationalTotal} espèces",
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { dest = CollectionDest.Pokedex }
+                                    )
+                                    ListTileCard(
+                                        icon = Icons.Rounded.AutoAwesome,
+                                        accent = ObsidianPalette.ChampagneGold,
+                                        title = "Master Set",
+                                        subtitle = "Par Pokémon / perso",
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { dest = CollectionDest.MasterSet }
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    ListTileCard(
+                                        icon = Icons.Rounded.Favorite,
+                                        accent = ObsidianPalette.Danger,
+                                        title = "Wishlist",
+                                        subtitle = "${wishlist.size} carte(s) suivie(s)",
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { dest = CollectionDest.Wishlist }
+                                    )
+                                    ListTileCard(
+                                        icon = Icons.Rounded.ContentCopy,
+                                        accent = Color(0xFF38BDF8),
+                                        title = "Doublons",
+                                        subtitle = "${duplicates.size} carte(s) à échanger",
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { dest = CollectionDest.Duplicates }
+                                    )
+                                }
+                            }
+                        }
+
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "MES CLASSEURS (${customBinders.size})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ObsidianPalette.TextMuted,
+                                    letterSpacing = 1.1.sp
+                                )
+                                Surface(
+                                    onClick = {
+                                        newBinderName = ""
+                                        newBinderGame = "pokemon"
+                                        newBinderLang = "FR"
+                                        showCreateBinder = true
+                                    },
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = ObsidianPalette.ChampagneTint,
+                                    border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.65f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, tint = ObsidianPalette.ChampagneGold, modifier = Modifier.size(14.dp))
+                                        Text("Nouveau", fontSize = 11.sp, color = ObsidianPalette.ChampagneGold, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (customBinders.isEmpty()) {
+                            item {
+                                EmptyBinderState("Crée un classeur personnalisé (ex. « Mes Dracaufeu », « Classeur OP-05 ») pour organiser tes cartes librement.")
+                            }
+                        } else {
+                            items(customBinders, key = { it.id }) { b ->
+                                HairlineCard(
+                                    cornerRadius = 14.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { dest = CollectionDest.CustomBinderDetail(b.id) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = ObsidianPalette.ChampagneTint
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Folder,
+                                                contentDescription = null,
+                                                tint = ObsidianPalette.ChampagneGold,
+                                                modifier = Modifier.padding(8.dp).size(19.dp)
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(b.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary)
+                                            Text("${gameLabel(b.game)} · ${b.language} · ${b.ownedUnique} / ${b.totalTarget}", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
+                                        }
+                                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-        }
 
-        Spacer(Modifier.height(10.dp))
+            // ================= NIVEAU 2 : GRILLE D'UNE EXTENSION =================
+            is CollectionDest.SetDetail -> {
+                val ownedCount = setSlots.count { it.ownedQuantity > 0u }
+                val progress = ownedCount.toFloat() / setSlots.size.coerceAtLeast(1).toFloat()
+                val missingValueCents = setSlots.filter { it.ownedQuantity == 0u }.sumOf { it.marketPriceEurCents ?: 0L }
 
-        // Header + sélecteur densité grille (3×3 / 4×4)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                val (eyebrow, title) = when (viewMode) {
-                    BinderViewMode.SETS -> "CLASSEUR MULTI-TCG · FR/EN/JP" to (currentSet?.nameFr ?: "Classeur")
-                    BinderViewMode.MASTER -> "MASTER SET PAR PERSONNAGE" to (masterQuery.ifBlank { "Recherche" })
-                    BinderViewMode.POKEDEX -> "POKÉDEX NATIONAL" to "Espèces uniques"
-                    BinderViewMode.WISHLIST -> "LISTE DE SOUHAITS" to "Cartes recherchées"
-                    BinderViewMode.DUPLICATES -> "CARTES EN DOUBLE" to "Prêtes à l'échange"
-                }
-                Text(
-                    text = eyebrow,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ObsidianPalette.TextMuted,
-                    letterSpacing = 1.2.sp
+                DetailTopBar(
+                    title = current.set.nameFr,
+                    subtitle = "${current.set.series} · ${current.set.code}",
+                    badge = "$ownedCount/${setSlots.size}",
+                    gridCols = gridCols,
+                    onToggleCols = { gridCols = if (gridCols == 3) 4 else 3 },
+                    onBack = { dest = CollectionDest.Hub }
                 )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = ObsidianPalette.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    onClick = { gridCols = if (gridCols == 3) 4 else 3 },
-                    shape = RoundedCornerShape(9.dp),
-                    color = ObsidianPalette.Surface,
-                    border = BorderStroke(1.dp, ObsidianPalette.Border)
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)).background(ObsidianPalette.SurfaceElevated)
                 ) {
-                    Text(
-                        text = if (gridCols == 3) "3×3" else "4×4",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ObsidianPalette.ChampagneGold,
-                        fontWeight = FontWeight.SemiBold
+                    Box(
+                        modifier = Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(50)).background(ObsidianPalette.Emerald)
                     )
                 }
-                val badge = when (viewMode) {
-                    BinderViewMode.SETS -> "${slots.count { it.ownedQuantity > 0u }}/${slots.size}"
-                    BinderViewMode.MASTER -> "${masterSlots.count { it.ownedQuantity > 0u }}/${masterSlots.size}"
-                    BinderViewMode.POKEDEX -> "${pokedex.ownedSpecies}/1025"
-                    BinderViewMode.WISHLIST -> "${wishlist.size}"
-                    BinderViewMode.DUPLICATES -> "${duplicates.size}"
-                }
-                StatusPill(
-                    text = badge,
-                    textColor = ObsidianPalette.EmeraldBright,
-                    backgroundColor = ObsidianPalette.EmeraldTint
-                )
-            }
-        }
 
-        if (viewMode == BinderViewMode.SETS) {
-            val ownedCount = slots.count { it.ownedQuantity > 0u }
-            val progress = ownedCount.toFloat() / slots.size.coerceAtLeast(1).toFloat()
-            val missingValueCents = slots.filter { it.ownedQuantity == 0u }.sumOf { it.marketPriceEurCents ?: 0L }
-
-            Spacer(Modifier.height(8.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(ObsidianPalette.SurfaceElevated)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress.coerceIn(0f, 1f))
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(50))
-                        .background(ObsidianPalette.Emerald)
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-            // Filtre Multi-TCG + bouton "+ Classeur"
-            val gameFilters = listOf<Pair<String?, String>>(
-                null to "Tous",
-                "pokemon" to "Pokémon",
-                "one_piece" to "One Piece",
-                "lorcana" to "Lorcana"
-            )
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items(gameFilters) { (code, label) ->
-                    val active = selectedGame == code
-                    Surface(
-                        onClick = { selectedGame = code },
-                        shape = RoundedCornerShape(9.dp),
-                        color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.Surface,
-                        border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
-                    ) {
-                        Text(
-                            text = label,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    }
-                }
-                item {
-                    Surface(
-                        onClick = {
-                            newBinderName = ""
-                            newBinderGame = selectedGame ?: "pokemon"
-                            newBinderLang = "FR"
-                            showCreateBinder = true
-                        },
-                        shape = RoundedCornerShape(9.dp),
-                        color = ObsidianPalette.ChampagneTint,
-                        border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.7f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, tint = ObsidianPalette.ChampagneGold, modifier = Modifier.size(13.dp))
-                            Text(
-                                text = "Classeur",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ObsidianPalette.ChampagneGold,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(customBinders, key = { "cb_${it.id}" }) { cb ->
-                    val selected = activeCustomBinderId == cb.id
-                    Surface(
-                        onClick = {
-                            activeCustomBinderId = if (selected) null else cb.id
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (selected) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) ObsidianPalette.Emerald else ObsidianPalette.ChampagneGold.copy(alpha = 0.4f)
-                        )
-                    ) {
-                        Text(
-                            text = "★ ${cb.name}",
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (selected) ObsidianPalette.EmeraldBright else ObsidianPalette.ChampagneGold,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-                }
-                items(filteredSets, key = { it.id }) { set ->
-                    val selected = activeCustomBinderId == null && selectedSetId == set.id
-                    Surface(
-                        onClick = {
-                            activeCustomBinderId = null
-                            selectedSetId = set.id
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (selected) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) ObsidianPalette.ChampagneGold else ObsidianPalette.Border
-                        )
-                    ) {
-                        Text(
-                            text = set.code,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (selected) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                        )
-                    }
-                }
-            }
-
-            val activeBinderObj = activeCustomBinderId?.let { id -> customBinders.firstOrNull { it.id == id } }
-            if (activeBinderObj != null) {
-                Spacer(Modifier.height(8.dp))
-                HairlineCard(
-                    cornerRadius = 10.dp,
-                    borderColor = ObsidianPalette.Emerald.copy(alpha = 0.5f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(activeBinderObj.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = ObsidianPalette.TextPrimary)
-                            Text("${customBinderSlots.size} carte(s) rangée(s) · ${activeBinderObj.language}", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(
-                                onClick = {
-                                    renameText = activeBinderObj.name
-                                    showRenameDialog = true
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                            ) {
-                                Text("Renommer", fontSize = 11.sp, color = ObsidianPalette.ChampagneGold)
-                            }
-                            TextButton(
-                                onClick = {
-                                    engine.deleteBinder(activeBinderObj.id)
-                                    activeCustomBinderId = null
-                                    reloadCurrent()
-                                    onCollectionUpdated()
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                            ) {
-                                Text("Supprimer", fontSize = 11.sp, color = ObsidianPalette.Danger)
-                            }
-                        }
-                    }
-                }
-            } else {
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -409,135 +496,13 @@ fun BinderGridScreen(
                                 tint = if (onlyMissing) ObsidianPalette.EmeraldBright else ObsidianPalette.TextMuted,
                                 modifier = Modifier.size(14.dp)
                             )
-                            Text(
-                                text = "Manquantes",
-                                fontSize = 11.sp,
-                                color = if (onlyMissing) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary
-                            )
+                            Text("Manquantes", fontSize = 11.sp, color = if (onlyMissing) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary)
                         }
                     }
                 }
-            }
 
-            Spacer(Modifier.height(8.dp))
-            val visibleSlots = when {
-                activeBinderObj != null -> customBinderSlots
-                onlyMissing -> slots.filter { it.ownedQuantity == 0u }
-                else -> slots
-            }
-            if (activeBinderObj != null && visibleSlots.isEmpty()) {
-                EmptyBinderState("Ce classeur est vide. Ouvre une carte et sélectionne « ${activeBinderObj.name} » pour la ranger ici.")
-            } else {
-                LazyVerticalGrid(
-                columns = GridCells.Fixed(gridCols),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                items(visibleSlots, key = { it.cardId }) { slot ->
-                    BinderCardTile(
-                        slot = slot,
-                        compact = gridCols == 4,
-                        onOpenDetail = { onOpenCard(slot.cardId) },
-                        onQuickAdd = {
-                            engine.addCardToCollection(
-                                FfiAddCardRequest(
-                                    catalogId = slot.cardId,
-                                    binderId = null,
-                                    language = "FR",
-                                    finish = "normal",
-                                    condition = "NM",
-                                    gradedCompany = null,
-                                    gradedScore = null,
-                                    gradedCert = null,
-                                    quantity = 1u,
-                                    purchasePriceCents = slot.marketPriceEurCents,
-                                    purchaseCurrency = "EUR",
-                                    notes = null
-                                )
-                            )
-                            reloadCurrent()
-                            onCollectionUpdated()
-                        }
-                    )
-                }
-            }
-            }
-        } else if (viewMode == BinderViewMode.MASTER) {
-            val masterOwned = masterSlots.count { it.ownedQuantity > 0u }
-            val masterProgress = masterOwned.toFloat() / masterSlots.size.coerceAtLeast(1).toFloat()
-            val masterMissingCents = masterSlots.filter { it.ownedQuantity == 0u }.sumOf { it.marketPriceEurCents ?: 0L }
-            val suggestions = listOf("Dracaufeu", "Pikachu", "Noctali", "Mew", "Ectoplasma", "Luffy", "Elsa")
-
-            Spacer(Modifier.height(8.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(ObsidianPalette.SurfaceElevated)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(masterProgress.coerceIn(0f, 1f))
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(50))
-                        .background(ObsidianPalette.ChampagneGold)
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = masterQuery,
-                onValueChange = { masterQuery = it },
-                placeholder = { Text("Nom du Pokémon ou personnage…", color = ObsidianPalette.TextMuted) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted) },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ObsidianPalette.Surface,
-                    unfocusedContainerColor = ObsidianPalette.Surface,
-                    focusedBorderColor = ObsidianPalette.ChampagneGold,
-                    unfocusedBorderColor = ObsidianPalette.Border,
-                    focusedTextColor = ObsidianPalette.TextPrimary,
-                    unfocusedTextColor = ObsidianPalette.TextPrimary
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(suggestions) { name ->
-                    val active = masterQuery.equals(name, ignoreCase = true)
-                    Surface(
-                        onClick = { masterQuery = name },
-                        shape = RoundedCornerShape(9.dp),
-                        color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
-                        border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
-                    ) {
-                        Text(
-                            text = name,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Reste pour ce Master Set : ${String.format("%.2f €", masterMissingCents / 100.0)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = ObsidianPalette.TextMuted
-            )
-
-            Spacer(Modifier.height(8.dp))
-            if (masterSlots.isEmpty()) {
-                EmptyBinderState("Aucune carte trouvée pour « $masterQuery ».")
-            } else {
+                Spacer(Modifier.height(10.dp))
+                val visibleSlots = if (onlyMissing) setSlots.filter { it.ownedQuantity == 0u } else setSlots
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(gridCols),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -545,7 +510,7 @@ fun BinderGridScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    items(masterSlots, key = { it.cardId }) { slot ->
+                    items(visibleSlots, key = { it.cardId }) { slot ->
                         BinderCardTile(
                             slot = slot,
                             compact = gridCols == 4,
@@ -564,96 +529,171 @@ fun BinderGridScreen(
                                         quantity = 1u,
                                         purchasePriceCents = slot.marketPriceEurCents,
                                         purchaseCurrency = "EUR",
-                                        notes = "Master Set $masterQuery"
+                                        notes = null
                                     )
                                 )
-                                reloadCurrent()
+                                reloadDestination()
                                 onCollectionUpdated()
                             }
                         )
                     }
                 }
             }
-        } else if (viewMode == BinderViewMode.POKEDEX) {
-            Spacer(Modifier.height(10.dp))
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(gridCols),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                items(pokedex.slots, key = { it.pokedexNumber }) { slot ->
-                    val owned = slot.ownedQuantity > 0u
-                    Column(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(ObsidianPalette.Surface)
-                            .border(
-                                1.dp,
-                                if (owned) ObsidianPalette.Emerald.copy(alpha = 0.6f) else ObsidianPalette.Border,
-                                RoundedCornerShape(10.dp)
-                            )
-                            .clickable { onOpenCard(slot.representativeCardId) }
-                            .padding(5.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(63f / 88f)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(ObsidianPalette.SurfaceElevated)
+
+            // ================= NIVEAU 2 : CLASSEUR PERSONNALISÉ =================
+            is CollectionDest.CustomBinderDetail -> {
+                val binderObj = customBinders.firstOrNull { it.id == current.binderId }
+                DetailTopBar(
+                    title = binderObj?.name ?: "Classeur",
+                    subtitle = binderObj?.let { "${gameLabel(it.game)} · ${it.language}" } ?: "Classeur personnalisé",
+                    badge = "${customSlots.size}",
+                    gridCols = gridCols,
+                    onToggleCols = { gridCols = if (gridCols == 3) 4 else 3 },
+                    onBack = { dest = CollectionDest.Hub }
+                )
+
+                if (binderObj != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                renameText = binderObj.name
+                                showRenameDialog = true
+                            },
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.6f)),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                         ) {
-                            AsyncImage(
-                                model = slot.imageUrl,
-                                contentDescription = slot.nameFr,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .alpha(if (owned) 1f else 0.25f)
-                            )
-                            Text(
-                                text = "#${slot.pokedexNumber}",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = ObsidianPalette.TextPrimary,
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(3.dp)
-                                    .background(ObsidianPalette.Background.copy(alpha = 0.78f), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 4.dp, vertical = 1.dp)
-                            )
-                            if (owned) {
-                                Text(
-                                    text = "×${slot.ownedQuantity}",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ObsidianPalette.Background,
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(3.dp)
-                                        .background(ObsidianPalette.Emerald, RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                                )
-                            }
+                            Text("Renommer", fontSize = 12.sp, color = ObsidianPalette.ChampagneGold)
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = slot.nameFr,
-                            fontSize = if (gridCols == 4) 10.sp else 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (owned) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        OutlinedButton(
+                            onClick = {
+                                engine.deleteBinder(binderObj.id)
+                                dest = CollectionDest.Hub
+                                reloadDestination(CollectionDest.Hub)
+                                onCollectionUpdated()
+                            },
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.dp, ObsidianPalette.Danger.copy(alpha = 0.5f)),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Text("Supprimer", fontSize = 12.sp, color = ObsidianPalette.Danger)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                if (customSlots.isEmpty()) {
+                    EmptyBinderState("Ce classeur est vide. Ouvre une carte et sélectionne ce classeur lors de l'ajout.")
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(gridCols),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(customSlots, key = { it.cardId }) { slot ->
+                            BinderCardTile(
+                                slot = slot,
+                                compact = gridCols == 4,
+                                onOpenDetail = { onOpenCard(slot.cardId) },
+                                onQuickAdd = { onOpenCard(slot.cardId) }
+                            )
+                        }
                     }
                 }
             }
-        } else if (viewMode == BinderViewMode.WISHLIST) {
-            Spacer(Modifier.height(10.dp))
-            if (wishlist.isEmpty()) {
-                EmptyBinderState("Ta Wishlist est vide. Tape sur une carte puis sur le cœur pour la suivre.")
-            } else {
+
+            // ================= NIVEAU 2 : MASTER SET PAR PERSONNAGE =================
+            is CollectionDest.MasterSet -> {
+                val owned = masterSlots.count { it.ownedQuantity > 0u }
+                val suggestions = listOf("Dracaufeu", "Pikachu", "Noctali", "Mew", "Ectoplasma", "Luffy", "Elsa")
+                DetailTopBar(
+                    title = "Master Set · ${masterQuery.ifBlank { "Recherche" }}",
+                    subtitle = "Toutes les éditions réunies",
+                    badge = "$owned/${masterSlots.size}",
+                    gridCols = gridCols,
+                    onToggleCols = { gridCols = if (gridCols == 3) 4 else 3 },
+                    onBack = { dest = CollectionDest.Hub }
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = masterQuery,
+                    onValueChange = { masterQuery = it },
+                    placeholder = { Text("Nom du Pokémon ou personnage…", color = ObsidianPalette.TextMuted) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(suggestions) { name ->
+                        val active = masterQuery.equals(name, ignoreCase = true)
+                        Surface(
+                            onClick = { masterQuery = name },
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
+                            border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                        ) {
+                            Text(name, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                if (masterSlots.isEmpty()) {
+                    EmptyBinderState("Aucune carte trouvée pour « $masterQuery ».")
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(gridCols),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(masterSlots, key = { it.cardId }) { slot ->
+                            BinderCardTile(
+                                slot = slot,
+                                compact = gridCols == 4,
+                                onOpenDetail = { onOpenCard(slot.cardId) },
+                                onQuickAdd = {
+                                    engine.addCardToCollection(
+                                        FfiAddCardRequest(
+                                            catalogId = slot.cardId,
+                                            binderId = null,
+                                            language = "FR",
+                                            finish = "normal",
+                                            condition = "NM",
+                                            gradedCompany = null,
+                                            gradedScore = null,
+                                            gradedCert = null,
+                                            quantity = 1u,
+                                            purchasePriceCents = slot.marketPriceEurCents,
+                                            purchaseCurrency = "EUR",
+                                            notes = "Master Set $masterQuery"
+                                        )
+                                    )
+                                    reloadDestination()
+                                    onCollectionUpdated()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ================= NIVEAU 2 : POKÉDEX NATIONAL =================
+            is CollectionDest.Pokedex -> {
+                DetailTopBar(
+                    title = "Pokédex National",
+                    subtitle = "Espèces uniques dans ta collection",
+                    badge = "${pokedex.ownedSpecies}/${pokedex.nationalTotal}",
+                    gridCols = gridCols,
+                    onToggleCols = { gridCols = if (gridCols == 3) 4 else 3 },
+                    onBack = { dest = CollectionDest.Hub }
+                )
+                Spacer(Modifier.height(10.dp))
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(gridCols),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -661,63 +701,132 @@ fun BinderGridScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    items(wishlist, key = { "${it.card.id}_${it.language}" }) { item ->
+                    items(pokedex.slots, key = { it.pokedexNumber }) { slot ->
+                        val owned = slot.ownedQuantity > 0u
                         Column(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(ObsidianPalette.Surface)
-                                .border(1.dp, ObsidianPalette.Danger.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                                .clickable { onOpenCard(item.card.id) }
+                                .border(1.dp, if (owned) ObsidianPalette.Emerald.copy(alpha = 0.6f) else ObsidianPalette.Border, RoundedCornerShape(10.dp))
+                                .clickable { onOpenCard(slot.representativeCardId) }
                                 .padding(5.dp)
                         ) {
                             Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(63f / 88f)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(ObsidianPalette.SurfaceElevated)
+                                modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(RoundedCornerShape(6.dp)).background(ObsidianPalette.SurfaceElevated)
                             ) {
                                 AsyncImage(
-                                    model = item.card.imageUrl,
-                                    contentDescription = item.card.nameFr,
+                                    model = slot.imageUrl,
+                                    contentDescription = slot.nameFr,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier.fillMaxSize().alpha(if (owned) 1f else 0.25f)
                                 )
-                                Icon(
-                                    imageVector = Icons.Rounded.Favorite,
-                                    contentDescription = null,
-                                    tint = ObsidianPalette.Danger,
-                                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(15.dp)
+                                Text(
+                                    text = "#${slot.pokedexNumber}",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ObsidianPalette.TextPrimary,
+                                    modifier = Modifier.align(Alignment.TopStart).padding(3.dp).background(ObsidianPalette.Background.copy(alpha = 0.78f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
+                                if (owned) {
+                                    Text(
+                                        text = "×${slot.ownedQuantity}",
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ObsidianPalette.Background,
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).background(ObsidianPalette.Emerald, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
+                                    )
+                                }
                             }
                             Spacer(Modifier.height(4.dp))
-                            Text(item.card.nameFr, fontSize = 11.sp, color = ObsidianPalette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            item.card.marketPriceEurCents?.let {
-                                Text(String.format("%.2f €", it / 100.0), fontSize = 10.sp, color = ObsidianPalette.EmeraldBright)
+                            Text(
+                                text = slot.nameFr,
+                                fontSize = if (gridCols == 4) 10.sp else 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (owned) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ================= NIVEAU 2 : WISHLIST =================
+            is CollectionDest.Wishlist -> {
+                DetailTopBar(
+                    title = "Wishlist",
+                    subtitle = "Cartes suivies & recherchées",
+                    badge = "${wishlist.size}",
+                    gridCols = gridCols,
+                    onToggleCols = { gridCols = if (gridCols == 3) 4 else 3 },
+                    onBack = { dest = CollectionDest.Hub }
+                )
+                Spacer(Modifier.height(10.dp))
+                if (wishlist.isEmpty()) {
+                    EmptyBinderState("Ta Wishlist est vide. Ouvre une carte et touche le cœur pour la suivre.")
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(gridCols),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(wishlist, key = { "${it.card.id}_${it.language}" }) { item ->
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(ObsidianPalette.Surface)
+                                    .border(1.dp, ObsidianPalette.Danger.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                    .clickable { onOpenCard(item.card.id) }
+                                    .padding(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(RoundedCornerShape(6.dp)).background(ObsidianPalette.SurfaceElevated)
+                                ) {
+                                    AsyncImage(model = item.card.imageUrl, contentDescription = item.card.nameFr, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    Icon(Icons.Rounded.Favorite, contentDescription = null, tint = ObsidianPalette.Danger, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(15.dp))
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(item.card.nameFr, fontSize = 11.sp, color = ObsidianPalette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                item.card.marketPriceEurCents?.let {
+                                    Text(String.format("%.2f €", it / 100.0), fontSize = 10.sp, color = ObsidianPalette.EmeraldBright)
+                                }
                             }
                         }
                     }
                 }
             }
-        } else {
-            Spacer(Modifier.height(10.dp))
-            if (duplicates.isEmpty()) {
-                EmptyBinderState("Aucun doublon pour le moment (les cartes possédées en 2+ exemplaires apparaissent ici).")
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(gridCols),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    items(duplicates, key = { it.cardId }) { slot ->
-                        BinderCardTile(
-                            slot = slot,
-                            compact = gridCols == 4,
-                            onOpenDetail = { onOpenCard(slot.cardId) },
-                            onQuickAdd = { onOpenCard(slot.cardId) }
-                        )
+
+            // ================= NIVEAU 2 : DOUBLONS =================
+            is CollectionDest.Duplicates -> {
+                DetailTopBar(
+                    title = "Doublons",
+                    subtitle = "Cartes possédées en 2+ exemplaires",
+                    badge = "${duplicates.size}",
+                    gridCols = gridCols,
+                    onToggleCols = { gridCols = if (gridCols == 3) 4 else 3 },
+                    onBack = { dest = CollectionDest.Hub }
+                )
+                Spacer(Modifier.height(10.dp))
+                if (duplicates.isEmpty()) {
+                    EmptyBinderState("Aucun doublon pour le moment.")
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(gridCols),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(duplicates, key = { it.cardId }) { slot ->
+                            BinderCardTile(
+                                slot = slot,
+                                compact = gridCols == 4,
+                                onOpenDetail = { onOpenCard(slot.cardId) },
+                                onQuickAdd = { onOpenCard(slot.cardId) }
+                            )
+                        }
                     }
                 }
             }
@@ -735,7 +844,7 @@ fun BinderGridScreen(
                     OutlinedTextField(
                         value = newBinderName,
                         onValueChange = { newBinderName = it },
-                        label = { Text("Nom (ex. Master Set OP-05)") },
+                        label = { Text("Nom (ex. Mes Dracaufeu)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -748,12 +857,7 @@ fun BinderGridScreen(
                                 color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
                                 border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
                             ) {
-                                Text(
-                                    label,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                    fontSize = 11.sp,
-                                    color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary
-                                )
+                                Text(label, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary)
                             }
                         }
                     }
@@ -766,12 +870,7 @@ fun BinderGridScreen(
                                 color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated,
                                 border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
                             ) {
-                                Text(
-                                    lang,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    fontSize = 11.sp,
-                                    color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary
-                                )
+                                Text(lang, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary)
                             }
                         }
                     }
@@ -781,32 +880,23 @@ fun BinderGridScreen(
                 Button(
                     enabled = newBinderName.isNotBlank(),
                     onClick = {
-                        val createdId = engine.createCustomBinder(
-                            name = newBinderName.trim(),
-                            game = newBinderGame,
-                            language = newBinderLang,
-                            targetSetId = currentSet?.takeIf { it.game == newBinderGame }?.id
-                        )
+                        val createdId = engine.createCustomBinder(newBinderName.trim(), newBinderGame, newBinderLang, null)
                         showCreateBinder = false
-                        activeCustomBinderId = createdId
-                        reloadCurrent()
+                        dest = CollectionDest.CustomBinderDetail(createdId)
+                        reloadDestination(CollectionDest.CustomBinderDetail(createdId))
                         onCollectionUpdated()
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ObsidianPalette.Emerald,
-                        contentColor = Color(0xFF042F1E)
-                    )
+                    colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Emerald, contentColor = Color(0xFF042F1E))
                 ) { Text("Créer") }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateBinder = false }) {
-                    Text("Annuler", color = ObsidianPalette.TextMuted)
-                }
+                TextButton(onClick = { showCreateBinder = false }) { Text("Annuler", color = ObsidianPalette.TextMuted) }
             }
         )
     }
 
-    if (showRenameDialog && activeCustomBinderId != null) {
+    val activeCustom = dest as? CollectionDest.CustomBinderDetail
+    if (showRenameDialog && activeCustom != null) {
         AlertDialog(
             onDismissRequest = { showRenameDialog = false },
             containerColor = ObsidianPalette.Surface,
@@ -825,23 +915,113 @@ fun BinderGridScreen(
                 Button(
                     enabled = renameText.isNotBlank(),
                     onClick = {
-                        engine.renameBinder(activeCustomBinderId!!, renameText.trim())
+                        engine.renameBinder(activeCustom.binderId, renameText.trim())
                         showRenameDialog = false
-                        reloadCurrent()
+                        reloadDestination()
                         onCollectionUpdated()
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ObsidianPalette.ChampagneGold,
-                        contentColor = ObsidianPalette.Background
-                    )
+                    colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.ChampagneGold, contentColor = ObsidianPalette.Background)
                 ) { Text("Enregistrer") }
             },
             dismissButton = {
-                TextButton(onClick = { showRenameDialog = false }) {
-                    Text("Annuler", color = ObsidianPalette.TextMuted)
-                }
+                TextButton(onClick = { showRenameDialog = false }) { Text("Annuler", color = ObsidianPalette.TextMuted) }
             }
         )
+    }
+}
+
+@Composable
+private fun DetailTopBar(
+    title: String,
+    subtitle: String,
+    badge: String,
+    gridCols: Int,
+    onToggleCols: () -> Unit,
+    onBack: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Surface(
+                onClick = onBack,
+                shape = RoundedCornerShape(10.dp),
+                color = ObsidianPalette.Surface,
+                border = BorderStroke(1.dp, ObsidianPalette.Border)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Retour",
+                    tint = ObsidianPalette.TextPrimary,
+                    modifier = Modifier.padding(8.dp).size(18.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ObsidianPalette.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ObsidianPalette.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                onClick = onToggleCols,
+                shape = RoundedCornerShape(8.dp),
+                color = ObsidianPalette.Surface,
+                border = BorderStroke(1.dp, ObsidianPalette.Border)
+            ) {
+                Text(
+                    text = if (gridCols == 3) "3×3" else "4×4",
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ObsidianPalette.ChampagneGold,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            StatusPill(text = badge, textColor = ObsidianPalette.EmeraldBright, backgroundColor = ObsidianPalette.EmeraldTint)
+        }
+    }
+}
+
+@Composable
+private fun ListTileCard(
+    icon: ImageVector,
+    accent: Color,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    HairlineCard(
+        cornerRadius = 16.dp,
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(shape = RoundedCornerShape(10.dp), color = accent.copy(alpha = 0.14f)) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.padding(8.dp).size(20.dp))
+            }
+            Column {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary, maxLines = 1)
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, maxLines = 1)
+            }
+        }
     }
 }
 
@@ -869,28 +1049,18 @@ private fun BinderCardTile(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(ObsidianPalette.Surface)
-            .border(
-                width = 1.dp,
-                color = if (owned) ObsidianPalette.ChampagneGold.copy(alpha = 0.55f) else ObsidianPalette.Border,
-                shape = RoundedCornerShape(10.dp)
-            )
+            .border(1.dp, if (owned) ObsidianPalette.ChampagneGold.copy(alpha = 0.55f) else ObsidianPalette.Border, RoundedCornerShape(10.dp))
             .clickable(onClick = onOpenDetail)
             .padding(5.dp)
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(63f / 88f)
-                .clip(RoundedCornerShape(6.dp))
-                .background(ObsidianPalette.SurfaceElevated)
+            modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(RoundedCornerShape(6.dp)).background(ObsidianPalette.SurfaceElevated)
         ) {
             AsyncImage(
                 model = slot.imageUrl,
                 contentDescription = slot.nameFr,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(if (owned) 1f else 0.30f)
+                modifier = Modifier.fillMaxSize().alpha(if (owned) 1f else 0.30f)
             )
             if (owned) {
                 Text(
@@ -898,25 +1068,16 @@ private fun BinderCardTile(
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     color = ObsidianPalette.Background,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(3.dp)
-                        .background(ObsidianPalette.ChampagneGold, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).background(ObsidianPalette.ChampagneGold, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
                 )
             } else {
                 Surface(
                     onClick = onQuickAdd,
                     shape = RoundedCornerShape(6.dp),
-                    color = ObsidianPalette.Background.copy(alpha = 0.75f),
+                    color = ObsidianPalette.Background.copy(alpha = 0.78f),
                     modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Ajout rapide",
-                        tint = ObsidianPalette.ChampagneGold,
-                        modifier = Modifier.padding(3.dp).size(13.dp)
-                    )
+                    Icon(Icons.Rounded.Add, contentDescription = "Ajout rapide", tint = ObsidianPalette.ChampagneGold, modifier = Modifier.padding(3.dp).size(13.dp))
                 }
             }
         }
@@ -929,19 +1090,17 @@ private fun BinderCardTile(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(slot.number, fontSize = 9.sp, color = ObsidianPalette.TextMuted)
             slot.marketPriceEurCents?.let {
-                Text(
-                    text = String.format("%.0f€", it / 100.0),
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ObsidianPalette.EmeraldBright
-                )
+                Text(String.format("%.0f€", it / 100.0), fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.EmeraldBright)
             }
         }
     }
+}
+
+private fun gameLabel(code: String): String = when (code) {
+    "one_piece" -> "One Piece"
+    "lorcana" -> "Lorcana"
+    else -> "Pokémon"
 }
