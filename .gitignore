@@ -2,6 +2,10 @@
 **/*.rs.bk
 *.pdb
 .DS_Store
+.env
+.env.*
+.neon
+
 
 # Local databases
 *.db
@@ -23,3 +27,4 @@ ios/.build/
 ios/DerivedData/
 ios/Frameworks/
 *.xcuserstate
+node_modules/
