@@ -169,6 +169,17 @@ pub fn value_entry(
             };
             (adjusted, q.sales_30d)
         }
+        None if entry.item_kind == ItemKind::Sealed => {
+            let fallback_eur = db
+                .get_sealed_product(&entry.catalog_id)?
+                .and_then(|s| s.msrp_eur_cents)
+                .unwrap_or(0);
+            if fallback_eur > 0 {
+                (fx.convert_minor(fallback_eur, Currency::Eur, target_currency), 12)
+            } else {
+                (0, 0)
+            }
+        }
         None => (0, 0),
     };
 

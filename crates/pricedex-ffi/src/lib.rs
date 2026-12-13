@@ -560,20 +560,13 @@ impl PriceDexEngine {
             .db
             .list_sealed_products()
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let quote_map = self
+            .db
+            .list_latest_sealed_prices_eur()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         let mut out = Vec::with_capacity(products.len());
         for p in products {
-            let quote = self
-                .db
-                .latest_price_quote(
-                    ItemKind::Sealed,
-                    &p.id,
-                    p.language,
-                    CardFinish::Normal,
-                    None,
-                )
-                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-            let price_eur = quote
-                .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
+            let price_eur = quote_map.get(&p.id).copied().or(p.msrp_eur_cents);
             out.push(FfiSealedProduct {
                 id: p.id,
                 name_fr: p.name_fr,
@@ -618,7 +611,8 @@ impl PriceDexEngine {
                     ean_barcode: p.ean_barcode,
                     language: p.language.as_str().to_string(),
                     market_price_eur_cents: quote
-                        .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur)),
+                        .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur))
+                        .or(p.msrp_eur_cents),
                 }))
             }
             None => Ok(None),

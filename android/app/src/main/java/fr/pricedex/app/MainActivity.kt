@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun mergeBundledCatalogOnce() {
-        val marker = File(filesDir, ".catalog_v080_merged")
+        val marker = File(filesDir, ".catalog_v081_merged")
         if (marker.exists()) return
         try {
             val tmpSnapshot = File(cacheDir, "pricedex-catalog.db")
@@ -424,13 +424,13 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                         )
                         refreshAll()
                     },
-                    onAddSealed = { product ->
+                    onAddSealed = { product, lang, qty, purchasePriceCents ->
                         engine.addSealedToCollection(
                             FfiAddSealedRequest(
                                 catalogId = product.id,
-                                language = product.language,
-                                quantity = 1u,
-                                purchasePriceCents = product.marketPriceEurCents,
+                                language = lang,
+                                quantity = qty,
+                                purchasePriceCents = purchasePriceCents,
                                 purchaseCurrency = "EUR",
                                 notes = null
                             )
@@ -878,16 +878,14 @@ private fun ObsidianPortfolioScreen(
                                 modifier = Modifier.width(40.dp).height(56.dp).clip(RoundedCornerShape(6.dp))
                             )
                         } else if (sealedMeta != null) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = ObsidianPalette.ChampagneTint,
-                                border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.5f)),
-                                modifier = Modifier.width(40.dp).height(56.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text("BOX", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ObsidianPalette.ChampagneGold)
-                                }
-                            }
+                            CardArtworkImage(
+                                imageUrl = sealedImageUrl(sealedMeta.id),
+                                cardName = sealedMeta.nameFr,
+                                cardNumber = "BOX",
+                                thumbnail = true,
+                                compactPlaceholder = true,
+                                modifier = Modifier.width(44.dp).height(56.dp).clip(RoundedCornerShape(6.dp))
+                            )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -902,7 +900,7 @@ private fun ObsidianPortfolioScreen(
                                 text = buildString {
                                     when {
                                         cardMeta != null -> append("#${cardMeta.number} · ")
-                                        sealedMeta != null -> append("${sealedMeta.category} · ${sealedMeta.language} · ")
+                                        sealedMeta != null -> append("${sealedCategoryLabel(sealedMeta.category)} · ")
                                     }
                                     append("×${entry.quantity}")
                                 },
@@ -983,9 +981,14 @@ private fun ObsidianSearchScreen(
     onQueryChange: (String) -> Unit,
     onOpenCard: (String) -> Unit,
     onQuickAddCard: (FfiCard) -> Unit,
-    onAddSealed: (FfiSealedProduct) -> Unit
+    onAddSealed: (FfiSealedProduct, String, UInt, Long?) -> Unit
 ) {
     var showSealed by remember { mutableStateOf(false) }
+    var selectedSealedCategory by remember { mutableStateOf<String?>(null) }
+    var pendingAddSealed by remember { mutableStateOf<FfiSealedProduct?>(null) }
+    var sealedLang by remember { mutableStateOf("FR") }
+    var sealedQty by remember { mutableIntStateOf(1) }
+    var sealedPriceText by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -999,7 +1002,13 @@ private fun ObsidianSearchScreen(
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,
-            placeholder = { Text("Dracaufeu, 199/165, Luffy, Elsa…", color = ObsidianPalette.TextMuted) },
+            placeholder = {
+                Text(
+                    if (showSealed) "ETB 151, Display Évolution Céleste, OP-05, Trove…"
+                    else "Dracaufeu, 199/165, Luffy, Elsa…",
+                    color = ObsidianPalette.TextMuted
+                )
+            },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted) },
             trailingIcon = if (query.isNotEmpty()) {
                 {
@@ -1050,35 +1059,37 @@ private fun ObsidianSearchScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        if (!showSealed) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(
-                    listOf<Pair<String?, String>>(
-                        null to "Tous",
-                        "pokemon" to "Pokémon",
-                        "one_piece" to "One Piece",
-                        "lorcana" to "Lorcana"
+        // Filtres par jeu (actifs pour Cartes ET Scellés)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(
+                listOf<Pair<String?, String>>(
+                    null to "Tous",
+                    "pokemon" to "Pokémon",
+                    "one_piece" to "One Piece",
+                    "lorcana" to "Lorcana"
+                )
+            ) { (code, label) ->
+                val active = selectedGame == code
+                Surface(
+                    onClick = { onGameChange(code) },
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
+                    border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                ) {
+                    Text(
+                        text = label,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                     )
-                ) { (code, label) ->
-                    val active = selectedGame == code
-                    Surface(
-                        onClick = { onGameChange(code) },
-                        shape = RoundedCornerShape(9.dp),
-                        color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
-                        border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
-                    ) {
-                        Text(
-                            text = label,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+        }
 
+        Spacer(Modifier.height(8.dp))
+
+        if (!showSealed) {
             if (cards.isEmpty()) {
                 HairlineCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -1095,106 +1106,214 @@ private fun ObsidianSearchScreen(
                     }
                 }
             } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                items(cards, key = { it.id }) { card ->
-                    HairlineCard(
-                        cornerRadius = 14.dp,
-                        modifier = Modifier.fillMaxWidth().clickable { onOpenCard(card.id) }
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    items(cards, key = { it.id }) { card ->
+                        HairlineCard(
+                            cornerRadius = 14.dp,
+                            modifier = Modifier.fillMaxWidth().clickable { onOpenCard(card.id) }
                         ) {
-                            CardArtworkImage(
-                                imageUrl = card.imageUrl,
-                                cardName = card.nameFr,
-                                cardNumber = card.number,
-                                thumbnail = true,
-                                compactPlaceholder = true,
-                                modifier = Modifier
-                                    .width(48.dp)
-                                    .height(67.dp)
-                                    .clip(RoundedCornerShape(7.dp))
-                            )
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = card.nameFr,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = ObsidianPalette.TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CardArtworkImage(
+                                    imageUrl = card.imageUrl,
+                                    cardName = card.nameFr,
+                                    cardNumber = card.number,
+                                    thumbnail = true,
+                                    compactPlaceholder = true,
+                                    modifier = Modifier
+                                        .width(48.dp)
+                                        .height(67.dp)
+                                        .clip(RoundedCornerShape(7.dp))
                                 )
-                                Text(
-                                    text = "#${card.number} · ${card.rarity}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ObsidianPalette.TextMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                card.marketPriceEurCents?.let {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        text = formatCents(it),
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                        color = ObsidianPalette.EmeraldBright,
-                                        fontWeight = FontWeight.SemiBold
+                                        text = card.nameFr,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ObsidianPalette.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "#${card.number} · ${card.rarity}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ObsidianPalette.TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    card.marketPriceEurCents?.let {
+                                        Text(
+                                            text = formatCents(it),
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            color = ObsidianPalette.EmeraldBright,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = { onQuickAddCard(card) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = ObsidianPalette.ChampagneTint,
+                                    border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.6f))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = "Ajouter",
+                                        tint = ObsidianPalette.ChampagneGold,
+                                        modifier = Modifier.padding(9.dp).size(18.dp)
                                     )
                                 }
-                            }
-                            Surface(
-                                onClick = { onQuickAddCard(card) },
-                                shape = RoundedCornerShape(10.dp),
-                                color = ObsidianPalette.ChampagneTint,
-                                border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.6f))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = "Ajouter",
-                                    tint = ObsidianPalette.ChampagneGold,
-                                    modifier = Modifier.padding(9.dp).size(18.dp)
-                                )
                             }
                         }
                     }
                 }
             }
-            }
         } else {
-            val filteredSealed = remember(sealedProducts, query) {
-                val q = query.trim()
-                if (q.isEmpty()) sealedProducts
-                else sealedProducts.filter { it.nameFr.contains(q, ignoreCase = true) || it.nameEn.contains(q, ignoreCase = true) }
+            // Filtres par catégorie de scellé (Display, ETB, Bundle, Coffret, Pokébox, Booster, Case)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(
+                    listOf<Pair<String?, String>>(
+                        null to "Tout",
+                        "booster_box" to "Displays",
+                        "elite_trainer_box" to "ETB",
+                        "booster_bundle" to "Bundles",
+                        "collection_box" to "Coffrets",
+                        "tin" to "Pokébox / Tins",
+                        "blister" to "Boosters / Decks",
+                        "case" to "Cases"
+                    )
+                ) { (catCode, label) ->
+                    val active = selectedSealedCategory == catCode
+                    Surface(
+                        onClick = { selectedSealedCategory = catCode },
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.Surface,
+                        border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
+                    ) {
+                        Text(
+                            text = label,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    }
+                }
             }
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                items(filteredSealed, key = { it.id }) { product ->
-                    HairlineCard(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(product.nameFr, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary)
-                                product.marketPriceEurCents?.let {
-                                    Text(formatCents(it), color = ObsidianPalette.EmeraldBright, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                }
+
+            Spacer(Modifier.height(10.dp))
+
+            val filteredSealed = remember(sealedProducts, query, selectedGame, selectedSealedCategory) {
+                val terms = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+                val base = sealedProducts.asSequence()
+                    .filter { p -> selectedGame == null || sealedGameCode(p.id) == selectedGame }
+                    .filter { p -> selectedSealedCategory == null || p.category == selectedSealedCategory }
+                    .filter { p ->
+                        if (terms.isEmpty()) true
+                        else {
+                            val hay = "${p.nameFr} ${p.nameEn} ${sealedCategoryLabel(p.category)} ${p.eanBarcode.orEmpty()}".lowercase()
+                            terms.all { hay.contains(it) }
+                        }
+                    }
+                val ordered = if (selectedSealedCategory == null && terms.isEmpty()) {
+                    base.sortedBy { if (it.category == "case") 1 else 0 }
+                } else {
+                    base
+                }
+                ordered.take(150).toList()
+            }
+
+            if (filteredSealed.isEmpty()) {
+                HairlineCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("Aucun produit scellé trouvé", style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
+                        Text(
+                            text = "Essaie « ETB », « Display », « 151 », « Bundle », « OP-05 » ou réinitialise les filtres.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ObsidianPalette.TextSecondary
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    items(filteredSealed, key = { it.id }) { product ->
+                        HairlineCard(
+                            cornerRadius = 14.dp,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                pendingAddSealed = product
+                                sealedLang = product.language.ifBlank { "FR" }
+                                sealedQty = 1
+                                sealedPriceText = product.marketPriceEurCents?.let { String.format("%.2f", it / 100.0) } ?: ""
                             }
-                            Surface(
-                                onClick = { onAddSealed(product) },
-                                shape = RoundedCornerShape(10.dp),
-                                color = ObsidianPalette.ChampagneTint,
-                                border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.6f))
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.Add, contentDescription = "Ajouter scellé", tint = ObsidianPalette.ChampagneGold, modifier = Modifier.padding(9.dp).size(18.dp))
+                                CardArtworkImage(
+                                    imageUrl = sealedImageUrl(product.id),
+                                    cardName = product.nameFr,
+                                    cardNumber = "BOX",
+                                    thumbnail = true,
+                                    compactPlaceholder = true,
+                                    modifier = Modifier
+                                        .width(56.dp)
+                                        .height(64.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = product.nameFr,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ObsidianPalette.TextPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = sealedCategoryLabel(product.category),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ObsidianPalette.TextMuted,
+                                        maxLines = 1
+                                    )
+                                    product.marketPriceEurCents?.let {
+                                        Text(
+                                            text = formatCents(it),
+                                            color = ObsidianPalette.EmeraldBright,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        pendingAddSealed = product
+                                        sealedLang = product.language.ifBlank { "FR" }
+                                        sealedQty = 1
+                                        sealedPriceText = product.marketPriceEurCents?.let { String.format("%.2f", it / 100.0) } ?: ""
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = ObsidianPalette.ChampagneTint,
+                                    border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.6f))
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = "Ajouter scellé", tint = ObsidianPalette.ChampagneGold, modifier = Modifier.padding(9.dp).size(18.dp))
+                                }
                             }
                         }
                     }
@@ -1202,6 +1321,106 @@ private fun ObsidianSearchScreen(
             }
         }
     }
+
+    // Dialogue d'ajout d'un produit scellé (Langue FR/EN/JP, Quantité, Prix d'achat)
+    pendingAddSealed?.let { prod ->
+        AlertDialog(
+            onDismissRequest = { pendingAddSealed = null },
+            containerColor = ObsidianPalette.Surface,
+            titleContentColor = ObsidianPalette.TextPrimary,
+            title = { Text(prod.nameFr, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Langue du scellé", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("FR", "EN", "JP").forEach { code ->
+                            val active = sealedLang == code
+                            Surface(
+                                onClick = { sealedLang = code },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
+                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
+                            ) {
+                                Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
+                                    Text(code, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary)
+                                }
+                            }
+                        }
+                    }
+
+                    Text("Quantité", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(1, 2, 3, 6).forEach { q ->
+                            val active = sealedQty == q
+                            Surface(
+                                onClick = { sealedQty = q },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated,
+                                border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                            ) {
+                                Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
+                                    Text("×$q", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary)
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = sealedPriceText,
+                        onValueChange = { sealedPriceText = it },
+                        label = { Text("Prix d'achat unitaire (€)") },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cents = sealedPriceText.replace(',', '.').toDoubleOrNull()?.let { (it * 100.0).toLong() }
+                            ?: prod.marketPriceEurCents
+                        onAddSealed(prod, sealedLang, sealedQty.toUInt(), cents)
+                        pendingAddSealed = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.ChampagneGold, contentColor = ObsidianPalette.Background)
+                ) { Text("Ajouter", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingAddSealed = null }) {
+                    Text("Annuler", color = ObsidianPalette.TextMuted)
+                }
+            }
+        )
+    }
+}
+
+private fun sealedImageUrl(sealedId: String): String? {
+    val tail = sealedId.substringAfterLast('-', "")
+    return if (tail.length >= 4 && tail.all { it.isDigit() }) {
+        "https://tcgplayer-cdn.tcgplayer.com/product/${tail}_in_400x400.jpg"
+    } else null
+}
+
+private fun sealedGameCode(sealedId: String): String = when {
+    sealedId.startsWith("op-sealed-") || sealedId.startsWith("sealed-op") -> "one_piece"
+    sealedId.startsWith("lorcana-sealed-") || sealedId.startsWith("sealed-lorcana") -> "lorcana"
+    else -> "pokemon"
+}
+
+private fun sealedCategoryLabel(code: String): String = when (code) {
+    "booster_box" -> "Display Boosters"
+    "elite_trainer_box" -> "Coffret Dresseur d'Élite (ETB)"
+    "booster_bundle" -> "Bundle 6 Boosters"
+    "collection_box" -> "Coffret Collection"
+    "tin" -> "Pokébox / Tin"
+    "blister" -> "Booster / Blister / Deck"
+    "case" -> "Case Scellée"
+    else -> "Produit Scellé"
 }
 
 private fun formatCents(cents: Long): String = String.format("%.2f €", cents / 100.0)

@@ -384,11 +384,48 @@ impl PriceDexDb {
             r#"
             SELECT id, game, set_id, name_fr, name_en, category, ean_barcode, language, msrp_eur_cents
             FROM sealed_products
-            ORDER BY name_fr
+            ORDER BY COALESCE(msrp_eur_cents, 0) DESC, name_fr ASC
             "#,
         )?;
         let rows = stmt.query_map([], row_to_sealed)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    pub fn get_sealed_product(&self, sealed_id: &str) -> Result<Option<SealedProduct>, DbError> {
+        let conn = self.lock()?;
+        conn.query_row(
+            r#"
+            SELECT id, game, set_id, name_fr, name_en, category, ean_barcode, language, msrp_eur_cents
+            FROM sealed_products
+            WHERE id = ?1
+            "#,
+            params![sealed_id],
+            row_to_sealed,
+        )
+        .optional()
+        .map_err(DbError::from)
+    }
+
+    /// Returns the latest EUR price quote per sealed product ID in a single query.
+    pub fn list_latest_sealed_prices_eur(&self) -> Result<std::collections::HashMap<String, i64>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT catalog_id, price_cents
+            FROM price_quotes
+            WHERE item_kind = 'sealed' AND currency = 'EUR'
+            ORDER BY recorded_at ASC
+            "#,
+        )?;
+        let mut map = std::collections::HashMap::new();
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+        for row in rows {
+            let (id, cents) = row?;
+            if cents > 0 {
+                map.insert(id, cents);
+            }
+        }
+        Ok(map)
     }
 
     pub fn upsert_binder(&self, binder: &Binder) -> Result<(), DbError> {
