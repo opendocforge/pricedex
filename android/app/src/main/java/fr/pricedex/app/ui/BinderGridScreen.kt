@@ -50,6 +50,7 @@ private enum class BinderViewMode(val label: String) {
 fun BinderGridScreen(
     engine: PriceDexEngine,
     sets: List<FfiCardSet>,
+    initialCustomBinderId: String? = null,
     onOpenCard: (String) -> Unit,
     onCollectionUpdated: () -> Unit
 ) {
@@ -61,6 +62,16 @@ fun BinderGridScreen(
     }
     var selectedSetId by remember(sets) { mutableStateOf(sets.firstOrNull()?.id ?: "pkmn-sv03.5") }
     var slots by remember(selectedSetId) { mutableStateOf(engine.getBinderGrid(selectedSetId)) }
+    var customBinders by remember { mutableStateOf(runCatching { engine.listBinders() }.getOrDefault(emptyList())) }
+    var activeCustomBinderId by remember(initialCustomBinderId) { mutableStateOf(initialCustomBinderId) }
+    var customBinderSlots by remember(activeCustomBinderId) {
+        mutableStateOf(
+            activeCustomBinderId?.let { runCatching { engine.getCustomBinderGrid(it) }.getOrDefault(emptyList()) }
+                ?: emptyList()
+        )
+    }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameText by remember { mutableStateOf("") }
     var masterQuery by remember { mutableStateOf("Dracaufeu") }
     var masterSlots by remember { mutableStateOf(engine.getPokemonMasterSet("Dracaufeu")) }
     var pokedex by remember { mutableStateOf(engine.getPokedexSummary()) }
@@ -79,6 +90,10 @@ fun BinderGridScreen(
     }
 
     fun reloadCurrent() {
+        customBinders = runCatching { engine.listBinders() }.getOrDefault(emptyList())
+        activeCustomBinderId?.let { id ->
+            customBinderSlots = runCatching { engine.getCustomBinderGrid(id) }.getOrDefault(emptyList())
+        }
         when (viewMode) {
             BinderViewMode.SETS -> slots = engine.getBinderGrid(selectedSetId)
             BinderViewMode.MASTER -> masterSlots = if (masterQuery.isBlank()) emptyList() else engine.getPokemonMasterSet(masterQuery.trim())
@@ -88,7 +103,7 @@ fun BinderGridScreen(
         }
     }
 
-    LaunchedEffect(viewMode, selectedSetId, masterQuery) {
+    LaunchedEffect(viewMode, selectedSetId, masterQuery, activeCustomBinderId) {
         reloadCurrent()
     }
 
@@ -276,10 +291,36 @@ fun BinderGridScreen(
 
             Spacer(Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(filteredSets, key = { it.id }) { set ->
-                    val selected = selectedSetId == set.id
+                items(customBinders, key = { "cb_${it.id}" }) { cb ->
+                    val selected = activeCustomBinderId == cb.id
                     Surface(
-                        onClick = { selectedSetId = set.id },
+                        onClick = {
+                            activeCustomBinderId = if (selected) null else cb.id
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) ObsidianPalette.Emerald else ObsidianPalette.ChampagneGold.copy(alpha = 0.4f)
+                        )
+                    ) {
+                        Text(
+                            text = "★ ${cb.name}",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) ObsidianPalette.EmeraldBright else ObsidianPalette.ChampagneGold,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+                items(filteredSets, key = { it.id }) { set ->
+                    val selected = activeCustomBinderId == null && selectedSetId == set.id
+                    Surface(
+                        onClick = {
+                            activeCustomBinderId = null
+                            selectedSetId = set.id
+                        },
                         shape = RoundedCornerShape(10.dp),
                         color = if (selected) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
                         border = BorderStroke(
@@ -298,46 +339,96 @@ fun BinderGridScreen(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Reste à compléter : ${String.format("%.2f €", missingValueCents / 100.0)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ObsidianPalette.TextMuted
-                )
-                Surface(
-                    onClick = { onlyMissing = !onlyMissing },
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (onlyMissing) ObsidianPalette.EmeraldTint else ObsidianPalette.Surface,
-                    border = BorderStroke(1.dp, if (onlyMissing) ObsidianPalette.Emerald else ObsidianPalette.Border)
+            val activeBinderObj = activeCustomBinderId?.let { id -> customBinders.firstOrNull { it.id == id } }
+            if (activeBinderObj != null) {
+                Spacer(Modifier.height(8.dp))
+                HairlineCard(
+                    cornerRadius = 10.dp,
+                    borderColor = ObsidianPalette.Emerald.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = if (onlyMissing) Icons.Rounded.Check else Icons.Rounded.FilterList,
-                            contentDescription = null,
-                            tint = if (onlyMissing) ObsidianPalette.EmeraldBright else ObsidianPalette.TextMuted,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "Manquantes",
-                            fontSize = 11.sp,
-                            color = if (onlyMissing) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(activeBinderObj.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = ObsidianPalette.TextPrimary)
+                            Text("${customBinderSlots.size} carte(s) rangée(s) · ${activeBinderObj.language}", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = {
+                                    renameText = activeBinderObj.name
+                                    showRenameDialog = true
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text("Renommer", fontSize = 11.sp, color = ObsidianPalette.ChampagneGold)
+                            }
+                            TextButton(
+                                onClick = {
+                                    engine.deleteBinder(activeBinderObj.id)
+                                    activeCustomBinderId = null
+                                    reloadCurrent()
+                                    onCollectionUpdated()
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text("Supprimer", fontSize = 11.sp, color = ObsidianPalette.Danger)
+                            }
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Reste à compléter : ${String.format("%.2f €", missingValueCents / 100.0)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ObsidianPalette.TextMuted
+                    )
+                    Surface(
+                        onClick = { onlyMissing = !onlyMissing },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (onlyMissing) ObsidianPalette.EmeraldTint else ObsidianPalette.Surface,
+                        border = BorderStroke(1.dp, if (onlyMissing) ObsidianPalette.Emerald else ObsidianPalette.Border)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (onlyMissing) Icons.Rounded.Check else Icons.Rounded.FilterList,
+                                contentDescription = null,
+                                tint = if (onlyMissing) ObsidianPalette.EmeraldBright else ObsidianPalette.TextMuted,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Manquantes",
+                                fontSize = 11.sp,
+                                color = if (onlyMissing) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary
+                            )
+                        }
                     }
                 }
             }
 
             Spacer(Modifier.height(8.dp))
-            val visibleSlots = if (onlyMissing) slots.filter { it.ownedQuantity == 0u } else slots
-            LazyVerticalGrid(
+            val visibleSlots = when {
+                activeBinderObj != null -> customBinderSlots
+                onlyMissing -> slots.filter { it.ownedQuantity == 0u }
+                else -> slots
+            }
+            if (activeBinderObj != null && visibleSlots.isEmpty()) {
+                EmptyBinderState("Ce classeur est vide. Ouvre une carte et sélectionne « ${activeBinderObj.name} » pour la ranger ici.")
+            } else {
+                LazyVerticalGrid(
                 columns = GridCells.Fixed(gridCols),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -371,6 +462,7 @@ fun BinderGridScreen(
                         }
                     )
                 }
+            }
             }
         } else if (viewMode == BinderViewMode.MASTER) {
             val masterOwned = masterSlots.count { it.ownedQuantity > 0u }
@@ -689,13 +781,15 @@ fun BinderGridScreen(
                 Button(
                     enabled = newBinderName.isNotBlank(),
                     onClick = {
-                        engine.createCustomBinder(
+                        val createdId = engine.createCustomBinder(
                             name = newBinderName.trim(),
                             game = newBinderGame,
                             language = newBinderLang,
                             targetSetId = currentSet?.takeIf { it.game == newBinderGame }?.id
                         )
                         showCreateBinder = false
+                        activeCustomBinderId = createdId
+                        reloadCurrent()
                         onCollectionUpdated()
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -706,6 +800,44 @@ fun BinderGridScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showCreateBinder = false }) {
+                    Text("Annuler", color = ObsidianPalette.TextMuted)
+                }
+            }
+        )
+    }
+
+    if (showRenameDialog && activeCustomBinderId != null) {
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            containerColor = ObsidianPalette.Surface,
+            titleContentColor = ObsidianPalette.TextPrimary,
+            title = { Text("Renommer le classeur") },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    label = { Text("Nouveau nom") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = renameText.isNotBlank(),
+                    onClick = {
+                        engine.renameBinder(activeCustomBinderId!!, renameText.trim())
+                        showRenameDialog = false
+                        reloadCurrent()
+                        onCollectionUpdated()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ObsidianPalette.ChampagneGold,
+                        contentColor = ObsidianPalette.Background
+                    )
+                ) { Text("Enregistrer") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) {
                     Text("Annuler", color = ObsidianPalette.TextMuted)
                 }
             }

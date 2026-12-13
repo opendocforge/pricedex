@@ -18,7 +18,7 @@ concurrency:
 jobs:
   feed:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -28,7 +28,7 @@ jobs:
         run: |
           cp android/app/src/main/assets/pricedex-catalog.db /tmp/catalog.db
           cargo run --release -p pricedex-importer --bin pricedex-pricefeed -- \
-            --catalog /tmp/catalog.db --out feed/prices.json
+            --catalog /tmp/catalog.db --out feed/prices.json --concurrency 16
           jq '{generated_at, source, cards: (.entries | length)}' feed/prices.json | tee feed/status.json
 
       - name: Publier sur la branche price-feed

@@ -112,8 +112,12 @@ fun ScannerScreen(
     var gradingRoi by remember { mutableStateOf<FfiGradingRoi?>(null) }
     var scannedSealed by remember { mutableStateOf<FfiSealedProduct?>(null) }
     var parsedSlab by remember { mutableStateOf<FfiParsedSlab?>(null) }
+    var showSlabSaveDialog by remember { mutableStateOf(false) }
+    var slabGrade by remember { mutableStateOf(10.0f) }
+    var slabQuery by remember { mutableStateOf("") }
+    var slabResults by remember { mutableStateOf<List<FfiCard>>(emptyList()) }
     var lastBarcode by remember { mutableStateOf<String?>(null) }
-    var statusMessage by remember { mutableStateOf("Scan auto actif · 3 781 cartes indexées") }
+    var statusMessage by remember { mutableStateOf("Scan auto dHash + OCR actif · 22 000+ cartes") }
 
     val imageCapture = remember {
         ImageCapture.Builder()
@@ -227,11 +231,12 @@ fun ScannerScreen(
 
                                 if (activeMode == ScannerMode.CARD) {
                                     val nowMs = System.currentTimeMillis()
-                                    if (nowMs - lastAutoScanMs.get() < 750L) {
+                                    if (nowMs - lastAutoScanMs.get() < 900L) {
                                         imageProxy.close()
                                         return@setAnalyzer
                                     }
                                     lastAutoScanMs.set(nowMs)
+                                    val liveJpeg = runCatching { imageProxyToCardJpeg(imageProxy) }.getOrDefault(ByteArray(0))
                                     val input = InputImage.fromMediaImage(
                                         mediaImage,
                                         imageProxy.imageInfo.rotationDegrees
@@ -239,15 +244,28 @@ fun ScannerScreen(
                                     textRecognizer.process(input)
                                         .addOnSuccessListener { visionText ->
                                             val raw = visionText.text.trim()
-                                            if (raw.length >= 4) {
-                                                val lang = detectLanguageFromOcr(raw)
-                                                val res = engine.scanCardHybrid(ByteArray(0), raw, 3u)
+                                            val hint = raw.takeIf { it.length >= 3 }
+                                            if (hint != null || liveJpeg.isNotEmpty()) {
+                                                val lang = hint?.let { detectLanguageFromOcr(it) } ?: "FR"
+                                                val res = engine.scanCardHybrid(liveJpeg, hint, 3u)
                                                 val top = res.firstOrNull()
-                                                if (top != null && top.confidence >= 0.68f) {
+                                                if (top != null && top.confidence >= 0.66f) {
                                                     ContextCompat.getMainExecutor(ctx).execute {
                                                         candidates = res
                                                         detectedLang = lang
                                                         statusMessage = "Auto · ${top.nameFr} ($lang) · ${(top.confidence * 100).toInt()} %"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        .addOnFailureListener {
+                                            if (liveJpeg.isNotEmpty()) {
+                                                val res = engine.scanCardHybrid(liveJpeg, null, 3u)
+                                                val top = res.firstOrNull()
+                                                if (top != null && top.confidence >= 0.72f) {
+                                                    ContextCompat.getMainExecutor(ctx).execute {
+                                                        candidates = res
+                                                        statusMessage = "Auto Vision · ${top.nameFr} · ${(top.confidence * 100).toInt()} %"
                                                     }
                                                 }
                                             }
@@ -732,16 +750,41 @@ fun ScannerScreen(
                             }
                         }
                         parsedSlab?.let { s ->
-                            Text(
-                                text = "Slab ${s.company} · Certificat #${s.certNumber}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = ObsidianPalette.ChampagneGold
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Slab ${s.company} · #${s.certNumber}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = ObsidianPalette.ChampagneGold
+                                    )
+                                    Text(
+                                        text = "Certificat détecté automatiquement",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ObsidianPalette.TextMuted
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        slabQuery = ""
+                                        slabResults = engine.searchCards("", 6u)
+                                        showSlabSaveDialog = true
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = ObsidianPalette.ChampagneGold,
+                                        contentColor = ObsidianPalette.Background
+                                    ),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) { Text("Enregistrer", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
+                            }
                         }
                     } else {
                         Text(
                             text = when (mode) {
-                                ScannerMode.CARD -> "Prêt · 3 783 cartes FR/EN/JP + dHash & OCR hors-ligne"
+                                ScannerMode.CARD -> "Prêt · 22 000+ cartes FR/EN/JP + dHash & OCR hors-ligne"
                                 ScannerMode.PAGE_3X3 -> "Aligne une page de 9 pochettes : ajout en 1 photo (100 % gratuit)"
                                 ScannerMode.PREGRADE -> "Aligne les 4 bordures dans le cadre pour calculer le centrage PSA/BGS"
                                 ScannerMode.BARCODE_SLAB -> "Détection automatique EAN-13, QR PSA/PCA/CGC et QR Échange"
@@ -753,6 +796,89 @@ fun ScannerScreen(
                 }
             }
         }
+    }
+
+    if (showSlabSaveDialog && parsedSlab != null) {
+        val slab = parsedSlab!!
+        AlertDialog(
+            onDismissRequest = { showSlabSaveDialog = false },
+            containerColor = ObsidianPalette.Surface,
+            titleContentColor = ObsidianPalette.TextPrimary,
+            title = { Text("Enregistrer Slab ${slab.company} #${slab.certNumber}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(10.0f, 9.5f, 9.0f, 8.5f, 8.0f).forEach { g ->
+                            val active = slabGrade == g
+                            Surface(
+                                onClick = { slabGrade = g },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated,
+                                border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                            ) {
+                                Text(
+                                    text = "$g",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    fontSize = 11.sp,
+                                    color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = slabQuery,
+                        onValueChange = {
+                            slabQuery = it
+                            slabResults = engine.searchCards(it, 6u)
+                        },
+                        label = { Text("Choisis la carte du slab") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    slabResults.take(4).forEach { card ->
+                        Surface(
+                            onClick = {
+                                engine.addCardToCollection(
+                                    FfiAddCardRequest(
+                                        catalogId = card.id,
+                                        binderId = null,
+                                        language = "FR",
+                                        finish = "holo",
+                                        condition = "MT",
+                                        gradedCompany = slab.company,
+                                        gradedScore = slabGrade,
+                                        gradedCert = slab.certNumber,
+                                        quantity = 1u,
+                                        purchasePriceCents = card.marketPriceEurCents,
+                                        purchaseCurrency = "EUR",
+                                        notes = "Slab scanné #${slab.certNumber}"
+                                    )
+                                )
+                                showSlabSaveDialog = false
+                                onCollectionUpdated()
+                                statusMessage = "✓ ${card.nameFr} (${slab.company} $slabGrade) ajouté !"
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = ObsidianPalette.SurfaceElevated,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("${card.nameFr} (${card.number})", color = ObsidianPalette.TextPrimary, fontSize = 12.sp)
+                                Text("${slab.company} $slabGrade", color = ObsidianPalette.ChampagneGold, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSlabSaveDialog = false }) {
+                    Text("Fermer", color = ObsidianPalette.TextMuted)
+                }
+            }
+        )
     }
 
     if (showWrongCardSearch) {
@@ -931,4 +1057,29 @@ private fun detectLanguageFromOcr(raw: String): String {
         upper.contains("TRAINER") || upper.contains("SUPPORTER")
     return if (hasEn && !hasFr) "EN" else "FR"
 }
+
+private fun imageProxyToCardJpeg(imageProxy: ImageProxy): ByteArray {
+    val bmp = imageProxy.toBitmap()
+    val rot = imageProxy.imageInfo.rotationDegrees
+    val rotated = if (rot != 0) {
+        val matrix = Matrix().apply { postRotate(rot.toFloat()) }
+        Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
+    } else {
+        bmp
+    }
+    val cropW = (rotated.width * 0.70f).toInt().coerceAtLeast(64)
+    val cropH = ((cropW * 88f) / 63f).toInt().coerceAtMost(rotated.height)
+    val startX = ((rotated.width - cropW) / 2).coerceAtLeast(0)
+    val startY = ((rotated.height - cropH) / 2).coerceAtLeast(0)
+    val cropped = Bitmap.createBitmap(rotated, startX, startY, cropW, cropH)
+    val scaled = Bitmap.createScaledBitmap(cropped, 160, 224, true)
+    val out = ByteArrayOutputStream()
+    scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
+    scaled.recycle()
+    cropped.recycle()
+    if (rotated !== bmp) rotated.recycle()
+    bmp.recycle()
+    return out.toByteArray()
+}
+
 

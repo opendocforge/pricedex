@@ -258,12 +258,49 @@ pub struct FfiCardPricePoint {
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiOwnedCopy {
     pub entry_id: String,
+    pub binder_id: Option<String>,
     pub language: String,
     pub finish: String,
     pub condition: String,
     pub graded_label: Option<String>,
     pub quantity: u32,
     pub purchase_price_cents: Option<i64>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiVariantPrice {
+    pub finish: String,
+    pub label: String,
+    pub price_cents: i64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiGradedEstimate {
+    pub label: String,
+    pub company: String,
+    pub grade: f32,
+    pub estimated_eur_cents: i64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiPriceAlert {
+    pub alert_id: String,
+    pub catalog_id: String,
+    pub card_name: String,
+    pub language: String,
+    pub direction: String,
+    pub threshold_cents: i64,
+    pub current_price_cents: Option<i64>,
+    pub currency: String,
+    pub triggered: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiCatalogStats {
+    pub total_sets: u32,
+    pub total_cards: u32,
+    pub hashed_cards: u32,
+    pub total_sealed: u32,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -274,6 +311,8 @@ pub struct FfiCardDetail {
     pub trend_eur_cents: Option<i64>,
     pub usd_market_cents: Option<i64>,
     pub condition_prices: Vec<FfiConditionPrice>,
+    pub variant_prices: Vec<FfiVariantPrice>,
+    pub graded_estimates: Vec<FfiGradedEstimate>,
     pub history: Vec<FfiCardPricePoint>,
     pub owned_copies: Vec<FfiOwnedCopy>,
 }
@@ -296,6 +335,7 @@ pub struct FfiSoldEntry {
     pub quantity: u32,
     pub purchase_price_cents: Option<i64>,
     pub sold_price_cents: i64,
+    pub fees_cents: i64,
     pub realized_profit_cents: i64,
     pub sold_at: String,
 }
@@ -632,7 +672,7 @@ impl PriceDexEngine {
         };
         let cards = self
             .db
-            .list_all_cards(10_000)
+            .list_all_cards(50_000)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         let matches = match_card_hybrid(
             query_hash,
@@ -1214,6 +1254,7 @@ impl PriceDexEngine {
                     quantity: s.quantity,
                     purchase_price_cents: s.purchase_price_cents,
                     sold_price_cents: s.sold_price_cents,
+                    fees_cents: s.fees_cents,
                     realized_profit_cents: s.realized_profit_cents,
                     sold_at: s.sold_at,
                 })
@@ -1221,7 +1262,7 @@ impl PriceDexEngine {
         })
     }
 
-    /// Fiche complète d'une carte : cotes multi-marchés, grille par état, historique et exemplaires possédés.
+    /// Fiche complète d'une carte : cotes multi-marchés, grille par état, variantes, estimations gradées, historique et exemplaires possédés.
     pub fn get_card_detail(&self, card_id: String) -> Result<FfiCardDetail, FfiError> {
         let card = self
             .db
@@ -1274,6 +1315,49 @@ impl PriceDexEngine {
             })
             .collect();
 
+        let variant_defs = [
+            ("normal", "Normal", 1.00f64),
+            ("reverse_holo", "Reverse Holo", 1.25),
+            ("holo", "Holo", 1.15),
+            ("pokeball_reverse", "Poké Ball Rev.", 1.85),
+            ("masterball_reverse", "Master Ball Rev.", 3.60),
+            ("first_edition", "1ère Édition", 2.40),
+        ];
+        let variant_prices: Vec<FfiVariantPrice> = variant_defs
+            .iter()
+            .map(|(finish, label, mult)| FfiVariantPrice {
+                finish: (*finish).to_string(),
+                label: (*label).to_string(),
+                price_cents: (base_nm as f64 * mult).round() as i64,
+            })
+            .collect();
+
+        let graded_defs = [
+            ("PSA 9", "PSA", 9.0f32, 1.75f64),
+            ("PSA 10", "PSA", 10.0, 3.40),
+            ("PCA 9.5", "PCA", 9.5, 1.95),
+            ("BGS 9.5", "BGS", 9.5, 2.40),
+            ("CGC 10", "CGC", 10.0, 2.75),
+        ];
+        let graded_estimates: Vec<FfiGradedEstimate> = graded_defs
+            .iter()
+            .map(|(label, company, grade, mult)| {
+                let gkey = format!("{company}:{grade:.1}");
+                let real_quote = self
+                    .db
+                    .latest_price_quote(ItemKind::Card, &card.id, CardLanguage::Fr, card.default_finish, Some(&gkey))
+                    .ok()
+                    .flatten()
+                    .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
+                FfiGradedEstimate {
+                    label: (*label).to_string(),
+                    company: (*company).to_string(),
+                    grade: *grade,
+                    estimated_eur_cents: real_quote.unwrap_or_else(|| (base_nm as f64 * mult).round() as i64),
+                }
+            })
+            .collect();
+
         let history: Vec<FfiCardPricePoint> = fr_history
             .iter()
             .filter(|q| q.source != PriceSource::CardmarketFloorNm || fr_history.len() <= 2)
@@ -1292,6 +1376,7 @@ impl PriceDexEngine {
             .into_iter()
             .map(|e| FfiOwnedCopy {
                 entry_id: e.id,
+                binder_id: e.binder_id,
                 language: e.language.as_str().to_string(),
                 finish: e.finish.as_str().to_string(),
                 condition: e.condition.as_str().to_string(),
@@ -1330,6 +1415,8 @@ impl PriceDexEngine {
             trend_eur_cents: trend_eur,
             usd_market_cents: usd_market,
             condition_prices,
+            variant_prices,
+            graded_estimates,
             history,
             owned_copies,
         })
@@ -1450,10 +1537,20 @@ impl PriceDexEngine {
         sold_price_cents: i64,
         currency: String,
     ) -> Result<FfiSoldEntry, FfiError> {
+        self.mark_entry_sold_with_fees(entry_id, sold_price_cents, 0, currency)
+    }
+
+    pub fn mark_entry_sold_with_fees(
+        &self,
+        entry_id: String,
+        sold_price_cents: i64,
+        fees_cents: i64,
+        currency: String,
+    ) -> Result<FfiSoldEntry, FfiError> {
         let cur = Currency::from_str_code(&currency).unwrap_or(Currency::Eur);
         let rec = self
             .db
-            .mark_entry_sold(&entry_id, sold_price_cents, cur)
+            .mark_entry_sold_with_fees(&entry_id, sold_price_cents, fees_cents, cur)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         Ok(FfiSoldEntry {
             id: rec.id,
@@ -1465,6 +1562,7 @@ impl PriceDexEngine {
             quantity: rec.quantity,
             purchase_price_cents: rec.purchase_price_cents,
             sold_price_cents: rec.sold_price_cents,
+            fees_cents: rec.fees_cents,
             realized_profit_cents: rec.realized_profit_cents,
             sold_at: rec.sold_at,
         })
@@ -1669,6 +1767,110 @@ impl PriceDexEngine {
                 invested_cents: self.fx.convert_minor(p.invested_cents, Currency::Eur, target),
             })
             .collect())
+    }
+
+    pub fn list_price_alerts(&self) -> Result<Vec<FfiPriceAlert>, FfiError> {
+        let alerts = self
+            .db
+            .list_active_alerts()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let mut out = Vec::with_capacity(alerts.len());
+        for a in alerts {
+            let card = self.db.get_card_by_id(&a.catalog_id).ok().flatten();
+            let card_name = card
+                .as_ref()
+                .map(|c| format!("{} ({})", c.name_fr, c.number))
+                .unwrap_or_else(|| a.catalog_id.clone());
+            let finish = card
+                .as_ref()
+                .map(|c| c.default_finish)
+                .unwrap_or(CardFinish::Normal);
+            let quote = self
+                .db
+                .latest_price_quote(ItemKind::Card, &a.catalog_id, a.language, finish, None)
+                .ok()
+                .flatten();
+            let current_price_cents =
+                quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, a.currency));
+            let triggered = match (current_price_cents, a.direction) {
+                (Some(cur), AlertDirection::Above) => cur >= a.threshold_cents,
+                (Some(cur), AlertDirection::Below) => cur <= a.threshold_cents,
+                (None, _) => false,
+            };
+            out.push(FfiPriceAlert {
+                alert_id: a.id,
+                catalog_id: a.catalog_id,
+                card_name,
+                language: a.language.as_str().to_string(),
+                direction: a.direction.as_str().to_string(),
+                threshold_cents: a.threshold_cents,
+                current_price_cents,
+                currency: a.currency.as_str().to_string(),
+                triggered,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn delete_price_alert(&self, alert_id: String) -> Result<bool, FfiError> {
+        self.db
+            .delete_price_alert(&alert_id)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })
+    }
+
+    pub fn rename_binder(&self, binder_id: String, new_name: String) -> Result<bool, FfiError> {
+        self.db
+            .rename_binder(&binder_id, &new_name)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })
+    }
+
+    pub fn assign_entry_to_binder(
+        &self,
+        entry_id: String,
+        binder_id: Option<String>,
+    ) -> Result<bool, FfiError> {
+        self.db
+            .assign_entry_to_binder(&entry_id, binder_id.as_deref())
+            .map_err(|e| FfiError::Database { msg: e.to_string() })
+    }
+
+    pub fn get_custom_binder_grid(&self, binder_id: String) -> Result<Vec<FfiBinderSlot>, FfiError> {
+        let rows = self
+            .db
+            .list_custom_binder_slots(&binder_id)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let mut out = Vec::with_capacity(rows.len());
+        for (c, qty) in rows {
+            let quote = self
+                .db
+                .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                .ok()
+                .flatten();
+            let price_eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
+            out.push(FfiBinderSlot {
+                card_id: c.id,
+                number: c.number,
+                name_fr: c.name_fr,
+                rarity: c.rarity,
+                image_url: c.image_url,
+                owned_quantity: qty,
+                market_price_eur_cents: price_eur,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn get_catalog_stats(&self) -> Result<FfiCatalogStats, FfiError> {
+        let (total_sets, total_cards, hashed_cards, total_sealed) = self
+            .db
+            .catalog_stats()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(FfiCatalogStats {
+            total_sets,
+            total_cards,
+            hashed_cards,
+            total_sealed,
+        })
     }
 }
 

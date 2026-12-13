@@ -74,6 +74,39 @@ struct CardDetailSheetView: View {
                             Spacer()
                         }
 
+                        // Liens directs Cardmarket / eBay Vendus / Vinted
+                        let encodedQ = "\(d.card.nameFr) \(d.card.number.split(separator: "/").first ?? "")"
+                            .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                        HStack(spacing: 8) {
+                            if let u = URL(string: "https://www.cardmarket.com/fr/Pokemon/Products/Search?searchString=\(encodedQ)") {
+                                Link("Cardmarket", destination: u)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Obsidian.emeraldBright)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(Obsidian.surfaceElevated)
+                                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                            }
+                            if let u = URL(string: "https://www.ebay.fr/sch/i.html?_nkw=\(encodedQ)&LH_Sold=1&LH_Complete=1") {
+                                Link("eBay Vendus", destination: u)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Obsidian.gold)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(Obsidian.surfaceElevated)
+                                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                            }
+                            if let u = URL(string: "https://www.vinted.fr/catalog?search_text=\(encodedQ)") {
+                                Link("Vinted", destination: u)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color(hex: 0x38BDF8))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(Obsidian.surfaceElevated)
+                                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                            }
+                        }
+
                         // Cotes + Historique réel
                         HairlineCard {
                             HStack(alignment: .bottom) {
@@ -92,6 +125,50 @@ struct CardDetailSheetView: View {
                             if d.history.count >= 2 {
                                 PortfolioSparkline(points: d.history.map { Double($0.priceCents) / 100.0 })
                                     .frame(height: 70)
+                            }
+                        }
+
+                        // Variantes & Estimations Gradées
+                        if !d.variantPrices.isEmpty {
+                            SectionLabel(text: "Cotes par variante")
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(d.variantPrices, id: \.finish) { vp in
+                                        Button {
+                                            selectedFinish = vp.finish
+                                            purchaseText = String(format: "%.2f", Double(vp.priceCents) / 100.0)
+                                        } label: {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(vp.label).font(.caption2).foregroundStyle(Obsidian.textSecondary)
+                                                Text(formatEuro(vp.priceCents)).font(.caption.bold()).foregroundStyle(Obsidian.textPrimary)
+                                            }
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 7)
+                                            .background(selectedFinish == vp.finish ? Obsidian.goldTint : Obsidian.surface)
+                                            .overlay(RoundedRectangle(cornerRadius: 9).stroke(selectedFinish == vp.finish ? Obsidian.gold : Obsidian.border, lineWidth: 1))
+                                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if !d.gradedEstimates.isEmpty {
+                            SectionLabel(text: "Estimations gradées (PSA · PCA · BGS · CGC)")
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(d.gradedEstimates, id: \.label) { g in
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(g.label).font(.caption2.bold()).foregroundStyle(Obsidian.gold)
+                                            Text(formatEuro(g.estimatedEurCents)).font(.caption.bold()).foregroundStyle(Obsidian.textPrimary)
+                                        }
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 7)
+                                        .background(Obsidian.surface)
+                                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Obsidian.border, lineWidth: 1))
+                                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                                    }
+                                }
                             }
                         }
 
@@ -124,14 +201,6 @@ struct CardDetailSheetView: View {
                             Text("FR").tag("FR")
                             Text("EN").tag("EN")
                             Text("JP").tag("JP")
-                        }
-                        .pickerStyle(.segmented)
-
-                        Picker("Variante", selection: $selectedFinish) {
-                            Text("Normal").tag("normal")
-                            Text("Reverse").tag("reverse_holo")
-                            Text("Holo").tag("holo")
-                            Text("Alt/SIR").tag("alt_art")
                         }
                         .pickerStyle(.segmented)
 
@@ -180,12 +249,13 @@ struct CardDetailSheetView: View {
                                             .font(.subheadline).foregroundStyle(Obsidian.textPrimary)
                                         Spacer()
                                         Button("Vendue") {
-                                            if let sold = try? store.engine.markEntrySold(
+                                            if let sold = try? store.engine.markEntrySoldWithFees(
                                                 entryId: copy.entryId,
                                                 soldPriceCents: condPrice,
+                                                feesCents: 0,
                                                 currency: "EUR"
                                             ) {
-                                                feedback = "Vendue · Profit : \(formatEuro(sold.realizedProfitCents))"
+                                                feedback = "Vendue · Profit net : \(formatEuro(sold.realizedProfitCents))"
                                                 reload()
                                                 store.refreshPortfolio()
                                             }

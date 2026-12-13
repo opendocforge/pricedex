@@ -8,6 +8,7 @@ use std::time::Duration;
 use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
+    response::Html,
     routing::{get, post},
     Json, Router,
 };
@@ -15,7 +16,10 @@ use pricedex_db::{seed::seed_pokemon_starter_catalog, PriceDexDb};
 use pricedex_domain::{CardLanguage, GradingCompany, ItemKind};
 use pricedex_pricing::{estimate_grading_roi, FxRates};
 use serde::{Deserialize, Serialize};
-use sync::{AuthRequest, SyncCollectionPayload, SyncStore};
+use sync::{
+    AuthRequest, GoogleAuthRequest, PublicShareRecord, PublicShareRequest, SyncCollectionPayload,
+    SyncStore,
+};
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
@@ -51,6 +55,7 @@ struct RoiQuery {
 pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route("/share/{share_id}", get(render_public_share_html))
         .route("/api/v1/sets", get(list_sets))
         .route("/api/v1/cards", get(search_cards))
         .route("/api/v1/cards/{id}/prices", get(card_price_history))
@@ -61,7 +66,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/sync/prices/refresh", post(trigger_price_refresh))
         .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/google", post(login_google))
         .route("/api/v1/sync/collection", post(sync_collection))
+        .route("/api/v1/share", post(create_public_share))
+        .route("/api/v1/share/{share_id}", get(get_public_share_json))
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state)
@@ -233,6 +241,173 @@ async fn sync_collection(
             (status, e)
         })?;
     Ok(Json(serde_json::json!(result)))
+}
+
+async fn login_google(
+    State(state): State<AppState>,
+    Json(req): Json<GoogleAuthRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let token = req.id_token.trim();
+    if token.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "missing id_token".into()));
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let resp = client
+        .get("https://oauth2.googleapis.com/tokeninfo")
+        .query(&[("id_token", token)])
+        .send()
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("google verify failed: {e}")))?;
+    if !resp.status().is_success() {
+        return Err((StatusCode::UNAUTHORIZED, "invalid google id_token".into()));
+    }
+    let body: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let email = body
+        .get("email")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| (StatusCode::UNAUTHORIZED, "missing email in token".into()))?;
+    let verified = body
+        .get("email_verified")
+        .and_then(|v| v.as_str().map(|s| s == "true").or_else(|| v.as_bool()))
+        .unwrap_or(false);
+    if !verified {
+        return Err((StatusCode::UNAUTHORIZED, "google email not verified".into()));
+    }
+    let res = state
+        .sync_store
+        .login_with_google_email(email)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(Json(serde_json::json!(res)))
+}
+
+async fn create_public_share(
+    State(state): State<AppState>,
+    Json(req): Json<PublicShareRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let record = state
+        .sync_store
+        .create_public_share(req)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let base_url = std::env::var("PRICEDEX_PUBLIC_URL")
+        .unwrap_or_else(|_| "https://pricedex-api-1iqs.onrender.com".into());
+    let public_url = format!("{}/share/{}", base_url.trim_end_matches('/'), record.share_id);
+    Ok(Json(serde_json::json!({
+        "share_id": record.share_id,
+        "public_url": public_url,
+        "item_count": record.items.len(),
+    })))
+}
+
+async fn get_public_share_json(
+    State(state): State<AppState>,
+    Path(share_id): Path<String>,
+) -> Result<Json<PublicShareRecord>, (StatusCode, String)> {
+    let found = state
+        .sync_store
+        .get_public_share(&share_id)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    found
+        .map(Json)
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "share not found".into()))
+}
+
+async fn render_public_share_html(
+    State(state): State<AppState>,
+    Path(share_id): Path<String>,
+) -> Result<Html<String>, (StatusCode, String)> {
+    let found = state
+        .sync_store
+        .get_public_share(&share_id)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let Some(share) = found else {
+        return Err((StatusCode::NOT_FOUND, "Lien de partage introuvable".into()));
+    };
+
+    let sym = match share.currency.as_str() {
+        "USD" => "$",
+        "GBP" => "£",
+        "CHF" => "CHF",
+        "JPY" => "¥",
+        "CAD" => "CA$",
+        _ => "€",
+    };
+    let fmt_val = |cents: i64| -> String {
+        if share.currency == "JPY" {
+            format!("{cents} ¥")
+        } else {
+            format!("{:.2} {sym}", cents as f64 / 100.0)
+        }
+    };
+
+    let mut cards_html = String::new();
+    for item in &share.items {
+        let img = item
+            .image_url
+            .as_deref()
+            .filter(|s| s.starts_with("https://"))
+            .map(|u| {
+                format!(
+                    r#"<img src="{}" alt="{}" loading="lazy"/>"#,
+                    html_escape(u),
+                    html_escape(&item.name)
+                )
+            })
+            .unwrap_or_else(|| r#"<div class="ph">TCG</div>"#.into());
+        cards_html.push_str(&format!(
+            r#"<div class="card">{img}<div class="meta"><div class="name">{}</div><div class="sub">#{} · {} · {} · ×{}</div><div class="price">{}</div></div></div>"#,
+            html_escape(&item.name),
+            html_escape(&item.number),
+            html_escape(&item.language),
+            html_escape(&item.condition),
+            item.quantity,
+            fmt_val(item.price_cents),
+        ));
+    }
+
+    let html = format!(
+        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} — PriceDex</title><style>
+body{{margin:0;background:#09090B;color:#FAFAFA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:20px}}
+.wrap{{max-width:960px;margin:0 auto}}
+.hero{{background:#111115;border:1px solid #23232C;border-radius:16px;padding:20px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}}
+.eyebrow{{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#EAB308;font-weight:700}}
+h1{{margin:4px 0 2px;font-size:24px}}
+.owner{{color:#A1A1AA;font-size:13px}}
+.total{{font-size:28px;font-weight:700;color:#34D399;font-variant-numeric:tabular-nums}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}}
+.card{{background:#111115;border:1px solid #23232C;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}}
+.card img,.ph{{width:100%;aspect-ratio:63/88;object-fit:cover;border-radius:8px;background:#18181E;display:flex;align-items:center;justify-content:center;color:#71717A;font-weight:700}}
+.name{{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+.sub{{font-size:11px;color:#A1A1AA}}
+.price{{font-size:13px;font-weight:700;color:#34D399;font-variant-numeric:tabular-nums}}
+footer{{text-align:center;color:#71717A;font-size:12px;margin-top:28px}}
+</style></head><body><div class="wrap"><div class="hero"><div><div class="eyebrow">PRICEDEX · {kind}</div><h1>{title}</h1><div class="owner">Partagé par {owner} · {count} carte(s)</div></div><div class="total">{total}</div></div><div class="grid">{cards}</div><footer>Généré gratuitement avec PriceDex — Portfolio TCG hors-ligne</footer></div></body></html>"#,
+        title = html_escape(&share.title),
+        kind = html_escape(&share.kind.to_uppercase()),
+        owner = html_escape(&share.owner_label),
+        count = share.items.len(),
+        total = fmt_val(share.total_cents),
+        cards = cards_html,
+    );
+    Ok(Html(html))
+}
+
+fn html_escape(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 #[tokio::main]

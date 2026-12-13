@@ -31,6 +31,10 @@ struct Cli {
     /// Télécharge l'image haute définition de chaque carte pour pré-calculer son dHash visuel hors-ligne
     #[arg(long, default_value_t = false)]
     compute_hashes: bool,
+
+    /// Ignore les extensions déjà présentes dans la base de destination
+    #[arg(long, default_value_t = false)]
+    skip_existing: bool,
 }
 
 #[tokio::main]
@@ -43,7 +47,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db = PriceDexDb::open_file(&cli.output)?;
     let client = TcgDexClient::default();
 
-    let target_sets: Vec<String> = match cli.sets {
+    let existing_codes: std::collections::HashSet<String> = if cli.skip_existing {
+        db.list_sets(None)?
+            .into_iter()
+            .filter_map(|s| s.id.strip_prefix("pkmn-").map(|x| x.to_string()))
+            .collect()
+    } else {
+        std::collections::HashSet::new()
+    };
+
+    let mut target_sets: Vec<String> = match cli.sets {
         Some(list) if !list.is_empty() => list,
         _ => {
             tracing::info!("Récupération de la liste des extensions Pokémon TCG (FR) sur TCGdex...");
@@ -55,6 +68,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             all.into_iter().map(|s| s.id).collect()
         }
     };
+    if cli.skip_existing {
+        target_sets.retain(|id| !existing_codes.contains(id));
+        tracing::info!("{} nouvelles extensions à importer (--skip-existing).", target_sets.len());
+    }
 
     let mut total = ImportStats::default();
     for set_id in &target_sets {

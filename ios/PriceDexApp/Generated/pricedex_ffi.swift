@@ -570,6 +570,8 @@ public protocol PriceDexEngineProtocol : AnyObject {
      */
     func applyPriceSnapshotJson(snapshotJson: String) throws  -> UInt32
     
+    func assignEntryToBinder(entryId: String, binderId: String?) throws  -> Bool
+    
     func checkTriggeredAlerts() throws  -> [FfiTriggeredAlert]
     
     /**
@@ -593,6 +595,8 @@ public protocol PriceDexEngineProtocol : AnyObject {
     
     func deleteBinder(binderId: String) throws 
     
+    func deletePriceAlert(alertId: String) throws  -> Bool
+    
     func estimateGradingRoi(catalogId: String, language: String, company: String, probGrade10: Float) throws  -> FfiGradingRoi
     
     func exportCsv() throws  -> String
@@ -605,9 +609,13 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func getBinderGrid(setId: String) throws  -> [FfiBinderSlot]
     
     /**
-     * Fiche complète d'une carte : cotes multi-marchés, grille par état, historique et exemplaires possédés.
+     * Fiche complète d'une carte : cotes multi-marchés, grille par état, variantes, estimations gradées, historique et exemplaires possédés.
      */
     func getCardDetail(cardId: String) throws  -> FfiCardDetail
+    
+    func getCatalogStats() throws  -> FfiCatalogStats
+    
+    func getCustomBinderGrid(binderId: String) throws  -> [FfiBinderSlot]
     
     func getPokedexSummary() throws  -> FfiPokedexSummary
     
@@ -645,6 +653,8 @@ public protocol PriceDexEngineProtocol : AnyObject {
     
     func listDuplicates() throws  -> [FfiBinderSlot]
     
+    func listPriceAlerts() throws  -> [FfiPriceAlert]
+    
     func listSealedProducts() throws  -> [FfiSealedProduct]
     
     func listSets() throws  -> [FfiCardSet]
@@ -659,6 +669,8 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func listWishlist() throws  -> [FfiWishlistItem]
     
     func markEntrySold(entryId: String, soldPriceCents: Int64, currency: String) throws  -> FfiSoldEntry
+    
+    func markEntrySoldWithFees(entryId: String, soldPriceCents: Int64, feesCents: Int64, currency: String) throws  -> FfiSoldEntry
     
     /**
      * Merges a bundled offline SQLite catalog snapshot (e.g., TCGdex FR/EN/JP) into the user DB.
@@ -675,6 +687,8 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func priceFeedUpdatedAt()  -> String?
     
     func removeCollectionEntry(entryId: String) throws  -> Bool
+    
+    func renameBinder(binderId: String, newName: String) throws  -> Bool
     
     /**
      * Scanne une page complète de classeur 3×3 en une seule photo (hors-ligne, Rust).
@@ -830,6 +844,15 @@ open func applyPriceSnapshotJson(snapshotJson: String)throws  -> UInt32 {
 })
 }
     
+open func assignEntryToBinder(entryId: String, binderId: String?)throws  -> Bool {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_assign_entry_to_binder(self.uniffiClonePointer(),
+        FfiConverterString.lower(entryId),
+        FfiConverterOptionString.lower(binderId),$0
+    )
+})
+}
+    
 open func checkTriggeredAlerts()throws  -> [FfiTriggeredAlert] {
     return try  FfiConverterSequenceTypeFfiTriggeredAlert.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_check_triggered_alerts(self.uniffiClonePointer(),$0
@@ -901,6 +924,14 @@ open func deleteBinder(binderId: String)throws  {try rustCallWithError(FfiConver
 }
 }
     
+open func deletePriceAlert(alertId: String)throws  -> Bool {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_delete_price_alert(self.uniffiClonePointer(),
+        FfiConverterString.lower(alertId),$0
+    )
+})
+}
+    
 open func estimateGradingRoi(catalogId: String, language: String, company: String, probGrade10: Float)throws  -> FfiGradingRoi {
     return try  FfiConverterTypeFfiGradingRoi.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_estimate_grading_roi(self.uniffiClonePointer(),
@@ -938,12 +969,27 @@ open func getBinderGrid(setId: String)throws  -> [FfiBinderSlot] {
 }
     
     /**
-     * Fiche complète d'une carte : cotes multi-marchés, grille par état, historique et exemplaires possédés.
+     * Fiche complète d'une carte : cotes multi-marchés, grille par état, variantes, estimations gradées, historique et exemplaires possédés.
      */
 open func getCardDetail(cardId: String)throws  -> FfiCardDetail {
     return try  FfiConverterTypeFfiCardDetail.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_get_card_detail(self.uniffiClonePointer(),
         FfiConverterString.lower(cardId),$0
+    )
+})
+}
+    
+open func getCatalogStats()throws  -> FfiCatalogStats {
+    return try  FfiConverterTypeFfiCatalogStats.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_get_catalog_stats(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func getCustomBinderGrid(binderId: String)throws  -> [FfiBinderSlot] {
+    return try  FfiConverterSequenceTypeFfiBinderSlot.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_get_custom_binder_grid(self.uniffiClonePointer(),
+        FfiConverterString.lower(binderId),$0
     )
 })
 }
@@ -1056,6 +1102,13 @@ open func listDuplicates()throws  -> [FfiBinderSlot] {
 })
 }
     
+open func listPriceAlerts()throws  -> [FfiPriceAlert] {
+    return try  FfiConverterSequenceTypeFfiPriceAlert.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_list_price_alerts(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
 open func listSealedProducts()throws  -> [FfiSealedProduct] {
     return try  FfiConverterSequenceTypeFfiSealedProduct.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_list_sealed_products(self.uniffiClonePointer(),$0
@@ -1105,6 +1158,17 @@ open func markEntrySold(entryId: String, soldPriceCents: Int64, currency: String
 })
 }
     
+open func markEntrySoldWithFees(entryId: String, soldPriceCents: Int64, feesCents: Int64, currency: String)throws  -> FfiSoldEntry {
+    return try  FfiConverterTypeFfiSoldEntry.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_mark_entry_sold_with_fees(self.uniffiClonePointer(),
+        FfiConverterString.lower(entryId),
+        FfiConverterInt64.lower(soldPriceCents),
+        FfiConverterInt64.lower(feesCents),
+        FfiConverterString.lower(currency),$0
+    )
+})
+}
+    
     /**
      * Merges a bundled offline SQLite catalog snapshot (e.g., TCGdex FR/EN/JP) into the user DB.
      */
@@ -1146,6 +1210,15 @@ open func removeCollectionEntry(entryId: String)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_remove_collection_entry(self.uniffiClonePointer(),
         FfiConverterString.lower(entryId),$0
+    )
+})
+}
+    
+open func renameBinder(binderId: String, newName: String)throws  -> Bool {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_rename_binder(self.uniffiClonePointer(),
+        FfiConverterString.lower(binderId),
+        FfiConverterString.lower(newName),$0
     )
 })
 }
@@ -1994,18 +2067,22 @@ public struct FfiCardDetail {
     public var trendEurCents: Int64?
     public var usdMarketCents: Int64?
     public var conditionPrices: [FfiConditionPrice]
+    public var variantPrices: [FfiVariantPrice]
+    public var gradedEstimates: [FfiGradedEstimate]
     public var history: [FfiCardPricePoint]
     public var ownedCopies: [FfiOwnedCopy]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(card: FfiCard, inWishlist: Bool, floorEurCents: Int64?, trendEurCents: Int64?, usdMarketCents: Int64?, conditionPrices: [FfiConditionPrice], history: [FfiCardPricePoint], ownedCopies: [FfiOwnedCopy]) {
+    public init(card: FfiCard, inWishlist: Bool, floorEurCents: Int64?, trendEurCents: Int64?, usdMarketCents: Int64?, conditionPrices: [FfiConditionPrice], variantPrices: [FfiVariantPrice], gradedEstimates: [FfiGradedEstimate], history: [FfiCardPricePoint], ownedCopies: [FfiOwnedCopy]) {
         self.card = card
         self.inWishlist = inWishlist
         self.floorEurCents = floorEurCents
         self.trendEurCents = trendEurCents
         self.usdMarketCents = usdMarketCents
         self.conditionPrices = conditionPrices
+        self.variantPrices = variantPrices
+        self.gradedEstimates = gradedEstimates
         self.history = history
         self.ownedCopies = ownedCopies
     }
@@ -2033,6 +2110,12 @@ extension FfiCardDetail: Equatable, Hashable {
         if lhs.conditionPrices != rhs.conditionPrices {
             return false
         }
+        if lhs.variantPrices != rhs.variantPrices {
+            return false
+        }
+        if lhs.gradedEstimates != rhs.gradedEstimates {
+            return false
+        }
         if lhs.history != rhs.history {
             return false
         }
@@ -2049,6 +2132,8 @@ extension FfiCardDetail: Equatable, Hashable {
         hasher.combine(trendEurCents)
         hasher.combine(usdMarketCents)
         hasher.combine(conditionPrices)
+        hasher.combine(variantPrices)
+        hasher.combine(gradedEstimates)
         hasher.combine(history)
         hasher.combine(ownedCopies)
     }
@@ -2068,6 +2153,8 @@ public struct FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer {
                 trendEurCents: FfiConverterOptionInt64.read(from: &buf), 
                 usdMarketCents: FfiConverterOptionInt64.read(from: &buf), 
                 conditionPrices: FfiConverterSequenceTypeFfiConditionPrice.read(from: &buf), 
+                variantPrices: FfiConverterSequenceTypeFfiVariantPrice.read(from: &buf), 
+                gradedEstimates: FfiConverterSequenceTypeFfiGradedEstimate.read(from: &buf), 
                 history: FfiConverterSequenceTypeFfiCardPricePoint.read(from: &buf), 
                 ownedCopies: FfiConverterSequenceTypeFfiOwnedCopy.read(from: &buf)
         )
@@ -2080,6 +2167,8 @@ public struct FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer {
         FfiConverterOptionInt64.write(value.trendEurCents, into: &buf)
         FfiConverterOptionInt64.write(value.usdMarketCents, into: &buf)
         FfiConverterSequenceTypeFfiConditionPrice.write(value.conditionPrices, into: &buf)
+        FfiConverterSequenceTypeFfiVariantPrice.write(value.variantPrices, into: &buf)
+        FfiConverterSequenceTypeFfiGradedEstimate.write(value.gradedEstimates, into: &buf)
         FfiConverterSequenceTypeFfiCardPricePoint.write(value.history, into: &buf)
         FfiConverterSequenceTypeFfiOwnedCopy.write(value.ownedCopies, into: &buf)
     }
@@ -2387,6 +2476,88 @@ public func FfiConverterTypeFfiCardSet_lower(_ value: FfiCardSet) -> RustBuffer 
 }
 
 
+public struct FfiCatalogStats {
+    public var totalSets: UInt32
+    public var totalCards: UInt32
+    public var hashedCards: UInt32
+    public var totalSealed: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(totalSets: UInt32, totalCards: UInt32, hashedCards: UInt32, totalSealed: UInt32) {
+        self.totalSets = totalSets
+        self.totalCards = totalCards
+        self.hashedCards = hashedCards
+        self.totalSealed = totalSealed
+    }
+}
+
+
+
+extension FfiCatalogStats: Equatable, Hashable {
+    public static func ==(lhs: FfiCatalogStats, rhs: FfiCatalogStats) -> Bool {
+        if lhs.totalSets != rhs.totalSets {
+            return false
+        }
+        if lhs.totalCards != rhs.totalCards {
+            return false
+        }
+        if lhs.hashedCards != rhs.hashedCards {
+            return false
+        }
+        if lhs.totalSealed != rhs.totalSealed {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(totalSets)
+        hasher.combine(totalCards)
+        hasher.combine(hashedCards)
+        hasher.combine(totalSealed)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiCatalogStats: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiCatalogStats {
+        return
+            try FfiCatalogStats(
+                totalSets: FfiConverterUInt32.read(from: &buf), 
+                totalCards: FfiConverterUInt32.read(from: &buf), 
+                hashedCards: FfiConverterUInt32.read(from: &buf), 
+                totalSealed: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiCatalogStats, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.totalSets, into: &buf)
+        FfiConverterUInt32.write(value.totalCards, into: &buf)
+        FfiConverterUInt32.write(value.hashedCards, into: &buf)
+        FfiConverterUInt32.write(value.totalSealed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiCatalogStats_lift(_ buf: RustBuffer) throws -> FfiCatalogStats {
+    return try FfiConverterTypeFfiCatalogStats.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiCatalogStats_lower(_ value: FfiCatalogStats) -> RustBuffer {
+    return FfiConverterTypeFfiCatalogStats.lower(value)
+}
+
+
 public struct FfiCenteringReport {
     public var horizontalLeftPct: Float
     public var horizontalRightPct: Float
@@ -2591,6 +2762,88 @@ public func FfiConverterTypeFfiConditionPrice_lower(_ value: FfiConditionPrice) 
 }
 
 
+public struct FfiGradedEstimate {
+    public var label: String
+    public var company: String
+    public var grade: Float
+    public var estimatedEurCents: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(label: String, company: String, grade: Float, estimatedEurCents: Int64) {
+        self.label = label
+        self.company = company
+        self.grade = grade
+        self.estimatedEurCents = estimatedEurCents
+    }
+}
+
+
+
+extension FfiGradedEstimate: Equatable, Hashable {
+    public static func ==(lhs: FfiGradedEstimate, rhs: FfiGradedEstimate) -> Bool {
+        if lhs.label != rhs.label {
+            return false
+        }
+        if lhs.company != rhs.company {
+            return false
+        }
+        if lhs.grade != rhs.grade {
+            return false
+        }
+        if lhs.estimatedEurCents != rhs.estimatedEurCents {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(label)
+        hasher.combine(company)
+        hasher.combine(grade)
+        hasher.combine(estimatedEurCents)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiGradedEstimate: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiGradedEstimate {
+        return
+            try FfiGradedEstimate(
+                label: FfiConverterString.read(from: &buf), 
+                company: FfiConverterString.read(from: &buf), 
+                grade: FfiConverterFloat.read(from: &buf), 
+                estimatedEurCents: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiGradedEstimate, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.company, into: &buf)
+        FfiConverterFloat.write(value.grade, into: &buf)
+        FfiConverterInt64.write(value.estimatedEurCents, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiGradedEstimate_lift(_ buf: RustBuffer) throws -> FfiGradedEstimate {
+    return try FfiConverterTypeFfiGradedEstimate.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiGradedEstimate_lower(_ value: FfiGradedEstimate) -> RustBuffer {
+    return FfiConverterTypeFfiGradedEstimate.lower(value)
+}
+
+
 public struct FfiGradingRoi {
     public var company: String
     public var rawValueCents: Int64
@@ -2707,6 +2960,7 @@ public func FfiConverterTypeFfiGradingRoi_lower(_ value: FfiGradingRoi) -> RustB
 
 public struct FfiOwnedCopy {
     public var entryId: String
+    public var binderId: String?
     public var language: String
     public var finish: String
     public var condition: String
@@ -2716,8 +2970,9 @@ public struct FfiOwnedCopy {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(entryId: String, language: String, finish: String, condition: String, gradedLabel: String?, quantity: UInt32, purchasePriceCents: Int64?) {
+    public init(entryId: String, binderId: String?, language: String, finish: String, condition: String, gradedLabel: String?, quantity: UInt32, purchasePriceCents: Int64?) {
         self.entryId = entryId
+        self.binderId = binderId
         self.language = language
         self.finish = finish
         self.condition = condition
@@ -2732,6 +2987,9 @@ public struct FfiOwnedCopy {
 extension FfiOwnedCopy: Equatable, Hashable {
     public static func ==(lhs: FfiOwnedCopy, rhs: FfiOwnedCopy) -> Bool {
         if lhs.entryId != rhs.entryId {
+            return false
+        }
+        if lhs.binderId != rhs.binderId {
             return false
         }
         if lhs.language != rhs.language {
@@ -2757,6 +3015,7 @@ extension FfiOwnedCopy: Equatable, Hashable {
 
     public func hash(into hasher: inout Hasher) {
         hasher.combine(entryId)
+        hasher.combine(binderId)
         hasher.combine(language)
         hasher.combine(finish)
         hasher.combine(condition)
@@ -2775,6 +3034,7 @@ public struct FfiConverterTypeFfiOwnedCopy: FfiConverterRustBuffer {
         return
             try FfiOwnedCopy(
                 entryId: FfiConverterString.read(from: &buf), 
+                binderId: FfiConverterOptionString.read(from: &buf), 
                 language: FfiConverterString.read(from: &buf), 
                 finish: FfiConverterString.read(from: &buf), 
                 condition: FfiConverterString.read(from: &buf), 
@@ -2786,6 +3046,7 @@ public struct FfiConverterTypeFfiOwnedCopy: FfiConverterRustBuffer {
 
     public static func write(_ value: FfiOwnedCopy, into buf: inout [UInt8]) {
         FfiConverterString.write(value.entryId, into: &buf)
+        FfiConverterOptionString.write(value.binderId, into: &buf)
         FfiConverterString.write(value.language, into: &buf)
         FfiConverterString.write(value.finish, into: &buf)
         FfiConverterString.write(value.condition, into: &buf)
@@ -3513,6 +3774,128 @@ public func FfiConverterTypeFfiPortfolioSummary_lower(_ value: FfiPortfolioSumma
 }
 
 
+public struct FfiPriceAlert {
+    public var alertId: String
+    public var catalogId: String
+    public var cardName: String
+    public var language: String
+    public var direction: String
+    public var thresholdCents: Int64
+    public var currentPriceCents: Int64?
+    public var currency: String
+    public var triggered: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(alertId: String, catalogId: String, cardName: String, language: String, direction: String, thresholdCents: Int64, currentPriceCents: Int64?, currency: String, triggered: Bool) {
+        self.alertId = alertId
+        self.catalogId = catalogId
+        self.cardName = cardName
+        self.language = language
+        self.direction = direction
+        self.thresholdCents = thresholdCents
+        self.currentPriceCents = currentPriceCents
+        self.currency = currency
+        self.triggered = triggered
+    }
+}
+
+
+
+extension FfiPriceAlert: Equatable, Hashable {
+    public static func ==(lhs: FfiPriceAlert, rhs: FfiPriceAlert) -> Bool {
+        if lhs.alertId != rhs.alertId {
+            return false
+        }
+        if lhs.catalogId != rhs.catalogId {
+            return false
+        }
+        if lhs.cardName != rhs.cardName {
+            return false
+        }
+        if lhs.language != rhs.language {
+            return false
+        }
+        if lhs.direction != rhs.direction {
+            return false
+        }
+        if lhs.thresholdCents != rhs.thresholdCents {
+            return false
+        }
+        if lhs.currentPriceCents != rhs.currentPriceCents {
+            return false
+        }
+        if lhs.currency != rhs.currency {
+            return false
+        }
+        if lhs.triggered != rhs.triggered {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(alertId)
+        hasher.combine(catalogId)
+        hasher.combine(cardName)
+        hasher.combine(language)
+        hasher.combine(direction)
+        hasher.combine(thresholdCents)
+        hasher.combine(currentPriceCents)
+        hasher.combine(currency)
+        hasher.combine(triggered)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiPriceAlert: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiPriceAlert {
+        return
+            try FfiPriceAlert(
+                alertId: FfiConverterString.read(from: &buf), 
+                catalogId: FfiConverterString.read(from: &buf), 
+                cardName: FfiConverterString.read(from: &buf), 
+                language: FfiConverterString.read(from: &buf), 
+                direction: FfiConverterString.read(from: &buf), 
+                thresholdCents: FfiConverterInt64.read(from: &buf), 
+                currentPriceCents: FfiConverterOptionInt64.read(from: &buf), 
+                currency: FfiConverterString.read(from: &buf), 
+                triggered: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiPriceAlert, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.alertId, into: &buf)
+        FfiConverterString.write(value.catalogId, into: &buf)
+        FfiConverterString.write(value.cardName, into: &buf)
+        FfiConverterString.write(value.language, into: &buf)
+        FfiConverterString.write(value.direction, into: &buf)
+        FfiConverterInt64.write(value.thresholdCents, into: &buf)
+        FfiConverterOptionInt64.write(value.currentPriceCents, into: &buf)
+        FfiConverterString.write(value.currency, into: &buf)
+        FfiConverterBool.write(value.triggered, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPriceAlert_lift(_ buf: RustBuffer) throws -> FfiPriceAlert {
+    return try FfiConverterTypeFfiPriceAlert.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPriceAlert_lower(_ value: FfiPriceAlert) -> RustBuffer {
+    return FfiConverterTypeFfiPriceAlert.lower(value)
+}
+
+
 public struct FfiPricePoint {
     public var recordedAtIso: String
     public var priceCents: Int64
@@ -3809,12 +4192,13 @@ public struct FfiSoldEntry {
     public var quantity: UInt32
     public var purchasePriceCents: Int64?
     public var soldPriceCents: Int64
+    public var feesCents: Int64
     public var realizedProfitCents: Int64
     public var soldAt: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, catalogId: String, displayName: String, language: String, finish: String, condition: String, quantity: UInt32, purchasePriceCents: Int64?, soldPriceCents: Int64, realizedProfitCents: Int64, soldAt: String) {
+    public init(id: String, catalogId: String, displayName: String, language: String, finish: String, condition: String, quantity: UInt32, purchasePriceCents: Int64?, soldPriceCents: Int64, feesCents: Int64, realizedProfitCents: Int64, soldAt: String) {
         self.id = id
         self.catalogId = catalogId
         self.displayName = displayName
@@ -3824,6 +4208,7 @@ public struct FfiSoldEntry {
         self.quantity = quantity
         self.purchasePriceCents = purchasePriceCents
         self.soldPriceCents = soldPriceCents
+        self.feesCents = feesCents
         self.realizedProfitCents = realizedProfitCents
         self.soldAt = soldAt
     }
@@ -3860,6 +4245,9 @@ extension FfiSoldEntry: Equatable, Hashable {
         if lhs.soldPriceCents != rhs.soldPriceCents {
             return false
         }
+        if lhs.feesCents != rhs.feesCents {
+            return false
+        }
         if lhs.realizedProfitCents != rhs.realizedProfitCents {
             return false
         }
@@ -3879,6 +4267,7 @@ extension FfiSoldEntry: Equatable, Hashable {
         hasher.combine(quantity)
         hasher.combine(purchasePriceCents)
         hasher.combine(soldPriceCents)
+        hasher.combine(feesCents)
         hasher.combine(realizedProfitCents)
         hasher.combine(soldAt)
     }
@@ -3901,6 +4290,7 @@ public struct FfiConverterTypeFfiSoldEntry: FfiConverterRustBuffer {
                 quantity: FfiConverterUInt32.read(from: &buf), 
                 purchasePriceCents: FfiConverterOptionInt64.read(from: &buf), 
                 soldPriceCents: FfiConverterInt64.read(from: &buf), 
+                feesCents: FfiConverterInt64.read(from: &buf), 
                 realizedProfitCents: FfiConverterInt64.read(from: &buf), 
                 soldAt: FfiConverterString.read(from: &buf)
         )
@@ -3916,6 +4306,7 @@ public struct FfiConverterTypeFfiSoldEntry: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.quantity, into: &buf)
         FfiConverterOptionInt64.write(value.purchasePriceCents, into: &buf)
         FfiConverterInt64.write(value.soldPriceCents, into: &buf)
+        FfiConverterInt64.write(value.feesCents, into: &buf)
         FfiConverterInt64.write(value.realizedProfitCents, into: &buf)
         FfiConverterString.write(value.soldAt, into: &buf)
     }
@@ -4252,6 +4643,80 @@ public func FfiConverterTypeFfiTriggeredAlert_lift(_ buf: RustBuffer) throws -> 
 #endif
 public func FfiConverterTypeFfiTriggeredAlert_lower(_ value: FfiTriggeredAlert) -> RustBuffer {
     return FfiConverterTypeFfiTriggeredAlert.lower(value)
+}
+
+
+public struct FfiVariantPrice {
+    public var finish: String
+    public var label: String
+    public var priceCents: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(finish: String, label: String, priceCents: Int64) {
+        self.finish = finish
+        self.label = label
+        self.priceCents = priceCents
+    }
+}
+
+
+
+extension FfiVariantPrice: Equatable, Hashable {
+    public static func ==(lhs: FfiVariantPrice, rhs: FfiVariantPrice) -> Bool {
+        if lhs.finish != rhs.finish {
+            return false
+        }
+        if lhs.label != rhs.label {
+            return false
+        }
+        if lhs.priceCents != rhs.priceCents {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(finish)
+        hasher.combine(label)
+        hasher.combine(priceCents)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiVariantPrice: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiVariantPrice {
+        return
+            try FfiVariantPrice(
+                finish: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                priceCents: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiVariantPrice, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.finish, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterInt64.write(value.priceCents, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiVariantPrice_lift(_ buf: RustBuffer) throws -> FfiVariantPrice {
+    return try FfiConverterTypeFfiVariantPrice.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiVariantPrice_lower(_ value: FfiVariantPrice) -> RustBuffer {
+    return FfiConverterTypeFfiVariantPrice.lower(value)
 }
 
 
@@ -4760,6 +5225,31 @@ fileprivate struct FfiConverterSequenceTypeFfiConditionPrice: FfiConverterRustBu
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiGradedEstimate: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiGradedEstimate]
+
+    public static func write(_ value: [FfiGradedEstimate], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiGradedEstimate.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiGradedEstimate] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiGradedEstimate]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiGradedEstimate.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiOwnedCopy: FfiConverterRustBuffer {
     typealias SwiftType = [FfiOwnedCopy]
 
@@ -4852,6 +5342,31 @@ fileprivate struct FfiConverterSequenceTypeFfiPortfolioPoint: FfiConverterRustBu
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeFfiPortfolioPoint.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiPriceAlert: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiPriceAlert]
+
+    public static func write(_ value: [FfiPriceAlert], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiPriceAlert.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiPriceAlert] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiPriceAlert]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiPriceAlert.read(from: &buf))
         }
         return seq
     }
@@ -5010,6 +5525,31 @@ fileprivate struct FfiConverterSequenceTypeFfiTriggeredAlert: FfiConverterRustBu
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiVariantPrice: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiVariantPrice]
+
+    public static func write(_ value: [FfiVariantPrice], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiVariantPrice.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiVariantPrice] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiVariantPrice]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiVariantPrice.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiWishlistItem: FfiConverterRustBuffer {
     typealias SwiftType = [FfiWishlistItem]
 
@@ -5065,6 +5605,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_snapshot_json() != 27319) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_assign_entry_to_binder() != 4893) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_check_triggered_alerts() != 26131) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5086,6 +5629,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_delete_binder() != 57366) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_delete_price_alert() != 6308) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_estimate_grading_roi() != 39231) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5098,7 +5644,13 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_binder_grid() != 26715) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_card_detail() != 39101) {
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_card_detail() != 15066) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_catalog_stats() != 21498) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_custom_binder_grid() != 11542) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_pokedex_summary() != 63736) {
@@ -5137,6 +5689,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_duplicates() != 18807) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_price_alerts() != 57548) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sealed_products() != 27034) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5155,6 +5710,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_mark_entry_sold() != 60780) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_mark_entry_sold_with_fees() != 27060) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_merge_catalog_snapshot() != 60859) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5168,6 +5726,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry() != 1370) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_rename_binder() != 58081) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_scan_binder_page() != 8935) {

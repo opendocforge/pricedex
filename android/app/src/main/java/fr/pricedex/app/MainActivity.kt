@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Visibility
@@ -50,8 +51,10 @@ import fr.pricedex.app.ui.AnalyticsCsvSheet
 import fr.pricedex.app.ui.BinderGridScreen
 import fr.pricedex.app.ui.CardDetailSheet
 import fr.pricedex.app.ui.CloudSyncSheet
+import fr.pricedex.app.ui.PriceAlertsSheet
 import fr.pricedex.app.ui.QrCodeView
 import fr.pricedex.app.ui.ScannerScreen
+import fr.pricedex.app.ui.ShareCollectionSheet
 import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
 import fr.pricedex.app.ui.theme.PortfolioSparkline
@@ -61,6 +64,7 @@ import uniffi.pricedex_ffi.FfiAddCardRequest
 import uniffi.pricedex_ffi.FfiAddSealedRequest
 import uniffi.pricedex_ffi.FfiBinder
 import uniffi.pricedex_ffi.FfiCard
+import uniffi.pricedex_ffi.FfiCatalogStats
 import uniffi.pricedex_ffi.FfiPortfolioAnalytics
 import uniffi.pricedex_ffi.FfiPortfolioPoint
 import uniffi.pricedex_ffi.FfiPortfolioSummary
@@ -86,6 +90,7 @@ class MainActivity : ComponentActivity() {
         engine = PriceDexEngine(dbFile.absolutePath)
         mergeBundledCatalogOnce()
         applyBundledPricesIfNewer()
+        PriceAlertWorker.schedulePeriodicCheck(this)
 
         setContent {
             PriceDexObsidianTheme {
@@ -95,7 +100,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun mergeBundledCatalogOnce() {
-        val marker = File(filesDir, ".catalog_v050_merged")
+        val marker = File(filesDir, ".catalog_v060_merged")
         if (marker.exists()) return
         try {
             val tmpSnapshot = File(cacheDir, "pricedex-catalog.db")
@@ -147,8 +152,13 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     var priceFeedUpdatedAt by remember { mutableStateOf(engine.priceFeedUpdatedAt()) }
     var isSyncingPrices by remember { mutableStateOf(false) }
     var cloudSession by remember { mutableStateOf(CloudSyncClient.loadSession(context)) }
+    var catalogStats by remember { mutableStateOf(engine.getCatalogStats()) }
     var showCloudSheet by remember { mutableStateOf(false) }
     var showAnalyticsSheet by remember { mutableStateOf(false) }
+    var showAlertsSheet by remember { mutableStateOf(false) }
+    var alertCardId by remember { mutableStateOf<String?>(null) }
+    var showShareSheet by remember { mutableStateOf(false) }
+    var jumpBinderId by remember { mutableStateOf<String?>(null) }
     var selectedCardIdForDetail by remember { mutableStateOf<String?>(null) }
     var historyRevision by remember { mutableIntStateOf(0) }
 
@@ -183,6 +193,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
         val nextUpdated = engine.priceFeedUpdatedAt()
         portfolio = nextPortfolio
         analytics = nextAnalytics
+        catalogStats = engine.getCatalogStats()
         binders = engine.listBinders()
         sets = engine.listSets()
         alerts = engine.checkTriggeredAlerts()
@@ -247,6 +258,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                             selected = selected,
                             onClick = {
                                 if (idx == 0) refreshAll()
+                                if (idx != 1) jumpBinderId = null
                                 selectedTab = idx
                             },
                             icon = {
@@ -310,12 +322,17 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     },
                     onSyncPrices = { syncPricesNow() },
                     onOpenCloud = { showCloudSheet = true },
+                    onOpenShare = { showShareSheet = true },
                     onOpenAnalytics = { showAnalyticsSheet = true },
-                    onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
-                    onCreateSampleAlert = {
-                        engine.createPriceAlert("pkmn-sv03.5-199", "FR", "above", 18000L, "EUR")
-                        refreshAll()
+                    onOpenAlerts = {
+                        alertCardId = null
+                        showAlertsSheet = true
                     },
+                    onOpenBinder = { bid ->
+                        jumpBinderId = bid
+                        selectedTab = 1
+                    },
+                    onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
                     onRemoveEntry = { entryId ->
                         engine.removeCollectionEntry(entryId)
                         refreshAll()
@@ -325,6 +342,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                 1 -> BinderGridScreen(
                     engine = engine,
                     sets = sets,
+                    initialCustomBinderId = jumpBinderId,
                     onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
                     onCollectionUpdated = { refreshAll() }
                 )
@@ -341,6 +359,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                 3 -> ObsidianCatalogScreen(
                     query = query,
                     selectedGame = selectedCatalogGame,
+                    catalogStats = catalogStats,
                     cards = cards,
                     sealedProducts = sealedProducts,
                     onGameChange = { nextGame ->
@@ -434,10 +453,35 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                 )
             }
 
+            if (showAlertsSheet) {
+                PriceAlertsSheet(
+                    engine = engine,
+                    initialCardId = alertCardId,
+                    onAlertsChanged = { refreshAll() },
+                    onDismiss = { showAlertsSheet = false }
+                )
+            }
+
+            if (showShareSheet) {
+                ShareCollectionSheet(
+                    engine = engine,
+                    summary = portfolio,
+                    analytics = analytics,
+                    currency = selectedCurrency,
+                    cardLookup = cardIndex,
+                    onDismiss = { showShareSheet = false }
+                )
+            }
+
             selectedCardIdForDetail?.let { detailId ->
                 CardDetailSheet(
                     engine = engine,
                     cardId = detailId,
+                    onCreateAlert = { cid ->
+                        selectedCardIdForDetail = null
+                        alertCardId = cid
+                        showAlertsSheet = true
+                    },
                     onCollectionChanged = { refreshAll() },
                     onDismiss = { selectedCardIdForDetail = null }
                 )
@@ -464,9 +508,11 @@ private fun ObsidianPortfolioScreen(
     onTogglePrivacy: () -> Unit,
     onSyncPrices: () -> Unit,
     onOpenCloud: () -> Unit,
+    onOpenShare: () -> Unit,
     onOpenAnalytics: () -> Unit,
+    onOpenAlerts: () -> Unit,
+    onOpenBinder: (String) -> Unit,
     onOpenCard: (String) -> Unit,
-    onCreateSampleAlert: () -> Unit,
     onRemoveEntry: (String) -> Unit,
     onGoToCatalog: () -> Unit
 ) {
@@ -498,7 +544,7 @@ private fun ObsidianPortfolioScreen(
         contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header patrimonial + sélecteur devise + Mode Discret
+        // Header patrimonial + sélecteur devise + Mode Discret + Partage + Alertes
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -510,14 +556,14 @@ private fun ObsidianPortfolioScreen(
                         text = "PATRIMOINE · COTES $priceFeedDate",
                         style = MaterialTheme.typography.labelSmall,
                         color = ObsidianPalette.TextMuted,
-                        letterSpacing = 1.1.sp,
+                        letterSpacing = 1.0.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Box {
                             Surface(
@@ -528,7 +574,7 @@ private fun ObsidianPortfolioScreen(
                             ) {
                                 Text(
                                     text = selectedCurrency,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ObsidianPalette.ChampagneGold,
                                     fontWeight = FontWeight.Bold
@@ -569,7 +615,20 @@ private fun ObsidianPortfolioScreen(
                                 imageVector = if (privacyMode) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                 contentDescription = "Mode discret",
                                 tint = if (privacyMode) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
-                                modifier = Modifier.padding(7.dp).size(17.dp)
+                                modifier = Modifier.padding(6.dp).size(16.dp)
+                            )
+                        }
+                        Surface(
+                            onClick = onOpenShare,
+                            shape = RoundedCornerShape(10.dp),
+                            color = ObsidianPalette.Surface,
+                            border = BorderStroke(1.dp, ObsidianPalette.Border)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = "Partager ma collection",
+                                tint = ObsidianPalette.ChampagneGold,
+                                modifier = Modifier.padding(6.dp).size(16.dp)
                             )
                         }
                         Surface(
@@ -585,7 +644,7 @@ private fun ObsidianPortfolioScreen(
                                 imageVector = if (cloudConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
                                 contentDescription = "Compte & Synchro Cloud",
                                 tint = if (cloudConnected) ObsidianPalette.Emerald else ObsidianPalette.TextSecondary,
-                                modifier = Modifier.padding(7.dp).size(17.dp)
+                                modifier = Modifier.padding(6.dp).size(16.dp)
                             )
                         }
                         Surface(
@@ -596,7 +655,7 @@ private fun ObsidianPortfolioScreen(
                         ) {
                             if (isSyncingPrices) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.padding(8.dp).size(15.dp),
+                                    modifier = Modifier.padding(7.dp).size(14.dp),
                                     strokeWidth = 2.dp,
                                     color = ObsidianPalette.ChampagneGold
                                 )
@@ -605,21 +664,21 @@ private fun ObsidianPortfolioScreen(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = "Actualiser les prix du marché",
                                     tint = ObsidianPalette.TextSecondary,
-                                    modifier = Modifier.padding(7.dp).size(17.dp)
+                                    modifier = Modifier.padding(6.dp).size(16.dp)
                                 )
                             }
                         }
                         Surface(
-                            onClick = onCreateSampleAlert,
+                            onClick = onOpenAlerts,
                             shape = RoundedCornerShape(10.dp),
                             color = ObsidianPalette.Surface,
                             border = BorderStroke(1.dp, ObsidianPalette.Border)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.NotificationsNone,
-                                contentDescription = "Créer une alerte de prix",
+                                contentDescription = "Alertes de prix",
                                 tint = if (alerts.isNotEmpty()) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
-                                modifier = Modifier.padding(7.dp).size(17.dp)
+                                modifier = Modifier.padding(6.dp).size(16.dp)
                             )
                         }
                     }
@@ -816,7 +875,12 @@ private fun ObsidianPortfolioScreen(
                 }
             }
             items(binders) { b ->
-                HairlineCard(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
+                HairlineCard(
+                    cornerRadius = 14.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenBinder(b.id) }
+                ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -995,6 +1059,7 @@ private fun AllocationColumn(label: String, value: String, valueColor: Color) {
 private fun ObsidianCatalogScreen(
     query: String,
     selectedGame: String?,
+    catalogStats: FfiCatalogStats,
     cards: List<FfiCard>,
     sealedProducts: List<FfiSealedProduct>,
     onGameChange: (String?) -> Unit,
@@ -1011,7 +1076,13 @@ private fun ObsidianCatalogScreen(
             .background(ObsidianPalette.Background)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Text("Catalogue Multi-TCG · FR/EN/JP", style = MaterialTheme.typography.headlineSmall, color = ObsidianPalette.TextPrimary)
+        Text(
+            text = "Catalogue · ${catalogStats.totalCards} cartes · ${catalogStats.totalSets} sets",
+            style = MaterialTheme.typography.titleLarge,
+            color = ObsidianPalette.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
         Spacer(Modifier.height(10.dp))
 
         // Segmented switch Cartes / Scellé

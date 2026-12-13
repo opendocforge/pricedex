@@ -31,6 +31,7 @@ pub struct SoldRecord {
     pub quantity: u32,
     pub purchase_price_cents: Option<i64>,
     pub sold_price_cents: i64,
+    pub fees_cents: i64,
     pub realized_profit_cents: i64,
     pub currency: String,
     pub sold_at: String,
@@ -179,6 +180,17 @@ impl PriceDexDb {
         sold_price_cents: i64,
         currency: Currency,
     ) -> Result<SoldRecord, DbError> {
+        self.mark_entry_sold_with_fees(entry_id, sold_price_cents, 0, currency)
+    }
+
+    /// Marque une entrée comme vendue en déduisant les frais réels (port, commissions Cardmarket/eBay/Vinted).
+    pub fn mark_entry_sold_with_fees(
+        &self,
+        entry_id: &str,
+        sold_price_cents: i64,
+        fees_cents: i64,
+        currency: Currency,
+    ) -> Result<SoldRecord, DbError> {
         let mut conn = self.lock()?;
         let tx = conn.transaction()?;
 
@@ -220,15 +232,16 @@ impl PriceDexDb {
         let sold_id = Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
         let purchase = entry.purchase_price_cents;
-        let profit = sold_price_cents - purchase.unwrap_or(0);
+        let fees = fees_cents.max(0);
+        let profit = sold_price_cents - purchase.unwrap_or(0) - fees;
 
         tx.execute(
             r#"
             INSERT INTO sold_entries (
                 id, catalog_id, item_kind, display_name, language, finish, condition,
-                quantity, purchase_price_cents, sold_price_cents, currency, sold_at
+                quantity, purchase_price_cents, sold_price_cents, fees_cents, currency, sold_at
             )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11, ?12)
             "#,
             params![
                 sold_id,
@@ -240,6 +253,7 @@ impl PriceDexDb {
                 entry.condition.as_str(),
                 purchase,
                 sold_price_cents,
+                fees,
                 currency.as_str(),
                 now,
             ],
@@ -257,6 +271,7 @@ impl PriceDexDb {
             quantity: 1,
             purchase_price_cents: purchase,
             sold_price_cents,
+            fees_cents: fees,
             realized_profit_cents: profit,
             currency: currency.as_str().to_string(),
             sold_at: now,
@@ -268,7 +283,7 @@ impl PriceDexDb {
         let mut stmt = conn.prepare(
             r#"
             SELECT id, catalog_id, item_kind, display_name, language, finish, condition,
-                   quantity, purchase_price_cents, sold_price_cents, currency, sold_at
+                   quantity, purchase_price_cents, sold_price_cents, fees_cents, currency, sold_at
             FROM sold_entries
             ORDER BY sold_at DESC
             "#,
@@ -276,6 +291,7 @@ impl PriceDexDb {
         let rows = stmt.query_map([], |r| {
             let purchase: Option<i64> = r.get(8)?;
             let sold: i64 = r.get(9)?;
+            let fees: i64 = r.get(10)?;
             let qty: u32 = r.get(7)?;
             Ok(SoldRecord {
                 id: r.get(0)?,
@@ -288,9 +304,10 @@ impl PriceDexDb {
                 quantity: qty,
                 purchase_price_cents: purchase,
                 sold_price_cents: sold,
-                realized_profit_cents: (sold - purchase.unwrap_or(0)) * qty as i64,
-                currency: r.get(10)?,
-                sold_at: r.get(11)?,
+                fees_cents: fees,
+                realized_profit_cents: (sold - purchase.unwrap_or(0) - fees) * qty as i64,
+                currency: r.get(11)?,
+                sold_at: r.get(12)?,
             })
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
@@ -601,6 +618,44 @@ impl PriceDexDb {
         let conn = self.lock()?;
         conn.execute("DELETE FROM binders WHERE id = ?1", params![binder_id])?;
         Ok(())
+    }
+
+    /// Cartes contenues dans un classeur personnalisé (groupées par carte avec quantité cumulée).
+    pub fn list_custom_binder_slots(&self, binder_id: &str) -> Result<Vec<(Card, u32)>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT c.id, c.game, c.set_id, c.number, c.name_fr, c.name_en, c.name_jp, c.rarity,
+                   c.illustrator, c.pokedex_number, c.default_finish, c.image_url, c.visual_hash,
+                   SUM(e.quantity) AS total_qty
+            FROM collection_entries e
+            JOIN cards c ON c.id = e.catalog_id
+            WHERE e.item_kind = 'card' AND e.binder_id = ?1
+            GROUP BY c.id
+            ORDER BY MAX(e.updated_at) DESC
+            "#,
+        )?;
+        let rows = stmt.query_map(params![binder_id], |r| {
+            let card = row_to_card(r)?;
+            let qty: u32 = r.get(13)?;
+            Ok((card, qty))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    /// Statistiques globales du catalogue embarqué (sets, cartes, empreintes dHash, produits scellés).
+    pub fn catalog_stats(&self) -> Result<(u32, u32, u32, u32), DbError> {
+        let conn = self.lock()?;
+        let sets: u32 = conn.query_row("SELECT COUNT(*) FROM card_sets", [], |r| r.get(0))?;
+        let cards: u32 = conn.query_row("SELECT COUNT(*) FROM cards", [], |r| r.get(0))?;
+        let hashed: u32 = conn.query_row(
+            "SELECT COUNT(*) FROM cards WHERE visual_hash IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )?;
+        let sealed: u32 =
+            conn.query_row("SELECT COUNT(*) FROM sealed_products", [], |r| r.get(0))?;
+        Ok((sets, cards, hashed, sealed))
     }
 }
 

@@ -1,22 +1,28 @@
 package fr.pricedex.app.ui
 
 import android.content.Context
+import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddAlert
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -42,7 +48,6 @@ import fr.pricedex.app.ui.theme.ObsidianPalette
 import fr.pricedex.app.ui.theme.PortfolioSparkline
 import fr.pricedex.app.ui.theme.StatusPill
 import uniffi.pricedex_ffi.FfiAddCardRequest
-import uniffi.pricedex_ffi.FfiCardDetail
 import uniffi.pricedex_ffi.FfiOwnedCopy
 import uniffi.pricedex_ffi.PriceDexEngine
 
@@ -51,10 +56,14 @@ import uniffi.pricedex_ffi.PriceDexEngine
 fun CardDetailSheet(
     engine: PriceDexEngine,
     cardId: String,
+    onCreateAlert: (String) -> Unit = {},
     onCollectionChanged: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     var detail by remember(cardId) { mutableStateOf(runCatching { engine.getCardDetail(cardId) }.getOrNull()) }
+    val binders = remember(cardId) { runCatching { engine.listBinders() }.getOrDefault(emptyList()) }
+    var selectedBinderId by remember(cardId) { mutableStateOf<String?>(null) }
     var selectedLang by remember(cardId) { mutableStateOf("FR") }
     var selectedFinish by remember(cardId) { mutableStateOf("normal") }
     var selectedCondition by remember(cardId) { mutableStateOf("NM") }
@@ -65,6 +74,7 @@ fun CardDetailSheet(
     }
     var soldDialogCopy by remember { mutableStateOf<FfiOwnedCopy?>(null) }
     var soldPriceText by remember { mutableStateOf("") }
+    var soldFeesText by remember { mutableStateOf("0.00") }
     var feedback by remember { mutableStateOf<String?>(null) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -77,6 +87,12 @@ fun CardDetailSheet(
     val selectedCondPrice = current.conditionPrices
         .firstOrNull { it.condition == selectedCondition }
         ?.priceCents ?: current.card.marketPriceEurCents ?: 0L
+
+    fun openExternalUrl(url: String) {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -93,7 +109,7 @@ fun CardDetailSheet(
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // En-tête carte + bouton Wishlist
+            // En-tête carte + boutons Alerte & Wishlist
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -119,25 +135,40 @@ fun CardDetailSheet(
                         color = ObsidianPalette.TextMuted
                     )
                 }
-                Surface(
-                    onClick = {
-                        engine.toggleWishlist(cardId, selectedLang, selectedCondPrice.takeIf { it > 0 })
-                        detail = runCatching { engine.getCardDetail(cardId) }.getOrNull()
-                        onCollectionChanged()
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (current.inWishlist) ObsidianPalette.DangerTint else ObsidianPalette.SurfaceElevated,
-                    border = BorderStroke(
-                        1.dp,
-                        if (current.inWishlist) ObsidianPalette.Danger.copy(alpha = 0.6f) else ObsidianPalette.Border
-                    )
-                ) {
-                    Icon(
-                        imageVector = if (current.inWishlist) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = "Wishlist",
-                        tint = if (current.inWishlist) ObsidianPalette.Danger else ObsidianPalette.TextSecondary,
-                        modifier = Modifier.padding(10.dp).size(20.dp)
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        onClick = { onCreateAlert(cardId) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = ObsidianPalette.SurfaceElevated,
+                        border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.5f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AddAlert,
+                            contentDescription = "Créer une alerte",
+                            tint = ObsidianPalette.ChampagneGold,
+                            modifier = Modifier.padding(10.dp).size(19.dp)
+                        )
+                    }
+                    Surface(
+                        onClick = {
+                            engine.toggleWishlist(cardId, selectedLang, selectedCondPrice.takeIf { it > 0 })
+                            detail = runCatching { engine.getCardDetail(cardId) }.getOrNull()
+                            onCollectionChanged()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (current.inWishlist) ObsidianPalette.DangerTint else ObsidianPalette.SurfaceElevated,
+                        border = BorderStroke(
+                            1.dp,
+                            if (current.inWishlist) ObsidianPalette.Danger.copy(alpha = 0.6f) else ObsidianPalette.Border
+                        )
+                    ) {
+                        Icon(
+                            imageVector = if (current.inWishlist) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = "Wishlist",
+                            tint = if (current.inWishlist) ObsidianPalette.Danger else ObsidianPalette.TextSecondary,
+                            modifier = Modifier.padding(10.dp).size(19.dp)
+                        )
+                    }
                 }
             }
 
@@ -149,6 +180,32 @@ fun CardDetailSheet(
                 HoloTiltCardImage(
                     imageUrl = current.card.imageUrl,
                     contentDescription = current.card.nameFr
+                )
+            }
+
+            // Liens directs marchés (Cardmarket · eBay ventes réussies · Vinted)
+            val encodedQuery = Uri.encode("${current.card.nameFr} ${current.card.number.substringBefore("/")}")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                MarketLinkChip(
+                    label = "Cardmarket",
+                    accent = ObsidianPalette.EmeraldBright,
+                    modifier = Modifier.weight(1f),
+                    onClick = { openExternalUrl("https://www.cardmarket.com/fr/Pokemon/Products/Search?searchString=$encodedQuery") }
+                )
+                MarketLinkChip(
+                    label = "eBay Vendus",
+                    accent = ObsidianPalette.ChampagneGold,
+                    modifier = Modifier.weight(1f),
+                    onClick = { openExternalUrl("https://www.ebay.fr/sch/i.html?_nkw=$encodedQuery&LH_Sold=1&LH_Complete=1") }
+                )
+                MarketLinkChip(
+                    label = "Vinted",
+                    accent = Color(0xFF38BDF8),
+                    modifier = Modifier.weight(1f),
+                    onClick = { openExternalUrl("https://www.vinted.fr/catalog?search_text=$encodedQuery") }
                 )
             }
 
@@ -208,21 +265,57 @@ fun CardDetailSheet(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = current.history.first().dateLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ObsidianPalette.TextMuted
-                            )
-                            Text(
-                                text = "Historique Cardmarket réel",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ObsidianPalette.TextMuted
-                            )
-                            Text(
-                                text = current.history.last().dateLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ObsidianPalette.TextMuted
-                            )
+                            Text(current.history.first().dateLabel, style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
+                            Text("Historique Cardmarket réel", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
+                            Text(current.history.last().dateLabel, style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
+                        }
+                    }
+                }
+            }
+
+            // Cotes par variante (Reverse, Poké Ball, Master Ball, 1ère Édition)
+            if (current.variantPrices.isNotEmpty()) {
+                Text("COTES PAR VARIANTE", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(current.variantPrices) { vp ->
+                        val active = selectedFinish == vp.finish
+                        Surface(
+                            onClick = {
+                                selectedFinish = vp.finish
+                                purchaseEurText = String.format("%.2f", vp.priceCents / 100.0)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated,
+                            border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                Text(vp.label, fontSize = 11.sp, color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary, fontWeight = FontWeight.Medium)
+                                Text(formatEuroCents(vp.priceCents), fontSize = 12.sp, color = ObsidianPalette.TextPrimary, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Estimations cartes gradées (PSA / PCA / BGS / CGC)
+            if (current.gradedEstimates.isNotEmpty()) {
+                Text("ESTIMATIONS GRADÉES (PSA · PCA · BGS · CGC)", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(current.gradedEstimates) { g ->
+                        val active = selectedGrade == g.label
+                        Surface(
+                            onClick = {
+                                selectedGrade = if (active) "Brute" else g.label
+                                if (!active) purchaseEurText = String.format("%.2f", g.estimatedEurCents / 100.0)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
+                            border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                Text(g.label, fontSize = 11.sp, color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.ChampagneGold, fontWeight = FontWeight.Bold)
+                                Text(formatEuroCents(g.estimatedEurCents), fontSize = 12.sp, color = ObsidianPalette.TextPrimary, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
@@ -244,26 +337,14 @@ fun CardDetailSheet(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp),
                         color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated,
-                        border = BorderStroke(
-                            1.dp,
-                            if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border
-                        )
+                        border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
                     ) {
                         Column(
                             modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text(
-                                text = cp.condition,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "${cp.multiplierPercent}%",
-                                fontSize = 10.sp,
-                                color = ObsidianPalette.TextMuted
-                            )
+                            Text(cp.condition, style = MaterialTheme.typography.labelMedium, color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextPrimary, fontWeight = FontWeight.Bold)
+                            Text("${cp.multiplierPercent}%", fontSize = 10.sp, color = ObsidianPalette.TextMuted)
                         }
                     }
                 }
@@ -290,36 +371,30 @@ fun CardDetailSheet(
                 }
             }
 
-            // Variante & Gradation
-            Text("VARIANTE & GRADATION", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                listOf("normal" to "Normal", "reverse_holo" to "Reverse", "holo" to "Holo", "alt_art" to "Alt/SIR").forEach { (k, lbl) ->
-                    val active = selectedFinish == k
-                    Surface(
-                        onClick = { selectedFinish = k },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (active) ObsidianPalette.SurfaceElevated else Color.Transparent,
-                        border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
-                    ) {
-                        Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                            Text(lbl, fontSize = 11.sp, color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted)
+            // Sélecteur de classeur de destination
+            if (binders.isNotEmpty()) {
+                Text("RANGER DANS UN CLASSEUR", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        val active = selectedBinderId == null
+                        Surface(
+                            onClick = { selectedBinderId = null },
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
+                            border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
+                        ) {
+                            Text("Aucun", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary)
                         }
                     }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                listOf("Brute", "PSA 10", "PSA 9", "PCA 10").forEach { g ->
-                    val active = selectedGrade == g
-                    Surface(
-                        onClick = { selectedGrade = g },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (active) ObsidianPalette.ChampagneTint else Color.Transparent,
-                        border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
-                    ) {
-                        Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                            Text(g, fontSize = 11.sp, color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted)
+                    items(binders) { b ->
+                        val active = selectedBinderId == b.id
+                        Surface(
+                            onClick = { selectedBinderId = b.id },
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated,
+                            border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                        ) {
+                            Text(b.name, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary)
                         }
                     }
                 }
@@ -348,23 +423,18 @@ fun CardDetailSheet(
                 )
                 Button(
                     onClick = {
-                        val (comp, score) = when (selectedGrade) {
-                            "PSA 10" -> "PSA" to 10.0f
-                            "PSA 9" -> "PSA" to 9.0f
-                            "PCA 10" -> "PCA" to 10.0f
-                            else -> null to null
-                        }
+                        val matchedGrade = current.gradedEstimates.firstOrNull { it.label == selectedGrade }
                         val cents = purchaseEurText.replace(',', '.').toDoubleOrNull()
                             ?.let { (it * 100.0).toLong() }
                         engine.addCardToCollection(
                             FfiAddCardRequest(
                                 catalogId = cardId,
-                                binderId = null,
+                                binderId = selectedBinderId,
                                 language = selectedLang,
                                 finish = selectedFinish,
                                 condition = selectedCondition,
-                                gradedCompany = comp,
-                                gradedScore = score,
+                                gradedCompany = matchedGrade?.company,
+                                gradedScore = matchedGrade?.grade,
                                 gradedCert = null,
                                 quantity = 1u,
                                 purchasePriceCents = cents,
@@ -393,7 +463,7 @@ fun CardDetailSheet(
                 Text(feedback ?: "", style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.EmeraldBright)
             }
 
-            // Exemplaires possédés + Marquer comme vendue
+            // Exemplaires possédés + Marquer comme vendue (avec frais réels)
             if (current.ownedCopies.isNotEmpty()) {
                 Text(
                     text = "MES EXEMPLAIRES (${current.ownedCopies.sumOf { it.quantity.toInt() }})",
@@ -430,6 +500,7 @@ fun CardDetailSheet(
                                 onClick = {
                                     soldDialogCopy = copy
                                     soldPriceText = String.format("%.2f", selectedCondPrice / 100.0)
+                                    soldFeesText = "0.00"
                                 }
                             ) {
                                 Icon(Icons.Rounded.Sell, contentDescription = null, modifier = Modifier.size(16.dp), tint = ObsidianPalette.ChampagneGold)
@@ -443,7 +514,7 @@ fun CardDetailSheet(
         }
     }
 
-    // Dialogue « Marquer comme vendue » -> enregistre le profit réalisé
+    // Dialogue « Marquer comme vendue » avec frais de port & commissions -> profit net réel
     soldDialogCopy?.let { copy ->
         AlertDialog(
             onDismissRequest = { soldDialogCopy = null },
@@ -453,11 +524,18 @@ fun CardDetailSheet(
             title = { Text("Marquer comme vendue") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Indique le prix de vente pour comptabiliser ta plus-value réalisée.")
+                    Text("Indique le prix vendu et les frais éventuels (port, commission Cardmarket/eBay/Vinted) pour calculer ton profit net réel.")
                     OutlinedTextField(
                         value = soldPriceText,
                         onValueChange = { soldPriceText = it },
                         label = { Text("Prix vendu (€)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                    OutlinedTextField(
+                        value = soldFeesText,
+                        onValueChange = { soldFeesText = it },
+                        label = { Text("Frais port & commissions (€)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                     )
@@ -468,10 +546,12 @@ fun CardDetailSheet(
                     onClick = {
                         val soldCents = soldPriceText.replace(',', '.').toDoubleOrNull()
                             ?.let { (it * 100.0).toLong() } ?: selectedCondPrice
-                        val rec = engine.markEntrySold(copy.entryId, soldCents, "EUR")
+                        val feesCents = soldFeesText.replace(',', '.').toDoubleOrNull()
+                            ?.let { (it * 100.0).toLong() } ?: 0L
+                        val rec = engine.markEntrySoldWithFees(copy.entryId, soldCents, feesCents, "EUR")
                         soldDialogCopy = null
                         detail = runCatching { engine.getCardDetail(cardId) }.getOrNull()
-                        feedback = "Vendue · Profit réalisé : ${formatEuroCents(rec.realizedProfitCents)}"
+                        feedback = "Vendue · Profit net : ${formatEuroCents(rec.realizedProfitCents)} (frais ${formatEuroCents(rec.feesCents)})"
                         onCollectionChanged()
                     }
                 ) {
@@ -488,12 +568,37 @@ fun CardDetailSheet(
 }
 
 @Composable
+private fun MarketLinkChip(
+    label: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = ObsidianPalette.SurfaceElevated,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = accent, modifier = Modifier.size(12.dp))
+        }
+    }
+}
+
+@Composable
 private fun HoloTiltCardImage(imageUrl: String?, contentDescription: String) {
     val context = LocalContext.current
     var tiltX by remember { mutableFloatStateOf(0f) }
     var tiltY by remember { mutableFloatStateOf(0f) }
 
-    // Capteur accéléromètre pour effet holographique réaliste à l'inclinaison du téléphone
     DisposableEffect(context) {
         val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val accel = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)

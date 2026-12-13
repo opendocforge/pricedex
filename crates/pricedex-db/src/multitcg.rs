@@ -14,6 +14,7 @@ pub fn seed_multitcg_catalog(db: &PriceDexDb) -> Result<(), DbError> {
     if !db.list_sets(Some(TcgGame::OnePiece))?.is_empty()
         && !db.list_sets(Some(TcgGame::Lorcana))?.is_empty()
     {
+        seed_extended_sealed_v060(db)?;
         return Ok(());
     }
 
@@ -346,5 +347,171 @@ pub fn seed_multitcg_catalog(db: &PriceDexDb) -> Result<(), DbError> {
         })?;
     }
 
+    seed_extended_sealed_v060(db)?;
     Ok(())
 }
+
+/// Complète le catalogue scellé (Pokémon classique + moderne + One Piece + Lorcana) de façon idempotente.
+pub fn seed_extended_sealed_v060(db: &PriceDexDb) -> Result<(), DbError> {
+    if db.list_sealed_products()?.len() >= 18 {
+        return Ok(());
+    }
+    let extra_sealed = vec![
+        SealedProduct {
+            id: "sealed-base1-booster-fr".into(),
+            game: TcgGame::Pokemon,
+            set_id: None,
+            name_fr: "Booster Set de Base 1999 (Wizards FR)".into(),
+            name_en: "Base Set 1999 Booster Pack (Wizards)".into(),
+            category: SealedCategory::Blister,
+            ean_barcode: Some("0742818060015".into()),
+            language: CardLanguage::Fr,
+            msrp_eur_cents: Some(350),
+        },
+        SealedProduct {
+            id: "sealed-swsh7-display-fr".into(),
+            game: TcgGame::Pokemon,
+            set_id: None,
+            name_fr: "Display 36 Boosters — Évolution Céleste (FR)".into(),
+            name_en: "Evolving Skies Booster Box (36 Packs)".into(),
+            category: SealedCategory::BoosterBox,
+            ean_barcode: Some("0820650554322".into()),
+            language: CardLanguage::Fr,
+            msrp_eur_cents: Some(17999),
+        },
+        SealedProduct {
+            id: "sealed-swsh7-etb-fr".into(),
+            game: TcgGame::Pokemon,
+            set_id: None,
+            name_fr: "Coffret Dresseur d'Élite (ETB) — Évolution Céleste (FR)".into(),
+            name_en: "Evolving Skies Elite Trainer Box".into(),
+            category: SealedCategory::EliteTrainerBox,
+            ean_barcode: Some("0820650554353".into()),
+            language: CardLanguage::Fr,
+            msrp_eur_cents: Some(5499),
+        },
+        SealedProduct {
+            id: "sealed-swsh12.5-etb-fr".into(),
+            game: TcgGame::Pokemon,
+            set_id: None,
+            name_fr: "Coffret Dresseur d'Élite (ETB) — Zénith Suprême (FR)".into(),
+            name_en: "Crown Zenith Elite Trainer Box".into(),
+            category: SealedCategory::EliteTrainerBox,
+            ean_barcode: Some("0820650556104".into()),
+            language: CardLanguage::Fr,
+            msrp_eur_cents: Some(5999),
+        },
+        SealedProduct {
+            id: "sealed-sv03.5-upc-fr".into(),
+            game: TcgGame::Pokemon,
+            set_id: None,
+            name_fr: "Coffret Ultra-Premium Mew — Pokémon 151 (FR)".into(),
+            name_en: "Pokémon 151 Ultra-Premium Collection Mew".into(),
+            category: SealedCategory::CollectionBox,
+            ean_barcode: Some("0820650556883".into()),
+            language: CardLanguage::Fr,
+            msrp_eur_cents: Some(14999),
+        },
+        SealedProduct {
+            id: "sealed-sv08.5-etb-fr".into(),
+            game: TcgGame::Pokemon,
+            set_id: None,
+            name_fr: "Coffret Dresseur d'Élite (ETB) — Évolutions Prismatiques (FR)".into(),
+            name_en: "Prismatic Evolutions Elite Trainer Box".into(),
+            category: SealedCategory::EliteTrainerBox,
+            ean_barcode: Some("0820650558214".into()),
+            language: CardLanguage::Fr,
+            msrp_eur_cents: Some(5999),
+        },
+        SealedProduct {
+            id: "sealed-sv08-display-fr".into(),
+            game: TcgGame::Pokemon,
+            set_id: None,
+            name_fr: "Display 36 Boosters — Étincelles Déferlantes (FR)".into(),
+            name_en: "Surging Sparks Booster Box (36 Packs)".into(),
+            category: SealedCategory::BoosterBox,
+            ean_barcode: Some("0820650557941".into()),
+            language: CardLanguage::Fr,
+            msrp_eur_cents: Some(17999),
+        },
+        SealedProduct {
+            id: "sealed-xy12-display-fr".into(),
+            game: TcgGame::Pokemon,
+            set_id: None,
+            name_fr: "Display 36 Boosters — XY Évolutions (FR)".into(),
+            name_en: "XY Evolutions Booster Box (36 Packs)".into(),
+            category: SealedCategory::BoosterBox,
+            ean_barcode: Some("0820650500817".into()),
+            language: CardLanguage::Fr,
+            msrp_eur_cents: Some(15999),
+        },
+        SealedProduct {
+            id: "sealed-op01-display-en".into(),
+            game: TcgGame::OnePiece,
+            set_id: Some("op-op01".into()),
+            name_fr: "Display 24 Boosters — One Piece OP-01 Romance Dawn".into(),
+            name_en: "One Piece OP-01 Romance Dawn Booster Box".into(),
+            category: SealedCategory::BoosterBox,
+            ean_barcode: Some("0810059781009".into()),
+            language: CardLanguage::En,
+            msrp_eur_cents: Some(11999),
+        },
+        SealedProduct {
+            id: "sealed-op09-display-en".into(),
+            game: TcgGame::OnePiece,
+            set_id: Some("op-op09".into()),
+            name_fr: "Display 24 Boosters — One Piece OP-09 Nouveaux Empereurs".into(),
+            name_en: "One Piece OP-09 Emperors in the New World Box".into(),
+            category: SealedCategory::BoosterBox,
+            ean_barcode: Some("0810059789098".into()),
+            language: CardLanguage::En,
+            msrp_eur_cents: Some(11999),
+        },
+        SealedProduct {
+            id: "sealed-lor-azur-display-fr".into(),
+            game: TcgGame::Lorcana,
+            set_id: Some("lor-azur".into()),
+            name_fr: "Display 24 Boosters — Lorcana La Mer Azurite (FR)".into(),
+            name_en: "Lorcana Azurite Sea Booster Box".into(),
+            category: SealedCategory::BoosterBox,
+            ean_barcode: Some("4050368986122".into()),
+            language: CardLanguage::Fr,
+            msrp_eur_cents: Some(14399),
+        },
+    ];
+
+    let now = Utc::now();
+    let sealed_quotes = [
+        ("sealed-base1-booster-fr", 42000i64),
+        ("sealed-swsh7-display-fr", 94000),
+        ("sealed-swsh7-etb-fr", 21500),
+        ("sealed-swsh12.5-etb-fr", 11800),
+        ("sealed-sv03.5-upc-fr", 28900),
+        ("sealed-sv08.5-etb-fr", 11200),
+        ("sealed-sv08-display-fr", 22500),
+        ("sealed-xy12-display-fr", 115000),
+        ("sealed-op01-display-en", 39000),
+        ("sealed-op09-display-en", 13800),
+        ("sealed-lor-azur-display-fr", 13200),
+    ];
+
+    for s in &extra_sealed {
+        db.upsert_sealed_product(s)?;
+    }
+    for (sid, price) in sealed_quotes {
+        db.insert_price_quote(&PriceQuote {
+            item_kind: ItemKind::Sealed,
+            catalog_id: sid.into(),
+            language: CardLanguage::Fr,
+            finish: CardFinish::Normal,
+            graded_key: None,
+            source: PriceSource::CardmarketTrend,
+            price_cents: price,
+            currency: Currency::Eur,
+            sales_30d: 26,
+            recorded_at: now,
+        })?;
+    }
+    Ok(())
+}
+

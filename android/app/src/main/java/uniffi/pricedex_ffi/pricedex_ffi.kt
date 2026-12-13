@@ -814,6 +814,20 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -853,6 +867,8 @@ internal interface UniffiLib : Library {
     ): Int
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_apply_price_snapshot_json(`ptr`: Pointer,`snapshotJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_assign_entry_to_binder(`ptr`: Pointer,`entryId`: RustBuffer.ByValue,`binderId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_check_triggered_alerts(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_complete_trade_session(`ptr`: Pointer,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -867,6 +883,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_delete_binder(`ptr`: Pointer,`binderId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_delete_price_alert(`ptr`: Pointer,`alertId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_estimate_grading_roi(`ptr`: Pointer,`catalogId`: RustBuffer.ByValue,`language`: RustBuffer.ByValue,`company`: RustBuffer.ByValue,`probGrade10`: Float,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_export_csv(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -876,6 +894,10 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_binder_grid(`ptr`: Pointer,`setId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_card_detail(`ptr`: Pointer,`cardId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_catalog_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_custom_binder_grid(`ptr`: Pointer,`binderId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_pokedex_summary(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -901,6 +923,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_duplicates(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_price_alerts(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_sealed_products(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_sets(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -913,6 +937,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_mark_entry_sold(`ptr`: Pointer,`entryId`: RustBuffer.ByValue,`soldPriceCents`: Long,`currency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_mark_entry_sold_with_fees(`ptr`: Pointer,`entryId`: RustBuffer.ByValue,`soldPriceCents`: Long,`feesCents`: Long,`currency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_merge_catalog_snapshot(`ptr`: Pointer,`snapshotPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_merge_sync_json(`ptr`: Pointer,`payloadJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -922,6 +948,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_price_feed_updated_at(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_remove_collection_entry(`ptr`: Pointer,`entryId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_rename_binder(`ptr`: Pointer,`binderId`: RustBuffer.ByValue,`newName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_scan_binder_page(`ptr`: Pointer,`imageBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1061,6 +1089,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_snapshot_json(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_assign_entry_to_binder(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_check_triggered_alerts(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_complete_trade_session(
@@ -1075,6 +1105,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_delete_binder(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_delete_price_alert(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_estimate_grading_roi(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_export_csv(
@@ -1084,6 +1116,10 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_binder_grid(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_card_detail(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_catalog_stats(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_custom_binder_grid(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_pokedex_summary(
     ): Short
@@ -1109,6 +1145,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_duplicates(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_price_alerts(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sealed_products(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sets(
@@ -1121,6 +1159,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_mark_entry_sold(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_mark_entry_sold_with_fees(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_merge_catalog_snapshot(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_merge_sync_json(
@@ -1130,6 +1170,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_price_feed_updated_at(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_rename_binder(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_scan_binder_page(
     ): Short
@@ -1184,6 +1226,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_snapshot_json() != 27319.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_assign_entry_to_binder() != 4893.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_check_triggered_alerts() != 26131.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1205,6 +1250,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_delete_binder() != 57366.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_delete_price_alert() != 6308.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_estimate_grading_roi() != 39231.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1217,7 +1265,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_binder_grid() != 26715.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_card_detail() != 39101.toShort()) {
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_card_detail() != 15066.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_catalog_stats() != 21498.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_custom_binder_grid() != 11542.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_pokedex_summary() != 63736.toShort()) {
@@ -1256,6 +1310,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_duplicates() != 18807.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_price_alerts() != 57548.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sealed_products() != 27034.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1274,6 +1331,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_mark_entry_sold() != 60780.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_mark_entry_sold_with_fees() != 27060.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_merge_catalog_snapshot() != 60859.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1287,6 +1347,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry() != 1370.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_rename_binder() != 58081.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_scan_binder_page() != 8935.toShort()) {
@@ -1740,6 +1803,8 @@ public interface PriceDexEngineInterface {
      */
     fun `applyPriceSnapshotJson`(`snapshotJson`: kotlin.String): kotlin.UInt
     
+    fun `assignEntryToBinder`(`entryId`: kotlin.String, `binderId`: kotlin.String?): kotlin.Boolean
+    
     fun `checkTriggeredAlerts`(): List<FfiTriggeredAlert>
     
     /**
@@ -1763,6 +1828,8 @@ public interface PriceDexEngineInterface {
     
     fun `deleteBinder`(`binderId`: kotlin.String)
     
+    fun `deletePriceAlert`(`alertId`: kotlin.String): kotlin.Boolean
+    
     fun `estimateGradingRoi`(`catalogId`: kotlin.String, `language`: kotlin.String, `company`: kotlin.String, `probGrade10`: kotlin.Float): FfiGradingRoi
     
     fun `exportCsv`(): kotlin.String
@@ -1775,9 +1842,13 @@ public interface PriceDexEngineInterface {
     fun `getBinderGrid`(`setId`: kotlin.String): List<FfiBinderSlot>
     
     /**
-     * Fiche complète d'une carte : cotes multi-marchés, grille par état, historique et exemplaires possédés.
+     * Fiche complète d'une carte : cotes multi-marchés, grille par état, variantes, estimations gradées, historique et exemplaires possédés.
      */
     fun `getCardDetail`(`cardId`: kotlin.String): FfiCardDetail
+    
+    fun `getCatalogStats`(): FfiCatalogStats
+    
+    fun `getCustomBinderGrid`(`binderId`: kotlin.String): List<FfiBinderSlot>
     
     fun `getPokedexSummary`(): FfiPokedexSummary
     
@@ -1815,6 +1886,8 @@ public interface PriceDexEngineInterface {
     
     fun `listDuplicates`(): List<FfiBinderSlot>
     
+    fun `listPriceAlerts`(): List<FfiPriceAlert>
+    
     fun `listSealedProducts`(): List<FfiSealedProduct>
     
     fun `listSets`(): List<FfiCardSet>
@@ -1829,6 +1902,8 @@ public interface PriceDexEngineInterface {
     fun `listWishlist`(): List<FfiWishlistItem>
     
     fun `markEntrySold`(`entryId`: kotlin.String, `soldPriceCents`: kotlin.Long, `currency`: kotlin.String): FfiSoldEntry
+    
+    fun `markEntrySoldWithFees`(`entryId`: kotlin.String, `soldPriceCents`: kotlin.Long, `feesCents`: kotlin.Long, `currency`: kotlin.String): FfiSoldEntry
     
     /**
      * Merges a bundled offline SQLite catalog snapshot (e.g., TCGdex FR/EN/JP) into the user DB.
@@ -1845,6 +1920,8 @@ public interface PriceDexEngineInterface {
     fun `priceFeedUpdatedAt`(): kotlin.String?
     
     fun `removeCollectionEntry`(`entryId`: kotlin.String): kotlin.Boolean
+    
+    fun `renameBinder`(`binderId`: kotlin.String, `newName`: kotlin.String): kotlin.Boolean
     
     /**
      * Scanne une page complète de classeur 3×3 en une seule photo (hors-ligne, Rust).
@@ -2050,6 +2127,19 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     
 
     
+    @Throws(FfiException::class)override fun `assignEntryToBinder`(`entryId`: kotlin.String, `binderId`: kotlin.String?): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_assign_entry_to_binder(
+        it, FfiConverterString.lower(`entryId`),FfiConverterOptionalString.lower(`binderId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(FfiException::class)override fun `checkTriggeredAlerts`(): List<FfiTriggeredAlert> {
             return FfiConverterSequenceTypeFfiTriggeredAlert.lift(
     callWithPointer {
@@ -2148,6 +2238,19 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     
 
     
+    @Throws(FfiException::class)override fun `deletePriceAlert`(`alertId`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_delete_price_alert(
+        it, FfiConverterString.lower(`alertId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(FfiException::class)override fun `estimateGradingRoi`(`catalogId`: kotlin.String, `language`: kotlin.String, `company`: kotlin.String, `probGrade10`: kotlin.Float): FfiGradingRoi {
             return FfiConverterTypeFfiGradingRoi.lift(
     callWithPointer {
@@ -2204,7 +2307,7 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
 
     
     /**
-     * Fiche complète d'une carte : cotes multi-marchés, grille par état, historique et exemplaires possédés.
+     * Fiche complète d'une carte : cotes multi-marchés, grille par état, variantes, estimations gradées, historique et exemplaires possédés.
      */
     @Throws(FfiException::class)override fun `getCardDetail`(`cardId`: kotlin.String): FfiCardDetail {
             return FfiConverterTypeFfiCardDetail.lift(
@@ -2212,6 +2315,32 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_get_card_detail(
         it, FfiConverterString.lower(`cardId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(FfiException::class)override fun `getCatalogStats`(): FfiCatalogStats {
+            return FfiConverterTypeFfiCatalogStats.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_get_catalog_stats(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(FfiException::class)override fun `getCustomBinderGrid`(`binderId`: kotlin.String): List<FfiBinderSlot> {
+            return FfiConverterSequenceTypeFfiBinderSlot.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_get_custom_binder_grid(
+        it, FfiConverterString.lower(`binderId`),_status)
 }
     }
     )
@@ -2387,6 +2516,19 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     
 
     
+    @Throws(FfiException::class)override fun `listPriceAlerts`(): List<FfiPriceAlert> {
+            return FfiConverterSequenceTypeFfiPriceAlert.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_list_price_alerts(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(FfiException::class)override fun `listSealedProducts`(): List<FfiSealedProduct> {
             return FfiConverterSequenceTypeFfiSealedProduct.lift(
     callWithPointer {
@@ -2468,6 +2610,19 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     
 
     
+    @Throws(FfiException::class)override fun `markEntrySoldWithFees`(`entryId`: kotlin.String, `soldPriceCents`: kotlin.Long, `feesCents`: kotlin.Long, `currency`: kotlin.String): FfiSoldEntry {
+            return FfiConverterTypeFfiSoldEntry.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_mark_entry_sold_with_fees(
+        it, FfiConverterString.lower(`entryId`),FfiConverterLong.lower(`soldPriceCents`),FfiConverterLong.lower(`feesCents`),FfiConverterString.lower(`currency`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     /**
      * Merges a bundled offline SQLite catalog snapshot (e.g., TCGdex FR/EN/JP) into the user DB.
      */
@@ -2530,6 +2685,19 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_remove_collection_entry(
         it, FfiConverterString.lower(`entryId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(FfiException::class)override fun `renameBinder`(`binderId`: kotlin.String, `newName`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_rename_binder(
+        it, FfiConverterString.lower(`binderId`),FfiConverterString.lower(`newName`),_status)
 }
     }
     )
@@ -3042,6 +3210,8 @@ data class FfiCardDetail (
     var `trendEurCents`: kotlin.Long?, 
     var `usdMarketCents`: kotlin.Long?, 
     var `conditionPrices`: List<FfiConditionPrice>, 
+    var `variantPrices`: List<FfiVariantPrice>, 
+    var `gradedEstimates`: List<FfiGradedEstimate>, 
     var `history`: List<FfiCardPricePoint>, 
     var `ownedCopies`: List<FfiOwnedCopy>
 ) {
@@ -3061,6 +3231,8 @@ public object FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer<FfiCardDetai
             FfiConverterOptionalLong.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterSequenceTypeFfiConditionPrice.read(buf),
+            FfiConverterSequenceTypeFfiVariantPrice.read(buf),
+            FfiConverterSequenceTypeFfiGradedEstimate.read(buf),
             FfiConverterSequenceTypeFfiCardPricePoint.read(buf),
             FfiConverterSequenceTypeFfiOwnedCopy.read(buf),
         )
@@ -3073,6 +3245,8 @@ public object FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer<FfiCardDetai
             FfiConverterOptionalLong.allocationSize(value.`trendEurCents`) +
             FfiConverterOptionalLong.allocationSize(value.`usdMarketCents`) +
             FfiConverterSequenceTypeFfiConditionPrice.allocationSize(value.`conditionPrices`) +
+            FfiConverterSequenceTypeFfiVariantPrice.allocationSize(value.`variantPrices`) +
+            FfiConverterSequenceTypeFfiGradedEstimate.allocationSize(value.`gradedEstimates`) +
             FfiConverterSequenceTypeFfiCardPricePoint.allocationSize(value.`history`) +
             FfiConverterSequenceTypeFfiOwnedCopy.allocationSize(value.`ownedCopies`)
     )
@@ -3084,6 +3258,8 @@ public object FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer<FfiCardDetai
             FfiConverterOptionalLong.write(value.`trendEurCents`, buf)
             FfiConverterOptionalLong.write(value.`usdMarketCents`, buf)
             FfiConverterSequenceTypeFfiConditionPrice.write(value.`conditionPrices`, buf)
+            FfiConverterSequenceTypeFfiVariantPrice.write(value.`variantPrices`, buf)
+            FfiConverterSequenceTypeFfiGradedEstimate.write(value.`gradedEstimates`, buf)
             FfiConverterSequenceTypeFfiCardPricePoint.write(value.`history`, buf)
             FfiConverterSequenceTypeFfiOwnedCopy.write(value.`ownedCopies`, buf)
     }
@@ -3231,6 +3407,46 @@ public object FfiConverterTypeFfiCardSet: FfiConverterRustBuffer<FfiCardSet> {
 
 
 
+data class FfiCatalogStats (
+    var `totalSets`: kotlin.UInt, 
+    var `totalCards`: kotlin.UInt, 
+    var `hashedCards`: kotlin.UInt, 
+    var `totalSealed`: kotlin.UInt
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiCatalogStats: FfiConverterRustBuffer<FfiCatalogStats> {
+    override fun read(buf: ByteBuffer): FfiCatalogStats {
+        return FfiCatalogStats(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiCatalogStats) = (
+            FfiConverterUInt.allocationSize(value.`totalSets`) +
+            FfiConverterUInt.allocationSize(value.`totalCards`) +
+            FfiConverterUInt.allocationSize(value.`hashedCards`) +
+            FfiConverterUInt.allocationSize(value.`totalSealed`)
+    )
+
+    override fun write(value: FfiCatalogStats, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`totalSets`, buf)
+            FfiConverterUInt.write(value.`totalCards`, buf)
+            FfiConverterUInt.write(value.`hashedCards`, buf)
+            FfiConverterUInt.write(value.`totalSealed`, buf)
+    }
+}
+
+
+
 data class FfiCenteringReport (
     var `horizontalLeftPct`: kotlin.Float, 
     var `horizontalRightPct`: kotlin.Float, 
@@ -3331,6 +3547,46 @@ public object FfiConverterTypeFfiConditionPrice: FfiConverterRustBuffer<FfiCondi
 
 
 
+data class FfiGradedEstimate (
+    var `label`: kotlin.String, 
+    var `company`: kotlin.String, 
+    var `grade`: kotlin.Float, 
+    var `estimatedEurCents`: kotlin.Long
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiGradedEstimate: FfiConverterRustBuffer<FfiGradedEstimate> {
+    override fun read(buf: ByteBuffer): FfiGradedEstimate {
+        return FfiGradedEstimate(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiGradedEstimate) = (
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`company`) +
+            FfiConverterFloat.allocationSize(value.`grade`) +
+            FfiConverterLong.allocationSize(value.`estimatedEurCents`)
+    )
+
+    override fun write(value: FfiGradedEstimate, buf: ByteBuffer) {
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterString.write(value.`company`, buf)
+            FfiConverterFloat.write(value.`grade`, buf)
+            FfiConverterLong.write(value.`estimatedEurCents`, buf)
+    }
+}
+
+
+
 data class FfiGradingRoi (
     var `company`: kotlin.String, 
     var `rawValueCents`: kotlin.Long, 
@@ -3389,6 +3645,7 @@ public object FfiConverterTypeFfiGradingRoi: FfiConverterRustBuffer<FfiGradingRo
 
 data class FfiOwnedCopy (
     var `entryId`: kotlin.String, 
+    var `binderId`: kotlin.String?, 
     var `language`: kotlin.String, 
     var `finish`: kotlin.String, 
     var `condition`: kotlin.String, 
@@ -3407,6 +3664,7 @@ public object FfiConverterTypeFfiOwnedCopy: FfiConverterRustBuffer<FfiOwnedCopy>
     override fun read(buf: ByteBuffer): FfiOwnedCopy {
         return FfiOwnedCopy(
             FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
@@ -3418,6 +3676,7 @@ public object FfiConverterTypeFfiOwnedCopy: FfiConverterRustBuffer<FfiOwnedCopy>
 
     override fun allocationSize(value: FfiOwnedCopy) = (
             FfiConverterString.allocationSize(value.`entryId`) +
+            FfiConverterOptionalString.allocationSize(value.`binderId`) +
             FfiConverterString.allocationSize(value.`language`) +
             FfiConverterString.allocationSize(value.`finish`) +
             FfiConverterString.allocationSize(value.`condition`) +
@@ -3428,6 +3687,7 @@ public object FfiConverterTypeFfiOwnedCopy: FfiConverterRustBuffer<FfiOwnedCopy>
 
     override fun write(value: FfiOwnedCopy, buf: ByteBuffer) {
             FfiConverterString.write(value.`entryId`, buf)
+            FfiConverterOptionalString.write(value.`binderId`, buf)
             FfiConverterString.write(value.`language`, buf)
             FfiConverterString.write(value.`finish`, buf)
             FfiConverterString.write(value.`condition`, buf)
@@ -3783,6 +4043,66 @@ public object FfiConverterTypeFfiPortfolioSummary: FfiConverterRustBuffer<FfiPor
 
 
 
+data class FfiPriceAlert (
+    var `alertId`: kotlin.String, 
+    var `catalogId`: kotlin.String, 
+    var `cardName`: kotlin.String, 
+    var `language`: kotlin.String, 
+    var `direction`: kotlin.String, 
+    var `thresholdCents`: kotlin.Long, 
+    var `currentPriceCents`: kotlin.Long?, 
+    var `currency`: kotlin.String, 
+    var `triggered`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiPriceAlert: FfiConverterRustBuffer<FfiPriceAlert> {
+    override fun read(buf: ByteBuffer): FfiPriceAlert {
+        return FfiPriceAlert(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiPriceAlert) = (
+            FfiConverterString.allocationSize(value.`alertId`) +
+            FfiConverterString.allocationSize(value.`catalogId`) +
+            FfiConverterString.allocationSize(value.`cardName`) +
+            FfiConverterString.allocationSize(value.`language`) +
+            FfiConverterString.allocationSize(value.`direction`) +
+            FfiConverterLong.allocationSize(value.`thresholdCents`) +
+            FfiConverterOptionalLong.allocationSize(value.`currentPriceCents`) +
+            FfiConverterString.allocationSize(value.`currency`) +
+            FfiConverterBoolean.allocationSize(value.`triggered`)
+    )
+
+    override fun write(value: FfiPriceAlert, buf: ByteBuffer) {
+            FfiConverterString.write(value.`alertId`, buf)
+            FfiConverterString.write(value.`catalogId`, buf)
+            FfiConverterString.write(value.`cardName`, buf)
+            FfiConverterString.write(value.`language`, buf)
+            FfiConverterString.write(value.`direction`, buf)
+            FfiConverterLong.write(value.`thresholdCents`, buf)
+            FfiConverterOptionalLong.write(value.`currentPriceCents`, buf)
+            FfiConverterString.write(value.`currency`, buf)
+            FfiConverterBoolean.write(value.`triggered`, buf)
+    }
+}
+
+
+
 data class FfiPricePoint (
     var `recordedAtIso`: kotlin.String, 
     var `priceCents`: kotlin.Long, 
@@ -3933,6 +4253,7 @@ data class FfiSoldEntry (
     var `quantity`: kotlin.UInt, 
     var `purchasePriceCents`: kotlin.Long?, 
     var `soldPriceCents`: kotlin.Long, 
+    var `feesCents`: kotlin.Long, 
     var `realizedProfitCents`: kotlin.Long, 
     var `soldAt`: kotlin.String
 ) {
@@ -3956,6 +4277,7 @@ public object FfiConverterTypeFfiSoldEntry: FfiConverterRustBuffer<FfiSoldEntry>
             FfiConverterOptionalLong.read(buf),
             FfiConverterLong.read(buf),
             FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
             FfiConverterString.read(buf),
         )
     }
@@ -3970,6 +4292,7 @@ public object FfiConverterTypeFfiSoldEntry: FfiConverterRustBuffer<FfiSoldEntry>
             FfiConverterUInt.allocationSize(value.`quantity`) +
             FfiConverterOptionalLong.allocationSize(value.`purchasePriceCents`) +
             FfiConverterLong.allocationSize(value.`soldPriceCents`) +
+            FfiConverterLong.allocationSize(value.`feesCents`) +
             FfiConverterLong.allocationSize(value.`realizedProfitCents`) +
             FfiConverterString.allocationSize(value.`soldAt`)
     )
@@ -3984,6 +4307,7 @@ public object FfiConverterTypeFfiSoldEntry: FfiConverterRustBuffer<FfiSoldEntry>
             FfiConverterUInt.write(value.`quantity`, buf)
             FfiConverterOptionalLong.write(value.`purchasePriceCents`, buf)
             FfiConverterLong.write(value.`soldPriceCents`, buf)
+            FfiConverterLong.write(value.`feesCents`, buf)
             FfiConverterLong.write(value.`realizedProfitCents`, buf)
             FfiConverterString.write(value.`soldAt`, buf)
     }
@@ -4142,6 +4466,42 @@ public object FfiConverterTypeFfiTriggeredAlert: FfiConverterRustBuffer<FfiTrigg
             FfiConverterLong.write(value.`thresholdCents`, buf)
             FfiConverterLong.write(value.`currentPriceCents`, buf)
             FfiConverterString.write(value.`currency`, buf)
+    }
+}
+
+
+
+data class FfiVariantPrice (
+    var `finish`: kotlin.String, 
+    var `label`: kotlin.String, 
+    var `priceCents`: kotlin.Long
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiVariantPrice: FfiConverterRustBuffer<FfiVariantPrice> {
+    override fun read(buf: ByteBuffer): FfiVariantPrice {
+        return FfiVariantPrice(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiVariantPrice) = (
+            FfiConverterString.allocationSize(value.`finish`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterLong.allocationSize(value.`priceCents`)
+    )
+
+    override fun write(value: FfiVariantPrice, buf: ByteBuffer) {
+            FfiConverterString.write(value.`finish`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterLong.write(value.`priceCents`, buf)
     }
 }
 
@@ -4725,6 +5085,34 @@ public object FfiConverterSequenceTypeFfiConditionPrice: FfiConverterRustBuffer<
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFfiGradedEstimate: FfiConverterRustBuffer<List<FfiGradedEstimate>> {
+    override fun read(buf: ByteBuffer): List<FfiGradedEstimate> {
+        val len = buf.getInt()
+        return List<FfiGradedEstimate>(len) {
+            FfiConverterTypeFfiGradedEstimate.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiGradedEstimate>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiGradedEstimate.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiGradedEstimate>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiGradedEstimate.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFfiOwnedCopy: FfiConverterRustBuffer<List<FfiOwnedCopy>> {
     override fun read(buf: ByteBuffer): List<FfiOwnedCopy> {
         val len = buf.getInt()
@@ -4827,6 +5215,34 @@ public object FfiConverterSequenceTypeFfiPortfolioPoint: FfiConverterRustBuffer<
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiPortfolioPoint.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiPriceAlert: FfiConverterRustBuffer<List<FfiPriceAlert>> {
+    override fun read(buf: ByteBuffer): List<FfiPriceAlert> {
+        val len = buf.getInt()
+        return List<FfiPriceAlert>(len) {
+            FfiConverterTypeFfiPriceAlert.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiPriceAlert>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiPriceAlert.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiPriceAlert>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiPriceAlert.write(it, buf)
         }
     }
 }
@@ -4995,6 +5411,34 @@ public object FfiConverterSequenceTypeFfiTriggeredAlert: FfiConverterRustBuffer<
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiTriggeredAlert.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiVariantPrice: FfiConverterRustBuffer<List<FfiVariantPrice>> {
+    override fun read(buf: ByteBuffer): List<FfiVariantPrice> {
+        val len = buf.getInt()
+        return List<FfiVariantPrice>(len) {
+            FfiConverterTypeFfiVariantPrice.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiVariantPrice>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiVariantPrice.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiVariantPrice>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiVariantPrice.write(it, buf)
         }
     }
 }

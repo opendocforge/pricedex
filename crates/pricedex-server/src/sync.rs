@@ -32,6 +32,7 @@ pub enum SyncStore {
 pub struct MemorySyncStore {
     users_by_email: Arc<Mutex<HashMap<String, UserRecord>>>,
     tokens_to_email: Arc<Mutex<HashMap<String, String>>>,
+    shares_by_id: Arc<Mutex<HashMap<String, PublicShareRecord>>>,
 }
 
 impl Default for SyncStore {
@@ -44,6 +45,11 @@ impl Default for SyncStore {
 pub struct AuthRequest {
     pub email: String,
     pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GoogleAuthRequest {
+    pub id_token: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -63,6 +69,54 @@ pub struct SyncCollectionResult {
     pub merged_count: usize,
     pub total_cloud_entries: usize,
     pub entries: Vec<CollectionEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PublicShareItem {
+    pub name: String,
+    pub number: String,
+    #[serde(default)]
+    pub language: String,
+    #[serde(default)]
+    pub condition: String,
+    #[serde(default = "default_qty")]
+    pub quantity: u32,
+    #[serde(default)]
+    pub price_cents: i64,
+    #[serde(default)]
+    pub image_url: Option<String>,
+}
+
+fn default_qty() -> u32 {
+    1
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PublicShareRequest {
+    pub title: String,
+    pub kind: String,
+    #[serde(default)]
+    pub owner_label: Option<String>,
+    #[serde(default = "default_cur")]
+    pub currency: String,
+    pub total_cents: i64,
+    pub items: Vec<PublicShareItem>,
+}
+
+fn default_cur() -> String {
+    "EUR".into()
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PublicShareRecord {
+    pub share_id: String,
+    pub title: String,
+    pub kind: String,
+    pub owner_label: String,
+    pub currency: String,
+    pub total_cents: i64,
+    pub items: Vec<PublicShareItem>,
+    pub created_at: DateTime<Utc>,
 }
 
 impl SyncStore {
@@ -131,6 +185,23 @@ impl SyncStore {
             r#"
             CREATE INDEX IF NOT EXISTS idx_cloud_entries_user_updated
                 ON cloud_collection_entries (user_id, updated_at DESC)
+            "#,
+        )
+        .execute(pool)
+        .await?;
+
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS public_shares (
+                share_id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                owner_label TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                total_cents BIGINT NOT NULL,
+                payload JSONB NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
             "#,
         )
         .execute(pool)
@@ -376,6 +447,176 @@ impl SyncStore {
                     entries: merged_entries,
                 })
             }
+        }
+    }
+
+    /// Connexion ou création de compte via email vérifié Google OAuth (tokeninfo).
+    pub async fn login_with_google_email(&self, email: &str) -> Result<AuthResponse, String> {
+        let normalized = email.trim().to_ascii_lowercase();
+        if !normalized.contains('@') {
+            return Err("invalid google email".into());
+        }
+        let token = format!("pdx_{}", Uuid::new_v4().simple());
+        let random_hash = hash_password(&Uuid::new_v4().to_string())?;
+
+        match self {
+            Self::Postgres(pool) => {
+                let existing = sqlx::query("SELECT id FROM users WHERE email = $1")
+                    .bind(&normalized)
+                    .fetch_optional(pool)
+                    .await
+                    .map_err(|e| format!("database error: {e}"))?;
+                let user_id = match existing {
+                    Some(row) => row.get::<String, _>("id"),
+                    None => {
+                        let new_id = Uuid::new_v4().to_string();
+                        sqlx::query(
+                            "INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3) ON CONFLICT (email) DO NOTHING",
+                        )
+                        .bind(&new_id)
+                        .bind(&normalized)
+                        .bind(&random_hash)
+                        .execute(pool)
+                        .await
+                        .map_err(|e| format!("database error: {e}"))?;
+                        new_id
+                    }
+                };
+                sqlx::query("INSERT INTO auth_tokens (token, user_id) VALUES ($1, $2)")
+                    .bind(&token)
+                    .bind(&user_id)
+                    .execute(pool)
+                    .await
+                    .map_err(|e| format!("database error: {e}"))?;
+                Ok(AuthResponse {
+                    user_id,
+                    email: normalized,
+                    bearer_token: token,
+                })
+            }
+            Self::Memory(mem) => {
+                let mut users = mem.users_by_email.lock().map_err(|_| "lock poisoned")?;
+                let user_id = if let Some(u) = users.get(&normalized) {
+                    u.user_id.clone()
+                } else {
+                    let id = Uuid::new_v4().to_string();
+                    users.insert(
+                        normalized.clone(),
+                        UserRecord {
+                            user_id: id.clone(),
+                            email: normalized.clone(),
+                            password_hash: random_hash,
+                            entries: Vec::new(),
+                        },
+                    );
+                    id
+                };
+                mem.tokens_to_email
+                    .lock()
+                    .map_err(|_| "lock poisoned")?
+                    .insert(token.clone(), normalized.clone());
+                Ok(AuthResponse {
+                    user_id,
+                    email: normalized,
+                    bearer_token: token,
+                })
+            }
+        }
+    }
+
+    pub async fn create_public_share(
+        &self,
+        req: PublicShareRequest,
+    ) -> Result<PublicShareRecord, String> {
+        let share_id = Uuid::new_v4().simple().to_string()[..10].to_string();
+        let owner_label = req
+            .owner_label
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "Collectionneur PriceDex".into());
+        let record = PublicShareRecord {
+            share_id: share_id.clone(),
+            title: req.title.chars().take(120).collect(),
+            kind: req.kind.chars().take(32).collect(),
+            owner_label: owner_label.chars().take(80).collect(),
+            currency: req.currency.chars().take(8).collect(),
+            total_cents: req.total_cents,
+            items: req.items.into_iter().take(250).collect(),
+            created_at: Utc::now(),
+        };
+
+        match self {
+            Self::Postgres(pool) => {
+                let payload = serde_json::to_value(&record.items)
+                    .map_err(|e| format!("serialization error: {e}"))?;
+                sqlx::query(
+                    r#"
+                    INSERT INTO public_shares (
+                        share_id, title, kind, owner_label, currency, total_cents, payload, created_at
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                    "#,
+                )
+                .bind(&record.share_id)
+                .bind(&record.title)
+                .bind(&record.kind)
+                .bind(&record.owner_label)
+                .bind(&record.currency)
+                .bind(record.total_cents)
+                .bind(payload)
+                .bind(record.created_at)
+                .execute(pool)
+                .await
+                .map_err(|e| format!("database error: {e}"))?;
+                Ok(record)
+            }
+            Self::Memory(mem) => {
+                mem.shares_by_id
+                    .lock()
+                    .map_err(|_| "lock poisoned")?
+                    .insert(share_id, record.clone());
+                Ok(record)
+            }
+        }
+    }
+
+    pub async fn get_public_share(
+        &self,
+        share_id: &str,
+    ) -> Result<Option<PublicShareRecord>, String> {
+        match self {
+            Self::Postgres(pool) => {
+                let row = sqlx::query(
+                    r#"
+                    SELECT share_id, title, kind, owner_label, currency, total_cents, payload, created_at
+                    FROM public_shares
+                    WHERE share_id = $1
+                    "#,
+                )
+                .bind(share_id)
+                .fetch_optional(pool)
+                .await
+                .map_err(|e| format!("database error: {e}"))?;
+                let Some(r) = row else { return Ok(None) };
+                let payload: serde_json::Value = r.get("payload");
+                let items: Vec<PublicShareItem> =
+                    serde_json::from_value(payload).unwrap_or_default();
+                Ok(Some(PublicShareRecord {
+                    share_id: r.get("share_id"),
+                    title: r.get("title"),
+                    kind: r.get("kind"),
+                    owner_label: r.get("owner_label"),
+                    currency: r.get("currency"),
+                    total_cents: r.get("total_cents"),
+                    items,
+                    created_at: r.get("created_at"),
+                }))
+            }
+            Self::Memory(mem) => Ok(mem
+                .shares_by_id
+                .lock()
+                .map_err(|_| "lock poisoned")?
+                .get(share_id)
+                .cloned()),
         }
     }
 }

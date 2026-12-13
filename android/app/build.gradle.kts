@@ -12,8 +12,8 @@ android {
         applicationId = "fr.pricedex.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.5.0"
+        versionCode = 8
+        versionName = "0.6.0"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -56,6 +56,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.core:core-ktx:1.13.1")
+
+    // WorkManager for periodic background price sync & native local price-alert notifications
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     // JNA runtime required by Mozilla UniFFI Kotlin bindings
     implementation("net.java.dev.jna:jna:5.15.0@aar")
