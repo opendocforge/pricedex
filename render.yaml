@@ -12,3 +12,6 @@ services:
     envVars:
       - key: PRICE_FEED_URL
         value: https://raw.githubusercontent.com/opendocforge/pricedex/price-feed/prices.json
+      - key: DATABASE_URL
+        sync: false
+

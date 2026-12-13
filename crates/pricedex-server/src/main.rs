@@ -32,6 +32,7 @@ struct HealthResponse {
     status: &'static str,
     service: &'static str,
     version: &'static str,
+    storage: &'static str,
 }
 
 #[derive(Deserialize)]
@@ -66,11 +67,12 @@ pub fn build_router(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn health() -> Json<HealthResponse> {
+async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
     Json(HealthResponse {
         status: "ok",
         service: "pricedex-server",
         version: env!("CARGO_PKG_VERSION"),
+        storage: state.sync_store.storage_kind(),
     })
 }
 
@@ -191,7 +193,8 @@ async fn register(
     let res = state
         .sync_store
         .register(&req.email, &req.password)
-        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok(Json(serde_json::json!(res)))
 }
 
@@ -202,7 +205,8 @@ async fn login(
     let res = state
         .sync_store
         .login(&req.email, &req.password)
-        .map_err(|e| (StatusCode::UNAUTHORIZED, e.to_string()))?;
+        .await
+        .map_err(|e| (StatusCode::UNAUTHORIZED, e))?;
     Ok(Json(serde_json::json!(res)))
 }
 
@@ -219,7 +223,15 @@ async fn sync_collection(
     let result = state
         .sync_store
         .sync_collection(token, payload.entries)
-        .map_err(|e| (StatusCode::UNAUTHORIZED, e.to_string()))?;
+        .await
+        .map_err(|e| {
+            let status = if e == "unauthorized" {
+                StatusCode::UNAUTHORIZED
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            (status, e)
+        })?;
     Ok(Json(serde_json::json!(result)))
 }
 
@@ -242,6 +254,24 @@ async fn main() {
         }
     }
 
+    // Stockage persistant Neon Postgres si DATABASE_URL est défini, sinon secours mémoire.
+    let sync_store = match std::env::var("DATABASE_URL") {
+        Ok(url) if !url.trim().is_empty() => match SyncStore::connect_postgres(url.trim()).await {
+            Ok(store) => {
+                tracing::info!("SyncStore connecté à Postgres (Neon) — comptes & collections persistants");
+                store
+            }
+            Err(err) => {
+                tracing::error!("Impossible de se connecter à DATABASE_URL ({err}) — bascule en mémoire");
+                SyncStore::default()
+            }
+        },
+        _ => {
+            tracing::warn!("DATABASE_URL absent — SyncStore en mémoire (données perdues au redémarrage)");
+            SyncStore::default()
+        }
+    };
+
     // Worker de prix : rafraîchit immédiatement au démarrage (le serveur peut sortir de veille),
     // puis toutes les 6 h (le flux étant idempotent, les doublons sont ignorés).
     let worker_db = db.clone();
@@ -257,7 +287,7 @@ async fn main() {
     let state = AppState {
         db,
         fx: Arc::new(FxRates::default()),
-        sync_store: SyncStore::default(),
+        sync_store,
     };
 
     let app = build_router(state);
@@ -280,14 +310,23 @@ async fn main() {
 mod tests {
     use super::*;
 
-    #[test]
-    fn auth_and_lww_sync_roundtrip() {
+    #[tokio::test]
+    async fn auth_and_lww_sync_roundtrip() {
         let store = SyncStore::default();
-        let auth = store.register("sacha@pricedex.fr", "pikachu123").unwrap();
-        let login = store.login("sacha@pricedex.fr", "pikachu123").unwrap();
+        let auth = store
+            .register("sacha@pricedex.fr", "pikachu123")
+            .await
+            .unwrap();
+        let login = store
+            .login("sacha@pricedex.fr", "pikachu123")
+            .await
+            .unwrap();
         assert_eq!(auth.user_id, login.user_id);
 
-        let res = store.sync_collection(&login.bearer_token, vec![]).unwrap();
+        let res = store
+            .sync_collection(&login.bearer_token, vec![])
+            .await
+            .unwrap();
         assert_eq!(res.total_cloud_entries, 0);
         assert!(connectors::is_price_spike(10000, 18000));
         assert!(!connectors::is_price_spike(10000, 10800));
