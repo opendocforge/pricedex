@@ -1,0 +1,350 @@
+package fr.pricedex.app.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import fr.pricedex.app.CloudSession
+import fr.pricedex.app.CloudSyncClient
+import fr.pricedex.app.ui.theme.HairlineCard
+import fr.pricedex.app.ui.theme.ObsidianPalette
+import fr.pricedex.app.ui.theme.StatusPill
+import kotlinx.coroutines.launch
+import uniffi.pricedex_ffi.PriceDexEngine
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CloudSyncSheet(
+    engine: PriceDexEngine,
+    session: CloudSession,
+    onSessionChange: (CloudSession) -> Unit,
+    onCollectionSynced: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var serverUrl by remember(session.serverUrl) { mutableStateOf(session.serverUrl) }
+    var isRegisterMode by remember { mutableStateOf(false) }
+    var email by remember { mutableStateOf(session.email ?: "") }
+    var password by remember { mutableStateOf("") }
+    var isBusy by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var statusIsError by remember { mutableStateOf(false) }
+    var showAdvancedUrl by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = ObsidianPalette.Surface,
+        contentColor = ObsidianPalette.TextPrimary,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = ObsidianPalette.Border) }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = if (session.isLoggedIn) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                        contentDescription = null,
+                        tint = if (session.isLoggedIn) ObsidianPalette.Emerald else ObsidianPalette.ChampagneGold
+                    )
+                    Column {
+                        Text(
+                            text = "PriceDex Cloud",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ObsidianPalette.TextPrimary
+                        )
+                        Text(
+                            text = "Synchro multi-appareils (Render)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ObsidianPalette.TextMuted
+                        )
+                    }
+                }
+                StatusPill(
+                    text = if (session.isLoggedIn) "Connecté" else "Hors compte",
+                    textColor = if (session.isLoggedIn) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary,
+                    backgroundColor = if (session.isLoggedIn) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated
+                )
+            }
+
+            if (session.isLoggedIn) {
+                HairlineCard(
+                    backgroundColor = ObsidianPalette.SurfaceElevated,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = session.email ?: "",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ObsidianPalette.TextPrimary
+                        )
+                        Text(
+                            text = session.lastSyncLabel?.let { "Dernière synchro : $it" }
+                                ?: "Pas encore synchronisé",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ObsidianPalette.TextSecondary
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        scope.launch {
+                            isBusy = true
+                            statusIsError = false
+                            statusMessage = "Synchronisation (réveil Render si en veille)…"
+                            val out = CloudSyncClient.syncCollection(context, engine, session)
+                            onSessionChange(out.session)
+                            statusIsError = !out.ok
+                            statusMessage = out.message
+                            if (out.ok) onCollectionSynced()
+                            isBusy = false
+                        }
+                    },
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ObsidianPalette.ChampagneGold,
+                        contentColor = ObsidianPalette.Background
+                    )
+                ) {
+                    if (isBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = ObsidianPalette.Background
+                        )
+                        Spacer(Modifier.width(10.dp))
+                    } else {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text("Synchroniser ma collection", fontWeight = FontWeight.SemiBold)
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        val cleared = CloudSyncClient.logout(context, session)
+                        onSessionChange(cleared)
+                        statusMessage = "Déconnecté."
+                        statusIsError = false
+                    },
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, ObsidianPalette.Border)
+                ) {
+                    Text("Se déconnecter", color = ObsidianPalette.TextSecondary)
+                }
+            } else {
+                // Sélecteur Connexion / Créer un compte
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ObsidianPalette.SurfaceElevated, RoundedCornerShape(10.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(false to "Connexion", true to "Créer un compte").forEach { (reg, label) ->
+                        val active = isRegisterMode == reg
+                        Surface(
+                            onClick = { isRegisterMode = reg },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (active) ObsidianPalette.Surface else Color.Transparent,
+                            border = if (active) BorderStroke(1.dp, ObsidianPalette.Border) else null
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (active) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Email") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ObsidianPalette.ChampagneGold,
+                        unfocusedBorderColor = ObsidianPalette.Border,
+                        focusedTextColor = ObsidianPalette.TextPrimary,
+                        unfocusedTextColor = ObsidianPalette.TextPrimary
+                    )
+                )
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Mot de passe (6 car. min)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ObsidianPalette.ChampagneGold,
+                        unfocusedBorderColor = ObsidianPalette.Border,
+                        focusedTextColor = ObsidianPalette.TextPrimary,
+                        unfocusedTextColor = ObsidianPalette.TextPrimary
+                    )
+                )
+
+                Button(
+                    onClick = {
+                        scope.launch {
+                            isBusy = true
+                            statusIsError = false
+                            statusMessage = "Connexion au serveur Render…"
+                            val auth = CloudSyncClient.authenticate(
+                                context = context,
+                                serverUrl = serverUrl,
+                                email = email,
+                                password = password,
+                                isRegister = isRegisterMode
+                            )
+                            onSessionChange(auth.session)
+                            if (auth.ok) {
+                                statusMessage = "${auth.message} · Synchronisation…"
+                                val synced = CloudSyncClient.syncCollection(context, engine, auth.session)
+                                onSessionChange(synced.session)
+                                statusIsError = !synced.ok
+                                statusMessage = synced.message
+                                if (synced.ok) onCollectionSynced()
+                            } else {
+                                statusIsError = true
+                                statusMessage = auth.message
+                            }
+                            isBusy = false
+                        }
+                    },
+                    enabled = !isBusy && email.contains("@") && password.length >= 6,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ObsidianPalette.ChampagneGold,
+                        contentColor = ObsidianPalette.Background
+                    )
+                ) {
+                    if (isBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = ObsidianPalette.Background
+                        )
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Text(
+                        text = if (isRegisterMode) "Créer le compte & synchroniser" else "Se connecter & synchroniser",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            if (!statusMessage.isNullOrBlank()) {
+                Text(
+                    text = statusMessage ?: "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (statusIsError) ObsidianPalette.Danger else ObsidianPalette.EmeraldBright
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = { showAdvancedUrl = !showAdvancedUrl }) {
+                    Text(
+                        text = if (showAdvancedUrl) "Masquer l'URL serveur" else "URL serveur",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ObsidianPalette.TextMuted
+                    )
+                }
+                TextButton(
+                    enabled = !isBusy,
+                    onClick = {
+                        scope.launch {
+                            isBusy = true
+                            statusIsError = false
+                            statusMessage = "Test du serveur Render…"
+                            val (ok, msg) = CloudSyncClient.checkHealth(serverUrl)
+                            statusIsError = !ok
+                            statusMessage = msg
+                            isBusy = false
+                        }
+                    }
+                ) {
+                    Text(
+                        text = "Tester le serveur",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ObsidianPalette.ChampagneGold
+                    )
+                }
+            }
+
+            if (showAdvancedUrl) {
+                OutlinedTextField(
+                    value = serverUrl,
+                    onValueChange = { serverUrl = it },
+                    label = { Text("URL API PriceDex") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ObsidianPalette.ChampagneGold,
+                        unfocusedBorderColor = ObsidianPalette.Border,
+                        focusedTextColor = ObsidianPalette.TextPrimary,
+                        unfocusedTextColor = ObsidianPalette.TextPrimary
+                    )
+                )
+            }
+        }
+    }
+}

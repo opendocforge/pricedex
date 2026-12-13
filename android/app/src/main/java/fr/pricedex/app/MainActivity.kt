@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.NotificationsNone
@@ -31,12 +33,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import fr.pricedex.app.ui.BinderGridScreen
+import fr.pricedex.app.ui.CloudSyncSheet
 import fr.pricedex.app.ui.QrCodeView
 import fr.pricedex.app.ui.ScannerScreen
 import fr.pricedex.app.ui.theme.HairlineCard
@@ -109,6 +113,7 @@ private data class NavDestination(val label: String, val icon: ImageVector)
 
 @Composable
 fun PriceDexRoot(engine: PriceDexEngine) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
     var portfolio by remember { mutableStateOf(engine.getPortfolioSummary("EUR", null)) }
@@ -122,6 +127,8 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     var tradeQrUri by remember { mutableStateOf<String?>(null) }
     var priceFeedUpdatedAt by remember { mutableStateOf(engine.priceFeedUpdatedAt()) }
     var isSyncingPrices by remember { mutableStateOf(false) }
+    var cloudSession by remember { mutableStateOf(CloudSyncClient.loadSession(context)) }
+    var showCloudSheet by remember { mutableStateOf(false) }
 
     val cardIndex = remember(cards) { cards.associateBy { it.id } }
 
@@ -152,6 +159,13 @@ fun PriceDexRoot(engine: PriceDexEngine) {
 
     LaunchedEffect(Unit) {
         syncPricesNow()
+        if (cloudSession.isLoggedIn) {
+            val out = CloudSyncClient.syncCollection(context, engine, cloudSession)
+            cloudSession = out.session
+            if (out.ok && out.mergedLocal > 0) {
+                refreshAll()
+            }
+        }
     }
 
     val destinations = remember {
@@ -223,7 +237,9 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     cardLookup = cardIndex,
                     priceFeedDate = PriceFeedClient.formatShortDate(priceFeedUpdatedAt),
                     isSyncingPrices = isSyncingPrices,
+                    cloudConnected = cloudSession.isLoggedIn,
                     onSyncPrices = { syncPricesNow() },
+                    onOpenCloud = { showCloudSheet = true },
                     onCreateSampleAlert = {
                         engine.createPriceAlert("pkmn-sv3pt5-199", "FR", "above", 18000L, "EUR")
                         refreshAll()
@@ -310,6 +326,16 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     }
                 )
             }
+
+            if (showCloudSheet) {
+                CloudSyncSheet(
+                    engine = engine,
+                    session = cloudSession,
+                    onSessionChange = { cloudSession = it },
+                    onCollectionSynced = { refreshAll() },
+                    onDismiss = { showCloudSheet = false }
+                )
+            }
         }
     }
 }
@@ -322,7 +348,9 @@ private fun ObsidianPortfolioScreen(
     cardLookup: Map<String, FfiCard>,
     priceFeedDate: String,
     isSyncingPrices: Boolean,
+    cloudConnected: Boolean,
     onSyncPrices: () -> Unit,
+    onOpenCloud: () -> Unit,
     onCreateSampleAlert: () -> Unit,
     onRemoveEntry: (String) -> Unit,
     onGoToCatalog: () -> Unit
@@ -356,12 +384,14 @@ private fun ObsidianPortfolioScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "PATRIMOINE TCG · COTES $priceFeedDate",
+                        text = "PATRIMOINE · COTES $priceFeedDate",
                         style = MaterialTheme.typography.labelSmall,
                         color = ObsidianPalette.TextMuted,
-                        letterSpacing = 1.2.sp
+                        letterSpacing = 1.1.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -373,13 +403,29 @@ private fun ObsidianPortfolioScreen(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     StatusPill(
                         text = "${if (isPositive) "+" else ""}${String.format("%.1f", summary.roiPercent)} %",
                         textColor = if (isPositive) ObsidianPalette.EmeraldBright else ObsidianPalette.Danger,
                         backgroundColor = if (isPositive) ObsidianPalette.EmeraldTint else ObsidianPalette.DangerTint
                     )
+                    Surface(
+                        onClick = onOpenCloud,
+                        shape = RoundedCornerShape(12.dp),
+                        color = ObsidianPalette.Surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (cloudConnected) ObsidianPalette.Emerald.copy(alpha = 0.5f) else ObsidianPalette.Border
+                        )
+                    ) {
+                        Icon(
+                            imageVector = if (cloudConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                            contentDescription = "Compte & Synchro Cloud",
+                            tint = if (cloudConnected) ObsidianPalette.Emerald else ObsidianPalette.TextSecondary,
+                            modifier = Modifier.padding(9.dp).size(19.dp)
+                        )
+                    }
                     Surface(
                         onClick = onSyncPrices,
                         shape = RoundedCornerShape(12.dp),

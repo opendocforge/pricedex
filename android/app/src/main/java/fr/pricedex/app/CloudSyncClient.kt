@@ -1,0 +1,232 @@
+package fr.pricedex.app
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import uniffi.pricedex_ffi.PriceDexEngine
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class CloudSession(
+    val serverUrl: String = CloudSyncClient.DEFAULT_SERVER_URL,
+    val email: String? = null,
+    val bearerToken: String? = null,
+    val lastSyncLabel: String? = null
+) {
+    val isLoggedIn: Boolean get() = !bearerToken.isNullOrBlank() && !email.isNullOrBlank()
+}
+
+data class CloudSyncOutcome(
+    val ok: Boolean,
+    val message: String,
+    val session: CloudSession,
+    val mergedLocal: Int = 0,
+    val totalCloud: Int = 0
+)
+
+object CloudSyncClient {
+    const val DEFAULT_SERVER_URL = "https://pricedex-api-1iqs.onrender.com"
+    private const val PREFS_NAME = "pricedex_cloud_sync"
+    private const val KEY_URL = "server_url"
+    private const val KEY_EMAIL = "email"
+    private const val KEY_TOKEN = "bearer_token"
+    private const val KEY_LAST_SYNC = "last_sync"
+
+    // Render Free peut mettre ~45s à sortir de veille : timeouts adaptés.
+    private const val CONNECT_TIMEOUT_MS = 15_000
+    private const val READ_TIMEOUT_MS = 65_000
+
+    fun loadSession(context: Context): CloudSession {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return CloudSession(
+            serverUrl = prefs.getString(KEY_URL, DEFAULT_SERVER_URL)
+                ?.takeIf { it.isNotBlank() } ?: DEFAULT_SERVER_URL,
+            email = prefs.getString(KEY_EMAIL, null),
+            bearerToken = prefs.getString(KEY_TOKEN, null),
+            lastSyncLabel = prefs.getString(KEY_LAST_SYNC, null)
+        )
+    }
+
+    fun saveSession(context: Context, session: CloudSession) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_URL, session.serverUrl.trim().trimEnd('/'))
+            .putString(KEY_EMAIL, session.email)
+            .putString(KEY_TOKEN, session.bearerToken)
+            .putString(KEY_LAST_SYNC, session.lastSyncLabel)
+            .apply()
+    }
+
+    fun logout(context: Context, current: CloudSession): CloudSession {
+        val cleared = current.copy(email = null, bearerToken = null, lastSyncLabel = null)
+        saveSession(context, cleared)
+        return cleared
+    }
+
+    suspend fun checkHealth(serverUrl: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val base = serverUrl.trim().trimEnd('/')
+        try {
+            val conn = (URL("$base/health").openConnection() as HttpURLConnection).apply {
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "PriceDex-Android/0.3.2")
+            }
+            try {
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    true to "Serveur en ligne ($code)"
+                } else {
+                    false to "Réponse serveur HTTP $code"
+                }
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: Exception) {
+            false to (e.message ?: "Serveur injoignable")
+        }
+    }
+
+    suspend fun authenticate(
+        context: Context,
+        serverUrl: String,
+        email: String,
+        password: String,
+        isRegister: Boolean
+    ): CloudSyncOutcome = withContext(Dispatchers.IO) {
+        val base = serverUrl.trim().trimEnd('/')
+        val path = if (isRegister) "/api/v1/auth/register" else "/api/v1/auth/login"
+        val bodyJson = JSONObject()
+            .put("email", email.trim())
+            .put("password", password)
+            .toString()
+
+        try {
+            val (code, respText) = postJson("$base$path", bodyJson, bearerToken = null)
+            if (code !in 200..299) {
+                val errMsg = respText.ifBlank { "HTTP $code" }
+                return@withContext CloudSyncOutcome(
+                    ok = false,
+                    message = translateServerError(errMsg),
+                    session = loadSession(context).copy(serverUrl = base)
+                )
+            }
+            val parsed = JSONObject(respText)
+            val token = parsed.getString("bearer_token")
+            val normalizedEmail = parsed.getString("email")
+            val session = CloudSession(
+                serverUrl = base,
+                email = normalizedEmail,
+                bearerToken = token,
+                lastSyncLabel = null
+            )
+            saveSession(context, session)
+            CloudSyncOutcome(
+                ok = true,
+                message = if (isRegister) "Compte créé et connecté" else "Connecté à PriceDex Cloud",
+                session = session
+            )
+        } catch (e: Exception) {
+            CloudSyncOutcome(
+                ok = false,
+                message = e.message ?: "Erreur réseau",
+                session = loadSession(context).copy(serverUrl = base)
+            )
+        }
+    }
+
+    suspend fun syncCollection(
+        context: Context,
+        engine: PriceDexEngine,
+        session: CloudSession
+    ): CloudSyncOutcome = withContext(Dispatchers.IO) {
+        val token = session.bearerToken
+        if (token.isNullOrBlank()) {
+            return@withContext CloudSyncOutcome(
+                ok = false,
+                message = "Connecte-toi d'abord pour synchroniser",
+                session = session
+            )
+        }
+        val base = session.serverUrl.trim().trimEnd('/')
+        try {
+            val localEntriesJson = engine.exportSyncJson()
+            val payload = JSONObject()
+                .put("entries", JSONArray(localEntriesJson))
+                .toString()
+
+            val (code, respText) = postJson("$base/api/v1/sync/collection", payload, bearerToken = token)
+            if (code == 401) {
+                // Render Free peut avoir redémarré : prévenir clairement.
+                return@withContext CloudSyncOutcome(
+                    ok = false,
+                    message = "Session expirée (le serveur Render a peut-être redémarré). Reconnecte-toi.",
+                    session = session
+                )
+            }
+            if (code !in 200..299) {
+                return@withContext CloudSyncOutcome(
+                    ok = false,
+                    message = "Échec synchro (${respText.ifBlank { "HTTP $code" }})",
+                    session = session
+                )
+            }
+            val parsed = JSONObject(respText)
+            val remoteEntries = parsed.getJSONArray("entries").toString()
+            val totalCloud = parsed.optInt("total_cloud_entries", 0)
+            val mergedLocal = engine.mergeSyncJson(remoteEntries).toInt()
+            val stamp = SimpleDateFormat("dd/MM à HH:mm", Locale.FRANCE).format(Date())
+            val updated = session.copy(lastSyncLabel = stamp)
+            saveSession(context, updated)
+
+            CloudSyncOutcome(
+                ok = true,
+                message = "Synchronisé · $totalCloud élément(s) cloud ($mergedLocal reçu(s))",
+                session = updated,
+                mergedLocal = mergedLocal,
+                totalCloud = totalCloud
+            )
+        } catch (e: Exception) {
+            CloudSyncOutcome(
+                ok = false,
+                message = e.message ?: "Erreur de synchronisation",
+                session = session
+            )
+        }
+    }
+
+    private fun postJson(url: String, body: String, bearerToken: String?): Pair<Int, String> {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            requestMethod = "POST"
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "PriceDex-Android/0.3.2")
+            if (!bearerToken.isNullOrBlank()) {
+                setRequestProperty("Authorization", "Bearer $bearerToken")
+            }
+        }
+        try {
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            return code to text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun translateServerError(raw: String): String = when {
+        raw.contains("already exists", ignoreCase = true) -> "Ce compte existe déjà. Essaie de te connecter."
+        raw.contains("invalid credentials", ignoreCase = true) -> "Email ou mot de passe incorrect."
+        raw.contains("min 6", ignoreCase = true) -> "Email invalide ou mot de passe trop court (6 car. min)."
+        else -> raw
+    }
+}

@@ -64,6 +64,7 @@ enum PortfolioRange: String, CaseIterable, Identifiable {
 struct PortfolioView: View {
     @EnvironmentObject var store: PriceDexStore
     @State private var range: PortfolioRange = .month
+    @State private var showCloudSheet = false
 
     private var roi: Double { store.portfolio.roiPercent }
     private var trendColor: Color { roi >= 0 ? Obsidian.emerald : Obsidian.danger }
@@ -155,7 +156,13 @@ struct PortfolioView: View {
             .background(Obsidian.background)
             .navigationTitle("PriceDex")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        showCloudSheet = true
+                    } label: {
+                        Image(systemName: store.isCloudLoggedIn ? "checkmark.icloud.fill" : "icloud")
+                            .foregroundStyle(store.isCloudLoggedIn ? Obsidian.emerald : Obsidian.textSecondary)
+                    }
                     Button {
                         Task { await store.syncPricesFromNetwork() }
                     } label: {
@@ -167,8 +174,17 @@ struct PortfolioView: View {
                     }
                 }
             }
-            .refreshable { await store.syncPricesFromNetwork() }
-            .task { await store.syncPricesFromNetwork() }
+            .sheet(isPresented: $showCloudSheet) {
+                CloudSyncSheetView().environmentObject(store)
+            }
+            .refreshable {
+                await store.syncPricesFromNetwork()
+                if store.isCloudLoggedIn { await store.syncCloudCollection() }
+            }
+            .task {
+                await store.syncPricesFromNetwork()
+                if store.isCloudLoggedIn { await store.syncCloudCollection() }
+            }
             .onAppear { store.refreshPortfolio() }
         }
     }

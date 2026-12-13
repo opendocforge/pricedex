@@ -8,6 +8,7 @@ final class PriceDexStore: ObservableObject {
     static let defaultPriceFeedURL = URL(
         string: "https://raw.githubusercontent.com/opendocforge/pricedex/price-feed/prices.json"
     )!
+    static let defaultApiBaseURL = "https://pricedex-api-1iqs.onrender.com"
 
     @Published var portfolio: FfiPortfolioSummary
     @Published var sets: [FfiCardSet] = []
@@ -19,7 +20,26 @@ final class PriceDexStore: ObservableObject {
     @Published var priceFeedUpdatedAt: String?
     @Published var isSyncingPrices: Bool = false
 
+    // Cloud sync (Render API)
+    @Published var cloudServerUrl: String
+    @Published var cloudEmail: String?
+    @Published var cloudToken: String?
+    @Published var cloudLastSync: String?
+    @Published var cloudStatusMessage: String?
+    @Published var isCloudBusy: Bool = false
+
+    var isCloudLoggedIn: Bool {
+        guard let t = cloudToken, !t.isEmpty, let e = cloudEmail, !e.isEmpty else { return false }
+        return true
+    }
+
     init() {
+        let defaults = UserDefaults.standard
+        self.cloudServerUrl = defaults.string(forKey: "pricedex_cloud_url") ?? Self.defaultApiBaseURL
+        self.cloudEmail = defaults.string(forKey: "pricedex_cloud_email")
+        self.cloudToken = defaults.string(forKey: "pricedex_cloud_token")
+        self.cloudLastSync = defaults.string(forKey: "pricedex_cloud_last_sync")
+
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         let dbPath = docs.appendingPathComponent("pricedex.db").path
         self.engine = try! PriceDexEngine(dbPath: dbPath)
@@ -48,6 +68,113 @@ final class PriceDexStore: ObservableObject {
         guard let raw = priceFeedUpdatedAt, !raw.isEmpty else { return "hors-ligne" }
         let parts = raw.prefix(10).split(separator: "-")
         return parts.count == 3 ? "\(parts[2])/\(parts[1])" : String(raw.prefix(10))
+    }
+
+    private func persistCloudSession() {
+        let d = UserDefaults.standard
+        d.set(cloudServerUrl.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "pricedex_cloud_url")
+        d.set(cloudEmail, forKey: "pricedex_cloud_email")
+        d.set(cloudToken, forKey: "pricedex_cloud_token")
+        d.set(cloudLastSync, forKey: "pricedex_cloud_last_sync")
+    }
+
+    func cloudLogout() {
+        cloudEmail = nil
+        cloudToken = nil
+        cloudLastSync = nil
+        cloudStatusMessage = "Déconnecté."
+        persistCloudSession()
+    }
+
+    func cloudAuthenticate(email: String, password: String, isRegister: Bool) async {
+        guard !isCloudBusy else { return }
+        isCloudBusy = true
+        cloudStatusMessage = "Connexion au serveur Render…"
+        defer { isCloudBusy = false }
+
+        let base = cloudServerUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let path = isRegister ? "/api/v1/auth/register" : "/api/v1/auth/login"
+        guard let url = URL(string: "\(base)\(path)"),
+              let body = try? JSONSerialization.data(withJSONObject: ["email": email.trimmingCharacters(in: .whitespaces), "password": password]) else {
+            cloudStatusMessage = "URL ou identifiants invalides"
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 65
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("PriceDex-iOS/0.3.2", forHTTPHeaderField: "User-Agent")
+        req.httpBody = body
+
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse else {
+            cloudStatusMessage = "Serveur injoignable"
+            return
+        }
+        guard (200...299).contains(http.statusCode),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let token = obj["bearer_token"] as? String,
+              let normalizedEmail = obj["email"] as? String else {
+            let errText = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
+            cloudStatusMessage = errText
+            return
+        }
+        cloudEmail = normalizedEmail
+        cloudToken = token
+        persistCloudSession()
+        isCloudBusy = false
+        await syncCloudCollection()
+    }
+
+    func syncCloudCollection() async {
+        guard let token = cloudToken, !token.isEmpty, !isCloudBusy else { return }
+        isCloudBusy = true
+        cloudStatusMessage = "Synchronisation (réveil Render si en veille)…"
+        defer { isCloudBusy = false }
+
+        let base = cloudServerUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/v1/sync/collection"),
+              let localJson = try? engine.exportSyncJson(),
+              let localData = localJson.data(using: .utf8),
+              let entriesObj = try? JSONSerialization.jsonObject(with: localData),
+              let body = try? JSONSerialization.data(withJSONObject: ["entries": entriesObj]) else {
+            cloudStatusMessage = "Erreur d'export local"
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 65
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("PriceDex-iOS/0.3.2", forHTTPHeaderField: "User-Agent")
+        req.httpBody = body
+
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse else {
+            cloudStatusMessage = "Serveur injoignable"
+            return
+        }
+        if http.statusCode == 401 {
+            cloudStatusMessage = "Session expirée (Render a peut-être redémarré). Reconnecte-toi."
+            return
+        }
+        guard (200...299).contains(http.statusCode),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let remoteEntries = obj["entries"],
+              let remoteData = try? JSONSerialization.data(withJSONObject: remoteEntries),
+              let remoteStr = String(data: remoteData, encoding: .utf8) else {
+            cloudStatusMessage = "Échec synchro HTTP \(http.statusCode)"
+            return
+        }
+        let merged = (try? engine.mergeSyncJson(payloadJson: remoteStr)) ?? 0
+        let totalCloud = obj["total_cloud_entries"] as? Int ?? 0
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "fr_FR")
+        fmt.dateFormat = "dd/MM 'à' HH:mm"
+        cloudLastSync = fmt.string(from: Date())
+        cloudStatusMessage = "Synchronisé · \(totalCloud) élément(s) cloud (\(merged) reçu(s))"
+        persistCloudSession()
+        refreshPortfolio()
     }
 
     func syncPricesFromNetwork() async {
