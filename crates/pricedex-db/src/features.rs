@@ -1,0 +1,635 @@
+//! Fonctionnalités v0.4.0 : Wishlist, Ventes réalisées (P&L), Doublons, Pokédex,
+//! historique de portefeuille réel, top variations et journal d'échanges.
+
+use std::collections::{BTreeMap, HashMap};
+
+use chrono::{Duration, Utc};
+use pricedex_domain::{Card, CardLanguage, CollectionEntry, Currency, ItemKind};
+use rusqlite::{params, OptionalExtension};
+use uuid::Uuid;
+
+use crate::{row_to_card, row_to_collection_entry, DbError, PriceDexDb};
+
+#[derive(Debug, Clone)]
+pub struct WishlistRecord {
+    pub catalog_id: String,
+    pub language: String,
+    pub target_price_cents: Option<i64>,
+    pub notes: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct SoldRecord {
+    pub id: String,
+    pub catalog_id: String,
+    pub item_kind: String,
+    pub display_name: String,
+    pub language: String,
+    pub finish: String,
+    pub condition: String,
+    pub quantity: u32,
+    pub purchase_price_cents: Option<i64>,
+    pub sold_price_cents: i64,
+    pub realized_profit_cents: i64,
+    pub currency: String,
+    pub sold_at: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct PokedexSlotRecord {
+    pub pokedex_number: u32,
+    pub name_fr: String,
+    pub name_en: String,
+    pub representative_card_id: String,
+    pub image_url: Option<String>,
+    pub owned_quantity: u32,
+    pub total_prints: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct TradeHistoryRecord {
+    pub id: String,
+    pub room_code: String,
+    pub my_total_cents: i64,
+    pub partner_total_cents: i64,
+    pub my_summary: String,
+    pub partner_summary: String,
+    pub completed_at: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct PortfolioHistoryPoint {
+    pub date_label: String,
+    pub market_value_cents: i64,
+    pub invested_cents: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct CardMoverRecord {
+    pub card_id: String,
+    pub name_fr: String,
+    pub number: String,
+    pub image_url: Option<String>,
+    pub previous_cents: i64,
+    pub current_cents: i64,
+    pub delta_percent: f32,
+}
+
+impl PriceDexDb {
+    pub fn get_card_by_id(&self, card_id: &str) -> Result<Option<Card>, DbError> {
+        let conn = self.lock()?;
+        conn.query_row(
+            r#"
+            SELECT id, game, set_id, number, name_fr, name_en, name_jp, rarity,
+                   illustrator, pokedex_number, default_finish, image_url, visual_hash
+            FROM cards
+            WHERE id = ?1
+            "#,
+            params![card_id],
+            row_to_card,
+        )
+        .optional()
+        .map_err(DbError::from)
+    }
+
+    pub fn list_entries_for_card(&self, card_id: &str) -> Result<Vec<CollectionEntry>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, binder_id, item_kind, catalog_id, language, finish, condition,
+                   graded_company, graded_score, graded_cert, quantity,
+                   purchase_price_cents, purchase_currency, acquired_at, notes,
+                   created_at, updated_at
+            FROM collection_entries
+            WHERE item_kind = 'card' AND catalog_id = ?1
+            ORDER BY updated_at DESC
+            "#,
+        )?;
+        let rows = stmt.query_map(params![card_id], row_to_collection_entry)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    /// Ajoute ou retire une carte de la Wishlist. Retourne `true` si présente après l'opération.
+    pub fn toggle_wishlist(
+        &self,
+        catalog_id: &str,
+        language: CardLanguage,
+        target_price_cents: Option<i64>,
+    ) -> Result<bool, DbError> {
+        let conn = self.lock()?;
+        let lang = language.as_str();
+        let exists: Option<i64> = conn
+            .query_row(
+                "SELECT 1 FROM wishlist_items WHERE catalog_id = ?1 AND language = ?2",
+                params![catalog_id, lang],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if exists.is_some() {
+            conn.execute(
+                "DELETE FROM wishlist_items WHERE catalog_id = ?1 AND language = ?2",
+                params![catalog_id, lang],
+            )?;
+            Ok(false)
+        } else {
+            conn.execute(
+                "INSERT INTO wishlist_items (catalog_id, language, target_price_cents, notes, created_at) \
+                 VALUES (?1, ?2, ?3, NULL, ?4)",
+                params![catalog_id, lang, target_price_cents, Utc::now().to_rfc3339()],
+            )?;
+            Ok(true)
+        }
+    }
+
+    pub fn is_in_wishlist(&self, catalog_id: &str) -> Result<bool, DbError> {
+        let conn = self.lock()?;
+        let found: Option<i64> = conn
+            .query_row(
+                "SELECT 1 FROM wishlist_items WHERE catalog_id = ?1 LIMIT 1",
+                params![catalog_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(found.is_some())
+    }
+
+    pub fn list_wishlist(&self) -> Result<Vec<WishlistRecord>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT catalog_id, language, target_price_cents, notes, created_at \
+             FROM wishlist_items ORDER BY created_at DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(WishlistRecord {
+                catalog_id: r.get(0)?,
+                language: r.get(1)?,
+                target_price_cents: r.get(2)?,
+                notes: r.get(3)?,
+                created_at: r.get(4)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    /// Marque une entrée (ou 1 exemplaire) comme vendue, enregistre la plus-value réalisée.
+    pub fn mark_entry_sold(
+        &self,
+        entry_id: &str,
+        sold_price_cents: i64,
+        currency: Currency,
+    ) -> Result<SoldRecord, DbError> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+
+        let entry: CollectionEntry = tx
+            .query_row(
+                r#"
+                SELECT id, binder_id, item_kind, catalog_id, language, finish, condition,
+                       graded_company, graded_score, graded_cert, quantity,
+                       purchase_price_cents, purchase_currency, acquired_at, notes,
+                       created_at, updated_at
+                FROM collection_entries
+                WHERE id = ?1
+                "#,
+                params![entry_id],
+                row_to_collection_entry,
+            )
+            .optional()?
+            .ok_or_else(|| DbError::CorruptData(format!("entrée introuvable : {entry_id}")))?;
+
+        let display_name: String = tx
+            .query_row(
+                "SELECT name_fr FROM cards WHERE id = ?1 \
+                 UNION ALL SELECT name_fr FROM sealed_products WHERE id = ?1 LIMIT 1",
+                params![entry.catalog_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| entry.catalog_id.clone());
+
+        if entry.quantity > 1 {
+            tx.execute(
+                "UPDATE collection_entries SET quantity = quantity - 1, updated_at = ?2 WHERE id = ?1",
+                params![entry_id, Utc::now().to_rfc3339()],
+            )?;
+        } else {
+            tx.execute("DELETE FROM collection_entries WHERE id = ?1", params![entry_id])?;
+        }
+
+        let sold_id = Uuid::new_v4().to_string();
+        let now = Utc::now().to_rfc3339();
+        let purchase = entry.purchase_price_cents;
+        let profit = sold_price_cents - purchase.unwrap_or(0);
+
+        tx.execute(
+            r#"
+            INSERT INTO sold_entries (
+                id, catalog_id, item_kind, display_name, language, finish, condition,
+                quantity, purchase_price_cents, sold_price_cents, currency, sold_at
+            )
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11)
+            "#,
+            params![
+                sold_id,
+                entry.catalog_id,
+                entry.item_kind.as_str(),
+                display_name,
+                entry.language.as_str(),
+                entry.finish.as_str(),
+                entry.condition.as_str(),
+                purchase,
+                sold_price_cents,
+                currency.as_str(),
+                now,
+            ],
+        )?;
+        tx.commit()?;
+
+        Ok(SoldRecord {
+            id: sold_id,
+            catalog_id: entry.catalog_id,
+            item_kind: entry.item_kind.as_str().to_string(),
+            display_name,
+            language: entry.language.as_str().to_string(),
+            finish: entry.finish.as_str().to_string(),
+            condition: entry.condition.as_str().to_string(),
+            quantity: 1,
+            purchase_price_cents: purchase,
+            sold_price_cents,
+            realized_profit_cents: profit,
+            currency: currency.as_str().to_string(),
+            sold_at: now,
+        })
+    }
+
+    pub fn list_sold_entries(&self) -> Result<Vec<SoldRecord>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, catalog_id, item_kind, display_name, language, finish, condition,
+                   quantity, purchase_price_cents, sold_price_cents, currency, sold_at
+            FROM sold_entries
+            ORDER BY sold_at DESC
+            "#,
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let purchase: Option<i64> = r.get(8)?;
+            let sold: i64 = r.get(9)?;
+            let qty: u32 = r.get(7)?;
+            Ok(SoldRecord {
+                id: r.get(0)?,
+                catalog_id: r.get(1)?,
+                item_kind: r.get(2)?,
+                display_name: r.get(3)?,
+                language: r.get(4)?,
+                finish: r.get(5)?,
+                condition: r.get(6)?,
+                quantity: qty,
+                purchase_price_cents: purchase,
+                sold_price_cents: sold,
+                realized_profit_cents: (sold - purchase.unwrap_or(0)) * qty as i64,
+                currency: r.get(10)?,
+                sold_at: r.get(11)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    pub fn total_realized_profit_cents(&self) -> Result<i64, DbError> {
+        let sold = self.list_sold_entries()?;
+        Ok(sold.iter().map(|s| s.realized_profit_cents).sum())
+    }
+
+    /// Retourne les cartes possédées en double (quantité cumulée > 1).
+    pub fn list_duplicate_card_ids(&self) -> Result<Vec<(String, u32)>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT catalog_id, SUM(quantity) as total_qty
+            FROM collection_entries
+            WHERE item_kind = 'card'
+            GROUP BY catalog_id
+            HAVING total_qty > 1
+            ORDER BY total_qty DESC, catalog_id ASC
+            "#,
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?)))?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    /// Grille Pokédex National agrégée par `pokedex_number` (espèces uniques possédées / catalogue).
+    pub fn get_pokedex_grid(&self) -> Result<(u32, Vec<PokedexSlotRecord>), DbError> {
+        let conn = self.lock()?;
+        let mut owned_stmt = conn.prepare(
+            "SELECT catalog_id, SUM(quantity) FROM collection_entries WHERE item_kind = 'card' GROUP BY catalog_id",
+        )?;
+        let owned_map: HashMap<String, u32> = owned_stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?)))?
+            .collect::<Result<HashMap<_, _>, _>>()?;
+
+        let mut card_stmt = conn.prepare(
+            "SELECT id, name_fr, name_en, pokedex_number, image_url \
+             FROM cards WHERE pokedex_number IS NOT NULL AND pokedex_number > 0 \
+             ORDER BY pokedex_number ASC, id ASC",
+        )?;
+
+        let mut by_dex: BTreeMap<u32, PokedexSlotRecord> = BTreeMap::new();
+        let rows = card_stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, u32>(3)?,
+                r.get::<_, Option<String>>(4)?,
+            ))
+        })?;
+
+        for row in rows {
+            let (id, name_fr, name_en, dex, image_url) = row?;
+            let qty = owned_map.get(&id).copied().unwrap_or(0);
+            by_dex
+                .entry(dex)
+                .and_modify(|slot| {
+                    slot.total_prints += 1;
+                    slot.owned_quantity += qty;
+                    if qty > 0 && slot.owned_quantity == qty && image_url.is_some() {
+                        slot.representative_card_id = id.clone();
+                        slot.image_url = image_url.clone();
+                    }
+                })
+                .or_insert(PokedexSlotRecord {
+                    pokedex_number: dex,
+                    name_fr,
+                    name_en,
+                    representative_card_id: id,
+                    image_url,
+                    owned_quantity: qty,
+                    total_prints: 1,
+                });
+        }
+
+        let slots: Vec<PokedexSlotRecord> = by_dex.into_values().collect();
+        let owned_species = slots.iter().filter(|s| s.owned_quantity > 0).count() as u32;
+        Ok((owned_species, slots))
+    }
+
+    pub fn record_trade_history(
+        &self,
+        room_code: &str,
+        my_total_cents: i64,
+        partner_total_cents: i64,
+        my_summary: &str,
+        partner_summary: &str,
+    ) -> Result<TradeHistoryRecord, DbError> {
+        let conn = self.lock()?;
+        let id = Uuid::new_v4().to_string();
+        let completed_at = Utc::now().to_rfc3339();
+        conn.execute(
+            r#"
+            INSERT INTO trade_history (
+                id, room_code, my_total_cents, partner_total_cents,
+                my_summary, partner_summary, completed_at
+            )
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "#,
+            params![
+                id,
+                room_code,
+                my_total_cents,
+                partner_total_cents,
+                my_summary,
+                partner_summary,
+                completed_at,
+            ],
+        )?;
+        Ok(TradeHistoryRecord {
+            id,
+            room_code: room_code.to_string(),
+            my_total_cents,
+            partner_total_cents,
+            my_summary: my_summary.to_string(),
+            partner_summary: partner_summary.to_string(),
+            completed_at,
+        })
+    }
+
+    pub fn list_trade_history(&self) -> Result<Vec<TradeHistoryRecord>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, room_code, my_total_cents, partner_total_cents, my_summary, partner_summary, completed_at \
+             FROM trade_history ORDER BY completed_at DESC LIMIT 50",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(TradeHistoryRecord {
+                id: r.get(0)?,
+                room_code: r.get(1)?,
+                my_total_cents: r.get(2)?,
+                partner_total_cents: r.get(3)?,
+                my_summary: r.get(4)?,
+                partner_summary: r.get(5)?,
+                completed_at: r.get(6)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    /// Calcule la courbe historique réelle du portefeuille sur `days` jours (Valeur marché vs Investi)
+    /// à partir des `price_quotes` réelles en base.
+    pub fn compute_portfolio_history(&self, days: u32) -> Result<Vec<PortfolioHistoryPoint>, DbError> {
+        let entries = self.list_collection_entries(None)?;
+        let now = Utc::now();
+        let buckets: Vec<i64> = match days {
+            0..=7 => vec![7, 6, 5, 4, 3, 2, 1, 0],
+            8..=30 => vec![30, 25, 20, 15, 10, 7, 3, 0],
+            31..=90 => vec![90, 75, 60, 45, 30, 15, 7, 0],
+            _ => vec![365, 300, 240, 180, 120, 60, 30, 0],
+        };
+
+        let conn = self.lock()?;
+        let mut quote_stmt = conn.prepare(
+            r#"
+            SELECT price_cents
+            FROM price_quotes
+            WHERE item_kind = ?1
+              AND catalog_id = ?2
+              AND language = ?3
+              AND ((?4 IS NULL AND graded_key IS NULL) OR graded_key = ?4)
+              AND recorded_at <= ?5
+            ORDER BY recorded_at DESC
+            LIMIT 1
+            "#,
+        )?;
+        let mut earliest_stmt = conn.prepare(
+            r#"
+            SELECT price_cents
+            FROM price_quotes
+            WHERE item_kind = ?1
+              AND catalog_id = ?2
+              AND language = ?3
+              AND ((?4 IS NULL AND graded_key IS NULL) OR graded_key = ?4)
+            ORDER BY recorded_at ASC
+            LIMIT 1
+            "#,
+        )?;
+
+        let mut points = Vec::with_capacity(buckets.len());
+        for d in buckets {
+            let cutoff = now - Duration::days(d);
+            let cutoff_str = cutoff.to_rfc3339();
+            let mut market_sum = 0i64;
+            let mut invested_sum = 0i64;
+
+            for entry in &entries {
+                let gkey = entry
+                    .graded
+                    .as_ref()
+                    .map(pricedex_domain::format_graded_key);
+                let raw_cents: Option<i64> = quote_stmt
+                    .query_row(
+                        params![
+                            entry.item_kind.as_str(),
+                            entry.catalog_id,
+                            entry.language.as_str(),
+                            gkey,
+                            cutoff_str
+                        ],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .or_else(|| {
+                        earliest_stmt
+                            .query_row(
+                                params![
+                                    entry.item_kind.as_str(),
+                                    entry.catalog_id,
+                                    entry.language.as_str(),
+                                    gkey
+                                ],
+                                |r| r.get(0),
+                            )
+                            .optional()
+                            .ok()
+                            .flatten()
+                    });
+
+                let unit = match raw_cents {
+                    Some(c) if entry.item_kind == ItemKind::Card && entry.graded.is_none() => {
+                        (c as f64 * entry.condition.price_multiplier()).round() as i64
+                    }
+                    Some(c) => c,
+                    None => 0,
+                };
+                market_sum += unit * entry.quantity as i64;
+                if let Some(cost) = entry.purchase_price_cents {
+                    invested_sum += cost * entry.quantity as i64;
+                }
+            }
+
+            points.push(PortfolioHistoryPoint {
+                date_label: cutoff.format("%d/%m").to_string(),
+                market_value_cents: market_sum,
+                invested_cents: invested_sum,
+            });
+        }
+        Ok(points)
+    }
+
+    /// Top hausses et baisses du marché (en priorité parmi la collection, sinon tout le catalogue).
+    pub fn compute_top_movers(&self, limit: usize) -> Result<Vec<CardMoverRecord>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            WITH ranked AS (
+                SELECT catalog_id, price_cents, recorded_at,
+                       ROW_NUMBER() OVER (PARTITION BY catalog_id ORDER BY recorded_at ASC) AS rn_first,
+                       ROW_NUMBER() OVER (PARTITION BY catalog_id ORDER BY recorded_at DESC) AS rn_last
+                FROM price_quotes
+                WHERE item_kind = 'card' AND language = 'FR' AND graded_key IS NULL AND source = 'cardmarket_trend'
+            )
+            SELECT c.id, c.name_fr, c.number, c.image_url,
+                   f.price_cents AS first_price,
+                   l.price_cents AS last_price
+            FROM cards c
+            JOIN ranked f ON f.catalog_id = c.id AND f.rn_first = 1
+            JOIN ranked l ON l.catalog_id = c.id AND l.rn_last = 1
+            WHERE f.price_cents >= 200 AND l.price_cents > 0 AND f.price_cents != l.price_cents
+            ORDER BY ABS(CAST(l.price_cents - f.price_cents AS REAL) / f.price_cents) DESC
+            LIMIT ?1
+            "#,
+        )?;
+        let rows = stmt.query_map(params![limit.max(1) as i64], |r| {
+            let prev: i64 = r.get(4)?;
+            let curr: i64 = r.get(5)?;
+            let delta = ((curr - prev) as f32 / prev as f32) * 100.0;
+            Ok(CardMoverRecord {
+                card_id: r.get(0)?,
+                name_fr: r.get(1)?,
+                number: r.get(2)?,
+                image_url: r.get(3)?,
+                previous_cents: prev,
+                current_cents: curr,
+                delta_percent: delta,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::seed::seed_pokemon_starter_catalog;
+    use pricedex_domain::{CardCondition, CardFinish};
+
+    #[test]
+    fn wishlist_sold_duplicates_and_history_work() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        let now = Utc::now();
+
+        // Wishlist toggle
+        assert!(db.toggle_wishlist("pkmn-sv3pt5-199", CardLanguage::Fr, Some(18000)).unwrap());
+        assert!(db.is_in_wishlist("pkmn-sv3pt5-199").unwrap());
+        assert_eq!(db.list_wishlist().unwrap().len(), 1);
+        assert!(!db.toggle_wishlist("pkmn-sv3pt5-199", CardLanguage::Fr, None).unwrap());
+        assert!(!db.is_in_wishlist("pkmn-sv3pt5-199").unwrap());
+
+        // Add 2 copies -> duplicate + sell 1 copy -> realized profit
+        db.upsert_collection_entry(&CollectionEntry {
+            id: "e-dup".into(),
+            binder_id: None,
+            item_kind: ItemKind::Card,
+            catalog_id: "pkmn-sv3pt5-199".into(),
+            language: CardLanguage::Fr,
+            finish: CardFinish::AltArt,
+            condition: CardCondition::NM,
+            graded: None,
+            quantity: 2,
+            purchase_price_cents: Some(15000),
+            purchase_currency: Currency::Eur,
+            acquired_at: None,
+            notes: None,
+            created_at: now,
+            updated_at: now,
+        })
+        .unwrap();
+
+        assert_eq!(db.list_duplicate_card_ids().unwrap(), vec![("pkmn-sv3pt5-199".into(), 2)]);
+        let sold = db.mark_entry_sold("e-dup", 22000, Currency::Eur).unwrap();
+        assert_eq!(sold.realized_profit_cents, 7000);
+        assert_eq!(db.total_realized_profit_cents().unwrap(), 7000);
+        assert!(db.list_duplicate_card_ids().unwrap().is_empty());
+
+        // Portfolio history & trade log
+        let hist = db.compute_portfolio_history(30).unwrap();
+        assert_eq!(hist.len(), 8);
+        assert!(hist.last().unwrap().market_value_cents > 0);
+
+        let tr = db
+            .record_trade_history("PDX-42", 19800, 19500, "Dracaufeu ex", "Noctali")
+            .unwrap();
+        assert_eq!(tr.room_code, "PDX-42");
+        assert_eq!(db.list_trade_history().unwrap().len(), 1);
+    }
+}

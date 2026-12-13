@@ -1,0 +1,222 @@
+import SwiftUI
+
+struct CardDetailSheetView: View {
+    @EnvironmentObject var store: PriceDexStore
+    @Environment(\.dismiss) private var dismiss
+
+    let cardId: String
+    @State private var detail: FfiCardDetail?
+    @State private var selectedLang = "FR"
+    @State private var selectedFinish = "normal"
+    @State private var selectedCondition = "NM"
+    @State private var selectedGrade = "Brute"
+    @State private var purchaseText = ""
+    @State private var feedback: String?
+    @State private var tiltX: CGFloat = 0
+    @State private var tiltY: CGFloat = 0
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let d = detail {
+                    let condPrice = d.conditionPrices.first(where: { $0.condition == selectedCondition })?.priceCents
+                        ?? d.card.marketPriceEurCents ?? 0
+
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(d.card.nameFr)
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(Obsidian.textPrimary)
+                                Text("#\(d.card.number) · \(d.card.rarity)\(d.card.illustrator.map { " · \($0)" } ?? "")")
+                                    .font(.caption)
+                                    .foregroundStyle(Obsidian.textMuted)
+                            }
+                            Spacer()
+                            Button {
+                                _ = try? store.engine.toggleWishlist(cardId: cardId, language: selectedLang, targetPriceCents: condPrice > 0 ? condPrice : nil)
+                                reload()
+                                store.refreshPortfolio()
+                            } label: {
+                                Image(systemName: d.inWishlist ? "heart.fill" : "heart")
+                                    .foregroundStyle(d.inWishlist ? Obsidian.danger : Obsidian.textSecondary)
+                                    .padding(10)
+                                    .background(d.inWishlist ? Obsidian.dangerTint : Obsidian.surfaceElevated)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                            }
+                        }
+
+                        // Carte HD avec effet holo interactif au glisser
+                        HStack {
+                            Spacer()
+                            CardThumb(url: d.card.imageUrl, width: 185)
+                                .overlay(
+                                    LinearGradient(
+                                        colors: [.clear, Obsidian.gold.opacity(0.28), Obsidian.emerald.opacity(0.28), .clear],
+                                        startPoint: UnitPoint(x: 0.2 + tiltX * 0.4, y: 0.2 + tiltY * 0.4),
+                                        endPoint: UnitPoint(x: 0.8 + tiltX * 0.4, y: 0.8 + tiltY * 0.4)
+                                    )
+                                    .blendMode(.screen)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                )
+                                .rotation3DEffect(.degrees(Double(tiltX * 14)), axis: (x: 0, y: 1, z: 0))
+                                .rotation3DEffect(.degrees(Double(-tiltY * 10)), axis: (x: 1, y: 0, z: 0))
+                                .gesture(
+                                    DragGesture()
+                                        .onChanged { v in
+                                            tiltX = max(-1, min(1, v.translation.width / 120))
+                                            tiltY = max(-1, min(1, v.translation.height / 120))
+                                        }
+                                        .onEnded { _ in
+                                            withAnimation(.spring()) { tiltX = 0; tiltY = 0 }
+                                        }
+                                )
+                            Spacer()
+                        }
+
+                        // Cotes + Historique réel
+                        HairlineCard {
+                            HStack(alignment: .bottom) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    SectionLabel(text: "Cote \(selectedCondition)")
+                                    Text(formatEuro(condPrice))
+                                        .font(.system(size: 28, weight: .bold, design: .rounded))
+                                        .monospacedDigit()
+                                        .foregroundStyle(Obsidian.emeraldBright)
+                                }
+                                Spacer()
+                                if let usd = d.usdMarketCents {
+                                    StatusPill(text: String(format: "US $%.2f", Double(usd) / 100.0), color: Obsidian.gold)
+                                }
+                            }
+                            if d.history.count >= 2 {
+                                PortfolioSparkline(points: d.history.map { Double($0.priceCents) / 100.0 })
+                                    .frame(height: 70)
+                            }
+                        }
+
+                        // État (Barème Cardmarket)
+                        SectionLabel(text: "État (Barème Cardmarket)")
+                        HStack(spacing: 6) {
+                            ForEach(d.conditionPrices, id: \.condition) { cp in
+                                let active = selectedCondition == cp.condition
+                                Button {
+                                    selectedCondition = cp.condition
+                                    purchaseText = String(format: "%.2f", Double(cp.priceCents) / 100.0)
+                                } label: {
+                                    VStack(spacing: 2) {
+                                        Text(cp.condition).font(.caption.bold())
+                                        Text("\(cp.multiplierPercent)%").font(.system(size: 9))
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .foregroundStyle(active ? Obsidian.gold : Obsidian.textSecondary)
+                                    .background(active ? Obsidian.goldTint : Obsidian.surface)
+                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(active ? Obsidian.gold : Obsidian.border, lineWidth: 1))
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                }
+                            }
+                        }
+
+                        // Langue gratuite (FR / EN / JP)
+                        SectionLabel(text: "Langue (FR / EN / JP gratuits)")
+                        Picker("Langue", selection: $selectedLang) {
+                            Text("FR").tag("FR")
+                            Text("EN").tag("EN")
+                            Text("JP").tag("JP")
+                        }
+                        .pickerStyle(.segmented)
+
+                        Picker("Variante", selection: $selectedFinish) {
+                            Text("Normal").tag("normal")
+                            Text("Reverse").tag("reverse_holo")
+                            Text("Holo").tag("holo")
+                            Text("Alt/SIR").tag("alt_art")
+                        }
+                        .pickerStyle(.segmented)
+
+                        HStack(spacing: 10) {
+                            TextField("Prix achat (€)", text: $purchaseText)
+                                .keyboardType(.decimalPad)
+                                .padding(10)
+                                .background(Obsidian.surface)
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Obsidian.border, lineWidth: 1))
+                                .foregroundStyle(Obsidian.textPrimary)
+
+                            Button("Ajouter") {
+                                let cents = Double(purchaseText.replacingOccurrences(of: ",", with: ".")).map { Int64(($0 * 100).rounded()) }
+                                let req = FfiAddCardRequest(
+                                    catalogId: cardId,
+                                    binderId: nil,
+                                    language: selectedLang,
+                                    finish: selectedFinish,
+                                    condition: selectedCondition,
+                                    gradedCompany: selectedGrade == "PSA 10" ? "PSA" : nil,
+                                    gradedScore: selectedGrade == "PSA 10" ? 10.0 : nil,
+                                    gradedCert: nil,
+                                    quantity: 1,
+                                    purchasePriceCents: cents,
+                                    purchaseCurrency: "EUR",
+                                    notes: nil
+                                )
+                                _ = try? store.engine.addCardToCollection(input: req)
+                                feedback = "Ajoutée (\(selectedLang) · \(selectedCondition))"
+                                reload()
+                                store.refreshPortfolio()
+                            }
+                            .buttonStyle(GoldButtonStyle())
+                        }
+
+                        if let fb = feedback {
+                            Text(fb).font(.caption).foregroundStyle(Obsidian.emeraldBright)
+                        }
+
+                        if !d.ownedCopies.isEmpty {
+                            SectionLabel(text: "Mes exemplaires")
+                            ForEach(d.ownedCopies, id: \.entryId) { copy in
+                                HairlineCard(padding: 12) {
+                                    HStack {
+                                        Text("×\(copy.quantity) · \(copy.language) · \(copy.gradedLabel ?? copy.condition)")
+                                            .font(.subheadline).foregroundStyle(Obsidian.textPrimary)
+                                        Spacer()
+                                        Button("Vendue") {
+                                            if let sold = try? store.engine.markEntrySold(
+                                                entryId: copy.entryId,
+                                                soldPriceCents: condPrice,
+                                                currency: "EUR"
+                                            ) {
+                                                feedback = "Vendue · Profit : \(formatEuro(sold.realizedProfitCents))"
+                                                reload()
+                                                store.refreshPortfolio()
+                                            }
+                                        }
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Obsidian.gold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+            .background(Obsidian.background)
+            .navigationTitle("Fiche Carte")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Fermer") { dismiss() }
+                }
+            }
+            .onAppear { reload() }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func reload() {
+        detail = try? store.engine.getCardDetail(cardId: cardId)
+        if purchaseText.isEmpty, let c = detail?.card.marketPriceEurCents {
+            purchaseText = String(format: "%.2f", Double(c) / 100.0)
+        }
+    }
+}

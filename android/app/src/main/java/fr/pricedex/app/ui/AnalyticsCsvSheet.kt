@@ -1,0 +1,267 @@
+package fr.pricedex.app.ui
+
+import android.content.Intent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.TrendingDown
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import fr.pricedex.app.ui.theme.HairlineCard
+import fr.pricedex.app.ui.theme.ObsidianPalette
+import fr.pricedex.app.ui.theme.StatusPill
+import uniffi.pricedex_ffi.FfiPortfolioAnalytics
+import uniffi.pricedex_ffi.PriceDexEngine
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AnalyticsCsvSheet(
+    engine: PriceDexEngine,
+    analytics: FfiPortfolioAnalytics,
+    onOpenCard: (String) -> Unit,
+    onCollectionImported: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showImportBox by remember { mutableStateOf(false) }
+    var csvInput by remember { mutableStateOf("") }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = ObsidianPalette.Surface,
+        contentColor = ObsidianPalette.TextPrimary,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = ObsidianPalette.Border) }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = "Analyse P&L & Export CSV",
+                style = MaterialTheme.typography.titleLarge,
+                color = ObsidianPalette.TextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            // KPI grid
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HairlineCard(
+                    backgroundColor = ObsidianPalette.SurfaceElevated,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("PROFIT RÉALISÉ", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
+                        Spacer(Modifier.height(4.dp))
+                        val pos = analytics.realizedProfitCents >= 0L
+                        Text(
+                            text = "${if (pos) "+" else ""}${String.format("%.2f €", analytics.realizedProfitCents / 100.0)}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (pos) ObsidianPalette.EmeraldBright else ObsidianPalette.Danger,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                HairlineCard(
+                    backgroundColor = ObsidianPalette.SurfaceElevated,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("POKÉDEX NATIONAL", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "${analytics.pokedexOwned} / ${analytics.pokedexTotal}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ObsidianPalette.ChampagneGold,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            // Export / Import CSV
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        val csv = engine.exportCsv()
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/csv"
+                            putExtra(Intent.EXTRA_SUBJECT, "Collection PriceDex (CSV)")
+                            putExtra(Intent.EXTRA_TEXT, csv)
+                        }
+                        context.startActivity(Intent.createChooser(sendIntent, "Exporter ma collection CSV"))
+                        statusMsg = "Export CSV prêt au partage."
+                    },
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ObsidianPalette.ChampagneGold,
+                        contentColor = ObsidianPalette.Background
+                    )
+                ) {
+                    Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Exporter CSV", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                }
+
+                OutlinedButton(
+                    onClick = { showImportBox = !showImportBox },
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, ObsidianPalette.Border)
+                ) {
+                    Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp), tint = ObsidianPalette.TextPrimary)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Importer CSV", color = ObsidianPalette.TextPrimary, fontSize = 13.sp)
+                }
+            }
+
+            if (showImportBox) {
+                OutlinedTextField(
+                    value = csvInput,
+                    onValueChange = { csvInput = it },
+                    label = { Text("Colle ton CSV PriceDex ici") },
+                    minLines = 4,
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                )
+                Button(
+                    onClick = {
+                        runCatching { engine.importCsv(csvInput, null) }
+                            .onSuccess { n ->
+                                statusMsg = "✓ $n entrée(s) importée(s) !"
+                                showImportBox = false
+                                csvInput = ""
+                                onCollectionImported()
+                            }
+                            .onFailure { statusMsg = "Erreur CSV : ${it.message}" }
+                    },
+                    enabled = csvInput.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ObsidianPalette.Emerald,
+                        contentColor = ObsidianPalette.Background
+                    )
+                ) {
+                    Text("Valider l'import CSV", fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            if (!statusMsg.isNullOrBlank()) {
+                Text(statusMsg ?: "", style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.EmeraldBright)
+            }
+
+            // Top Hausses & Baisses
+            if (analytics.topMovers.isNotEmpty()) {
+                Text(
+                    text = "TOP VARIATIONS DU MARCHÉ (30 J)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ObsidianPalette.TextMuted,
+                    letterSpacing = 1.sp
+                )
+                analytics.topMovers.take(6).forEach { m ->
+                    val up = m.deltaPercent >= 0f
+                    HairlineCard(
+                        backgroundColor = ObsidianPalette.SurfaceElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onDismiss()
+                                onOpenCard(m.cardId)
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = if (up) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown,
+                                    contentDescription = null,
+                                    tint = if (up) ObsidianPalette.Emerald else ObsidianPalette.Danger,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column {
+                                    Text(m.nameFr, style = MaterialTheme.typography.bodyMedium, color = ObsidianPalette.TextPrimary, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        text = "#${m.number} · ${String.format("%.2f € → %.2f €", m.previousCents / 100.0, m.currentCents / 100.0)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ObsidianPalette.TextMuted
+                                    )
+                                }
+                            }
+                            StatusPill(
+                                text = String.format("%s%.1f%%", if (up) "+" else "", m.deltaPercent),
+                                textColor = if (up) ObsidianPalette.EmeraldBright else ObsidianPalette.Danger,
+                                backgroundColor = if (up) ObsidianPalette.EmeraldTint else ObsidianPalette.DangerTint
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Ventes réalisées
+            if (analytics.soldEntries.isNotEmpty()) {
+                Text(
+                    text = "VENTES RÉALISÉES (${analytics.soldEntries.size})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ObsidianPalette.TextMuted,
+                    letterSpacing = 1.sp
+                )
+                analytics.soldEntries.take(10).forEach { s ->
+                    val pos = s.realizedProfitCents >= 0L
+                    HairlineCard(
+                        backgroundColor = ObsidianPalette.SurfaceElevated,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(s.displayName, style = MaterialTheme.typography.bodyMedium, color = ObsidianPalette.TextPrimary)
+                                Text(
+                                    text = "${s.language} · ${s.condition} · Vendue ${String.format("%.2f €", s.soldPriceCents / 100.0)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ObsidianPalette.TextMuted
+                                )
+                            }
+                            StatusPill(
+                                text = "${if (pos) "+" else ""}${String.format("%.2f €", s.realizedProfitCents / 100.0)}",
+                                textColor = if (pos) ObsidianPalette.EmeraldBright else ObsidianPalette.Danger,
+                                backgroundColor = if (pos) ObsidianPalette.EmeraldTint else ObsidianPalette.DangerTint
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -61,6 +61,16 @@ pub struct ParsedSlabCert {
     pub cert_number: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BinderPageCellMatch {
+    /// Index de la pochette dans la grille 3×3 (0 = haut-gauche .. 8 = bas-droite).
+    pub slot_index: u32,
+    pub card_id: String,
+    pub name_fr: String,
+    pub number: String,
+    pub confidence: f32,
+}
+
 /// Computes a 64-bit difference hash (dHash) over a 9x8 grayscale reduction.
 /// Runs in < 1 ms on mobile CPUs and enables completely offline visual matching.
 pub fn compute_dhash(img: &DynamicImage) -> u64 {
@@ -132,6 +142,12 @@ pub fn compute_dhash_from_bytes(image_bytes: &[u8]) -> Result<u64, VisionError> 
     let img = image::load_from_memory(image_bytes)?;
     let (rectified, _) = detect_and_rectify_card(&img);
     Ok(compute_dhash(&rectified))
+}
+
+/// Computes dHash directly on already-cropped official card art (e.g., TCGdex `low.webp`).
+pub fn compute_dhash_from_flat_bytes(image_bytes: &[u8]) -> Result<u64, VisionError> {
+    let img = image::load_from_memory(image_bytes)?;
+    Ok(compute_dhash(&img))
 }
 
 pub fn hamming_distance(a: u64, b: u64) -> u32 {
@@ -503,6 +519,85 @@ pub fn normalize_barcode(raw: &str) -> Option<String> {
     }
 }
 
+/// Découpe une photo d'une page de classeur 3×3 en 9 pochettes et identifie chaque carte hors-ligne.
+pub fn scan_binder_page_3x3(
+    image_bytes: &[u8],
+    cards: &[Card],
+) -> Result<Vec<BinderPageCellMatch>, VisionError> {
+    let img = image::load_from_memory(image_bytes)?;
+    let (w, h) = img.dimensions();
+    if w < 180 || h < 240 {
+        return Err(VisionError::ImageTooSmall { width: w, height: h });
+    }
+
+    let indexed: Vec<(&Card, u64)> = cards
+        .iter()
+        .filter_map(|c| c.visual_hash.map(|h| (c, h)))
+        .collect();
+    if indexed.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let cell_w = w / 3;
+    let cell_h = h / 3;
+    let inset_x = ((cell_w as f32) * 0.04) as u32;
+    let inset_y = ((cell_h as f32) * 0.04) as u32;
+    let crop_w = cell_w.saturating_sub(inset_x * 2).max(16);
+    let crop_h = cell_h.saturating_sub(inset_y * 2).max(16);
+
+    let mut results = Vec::new();
+    for slot in 0..9u32 {
+        let row = slot / 3;
+        let col = slot % 3;
+        let x0 = col * cell_w + inset_x;
+        let y0 = row * cell_h + inset_y;
+        let cell = img.crop_imm(x0, y0, crop_w, crop_h);
+
+        // Ignore les pochettes vides (contraste très faible / fond uniforme).
+        if cell_luma_stddev(&cell) < 12.0 {
+            continue;
+        }
+
+        let qh = compute_dhash(&cell);
+        let mut best: Option<(&Card, u32)> = None;
+        for &(card, ch) in &indexed {
+            let d = hamming_distance(qh, ch);
+            if best.is_none_or(|(_, bd)| d < bd) {
+                best = Some((card, d));
+            }
+        }
+        if let Some((card, dist)) = best {
+            let confidence = (1.0 - (dist as f32 / 64.0)).clamp(0.0, 1.0);
+            if confidence >= 0.55 {
+                results.push(BinderPageCellMatch {
+                    slot_index: slot,
+                    card_id: card.id.clone(),
+                    name_fr: card.name_fr.clone(),
+                    number: card.number.clone(),
+                    confidence,
+                });
+            }
+        }
+    }
+    Ok(results)
+}
+
+fn cell_luma_stddev(img: &DynamicImage) -> f32 {
+    let small = img.resize_exact(16, 16, FilterType::Nearest).to_luma8();
+    let n = (small.width() * small.height()) as f32;
+    let mean = small.pixels().map(|p| p[0] as f32).sum::<f32>() / n;
+    let var = small
+        .pixels()
+        .map(|p| {
+            let diff = p[0] as f32 - mean;
+            diff * diff
+        })
+        .sum::<f32>()
+        / n;
+    var.sqrt()
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -619,5 +714,68 @@ mod tests {
             normalize_barcode("820650556845"),
             Some("0820650556845".into())
         );
+    }
+
+    #[test]
+    fn binder_page_3x3_identifies_all_nine_cards() {
+        let cw = 90u32;
+        let ch = 126u32;
+        let mut page = image::RgbImage::new(cw * 3, ch * 3);
+        let mut cards = Vec::new();
+
+        for slot in 0..9u32 {
+            let row = slot / 3;
+            let col = slot % 3;
+            let mut card_buf = image::RgbImage::new(cw, ch);
+            for y in 0..ch {
+                for x in 0..cw {
+                    // Motif distinct par carte pour des dHash bien séparés
+                    let v1 = ((x * (slot + 2) + y * (9 - slot)) % 255) as u8;
+                    let v2 = if ((x / 10) + (y / 14) + slot) % 2 == 0 { 220 } else { 30 };
+                    let v3 = ((x * y / (slot + 1)) % 255) as u8;
+                    card_buf.put_pixel(x, y, image::Rgb([v1, v2, v3]));
+                }
+            }
+            let dyn_card = DynamicImage::ImageRgb8(card_buf.clone());
+            // Hash calculé sur la zone interne (hors bordure de pochette 4%)
+            let inset_x = (cw as f32 * 0.04) as u32;
+            let inset_y = (ch as f32 * 0.04) as u32;
+            let inner = dyn_card.crop_imm(inset_x, inset_y, cw - inset_x * 2, ch - inset_y * 2);
+            let h = compute_dhash(&inner);
+
+            for y in 0..ch {
+                for x in 0..cw {
+                    page.put_pixel(col * cw + x, row * ch + y, *card_buf.get_pixel(x, y));
+                }
+            }
+            cards.push(Card {
+                id: format!("pkmn-test-{slot}"),
+                game: TcgGame::Pokemon,
+                set_id: "pkmn-test".into(),
+                number: format!("{}/9", slot + 1),
+                name_fr: format!("Carte {slot}"),
+                name_en: format!("Card {slot}"),
+                name_jp: None,
+                rarity: "Rare".into(),
+                illustrator: None,
+                pokedex_number: Some(slot + 1),
+                default_finish: CardFinish::Normal,
+                image_url: None,
+                visual_hash: Some(h),
+            });
+        }
+
+        let mut png_bytes = Vec::new();
+        DynamicImage::ImageRgb8(page)
+            .write_to(&mut std::io::Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+            .unwrap();
+
+        let matches = scan_binder_page_3x3(&png_bytes, &cards).unwrap();
+        assert_eq!(matches.len(), 9);
+        for (i, m) in matches.iter().enumerate() {
+            assert_eq!(m.slot_index, i as u32);
+            assert_eq!(m.card_id, format!("pkmn-test-{i}"));
+            assert!(m.confidence >= 0.90);
+        }
     }
 }

@@ -286,9 +286,26 @@ impl TcgDexClient {
 
         let mut details_map = HashMap::new();
         if fetch_card_details {
+            let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(16));
+            let mut set = tokio::task::JoinSet::new();
             for brief in &fr_set.cards {
-                if let Ok(detail) = self.get_card("fr", &brief.id).await {
-                    details_map.insert(brief.id.clone(), detail);
+                let http = self.http.clone();
+                let url = format!("{}/fr/cards/{}", self.base_url, brief.id);
+                let id = brief.id.clone();
+                let sem = sem.clone();
+                set.spawn(async move {
+                    let _permit = sem.acquire_owned().await.ok()?;
+                    let resp = http.get(&url).send().await.ok()?;
+                    if !resp.status().is_success() {
+                        return None;
+                    }
+                    let detail = resp.json::<TcgDexCardDetail>().await.ok()?;
+                    Some((id, detail))
+                });
+            }
+            while let Some(res) = set.join_next().await {
+                if let Ok(Some((id, detail))) = res {
+                    details_map.insert(id, detail);
                 }
             }
         }
@@ -308,17 +325,37 @@ impl TcgDexClient {
             hashes_computed: 0,
         };
 
-        for card in &mut cards {
-            if compute_visual_hashes {
-                if let Some(url) = card.image_url.as_deref() {
-                    if let Ok(bytes) = self.download_image_bytes(url).await {
-                        if let Ok(hash) = pricedex_vision::compute_dhash_from_bytes(&bytes) {
-                            card.visual_hash = Some(hash);
-                            stats.hashes_computed += 1;
-                        }
+        if compute_visual_hashes {
+            let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(16));
+            let mut set = tokio::task::JoinSet::new();
+            for (idx, card) in cards.iter().enumerate() {
+                let Some(url) = card.image_url.clone() else {
+                    continue;
+                };
+                // low.webp donne le même dHash 9×8 en 10× moins de bande passante.
+                let fast_url = url.replace("/high.webp", "/low.webp");
+                let http = self.http.clone();
+                let sem = sem.clone();
+                set.spawn(async move {
+                    let _permit = sem.acquire_owned().await.ok()?;
+                    let resp = http.get(&fast_url).send().await.ok()?;
+                    if !resp.status().is_success() {
+                        return None;
                     }
+                    let bytes = resp.bytes().await.ok()?;
+                    let hash = pricedex_vision::compute_dhash_from_flat_bytes(&bytes).ok()?;
+                    Some((idx, hash))
+                });
+            }
+            while let Some(res) = set.join_next().await {
+                if let Ok(Some((idx, hash))) = res {
+                    cards[idx].visual_hash = Some(hash);
+                    stats.hashes_computed += 1;
                 }
             }
+        }
+
+        for card in &cards {
             db.upsert_card(card)?;
             stats.cards_imported += 1;
         }

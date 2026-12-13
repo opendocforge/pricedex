@@ -56,8 +56,8 @@ struct ContentView: View {
 enum PortfolioRange: String, CaseIterable, Identifiable {
     case week = "7J", month = "30J", quarter = "90J", year = "1A"
     var id: String { rawValue }
-    var count: Int {
-        switch self { case .week: 7; case .month: 30; case .quarter: 45; case .year: 52 }
+    var days: UInt32 {
+        switch self { case .week: 7; case .month: 30; case .quarter: 90; case .year: 365 }
     }
 }
 
@@ -69,16 +69,14 @@ struct PortfolioView: View {
     private var roi: Double { store.portfolio.roiPercent }
     private var trendColor: Color { roi >= 0 ? Obsidian.emerald : Obsidian.danger }
 
-    /// Série synthétique dérivée de la valeur actuelle (l'historique réel arrive avec la sync serveur).
+    /// Vraie courbe historique calculée depuis `price_quotes` en SQLite.
     private var series: [Double] {
-        let total = Double(store.portfolio.totalMarketValueCents) / 100.0
-        let n = range.count
-        let start = total / (1 + roi / 100.0)
-        return (0..<n).map { i in
-            let t = Double(i) / Double(max(n - 1, 1))
-            let wobble = sin(Double(i) * 1.7) * total * 0.015
-            return start + (total - start) * t + (i == n - 1 ? 0 : wobble)
+        let pts = (try? store.engine.getPortfolioHistory(days: range.days)) ?? []
+        let vals = pts.map { Double($0.marketValueCents) / 100.0 }
+        if vals.count >= 2 && vals.contains(where: { $0 > 0 }) {
+            return vals
         }
+        return [0, max(Double(store.portfolio.totalMarketValueCents) / 100.0, 1)]
     }
 
     var body: some View {
@@ -217,6 +215,7 @@ private struct AllocationRow: View {
 
 struct CatalogView: View {
     @EnvironmentObject var store: PriceDexStore
+    @State private var selectedCardId: String?
 
     var body: some View {
         NavigationStack {
@@ -239,7 +238,7 @@ struct CatalogView: View {
                                         Text(formatEuro(price))
                                             .font(.subheadline.weight(.semibold)).monospacedDigit()
                                             .foregroundStyle(Obsidian.textPrimary)
-                                        Text("\(card.sales30d) ventes/30j")
+                                        Text("Cardmarket")
                                             .font(.caption2).foregroundStyle(Obsidian.textMuted)
                                     }
                                 }
@@ -258,6 +257,7 @@ struct CatalogView: View {
                         .background(Obsidian.surface)
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Obsidian.border, lineWidth: 1))
                         .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .onTapGesture { selectedCardId = card.id }
                     }
                 }
                 .padding(16)
@@ -266,8 +266,16 @@ struct CatalogView: View {
             .searchable(text: Binding(
                 get: { store.searchQuery },
                 set: { store.search($0) }
-            ), prompt: "Rechercher hors-ligne…")
+            ), prompt: "Rechercher parmi 3 783 cartes…")
             .navigationTitle("Catalogue")
+            .sheet(isPresented: Binding(
+                get: { selectedCardId != nil },
+                set: { if !$0 { selectedCardId = nil } }
+            )) {
+                if let id = selectedCardId {
+                    CardDetailSheetView(cardId: id).environmentObject(store)
+                }
+            }
         }
     }
 }
@@ -337,11 +345,20 @@ struct TradeView: View {
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(Obsidian.textPrimary)
                         }
+                        if mine > 0 || partner > 0 {
+                            Button {
+                                store.completeCurrentTrade()
+                            } label: {
+                                Label("Finaliser & transférer", systemImage: "checkmark.seal.fill")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(GoldButtonStyle())
+                        }
                     }
 
                     HStack(spacing: 10) {
                         Button {
-                            store.addTradeItem(side: "mine", catalogId: "pkmn-sv3pt5-199", name: "Dracaufeu ex", cents: 19800)
+                            store.addTradeItem(side: "mine", catalogId: "pkmn-sv03.5-199", name: "Dracaufeu ex", cents: 19800)
                         } label: { Label("Ma carte", systemImage: "plus").frame(maxWidth: .infinity) }
                         .buttonStyle(GoldButtonStyle())
 
@@ -349,6 +366,22 @@ struct TradeView: View {
                             store.addTradeItem(side: "partner", catalogId: "sealed-sv3pt5-etb-fr", name: "ETB 151 FR", cents: 13200)
                         } label: { Label("Partenaire", systemImage: "plus").frame(maxWidth: .infinity) }
                         .buttonStyle(GhostButtonStyle())
+                    }
+
+                    if !store.tradeHistory.isEmpty {
+                        SectionLabel(text: "Journal des échanges")
+                        ForEach(store.tradeHistory.prefix(5), id: \.id) { rec in
+                            HairlineCard(padding: 12) {
+                                HStack {
+                                    Text(rec.roomCode).font(.caption.bold()).foregroundStyle(Obsidian.gold)
+                                    Spacer()
+                                    Text("\(formatEuro(rec.myTotalCents)) ⇄ \(formatEuro(rec.partnerTotalCents))")
+                                        .font(.caption).foregroundStyle(Obsidian.emeraldBright)
+                                }
+                                Text("Reçu : \(rec.partnerSummary)")
+                                    .font(.caption).foregroundStyle(Obsidian.textSecondary).lineLimit(1)
+                            }
+                        }
                     }
                 }
                 .padding(16)

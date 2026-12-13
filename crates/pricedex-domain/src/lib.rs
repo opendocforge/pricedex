@@ -146,16 +146,16 @@ pub enum CardCondition {
 }
 
 impl CardCondition {
-    /// Typical Cardmarket price multiplier relative to a Near Mint (NM) baseline.
+    /// Empirical Cardmarket price multiplier relative to a Near Mint (NM) baseline.
     pub fn price_multiplier(&self) -> f64 {
         match self {
-            Self::MT => 1.12,
+            Self::MT => 1.08,
             Self::NM => 1.00,
-            Self::EX => 0.85,
-            Self::GD => 0.68,
-            Self::LP => 0.52,
-            Self::PL => 0.36,
-            Self::PO => 0.22,
+            Self::EX => 0.65,
+            Self::GD => 0.41,
+            Self::LP => 0.30,
+            Self::PL => 0.22,
+            Self::PO => 0.17,
         }
     }
 

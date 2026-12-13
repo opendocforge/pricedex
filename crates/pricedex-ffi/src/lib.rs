@@ -5,7 +5,7 @@ use chrono::Utc;
 use pricedex_db::{seed::seed_pokemon_starter_catalog, PriceDexDb};
 use pricedex_domain::{
     AlertDirection, CardCondition, CardFinish, CardLanguage, CollectionEntry, Currency, GradedInfo,
-    GradingCompany, ItemKind, PriceAlert, PriceQuote,
+    GradingCompany, ItemKind, PriceAlert, PriceQuote, PriceSource,
 };
 use pricedex_pricing::{
     compute_portfolio, estimate_grading_roi, evaluate_price_alerts, FxRates, LiquidityTier,
@@ -218,6 +218,134 @@ pub struct FfiTradeBalance {
     pub delta_for_me_cents: i64,
     pub imbalance_percent: f32,
     pub verdict: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiPortfolioPoint {
+    pub date_label: String,
+    pub market_value_cents: i64,
+    pub invested_cents: i64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiCardMover {
+    pub card_id: String,
+    pub name_fr: String,
+    pub number: String,
+    pub image_url: Option<String>,
+    pub previous_cents: i64,
+    pub current_cents: i64,
+    pub delta_percent: f32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiConditionPrice {
+    pub condition: String,
+    pub label: String,
+    pub multiplier_percent: u32,
+    pub price_cents: i64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiCardPricePoint {
+    pub date_label: String,
+    pub price_cents: i64,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiOwnedCopy {
+    pub entry_id: String,
+    pub language: String,
+    pub finish: String,
+    pub condition: String,
+    pub graded_label: Option<String>,
+    pub quantity: u32,
+    pub purchase_price_cents: Option<i64>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiCardDetail {
+    pub card: FfiCard,
+    pub in_wishlist: bool,
+    pub floor_eur_cents: Option<i64>,
+    pub trend_eur_cents: Option<i64>,
+    pub usd_market_cents: Option<i64>,
+    pub condition_prices: Vec<FfiConditionPrice>,
+    pub history: Vec<FfiCardPricePoint>,
+    pub owned_copies: Vec<FfiOwnedCopy>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiWishlistItem {
+    pub card: FfiCard,
+    pub language: String,
+    pub target_price_cents: Option<i64>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiSoldEntry {
+    pub id: String,
+    pub catalog_id: String,
+    pub display_name: String,
+    pub language: String,
+    pub finish: String,
+    pub condition: String,
+    pub quantity: u32,
+    pub purchase_price_cents: Option<i64>,
+    pub sold_price_cents: i64,
+    pub realized_profit_cents: i64,
+    pub sold_at: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiPokedexSlot {
+    pub pokedex_number: u32,
+    pub name_fr: String,
+    pub name_en: String,
+    pub representative_card_id: String,
+    pub image_url: Option<String>,
+    pub owned_quantity: u32,
+    pub total_prints: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiPokedexSummary {
+    pub owned_species: u32,
+    pub catalog_species: u32,
+    pub national_total: u32,
+    pub slots: Vec<FfiPokedexSlot>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiTradeRecord {
+    pub id: String,
+    pub room_code: String,
+    pub my_total_cents: i64,
+    pub partner_total_cents: i64,
+    pub my_summary: String,
+    pub partner_summary: String,
+    pub completed_at: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiBinderPageMatch {
+    pub slot_index: u32,
+    pub card_id: String,
+    pub name_fr: String,
+    pub number: String,
+    pub confidence: f32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiPortfolioAnalytics {
+    pub realized_profit_cents: i64,
+    pub pokedex_owned: u32,
+    pub pokedex_total: u32,
+    pub wishlist_count: u32,
+    pub duplicates_count: u32,
+    pub top_movers: Vec<FfiCardMover>,
+    pub sold_entries: Vec<FfiSoldEntry>,
 }
 
 /// Main mobile engine object shared across Android (Kotlin) and iOS (Swift) via UniFFI.
@@ -876,6 +1004,482 @@ impl PriceDexEngine {
         })?;
         guard.insert(session.id.clone(), session);
         Ok(balance)
+    }
+
+    /// Valide l'échange : transfère les cartes dans la collection et enregistre dans le journal.
+    pub fn complete_trade_session(&self, session_id: String) -> Result<FfiTradeRecord, FfiError> {
+        let (room_code, my_total, partner_total, my_items, partner_items) = {
+            let mut guard = self.trades.lock().map_err(|_| FfiError::Trade {
+                msg: "trade lock poisoned".into(),
+            })?;
+            let session = guard.get_mut(&session_id).ok_or_else(|| FfiError::Trade {
+                msg: format!("trade session not found: {session_id}"),
+            })?;
+            let bal = session.compute_balance();
+            session.finalized = true;
+            let mine: Vec<TradeLineItem> = session
+                .items
+                .iter()
+                .filter(|i| i.side == TradeSide::Mine)
+                .cloned()
+                .collect();
+            let partner: Vec<TradeLineItem> = session
+                .items
+                .iter()
+                .filter(|i| i.side == TradeSide::Partner)
+                .cloned()
+                .collect();
+            (
+                session.room_code.clone(),
+                bal.my_total_cents,
+                bal.partner_total_cents,
+                mine,
+                partner,
+            )
+        };
+
+        let now = Utc::now();
+        // Ajoute les cartes reçues du partenaire dans ma collection
+        for item in &partner_items {
+            self.db
+                .upsert_collection_entry(&CollectionEntry {
+                    id: Uuid::new_v4().to_string(),
+                    binder_id: None,
+                    item_kind: item.item_kind,
+                    catalog_id: item.catalog_id.clone(),
+                    language: item.language,
+                    finish: item.finish,
+                    condition: item.condition,
+                    graded: item.graded.clone(),
+                    quantity: item.quantity,
+                    purchase_price_cents: Some(item.unit_value_cents),
+                    purchase_currency: Currency::Eur,
+                    acquired_at: Some(now.date_naive()),
+                    notes: Some(format!("Échange {room_code}")),
+                    created_at: now,
+                    updated_at: now,
+                })
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        }
+
+        // Retire les cartes cédées si présentes dans ma collection
+        for item in &my_items {
+            if let Ok(existing) = self.db.list_entries_for_card(&item.catalog_id) {
+                if let Some(first) = existing.first() {
+                    if first.quantity <= item.quantity {
+                        let _ = self.db.delete_collection_entry(&first.id);
+                    } else {
+                        let mut updated = first.clone();
+                        updated.quantity -= item.quantity;
+                        updated.updated_at = now;
+                        let _ = self.db.upsert_collection_entry(&updated);
+                    }
+                }
+            }
+        }
+
+        let my_summary = if my_items.is_empty() {
+            "Aucun objet".into()
+        } else {
+            my_items
+                .iter()
+                .map(|i| i.display_name.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let partner_summary = if partner_items.is_empty() {
+            "Aucun objet".into()
+        } else {
+            partner_items
+                .iter()
+                .map(|i| i.display_name.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+
+        let rec = self
+            .db
+            .record_trade_history(&room_code, my_total, partner_total, &my_summary, &partner_summary)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(FfiTradeRecord {
+            id: rec.id,
+            room_code: rec.room_code,
+            my_total_cents: rec.my_total_cents,
+            partner_total_cents: rec.partner_total_cents,
+            my_summary: rec.my_summary,
+            partner_summary: rec.partner_summary,
+            completed_at: rec.completed_at,
+        })
+    }
+
+    pub fn list_trade_history(&self) -> Result<Vec<FfiTradeRecord>, FfiError> {
+        let rows = self
+            .db
+            .list_trade_history()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(rows
+            .into_iter()
+            .map(|r| FfiTradeRecord {
+                id: r.id,
+                room_code: r.room_code,
+                my_total_cents: r.my_total_cents,
+                partner_total_cents: r.partner_total_cents,
+                my_summary: r.my_summary,
+                partner_summary: r.partner_summary,
+                completed_at: r.completed_at,
+            })
+            .collect())
+    }
+
+    /// Courbe historique réelle du portefeuille (Valeur marché vs Capital investi).
+    pub fn get_portfolio_history(&self, days: u32) -> Result<Vec<FfiPortfolioPoint>, FfiError> {
+        let pts = self
+            .db
+            .compute_portfolio_history(days)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(pts
+            .into_iter()
+            .map(|p| FfiPortfolioPoint {
+                date_label: p.date_label,
+                market_value_cents: p.market_value_cents,
+                invested_cents: p.invested_cents,
+            })
+            .collect())
+    }
+
+    /// Tableau de bord analytique : profit réalisé, Pokédex, Wishlist, Doublons et Top Hausses/Baisses.
+    pub fn get_portfolio_analytics(&self) -> Result<FfiPortfolioAnalytics, FfiError> {
+        let realized = self
+            .db
+            .total_realized_profit_cents()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let (pokedex_owned, _) = self
+            .db
+            .get_pokedex_grid()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let wishlist_count = self
+            .db
+            .list_wishlist()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?
+            .len() as u32;
+        let duplicates_count = self
+            .db
+            .list_duplicate_card_ids()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?
+            .len() as u32;
+        let movers = self
+            .db
+            .compute_top_movers(8)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let sold = self
+            .db
+            .list_sold_entries()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+
+        Ok(FfiPortfolioAnalytics {
+            realized_profit_cents: realized,
+            pokedex_owned,
+            pokedex_total: 1025,
+            wishlist_count,
+            duplicates_count,
+            top_movers: movers
+                .into_iter()
+                .map(|m| FfiCardMover {
+                    card_id: m.card_id,
+                    name_fr: m.name_fr,
+                    number: m.number,
+                    image_url: m.image_url,
+                    previous_cents: m.previous_cents,
+                    current_cents: m.current_cents,
+                    delta_percent: m.delta_percent,
+                })
+                .collect(),
+            sold_entries: sold
+                .into_iter()
+                .map(|s| FfiSoldEntry {
+                    id: s.id,
+                    catalog_id: s.catalog_id,
+                    display_name: s.display_name,
+                    language: s.language,
+                    finish: s.finish,
+                    condition: s.condition,
+                    quantity: s.quantity,
+                    purchase_price_cents: s.purchase_price_cents,
+                    sold_price_cents: s.sold_price_cents,
+                    realized_profit_cents: s.realized_profit_cents,
+                    sold_at: s.sold_at,
+                })
+                .collect(),
+        })
+    }
+
+    /// Fiche complète d'une carte : cotes multi-marchés, grille par état, historique et exemplaires possédés.
+    pub fn get_card_detail(&self, card_id: String) -> Result<FfiCardDetail, FfiError> {
+        let card = self
+            .db
+            .get_card_by_id(&card_id)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?
+            .ok_or_else(|| FfiError::InvalidArgument {
+                msg: format!("carte introuvable : {card_id}"),
+            })?;
+
+        let fr_history = self
+            .db
+            .price_history(ItemKind::Card, &card.id, CardLanguage::Fr, None)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let en_latest = self
+            .db
+            .latest_price_quote(ItemKind::Card, &card.id, CardLanguage::En, card.default_finish, None)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+
+        let floor_eur = fr_history
+            .iter()
+            .rev()
+            .find(|q| q.source == PriceSource::CardmarketFloorNm)
+            .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
+        let trend_eur = fr_history
+            .iter()
+            .rev()
+            .find(|q| q.source == PriceSource::CardmarketTrend)
+            .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
+        let reference_eur = trend_eur.or(floor_eur);
+        let usd_market = en_latest.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Usd));
+
+        let cond_defs = [
+            (CardCondition::NM, "Near Mint"),
+            (CardCondition::EX, "Excellent"),
+            (CardCondition::GD, "Good"),
+            (CardCondition::PL, "Played"),
+            (CardCondition::PO, "Poor"),
+        ];
+        let base_nm = reference_eur.unwrap_or(0);
+        let condition_prices = cond_defs
+            .iter()
+            .map(|(cond, label)| {
+                let mult = cond.price_multiplier();
+                FfiConditionPrice {
+                    condition: cond.as_str().to_string(),
+                    label: (*label).to_string(),
+                    multiplier_percent: (mult * 100.0).round() as u32,
+                    price_cents: (base_nm as f64 * mult).round() as i64,
+                }
+            })
+            .collect();
+
+        let history: Vec<FfiCardPricePoint> = fr_history
+            .iter()
+            .filter(|q| q.source != PriceSource::CardmarketFloorNm || fr_history.len() <= 2)
+            .map(|q| FfiCardPricePoint {
+                date_label: q.recorded_at.format("%d/%m").to_string(),
+                price_cents: self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur),
+                source: q.source.as_str().to_string(),
+            })
+            .collect();
+
+        let owned = self
+            .db
+            .list_entries_for_card(&card.id)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let owned_copies = owned
+            .into_iter()
+            .map(|e| FfiOwnedCopy {
+                entry_id: e.id,
+                language: e.language.as_str().to_string(),
+                finish: e.finish.as_str().to_string(),
+                condition: e.condition.as_str().to_string(),
+                graded_label: e
+                    .graded
+                    .map(|g| format!("{} {:.1}", g.company.as_str(), g.grade)),
+                quantity: e.quantity,
+                purchase_price_cents: e.purchase_price_cents,
+            })
+            .collect();
+
+        let in_wishlist = self
+            .db
+            .is_in_wishlist(&card.id)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+
+        let sales_30d = fr_history.last().map(|q| q.sales_30d).unwrap_or(0);
+        Ok(FfiCardDetail {
+            card: FfiCard {
+                id: card.id,
+                game: card.game.as_str().to_string(),
+                set_id: card.set_id,
+                number: card.number,
+                name_fr: card.name_fr,
+                name_en: card.name_en,
+                name_jp: card.name_jp,
+                rarity: card.rarity,
+                illustrator: card.illustrator,
+                pokedex_number: card.pokedex_number,
+                image_url: card.image_url,
+                market_price_eur_cents: reference_eur,
+                sales_30d,
+            },
+            in_wishlist,
+            floor_eur_cents: floor_eur,
+            trend_eur_cents: trend_eur,
+            usd_market_cents: usd_market,
+            condition_prices,
+            history,
+            owned_copies,
+        })
+    }
+
+    pub fn toggle_wishlist(
+        &self,
+        card_id: String,
+        language: String,
+        target_price_cents: Option<i64>,
+    ) -> Result<bool, FfiError> {
+        let lang = CardLanguage::from_str_code(&language).unwrap_or(CardLanguage::Fr);
+        self.db
+            .toggle_wishlist(&card_id, lang, target_price_cents)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })
+    }
+
+    pub fn list_wishlist(&self) -> Result<Vec<FfiWishlistItem>, FfiError> {
+        let items = self
+            .db
+            .list_wishlist()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let mut out = Vec::new();
+        for w in items {
+            if let Ok(Some(c)) = self.db.get_card_by_id(&w.catalog_id) {
+                let quote = self
+                    .db
+                    .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                    .ok()
+                    .flatten();
+                let (price_eur, sales) = match quote {
+                    Some(q) => (
+                        Some(self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur)),
+                        q.sales_30d,
+                    ),
+                    None => (None, 0),
+                };
+                out.push(FfiWishlistItem {
+                    card: FfiCard {
+                        id: c.id,
+                        game: c.game.as_str().to_string(),
+                        set_id: c.set_id,
+                        number: c.number,
+                        name_fr: c.name_fr,
+                        name_en: c.name_en,
+                        name_jp: c.name_jp,
+                        rarity: c.rarity,
+                        illustrator: c.illustrator,
+                        pokedex_number: c.pokedex_number,
+                        image_url: c.image_url,
+                        market_price_eur_cents: price_eur,
+                        sales_30d: sales,
+                    },
+                    language: w.language,
+                    target_price_cents: w.target_price_cents,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn list_duplicates(&self) -> Result<Vec<FfiBinderSlot>, FfiError> {
+        let dups = self
+            .db
+            .list_duplicate_card_ids()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let mut out = Vec::new();
+        for (card_id, qty) in dups {
+            if let Ok(Some(c)) = self.db.get_card_by_id(&card_id) {
+                let quote = self
+                    .db
+                    .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                    .ok()
+                    .flatten();
+                let price_eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
+                out.push(FfiBinderSlot {
+                    card_id: c.id,
+                    number: c.number,
+                    name_fr: c.name_fr,
+                    rarity: c.rarity,
+                    image_url: c.image_url,
+                    owned_quantity: qty,
+                    market_price_eur_cents: price_eur,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn get_pokedex_summary(&self) -> Result<FfiPokedexSummary, FfiError> {
+        let (owned, slots) = self
+            .db
+            .get_pokedex_grid()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let catalog_species = slots.len() as u32;
+        Ok(FfiPokedexSummary {
+            owned_species: owned,
+            catalog_species,
+            national_total: 1025,
+            slots: slots
+                .into_iter()
+                .map(|s| FfiPokedexSlot {
+                    pokedex_number: s.pokedex_number,
+                    name_fr: s.name_fr,
+                    name_en: s.name_en,
+                    representative_card_id: s.representative_card_id,
+                    image_url: s.image_url,
+                    owned_quantity: s.owned_quantity,
+                    total_prints: s.total_prints,
+                })
+                .collect(),
+        })
+    }
+
+    pub fn mark_entry_sold(
+        &self,
+        entry_id: String,
+        sold_price_cents: i64,
+        currency: String,
+    ) -> Result<FfiSoldEntry, FfiError> {
+        let cur = Currency::from_str_code(&currency).unwrap_or(Currency::Eur);
+        let rec = self
+            .db
+            .mark_entry_sold(&entry_id, sold_price_cents, cur)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(FfiSoldEntry {
+            id: rec.id,
+            catalog_id: rec.catalog_id,
+            display_name: rec.display_name,
+            language: rec.language,
+            finish: rec.finish,
+            condition: rec.condition,
+            quantity: rec.quantity,
+            purchase_price_cents: rec.purchase_price_cents,
+            sold_price_cents: rec.sold_price_cents,
+            realized_profit_cents: rec.realized_profit_cents,
+            sold_at: rec.sold_at,
+        })
+    }
+
+    /// Scanne une page complète de classeur 3×3 en une seule photo (hors-ligne, Rust).
+    pub fn scan_binder_page(&self, image_bytes: Vec<u8>) -> Result<Vec<FfiBinderPageMatch>, FfiError> {
+        let cards = self
+            .db
+            .list_all_cards(50_000)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let matches = pricedex_vision::scan_binder_page_3x3(&image_bytes, &cards)
+            .map_err(|e| FfiError::Vision { msg: e.to_string() })?;
+        Ok(matches
+            .into_iter()
+            .map(|m| FfiBinderPageMatch {
+                slot_index: m.slot_index,
+                card_id: m.card_id,
+                name_fr: m.name_fr,
+                number: m.number,
+                confidence: m.confidence,
+            })
+            .collect())
     }
 }
 

@@ -125,4 +125,38 @@ CREATE TABLE IF NOT EXISTS price_alerts (
     active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS wishlist_items (
+    catalog_id TEXT NOT NULL,
+    language TEXT NOT NULL DEFAULT 'FR',
+    target_price_cents INTEGER,
+    notes TEXT,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (catalog_id, language)
+);
+
+CREATE TABLE IF NOT EXISTS sold_entries (
+    id TEXT PRIMARY KEY,
+    catalog_id TEXT NOT NULL,
+    item_kind TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    language TEXT NOT NULL,
+    finish TEXT NOT NULL,
+    condition TEXT NOT NULL,
+    quantity INTEGER NOT NULL,
+    purchase_price_cents INTEGER,
+    sold_price_cents INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    sold_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS trade_history (
+    id TEXT PRIMARY KEY,
+    room_code TEXT NOT NULL,
+    my_total_cents INTEGER NOT NULL,
+    partner_total_cents INTEGER NOT NULL,
+    my_summary TEXT NOT NULL,
+    partner_summary TEXT NOT NULL,
+    completed_at TEXT NOT NULL
+);
 "#;

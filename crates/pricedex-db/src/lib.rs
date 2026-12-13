@@ -1,4 +1,5 @@
 pub mod csv_io;
+pub mod features;
 pub mod feed;
 pub mod schema;
 pub mod seed;
@@ -776,7 +777,7 @@ fn row_to_set(row: &rusqlite::Row<'_>) -> rusqlite::Result<CardSet> {
     })
 }
 
-fn row_to_card(row: &rusqlite::Row<'_>) -> rusqlite::Result<Card> {
+pub(crate) fn row_to_card(row: &rusqlite::Row<'_>) -> rusqlite::Result<Card> {
     let game_str: String = row.get(1)?;
     let finish_str: String = row.get(10)?;
     let hash_str: Option<String> = row.get(12)?;
@@ -832,7 +833,7 @@ fn row_to_binder(row: &rusqlite::Row<'_>) -> rusqlite::Result<Binder> {
     })
 }
 
-fn row_to_collection_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<CollectionEntry> {
+pub(crate) fn row_to_collection_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<CollectionEntry> {
     let kind_str: String = row.get(2)?;
     let lang_str: String = row.get(4)?;
     let finish_str: String = row.get(5)?;

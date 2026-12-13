@@ -17,6 +17,8 @@ final class PriceDexStore: ObservableObject {
     @Published var cards: [FfiCard] = []
     @Published var trade: FfiTradeBalance
     @Published var tradeQrUri: String?
+    @Published var tradeHistory: [FfiTradeRecord] = []
+    @Published var analytics: FfiPortfolioAnalytics?
     @Published var priceFeedUpdatedAt: String?
     @Published var isSyncingPrices: Bool = false
 
@@ -264,7 +266,17 @@ final class PriceDexStore: ObservableObject {
         if let summary = try? engine.getPortfolioSummary(currency: "EUR", binderId: nil) {
             portfolio = summary
         }
+        analytics = try? engine.getPortfolioAnalytics()
+        tradeHistory = (try? engine.listTradeHistory()) ?? []
         alerts = (try? engine.checkTriggeredAlerts()) ?? []
+    }
+
+    func completeCurrentTrade() {
+        if (try? engine.completeTradeSession(sessionId: trade.sessionId)) != nil {
+            trade = try! engine.createTradeSession(currency: "EUR")
+            tradeQrUri = nil
+            refreshPortfolio()
+        }
     }
 
     func addTradeItem(side: String, catalogId: String, name: String, cents: Int64) {
