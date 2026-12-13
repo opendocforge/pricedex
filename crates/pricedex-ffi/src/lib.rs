@@ -2,10 +2,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
-use pricedex_db::{seed::seed_pokemon_starter_catalog, PriceDexDb};
+use pricedex_db::{
+    multitcg::seed_multitcg_catalog, seed::seed_pokemon_starter_catalog, PriceDexDb,
+};
 use pricedex_domain::{
-    AlertDirection, CardCondition, CardFinish, CardLanguage, CollectionEntry, Currency, GradedInfo,
-    GradingCompany, ItemKind, PriceAlert, PriceQuote, PriceSource,
+    AlertDirection, Binder, BinderMode, CardCondition, CardFinish, CardLanguage, CollectionEntry,
+    Currency, GradedInfo, GradingCompany, ItemKind, PriceAlert, PriceQuote, PriceSource, TcgGame,
 };
 use pricedex_pricing::{
     compute_portfolio, estimate_grading_roi, evaluate_price_alerts, FxRates, LiquidityTier,
@@ -366,6 +368,9 @@ impl PriceDexEngine {
         seed_pokemon_starter_catalog(&db).map_err(|e| FfiError::Database {
             msg: e.to_string(),
         })?;
+        seed_multitcg_catalog(&db).map_err(|e| FfiError::Database {
+            msg: e.to_string(),
+        })?;
         Ok(Arc::new(Self {
             db,
             fx: FxRates::default(),
@@ -379,6 +384,9 @@ impl PriceDexEngine {
             msg: e.to_string(),
         })?;
         seed_pokemon_starter_catalog(&db).map_err(|e| FfiError::Database {
+            msg: e.to_string(),
+        })?;
+        seed_multitcg_catalog(&db).map_err(|e| FfiError::Database {
             msg: e.to_string(),
         })?;
         Ok(Arc::new(Self {
@@ -1478,6 +1486,187 @@ impl PriceDexEngine {
                 name_fr: m.name_fr,
                 number: m.number,
                 confidence: m.confidence,
+            })
+            .collect())
+    }
+
+    /// Liste les extensions filtrées par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+    pub fn list_sets_by_game(&self, game: Option<String>) -> Result<Vec<FfiCardSet>, FfiError> {
+        let parsed = game.as_deref().and_then(TcgGame::from_str_code);
+        let sets = self
+            .db
+            .list_sets(parsed)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(sets
+            .into_iter()
+            .map(|s| FfiCardSet {
+                id: s.id,
+                game: s.game.as_str().to_string(),
+                code: s.code,
+                name_fr: s.name_fr,
+                name_en: s.name_en,
+                series: s.series,
+                total_cards: s.total_cards,
+            })
+            .collect())
+    }
+
+    /// Recherche de cartes filtrée par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+    pub fn search_cards_by_game(
+        &self,
+        query: String,
+        game: Option<String>,
+        limit: u32,
+    ) -> Result<Vec<FfiCard>, FfiError> {
+        let target_game = game.as_deref().and_then(TcgGame::from_str_code);
+        let fetch_limit = if target_game.is_some() {
+            (limit.max(20) * 6).min(1500) as usize
+        } else {
+            limit as usize
+        };
+        let cards = self
+            .db
+            .search_cards(&query, fetch_limit)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+
+        let mut out = Vec::new();
+        for c in cards {
+            if let Some(g) = target_game {
+                if c.game != g {
+                    continue;
+                }
+            }
+            let quote = self
+                .db
+                .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+            let (price_eur, sales_30d) = match quote {
+                Some(q) => (
+                    Some(self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur)),
+                    q.sales_30d,
+                ),
+                None => (None, 0),
+            };
+            out.push(FfiCard {
+                id: c.id,
+                game: c.game.as_str().to_string(),
+                set_id: c.set_id,
+                number: c.number,
+                name_fr: c.name_fr,
+                name_en: c.name_en,
+                name_jp: c.name_jp,
+                rarity: c.rarity,
+                illustrator: c.illustrator,
+                pokedex_number: c.pokedex_number,
+                image_url: c.image_url,
+                market_price_eur_cents: price_eur,
+                sales_30d,
+            });
+            if out.len() >= limit as usize {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    /// Master Set d'un Pokémon (ou personnage One Piece/Lorcana) sur toutes les extensions.
+    pub fn get_pokemon_master_set(&self, pokemon_name: String) -> Result<Vec<FfiBinderSlot>, FfiError> {
+        let cards = self
+            .db
+            .list_cards_by_pokemon_name(&pokemon_name, 300)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let entries = self
+            .db
+            .list_collection_entries(None)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let mut owned_by_card: HashMap<String, u32> = HashMap::new();
+        for e in entries {
+            if e.item_kind == ItemKind::Card {
+                *owned_by_card.entry(e.catalog_id).or_insert(0) += e.quantity;
+            }
+        }
+        let mut out = Vec::with_capacity(cards.len());
+        for c in cards {
+            let owned = owned_by_card.get(&c.id).copied().unwrap_or(0);
+            let quote = self
+                .db
+                .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                .ok()
+                .flatten();
+            let price_eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
+            out.push(FfiBinderSlot {
+                card_id: c.id,
+                number: c.number,
+                name_fr: c.name_fr,
+                rarity: c.rarity,
+                image_url: c.image_url,
+                owned_quantity: owned,
+                market_price_eur_cents: price_eur,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Crée un classeur personnalisé (Master Set d'extension, d'illustrateur ou libre).
+    pub fn create_custom_binder(
+        &self,
+        name: String,
+        game: String,
+        language: String,
+        target_set_id: Option<String>,
+    ) -> Result<String, FfiError> {
+        let id = format!("binder-{}", Uuid::new_v4().simple());
+        let parsed_game = TcgGame::from_str_code(&game).unwrap_or(TcgGame::Pokemon);
+        let parsed_lang = CardLanguage::from_str_code(&language).unwrap_or(CardLanguage::Fr);
+        let mode = if target_set_id.is_some() {
+            BinderMode::MasterSet
+        } else {
+            BinderMode::Custom
+        };
+        self.db
+            .upsert_binder(&Binder {
+                id: id.clone(),
+                name: name.trim().to_string(),
+                game: parsed_game,
+                language: parsed_lang,
+                mode,
+                target_set_id,
+                target_illustrator: None,
+                created_at: Utc::now(),
+            })
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(id)
+    }
+
+    pub fn delete_binder(&self, binder_id: String) -> Result<(), FfiError> {
+        self.db
+            .delete_binder(&binder_id)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })
+    }
+
+    /// Convertit un montant EUR (en centimes) vers la devise affichée (EUR, USD, CHF, GBP, JPY, CAD).
+    pub fn convert_eur_cents(&self, amount_eur_cents: i64, to_currency: String) -> i64 {
+        let target = Currency::from_str_code(&to_currency).unwrap_or(Currency::Eur);
+        self.fx.convert_minor(amount_eur_cents, Currency::Eur, target)
+    }
+
+    /// Historique du portefeuille converti dans la devise choisie par l'utilisateur.
+    pub fn get_portfolio_history_in_currency(
+        &self,
+        days: u32,
+        currency: String,
+    ) -> Result<Vec<FfiPortfolioPoint>, FfiError> {
+        let target = Currency::from_str_code(&currency).unwrap_or(Currency::Eur);
+        let pts = self
+            .db
+            .compute_portfolio_history(days)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(pts
+            .into_iter()
+            .map(|p| FfiPortfolioPoint {
+                date_label: p.date_label,
+                market_value_cents: self.fx.convert_minor(p.market_value_cents, Currency::Eur, target),
+                invested_cents: self.fx.convert_minor(p.invested_cents, Currency::Eur, target),
             })
             .collect())
     }

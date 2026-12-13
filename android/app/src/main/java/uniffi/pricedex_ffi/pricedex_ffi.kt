@@ -800,6 +800,20 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -843,10 +857,16 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_complete_trade_session(`ptr`: Pointer,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_convert_eur_cents(`ptr`: Pointer,`amountEurCents`: Long,`toCurrency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_create_custom_binder(`ptr`: Pointer,`name`: RustBuffer.ByValue,`game`: RustBuffer.ByValue,`language`: RustBuffer.ByValue,`targetSetId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_create_price_alert(`ptr`: Pointer,`catalogId`: RustBuffer.ByValue,`language`: RustBuffer.ByValue,`direction`: RustBuffer.ByValue,`thresholdCents`: Long,`currency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_create_trade_session(`ptr`: Pointer,`currency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_delete_binder(`ptr`: Pointer,`binderId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_estimate_grading_roi(`ptr`: Pointer,`catalogId`: RustBuffer.ByValue,`language`: RustBuffer.ByValue,`company`: RustBuffer.ByValue,`probGrade10`: Float,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_export_csv(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -859,9 +879,13 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_pokedex_summary(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_pokemon_master_set(`ptr`: Pointer,`pokemonName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_portfolio_analytics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_portfolio_history(`ptr`: Pointer,`days`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_portfolio_history_in_currency(`ptr`: Pointer,`days`: Int,`currency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_portfolio_summary(`ptr`: Pointer,`currency`: RustBuffer.ByValue,`binderId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -880,6 +904,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_sealed_products(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_sets(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_sets_by_game(`ptr`: Pointer,`game`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_trade_history(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -906,6 +932,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_scan_sealed_barcode(`ptr`: Pointer,`rawBarcode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_search_cards(`ptr`: Pointer,`query`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_search_cards_by_game(`ptr`: Pointer,`query`: RustBuffer.ByValue,`game`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_toggle_wishlist(`ptr`: Pointer,`cardId`: RustBuffer.ByValue,`language`: RustBuffer.ByValue,`targetPriceCents`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -1037,9 +1065,15 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_complete_trade_session(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_convert_eur_cents(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_create_custom_binder(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_create_price_alert(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_create_trade_session(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_delete_binder(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_estimate_grading_roi(
     ): Short
@@ -1053,9 +1087,13 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_pokedex_summary(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_pokemon_master_set(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_analytics(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_history(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_history_in_currency(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_summary(
     ): Short
@@ -1074,6 +1112,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sealed_products(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sets(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sets_by_game(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_trade_history(
     ): Short
@@ -1100,6 +1140,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_scan_sealed_barcode(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_search_cards(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_search_cards_by_game(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_toggle_wishlist(
     ): Short
@@ -1148,10 +1190,19 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_complete_trade_session() != 38843.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_convert_eur_cents() != 22463.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_create_custom_binder() != 15266.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_create_price_alert() != 60206.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_create_trade_session() != 23078.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_delete_binder() != 57366.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_estimate_grading_roi() != 39231.toShort()) {
@@ -1172,10 +1223,16 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_pokedex_summary() != 63736.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_pokemon_master_set() != 48009.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_analytics() != 9366.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_history() != 14470.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_history_in_currency() != 54601.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_summary() != 19864.toShort()) {
@@ -1203,6 +1260,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sets() != 17186.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sets_by_game() != 34226.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_trade_history() != 31293.toShort()) {
@@ -1242,6 +1302,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_search_cards() != 60805.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_search_cards_by_game() != 43165.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_toggle_wishlist() != 57906.toShort()) {
@@ -1684,9 +1747,21 @@ public interface PriceDexEngineInterface {
      */
     fun `completeTradeSession`(`sessionId`: kotlin.String): FfiTradeRecord
     
+    /**
+     * Convertit un montant EUR (en centimes) vers la devise affichée (EUR, USD, CHF, GBP, JPY, CAD).
+     */
+    fun `convertEurCents`(`amountEurCents`: kotlin.Long, `toCurrency`: kotlin.String): kotlin.Long
+    
+    /**
+     * Crée un classeur personnalisé (Master Set d'extension, d'illustrateur ou libre).
+     */
+    fun `createCustomBinder`(`name`: kotlin.String, `game`: kotlin.String, `language`: kotlin.String, `targetSetId`: kotlin.String?): kotlin.String
+    
     fun `createPriceAlert`(`catalogId`: kotlin.String, `language`: kotlin.String, `direction`: kotlin.String, `thresholdCents`: kotlin.Long, `currency`: kotlin.String): kotlin.String
     
     fun `createTradeSession`(`currency`: kotlin.String): FfiTradeBalance
+    
+    fun `deleteBinder`(`binderId`: kotlin.String)
     
     fun `estimateGradingRoi`(`catalogId`: kotlin.String, `language`: kotlin.String, `company`: kotlin.String, `probGrade10`: kotlin.Float): FfiGradingRoi
     
@@ -1707,6 +1782,11 @@ public interface PriceDexEngineInterface {
     fun `getPokedexSummary`(): FfiPokedexSummary
     
     /**
+     * Master Set d'un Pokémon (ou personnage One Piece/Lorcana) sur toutes les extensions.
+     */
+    fun `getPokemonMasterSet`(`pokemonName`: kotlin.String): List<FfiBinderSlot>
+    
+    /**
      * Tableau de bord analytique : profit réalisé, Pokédex, Wishlist, Doublons et Top Hausses/Baisses.
      */
     fun `getPortfolioAnalytics`(): FfiPortfolioAnalytics
@@ -1715,6 +1795,11 @@ public interface PriceDexEngineInterface {
      * Courbe historique réelle du portefeuille (Valeur marché vs Capital investi).
      */
     fun `getPortfolioHistory`(`days`: kotlin.UInt): List<FfiPortfolioPoint>
+    
+    /**
+     * Historique du portefeuille converti dans la devise choisie par l'utilisateur.
+     */
+    fun `getPortfolioHistoryInCurrency`(`days`: kotlin.UInt, `currency`: kotlin.String): List<FfiPortfolioPoint>
     
     fun `getPortfolioSummary`(`currency`: kotlin.String, `binderId`: kotlin.String?): FfiPortfolioSummary
     
@@ -1733,6 +1818,11 @@ public interface PriceDexEngineInterface {
     fun `listSealedProducts`(): List<FfiSealedProduct>
     
     fun `listSets`(): List<FfiCardSet>
+    
+    /**
+     * Liste les extensions filtrées par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     */
+    fun `listSetsByGame`(`game`: kotlin.String?): List<FfiCardSet>
     
     fun `listTradeHistory`(): List<FfiTradeRecord>
     
@@ -1772,6 +1862,11 @@ public interface PriceDexEngineInterface {
     fun `scanSealedBarcode`(`rawBarcode`: kotlin.String): FfiSealedProduct?
     
     fun `searchCards`(`query`: kotlin.String, `limit`: kotlin.UInt): List<FfiCard>
+    
+    /**
+     * Recherche de cartes filtrée par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     */
+    fun `searchCardsByGame`(`query`: kotlin.String, `game`: kotlin.String?, `limit`: kotlin.UInt): List<FfiCard>
     
     fun `toggleWishlist`(`cardId`: kotlin.String, `language`: kotlin.String, `targetPriceCents`: kotlin.Long?): kotlin.Boolean
     
@@ -1984,6 +2079,37 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     
 
     
+    /**
+     * Convertit un montant EUR (en centimes) vers la devise affichée (EUR, USD, CHF, GBP, JPY, CAD).
+     */override fun `convertEurCents`(`amountEurCents`: kotlin.Long, `toCurrency`: kotlin.String): kotlin.Long {
+            return FfiConverterLong.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_convert_eur_cents(
+        it, FfiConverterLong.lower(`amountEurCents`),FfiConverterString.lower(`toCurrency`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Crée un classeur personnalisé (Master Set d'extension, d'illustrateur ou libre).
+     */
+    @Throws(FfiException::class)override fun `createCustomBinder`(`name`: kotlin.String, `game`: kotlin.String, `language`: kotlin.String, `targetSetId`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_create_custom_binder(
+        it, FfiConverterString.lower(`name`),FfiConverterString.lower(`game`),FfiConverterString.lower(`language`),FfiConverterOptionalString.lower(`targetSetId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(FfiException::class)override fun `createPriceAlert`(`catalogId`: kotlin.String, `language`: kotlin.String, `direction`: kotlin.String, `thresholdCents`: kotlin.Long, `currency`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -2007,6 +2133,18 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     }
     )
     }
+    
+
+    
+    @Throws(FfiException::class)override fun `deleteBinder`(`binderId`: kotlin.String)
+        = 
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_delete_binder(
+        it, FfiConverterString.lower(`binderId`),_status)
+}
+    }
+    
     
 
     
@@ -2095,6 +2233,22 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
 
     
     /**
+     * Master Set d'un Pokémon (ou personnage One Piece/Lorcana) sur toutes les extensions.
+     */
+    @Throws(FfiException::class)override fun `getPokemonMasterSet`(`pokemonName`: kotlin.String): List<FfiBinderSlot> {
+            return FfiConverterSequenceTypeFfiBinderSlot.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_get_pokemon_master_set(
+        it, FfiConverterString.lower(`pokemonName`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Tableau de bord analytique : profit réalisé, Pokédex, Wishlist, Doublons et Top Hausses/Baisses.
      */
     @Throws(FfiException::class)override fun `getPortfolioAnalytics`(): FfiPortfolioAnalytics {
@@ -2119,6 +2273,22 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_get_portfolio_history(
         it, FfiConverterUInt.lower(`days`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Historique du portefeuille converti dans la devise choisie par l'utilisateur.
+     */
+    @Throws(FfiException::class)override fun `getPortfolioHistoryInCurrency`(`days`: kotlin.UInt, `currency`: kotlin.String): List<FfiPortfolioPoint> {
+            return FfiConverterSequenceTypeFfiPortfolioPoint.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_get_portfolio_history_in_currency(
+        it, FfiConverterUInt.lower(`days`),FfiConverterString.lower(`currency`),_status)
 }
     }
     )
@@ -2236,6 +2406,22 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_list_sets(
         it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Liste les extensions filtrées par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     */
+    @Throws(FfiException::class)override fun `listSetsByGame`(`game`: kotlin.String?): List<FfiCardSet> {
+            return FfiConverterSequenceTypeFfiCardSet.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_list_sets_by_game(
+        it, FfiConverterOptionalString.lower(`game`),_status)
 }
     }
     )
@@ -2416,6 +2602,22 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_search_cards(
         it, FfiConverterString.lower(`query`),FfiConverterUInt.lower(`limit`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Recherche de cartes filtrée par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     */
+    @Throws(FfiException::class)override fun `searchCardsByGame`(`query`: kotlin.String, `game`: kotlin.String?, `limit`: kotlin.UInt): List<FfiCard> {
+            return FfiConverterSequenceTypeFfiCard.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_search_cards_by_game(
+        it, FfiConverterString.lower(`query`),FfiConverterOptionalString.lower(`game`),FfiConverterUInt.lower(`limit`),_status)
 }
     }
     )

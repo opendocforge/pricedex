@@ -577,9 +577,21 @@ public protocol PriceDexEngineProtocol : AnyObject {
      */
     func completeTradeSession(sessionId: String) throws  -> FfiTradeRecord
     
+    /**
+     * Convertit un montant EUR (en centimes) vers la devise affichée (EUR, USD, CHF, GBP, JPY, CAD).
+     */
+    func convertEurCents(amountEurCents: Int64, toCurrency: String)  -> Int64
+    
+    /**
+     * Crée un classeur personnalisé (Master Set d'extension, d'illustrateur ou libre).
+     */
+    func createCustomBinder(name: String, game: String, language: String, targetSetId: String?) throws  -> String
+    
     func createPriceAlert(catalogId: String, language: String, direction: String, thresholdCents: Int64, currency: String) throws  -> String
     
     func createTradeSession(currency: String) throws  -> FfiTradeBalance
+    
+    func deleteBinder(binderId: String) throws 
     
     func estimateGradingRoi(catalogId: String, language: String, company: String, probGrade10: Float) throws  -> FfiGradingRoi
     
@@ -600,6 +612,11 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func getPokedexSummary() throws  -> FfiPokedexSummary
     
     /**
+     * Master Set d'un Pokémon (ou personnage One Piece/Lorcana) sur toutes les extensions.
+     */
+    func getPokemonMasterSet(pokemonName: String) throws  -> [FfiBinderSlot]
+    
+    /**
      * Tableau de bord analytique : profit réalisé, Pokédex, Wishlist, Doublons et Top Hausses/Baisses.
      */
     func getPortfolioAnalytics() throws  -> FfiPortfolioAnalytics
@@ -608,6 +625,11 @@ public protocol PriceDexEngineProtocol : AnyObject {
      * Courbe historique réelle du portefeuille (Valeur marché vs Capital investi).
      */
     func getPortfolioHistory(days: UInt32) throws  -> [FfiPortfolioPoint]
+    
+    /**
+     * Historique du portefeuille converti dans la devise choisie par l'utilisateur.
+     */
+    func getPortfolioHistoryInCurrency(days: UInt32, currency: String) throws  -> [FfiPortfolioPoint]
     
     func getPortfolioSummary(currency: String, binderId: String?) throws  -> FfiPortfolioSummary
     
@@ -626,6 +648,11 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func listSealedProducts() throws  -> [FfiSealedProduct]
     
     func listSets() throws  -> [FfiCardSet]
+    
+    /**
+     * Liste les extensions filtrées par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     */
+    func listSetsByGame(game: String?) throws  -> [FfiCardSet]
     
     func listTradeHistory() throws  -> [FfiTradeRecord]
     
@@ -665,6 +692,11 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func scanSealedBarcode(rawBarcode: String) throws  -> FfiSealedProduct?
     
     func searchCards(query: String, limit: UInt32) throws  -> [FfiCard]
+    
+    /**
+     * Recherche de cartes filtrée par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     */
+    func searchCardsByGame(query: String, game: String?, limit: UInt32) throws  -> [FfiCard]
     
     func toggleWishlist(cardId: String, language: String, targetPriceCents: Int64?) throws  -> Bool
     
@@ -816,6 +848,32 @@ open func completeTradeSession(sessionId: String)throws  -> FfiTradeRecord {
 })
 }
     
+    /**
+     * Convertit un montant EUR (en centimes) vers la devise affichée (EUR, USD, CHF, GBP, JPY, CAD).
+     */
+open func convertEurCents(amountEurCents: Int64, toCurrency: String) -> Int64 {
+    return try!  FfiConverterInt64.lift(try! rustCall() {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_convert_eur_cents(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(amountEurCents),
+        FfiConverterString.lower(toCurrency),$0
+    )
+})
+}
+    
+    /**
+     * Crée un classeur personnalisé (Master Set d'extension, d'illustrateur ou libre).
+     */
+open func createCustomBinder(name: String, game: String, language: String, targetSetId: String?)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_create_custom_binder(self.uniffiClonePointer(),
+        FfiConverterString.lower(name),
+        FfiConverterString.lower(game),
+        FfiConverterString.lower(language),
+        FfiConverterOptionString.lower(targetSetId),$0
+    )
+})
+}
+    
 open func createPriceAlert(catalogId: String, language: String, direction: String, thresholdCents: Int64, currency: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_create_price_alert(self.uniffiClonePointer(),
@@ -834,6 +892,13 @@ open func createTradeSession(currency: String)throws  -> FfiTradeBalance {
         FfiConverterString.lower(currency),$0
     )
 })
+}
+    
+open func deleteBinder(binderId: String)throws  {try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_delete_binder(self.uniffiClonePointer(),
+        FfiConverterString.lower(binderId),$0
+    )
+}
 }
     
 open func estimateGradingRoi(catalogId: String, language: String, company: String, probGrade10: Float)throws  -> FfiGradingRoi {
@@ -891,6 +956,17 @@ open func getPokedexSummary()throws  -> FfiPokedexSummary {
 }
     
     /**
+     * Master Set d'un Pokémon (ou personnage One Piece/Lorcana) sur toutes les extensions.
+     */
+open func getPokemonMasterSet(pokemonName: String)throws  -> [FfiBinderSlot] {
+    return try  FfiConverterSequenceTypeFfiBinderSlot.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_get_pokemon_master_set(self.uniffiClonePointer(),
+        FfiConverterString.lower(pokemonName),$0
+    )
+})
+}
+    
+    /**
      * Tableau de bord analytique : profit réalisé, Pokédex, Wishlist, Doublons et Top Hausses/Baisses.
      */
 open func getPortfolioAnalytics()throws  -> FfiPortfolioAnalytics {
@@ -907,6 +983,18 @@ open func getPortfolioHistory(days: UInt32)throws  -> [FfiPortfolioPoint] {
     return try  FfiConverterSequenceTypeFfiPortfolioPoint.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_get_portfolio_history(self.uniffiClonePointer(),
         FfiConverterUInt32.lower(days),$0
+    )
+})
+}
+    
+    /**
+     * Historique du portefeuille converti dans la devise choisie par l'utilisateur.
+     */
+open func getPortfolioHistoryInCurrency(days: UInt32, currency: String)throws  -> [FfiPortfolioPoint] {
+    return try  FfiConverterSequenceTypeFfiPortfolioPoint.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_get_portfolio_history_in_currency(self.uniffiClonePointer(),
+        FfiConverterUInt32.lower(days),
+        FfiConverterString.lower(currency),$0
     )
 })
 }
@@ -978,6 +1066,17 @@ open func listSealedProducts()throws  -> [FfiSealedProduct] {
 open func listSets()throws  -> [FfiCardSet] {
     return try  FfiConverterSequenceTypeFfiCardSet.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_list_sets(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Liste les extensions filtrées par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     */
+open func listSetsByGame(game: String?)throws  -> [FfiCardSet] {
+    return try  FfiConverterSequenceTypeFfiCardSet.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_list_sets_by_game(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(game),$0
     )
 })
 }
@@ -1097,6 +1196,19 @@ open func searchCards(query: String, limit: UInt32)throws  -> [FfiCard] {
     return try  FfiConverterSequenceTypeFfiCard.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_search_cards(self.uniffiClonePointer(),
         FfiConverterString.lower(query),
+        FfiConverterUInt32.lower(limit),$0
+    )
+})
+}
+    
+    /**
+     * Recherche de cartes filtrée par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     */
+open func searchCardsByGame(query: String, game: String?, limit: UInt32)throws  -> [FfiCard] {
+    return try  FfiConverterSequenceTypeFfiCard.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_search_cards_by_game(self.uniffiClonePointer(),
+        FfiConverterString.lower(query),
+        FfiConverterOptionString.lower(game),
         FfiConverterUInt32.lower(limit),$0
     )
 })
@@ -4959,10 +5071,19 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_complete_trade_session() != 38843) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_convert_eur_cents() != 22463) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_create_custom_binder() != 15266) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_create_price_alert() != 60206) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_create_trade_session() != 23078) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_delete_binder() != 57366) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_estimate_grading_roi() != 39231) {
@@ -4983,10 +5104,16 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_pokedex_summary() != 63736) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_pokemon_master_set() != 48009) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_analytics() != 9366) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_history() != 14470) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_history_in_currency() != 54601) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_summary() != 19864) {
@@ -5014,6 +5141,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sets() != 17186) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sets_by_game() != 34226) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_trade_history() != 31293) {
@@ -5053,6 +5183,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_search_cards() != 60805) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_search_cards_by_game() != 43165) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_toggle_wishlist() != 57906) {

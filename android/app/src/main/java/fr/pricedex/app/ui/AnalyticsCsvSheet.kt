@@ -139,7 +139,7 @@ fun AnalyticsCsvSheet(
                 OutlinedTextField(
                     value = csvInput,
                     onValueChange = { csvInput = it },
-                    label = { Text("Colle ton CSV PriceDex ici") },
+                    label = { Text("Colle ton CSV (PriceDex, PokéCardex ou PokéItem)") },
                     minLines = 4,
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,7 +39,8 @@ import uniffi.pricedex_ffi.FfiCardSet
 import uniffi.pricedex_ffi.PriceDexEngine
 
 private enum class BinderViewMode(val label: String) {
-    SETS("Extensions"),
+    SETS("Sets"),
+    MASTER("Master"),
     POKEDEX("Pokédex"),
     WISHLIST("Wishlist"),
     DUPLICATES("Doublons")
@@ -53,27 +55,44 @@ fun BinderGridScreen(
 ) {
     var viewMode by remember { mutableStateOf(BinderViewMode.SETS) }
     var gridCols by remember { mutableIntStateOf(3) }
+    var selectedGame by remember { mutableStateOf<String?>(null) }
+    val filteredSets = remember(sets, selectedGame) {
+        if (selectedGame == null) sets else runCatching { engine.listSetsByGame(selectedGame) }.getOrDefault(sets)
+    }
     var selectedSetId by remember(sets) { mutableStateOf(sets.firstOrNull()?.id ?: "pkmn-sv03.5") }
     var slots by remember(selectedSetId) { mutableStateOf(engine.getBinderGrid(selectedSetId)) }
+    var masterQuery by remember { mutableStateOf("Dracaufeu") }
+    var masterSlots by remember { mutableStateOf(engine.getPokemonMasterSet("Dracaufeu")) }
     var pokedex by remember { mutableStateOf(engine.getPokedexSummary()) }
     var wishlist by remember { mutableStateOf(engine.listWishlist()) }
     var duplicates by remember { mutableStateOf(engine.listDuplicates()) }
     var onlyMissing by remember { mutableStateOf(false) }
+    var showCreateBinder by remember { mutableStateOf(false) }
+    var newBinderName by remember { mutableStateOf("") }
+    var newBinderGame by remember { mutableStateOf("pokemon") }
+    var newBinderLang by remember { mutableStateOf("FR") }
+
+    LaunchedEffect(filteredSets) {
+        if (filteredSets.none { it.id == selectedSetId }) {
+            filteredSets.firstOrNull()?.let { selectedSetId = it.id }
+        }
+    }
 
     fun reloadCurrent() {
         when (viewMode) {
             BinderViewMode.SETS -> slots = engine.getBinderGrid(selectedSetId)
+            BinderViewMode.MASTER -> masterSlots = if (masterQuery.isBlank()) emptyList() else engine.getPokemonMasterSet(masterQuery.trim())
             BinderViewMode.POKEDEX -> pokedex = engine.getPokedexSummary()
             BinderViewMode.WISHLIST -> wishlist = engine.listWishlist()
             BinderViewMode.DUPLICATES -> duplicates = engine.listDuplicates()
         }
     }
 
-    LaunchedEffect(viewMode, selectedSetId) {
+    LaunchedEffect(viewMode, selectedSetId, masterQuery) {
         reloadCurrent()
     }
 
-    val currentSet = sets.find { it.id == selectedSetId }
+    val currentSet = filteredSets.find { it.id == selectedSetId } ?: sets.find { it.id == selectedSetId }
 
     Column(
         modifier = Modifier
@@ -81,7 +100,7 @@ fun BinderGridScreen(
             .background(ObsidianPalette.Background)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Sélecteur 4 vues (Extensions / Pokédex / Wishlist / Doublons)
+        // Sélecteur 5 vues (Sets / Master / Pokédex / Wishlist / Doublons)
         HairlineCard(
             cornerRadius = 12.dp,
             backgroundColor = ObsidianPalette.Surface,
@@ -89,7 +108,7 @@ fun BinderGridScreen(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 BinderViewMode.entries.forEach { m ->
                     val active = viewMode == m
@@ -103,7 +122,7 @@ fun BinderGridScreen(
                         Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                             Text(
                                 text = m.label,
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted,
                                 maxLines = 1
@@ -123,30 +142,12 @@ fun BinderGridScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                val (eyebrow, title, pill) = when (viewMode) {
-                    BinderViewMode.SETS -> {
-                        val owned = slots.count { it.ownedQuantity > 0u }
-                        Triple(
-                            "MASTER SET · FR/EN/JP",
-                            currentSet?.nameFr ?: "Classeur",
-                            "$owned / ${slots.size}"
-                        )
-                    }
-                    BinderViewMode.POKEDEX -> Triple(
-                        "POKÉDEX NATIONAL",
-                        "Espèces uniques",
-                        "${pokedex.ownedSpecies} / ${pokedex.nationalTotal}"
-                    )
-                    BinderViewMode.WISHLIST -> Triple(
-                        "LISTE DE SOUHAITS",
-                        "Cartes recherchées",
-                        "${wishlist.size}"
-                    )
-                    BinderViewMode.DUPLICATES -> Triple(
-                        "CARTES EN DOUBLE",
-                        "Prêtes à l'échange",
-                        "${duplicates.size}"
-                    )
+                val (eyebrow, title) = when (viewMode) {
+                    BinderViewMode.SETS -> "CLASSEUR MULTI-TCG · FR/EN/JP" to (currentSet?.nameFr ?: "Classeur")
+                    BinderViewMode.MASTER -> "MASTER SET PAR PERSONNAGE" to (masterQuery.ifBlank { "Recherche" })
+                    BinderViewMode.POKEDEX -> "POKÉDEX NATIONAL" to "Espèces uniques"
+                    BinderViewMode.WISHLIST -> "LISTE DE SOUHAITS" to "Cartes recherchées"
+                    BinderViewMode.DUPLICATES -> "CARTES EN DOUBLE" to "Prêtes à l'échange"
                 }
                 Text(
                     text = eyebrow,
@@ -180,6 +181,7 @@ fun BinderGridScreen(
                 }
                 val badge = when (viewMode) {
                     BinderViewMode.SETS -> "${slots.count { it.ownedQuantity > 0u }}/${slots.size}"
+                    BinderViewMode.MASTER -> "${masterSlots.count { it.ownedQuantity > 0u }}/${masterSlots.size}"
                     BinderViewMode.POKEDEX -> "${pokedex.ownedSpecies}/1025"
                     BinderViewMode.WISHLIST -> "${wishlist.size}"
                     BinderViewMode.DUPLICATES -> "${duplicates.size}"
@@ -215,8 +217,66 @@ fun BinderGridScreen(
             }
 
             Spacer(Modifier.height(10.dp))
+            // Filtre Multi-TCG + bouton "+ Classeur"
+            val gameFilters = listOf<Pair<String?, String>>(
+                null to "Tous",
+                "pokemon" to "Pokémon",
+                "one_piece" to "One Piece",
+                "lorcana" to "Lorcana"
+            )
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items(gameFilters) { (code, label) ->
+                    val active = selectedGame == code
+                    Surface(
+                        onClick = { selectedGame = code },
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.Surface,
+                        border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
+                    ) {
+                        Text(
+                            text = label,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    }
+                }
+                item {
+                    Surface(
+                        onClick = {
+                            newBinderName = ""
+                            newBinderGame = selectedGame ?: "pokemon"
+                            newBinderLang = "FR"
+                            showCreateBinder = true
+                        },
+                        shape = RoundedCornerShape(9.dp),
+                        color = ObsidianPalette.ChampagneTint,
+                        border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.7f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = ObsidianPalette.ChampagneGold, modifier = Modifier.size(13.dp))
+                            Text(
+                                text = "Classeur",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ObsidianPalette.ChampagneGold,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(sets) { set ->
+                items(filteredSets, key = { it.id }) { set ->
                     val selected = selectedSetId == set.id
                     Surface(
                         onClick = { selectedSetId = set.id },
@@ -310,6 +370,116 @@ fun BinderGridScreen(
                             onCollectionUpdated()
                         }
                     )
+                }
+            }
+        } else if (viewMode == BinderViewMode.MASTER) {
+            val masterOwned = masterSlots.count { it.ownedQuantity > 0u }
+            val masterProgress = masterOwned.toFloat() / masterSlots.size.coerceAtLeast(1).toFloat()
+            val masterMissingCents = masterSlots.filter { it.ownedQuantity == 0u }.sumOf { it.marketPriceEurCents ?: 0L }
+            val suggestions = listOf("Dracaufeu", "Pikachu", "Noctali", "Mew", "Ectoplasma", "Luffy", "Elsa")
+
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(ObsidianPalette.SurfaceElevated)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(masterProgress.coerceIn(0f, 1f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(ObsidianPalette.ChampagneGold)
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = masterQuery,
+                onValueChange = { masterQuery = it },
+                placeholder = { Text("Nom du Pokémon ou personnage…", color = ObsidianPalette.TextMuted) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = ObsidianPalette.Surface,
+                    unfocusedContainerColor = ObsidianPalette.Surface,
+                    focusedBorderColor = ObsidianPalette.ChampagneGold,
+                    unfocusedBorderColor = ObsidianPalette.Border,
+                    focusedTextColor = ObsidianPalette.TextPrimary,
+                    unfocusedTextColor = ObsidianPalette.TextPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(suggestions) { name ->
+                    val active = masterQuery.equals(name, ignoreCase = true)
+                    Surface(
+                        onClick = { masterQuery = name },
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
+                        border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                    ) {
+                        Text(
+                            text = name,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Reste pour ce Master Set : ${String.format("%.2f €", masterMissingCents / 100.0)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = ObsidianPalette.TextMuted
+            )
+
+            Spacer(Modifier.height(8.dp))
+            if (masterSlots.isEmpty()) {
+                EmptyBinderState("Aucune carte trouvée pour « $masterQuery ».")
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(gridCols),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    items(masterSlots, key = { it.cardId }) { slot ->
+                        BinderCardTile(
+                            slot = slot,
+                            compact = gridCols == 4,
+                            onOpenDetail = { onOpenCard(slot.cardId) },
+                            onQuickAdd = {
+                                engine.addCardToCollection(
+                                    FfiAddCardRequest(
+                                        catalogId = slot.cardId,
+                                        binderId = null,
+                                        language = "FR",
+                                        finish = "normal",
+                                        condition = "NM",
+                                        gradedCompany = null,
+                                        gradedScore = null,
+                                        gradedCert = null,
+                                        quantity = 1u,
+                                        purchasePriceCents = slot.marketPriceEurCents,
+                                        purchaseCurrency = "EUR",
+                                        notes = "Master Set $masterQuery"
+                                    )
+                                )
+                                reloadCurrent()
+                                onCollectionUpdated()
+                            }
+                        )
+                    }
                 }
             }
         } else if (viewMode == BinderViewMode.POKEDEX) {
@@ -460,6 +630,86 @@ fun BinderGridScreen(
                 }
             }
         }
+    }
+
+    if (showCreateBinder) {
+        AlertDialog(
+            onDismissRequest = { showCreateBinder = false },
+            containerColor = ObsidianPalette.Surface,
+            titleContentColor = ObsidianPalette.TextPrimary,
+            title = { Text("Nouveau classeur") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = newBinderName,
+                        onValueChange = { newBinderName = it },
+                        label = { Text("Nom (ex. Master Set OP-05)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("pokemon" to "Pokémon", "one_piece" to "One Piece", "lorcana" to "Lorcana").forEach { (code, label) ->
+                            val active = newBinderGame == code
+                            Surface(
+                                onClick = { newBinderGame = code },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
+                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
+                            ) {
+                                Text(
+                                    label,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    fontSize = 11.sp,
+                                    color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary
+                                )
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("FR", "EN", "JP").forEach { lang ->
+                            val active = newBinderLang == lang
+                            Surface(
+                                onClick = { newBinderLang = lang },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated,
+                                border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                            ) {
+                                Text(
+                                    lang,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    fontSize = 11.sp,
+                                    color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = newBinderName.isNotBlank(),
+                    onClick = {
+                        engine.createCustomBinder(
+                            name = newBinderName.trim(),
+                            game = newBinderGame,
+                            language = newBinderLang,
+                            targetSetId = currentSet?.takeIf { it.game == newBinderGame }?.id
+                        )
+                        showCreateBinder = false
+                        onCollectionUpdated()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ObsidianPalette.Emerald,
+                        contentColor = Color(0xFF042F1E)
+                    )
+                ) { Text("Créer") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateBinder = false }) {
+                    Text("Annuler", color = ObsidianPalette.TextMuted)
+                }
+            }
+        )
     }
 }
 

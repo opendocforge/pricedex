@@ -574,6 +574,34 @@ impl PriceDexDb {
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
     }
+
+    /// Retourne toutes les cartes correspondant à un Pokémon précis (ex. « Dracaufeu ») sur toutes les extensions.
+    pub fn list_cards_by_pokemon_name(&self, name_query: &str, limit: usize) -> Result<Vec<Card>, DbError> {
+        let q = name_query.trim();
+        if q.is_empty() {
+            return Ok(Vec::new());
+        }
+        let pattern = format!("%{}%", q.to_lowercase());
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, game, set_id, number, name_fr, name_en, name_jp, rarity,
+                   illustrator, pokedex_number, default_finish, image_url, visual_hash
+            FROM cards
+            WHERE LOWER(name_fr) LIKE ?1 OR LOWER(name_en) LIKE ?1
+            ORDER BY set_id DESC, CAST(number AS INTEGER), number
+            LIMIT ?2
+            "#,
+        )?;
+        let rows = stmt.query_map(params![pattern, limit.max(1) as i64], row_to_card)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    pub fn delete_binder(&self, binder_id: &str) -> Result<(), DbError> {
+        let conn = self.lock()?;
+        conn.execute("DELETE FROM binders WHERE id = ?1", params![binder_id])?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

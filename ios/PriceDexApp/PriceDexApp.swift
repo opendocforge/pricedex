@@ -69,14 +69,15 @@ struct PortfolioView: View {
     private var roi: Double { store.portfolio.roiPercent }
     private var trendColor: Color { roi >= 0 ? Obsidian.emerald : Obsidian.danger }
 
-    /// Vraie courbe historique calculée depuis `price_quotes` en SQLite.
+    /// Vraie courbe historique calculée depuis `price_quotes` en SQLite dans la devise sélectionnée.
     private var series: [Double] {
-        let pts = (try? store.engine.getPortfolioHistory(days: range.days)) ?? []
-        let vals = pts.map { Double($0.marketValueCents) / 100.0 }
+        let divisor: Double = store.selectedCurrency == "JPY" ? 1.0 : 100.0
+        let pts = (try? store.engine.getPortfolioHistoryInCurrency(days: range.days, currency: store.selectedCurrency)) ?? []
+        let vals = pts.map { Double($0.marketValueCents) / divisor }
         if vals.count >= 2 && vals.contains(where: { $0 > 0 }) {
             return vals
         }
-        return [0, max(Double(store.portfolio.totalMarketValueCents) / 100.0, 1)]
+        return [0, max(Double(store.portfolio.totalMarketValueCents) / divisor, 1)]
     }
 
     var body: some View {
@@ -86,13 +87,16 @@ struct PortfolioView: View {
                     // Valeur totale
                     VStack(alignment: .leading, spacing: 6) {
                         SectionLabel(text: "Valeur du portefeuille · Cotes \(store.shortPriceFeedDate)")
-                        Text(formatEuro(store.portfolio.totalMarketValueCents))
+                        Text(formatMoney(store.portfolio.totalMarketValueCents, currency: store.selectedCurrency, hidden: store.privacyMode))
                             .font(.system(size: 40, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(Obsidian.textPrimary)
                         HStack(spacing: 8) {
-                            StatusPill(text: String(format: "%@%.1f %%", roi >= 0 ? "+" : "", roi), color: trendColor)
-                            Text("\(formatEuro(store.portfolio.unrealizedPnlCents)) latent")
+                            StatusPill(
+                                text: store.privacyMode ? "Discret" : String(format: "%@%.1f %%", roi >= 0 ? "+" : "", roi),
+                                color: store.privacyMode ? Obsidian.textSecondary : trendColor
+                            )
+                            Text("\(formatMoney(store.portfolio.unrealizedPnlCents, currency: store.selectedCurrency, hidden: store.privacyMode)) latent")
                                 .font(.footnote)
                                 .foregroundStyle(Obsidian.textSecondary)
                         }
@@ -117,7 +121,7 @@ struct PortfolioView: View {
                                     Image(systemName: "bell.badge.fill").foregroundStyle(Obsidian.gold)
                                     Text(alert.catalogId).font(.subheadline).foregroundStyle(Obsidian.textPrimary)
                                     Spacer()
-                                    Text(formatEuro(alert.currentPriceCents))
+                                    Text(formatMoney(alert.currentPriceCents, currency: alert.currency, hidden: store.privacyMode))
                                         .font(.subheadline.weight(.semibold)).monospacedDigit()
                                         .foregroundStyle(Obsidian.gold)
                                 }
@@ -129,13 +133,16 @@ struct PortfolioView: View {
                     SectionLabel(text: "Répartition")
                     HairlineCard {
                         AllocationRow(icon: "rectangle.portrait", label: "Cartes brutes",
-                                      cents: store.portfolio.singlesValueCents, color: Obsidian.emerald)
+                                      cents: store.portfolio.singlesValueCents, currency: store.selectedCurrency,
+                                      hidden: store.privacyMode, color: Obsidian.emerald)
                         Divider().overlay(Obsidian.border)
                         AllocationRow(icon: "checkmark.seal", label: "Cartes gradées",
-                                      cents: store.portfolio.gradedValueCents, color: Obsidian.gold)
+                                      cents: store.portfolio.gradedValueCents, currency: store.selectedCurrency,
+                                      hidden: store.privacyMode, color: Obsidian.gold)
                         Divider().overlay(Obsidian.border)
                         AllocationRow(icon: "shippingbox", label: "Produits scellés",
-                                      cents: store.portfolio.sealedValueCents, color: Obsidian.textSecondary)
+                                      cents: store.portfolio.sealedValueCents, currency: store.selectedCurrency,
+                                      hidden: store.privacyMode, color: Obsidian.textSecondary)
                     }
 
                     HairlineCard {
@@ -155,6 +162,29 @@ struct PortfolioView: View {
             .navigationTitle("PriceDex")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Menu {
+                        ForEach(["EUR", "USD", "CHF", "GBP", "JPY", "CAD"], id: \.self) { cur in
+                            Button {
+                                store.setCurrency(cur)
+                            } label: {
+                                Label(cur, systemImage: store.selectedCurrency == cur ? "checkmark" : "")
+                            }
+                        }
+                    } label: {
+                        Text(store.selectedCurrency)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Obsidian.gold)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Obsidian.goldTint)
+                            .clipShape(Capsule())
+                    }
+                    Button {
+                        store.togglePrivacy()
+                    } label: {
+                        Image(systemName: store.privacyMode ? "eye.slash.fill" : "eye")
+                            .foregroundStyle(store.privacyMode ? Obsidian.gold : Obsidian.textSecondary)
+                    }
                     Button {
                         showCloudSheet = true
                     } label: {
@@ -192,6 +222,8 @@ private struct AllocationRow: View {
     let icon: String
     let label: String
     let cents: Int64
+    let currency: String
+    let hidden: Bool
     let color: Color
 
     var body: some View {
@@ -204,7 +236,7 @@ private struct AllocationRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             Text(label).font(.subheadline).foregroundStyle(Obsidian.textPrimary)
             Spacer()
-            Text(formatEuro(cents))
+            Text(formatMoney(cents, currency: currency, hidden: hidden))
                 .font(.subheadline.weight(.semibold)).monospacedDigit()
                 .foregroundStyle(Obsidian.textPrimary)
         }
@@ -217,47 +249,76 @@ struct CatalogView: View {
     @EnvironmentObject var store: PriceDexStore
     @State private var selectedCardId: String?
 
+    private let games: [(String?, String)] = [
+        (nil, "Tous"),
+        ("pokemon", "Pokémon"),
+        ("one_piece", "One Piece"),
+        ("lorcana", "Lorcana")
+    ]
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(spacing: 8) {
-                    ForEach(store.cards, id: \.id) { card in
-                        HStack(spacing: 12) {
-                            CardThumb(url: card.imageUrl)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(card.nameFr)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Obsidian.textPrimary)
-                                    .lineLimit(1)
-                                Text("\(card.number) · \(card.rarity)")
-                                    .font(.caption)
-                                    .foregroundStyle(Obsidian.textMuted)
-                                    .lineLimit(1)
-                                if let price = card.marketPriceEurCents {
-                                    HStack(spacing: 6) {
-                                        Text(formatEuro(price))
-                                            .font(.subheadline.weight(.semibold)).monospacedDigit()
-                                            .foregroundStyle(Obsidian.textPrimary)
-                                        Text("Cardmarket")
-                                            .font(.caption2).foregroundStyle(Obsidian.textMuted)
-                                    }
+                VStack(spacing: 10) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(games, id: \.1) { code, label in
+                                let active = store.selectedGame == code
+                                Button {
+                                    store.setGame(code)
+                                } label: {
+                                    Text(label)
+                                        .font(.caption.weight(active ? .semibold : .regular))
+                                        .foregroundStyle(active ? Obsidian.gold : Obsidian.textSecondary)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(active ? Obsidian.goldTint : Obsidian.surface)
+                                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(active ? Obsidian.gold : Obsidian.border, lineWidth: 1))
+                                        .clipShape(RoundedRectangle(cornerRadius: 9))
                                 }
                             }
-                            Spacer()
-                            Button { store.addCard(card) } label: {
-                                Image(systemName: "plus")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(Obsidian.gold)
-                                    .frame(width: 34, height: 34)
-                                    .background(Obsidian.goldTint)
-                                    .clipShape(RoundedRectangle(cornerRadius: 9))
-                            }
                         }
-                        .padding(10)
-                        .background(Obsidian.surface)
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Obsidian.border, lineWidth: 1))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .onTapGesture { selectedCardId = card.id }
+                    }
+
+                    LazyVStack(spacing: 8) {
+                        ForEach(store.cards, id: \.id) { card in
+                            HStack(spacing: 12) {
+                                CardThumb(url: card.imageUrl)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(card.nameFr)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Obsidian.textPrimary)
+                                        .lineLimit(1)
+                                    Text("\(card.number) · \(card.rarity)")
+                                        .font(.caption)
+                                        .foregroundStyle(Obsidian.textMuted)
+                                        .lineLimit(1)
+                                    if let price = card.marketPriceEurCents {
+                                        HStack(spacing: 6) {
+                                            Text(formatEuro(price))
+                                                .font(.subheadline.weight(.semibold)).monospacedDigit()
+                                                .foregroundStyle(Obsidian.textPrimary)
+                                            Text("Cardmarket")
+                                                .font(.caption2).foregroundStyle(Obsidian.textMuted)
+                                        }
+                                    }
+                                }
+                                Spacer()
+                                Button { store.addCard(card) } label: {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(Obsidian.gold)
+                                        .frame(width: 34, height: 34)
+                                        .background(Obsidian.goldTint)
+                                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                                }
+                            }
+                            .padding(10)
+                            .background(Obsidian.surface)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Obsidian.border, lineWidth: 1))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .onTapGesture { selectedCardId = card.id }
+                        }
                     }
                 }
                 .padding(16)
@@ -266,7 +327,7 @@ struct CatalogView: View {
             .searchable(text: Binding(
                 get: { store.searchQuery },
                 set: { store.search($0) }
-            ), prompt: "Rechercher parmi 3 783 cartes…")
+            ), prompt: "Dracaufeu, Luffy, Elsa, 199/165…")
             .navigationTitle("Catalogue")
             .sheet(isPresented: Binding(
                 get: { selectedCardId != nil },

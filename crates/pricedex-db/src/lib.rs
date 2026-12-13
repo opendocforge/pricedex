@@ -1,6 +1,7 @@
 pub mod csv_io;
 pub mod features;
 pub mod feed;
+pub mod multitcg;
 pub mod schema;
 pub mod seed;
 

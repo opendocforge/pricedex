@@ -14,6 +14,9 @@ final class PriceDexStore: ObservableObject {
     @Published var sets: [FfiCardSet] = []
     @Published var alerts: [FfiTriggeredAlert] = []
     @Published var searchQuery: String = ""
+    @Published var selectedGame: String? = nil
+    @Published var selectedCurrency: String
+    @Published var privacyMode: Bool
     @Published var cards: [FfiCard] = []
     @Published var trade: FfiTradeBalance
     @Published var tradeQrUri: String?
@@ -37,6 +40,9 @@ final class PriceDexStore: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
+        let savedCurrency = defaults.string(forKey: "pricedex_currency") ?? "EUR"
+        self.selectedCurrency = savedCurrency
+        self.privacyMode = defaults.bool(forKey: "pricedex_privacy_mode")
         self.cloudServerUrl = defaults.string(forKey: "pricedex_cloud_url") ?? Self.defaultApiBaseURL
         self.cloudEmail = defaults.string(forKey: "pricedex_cloud_email")
         self.cloudToken = defaults.string(forKey: "pricedex_cloud_token")
@@ -51,17 +57,17 @@ final class PriceDexStore: ObservableObject {
             _ = try? engine.mergeCatalogSnapshot(snapshotPath: bundleSnapshot)
         }
 
-        // Apply bundled prices.json once so all 1313 cards have real quotes even offline
+        // Apply bundled prices.json once so all cards have real quotes even offline
         if engine.priceFeedUpdatedAt() == nil,
            let bundlePrices = Bundle.main.path(forResource: "prices", ofType: "json"),
            let json = try? String(contentsOfFile: bundlePrices, encoding: .utf8) {
             _ = try? engine.applyPriceFeedJson(json: json)
         }
 
-        self.portfolio = try! engine.getPortfolioSummary(currency: "EUR", binderId: nil)
+        self.portfolio = try! engine.getPortfolioSummary(currency: savedCurrency, binderId: nil)
         self.sets = (try? engine.listSets()) ?? []
         self.alerts = (try? engine.checkTriggeredAlerts()) ?? []
-        self.cards = (try? engine.searchCards(query: "", limit: 80)) ?? []
+        self.cards = (try? engine.searchCardsByGame(query: "", game: nil, limit: 80)) ?? []
         self.trade = try! engine.createTradeSession(currency: "EUR")
         self.priceFeedUpdatedAt = engine.priceFeedUpdatedAt()
     }
@@ -196,13 +202,42 @@ final class PriceDexStore: ObservableObject {
         priceFeedUpdatedAt = engine.priceFeedUpdatedAt()
         if updated > 0 {
             refreshPortfolio()
-            cards = (try? engine.searchCards(query: searchQuery, limit: 80)) ?? cards
+            cards = (try? engine.searchCardsByGame(query: searchQuery, game: selectedGame, limit: 80)) ?? cards
         }
+    }
+
+    func setCurrency(_ currency: String) {
+        selectedCurrency = currency
+        UserDefaults.standard.set(currency, forKey: "pricedex_currency")
+        refreshPortfolio()
+    }
+
+    func togglePrivacy() {
+        privacyMode.toggle()
+        UserDefaults.standard.set(privacyMode, forKey: "pricedex_privacy_mode")
+        persistWidgetSnapshot()
+    }
+
+    func setGame(_ game: String?) {
+        selectedGame = game
+        cards = (try? engine.searchCardsByGame(query: searchQuery, game: game, limit: 80)) ?? []
     }
 
     func search(_ query: String) {
         searchQuery = query
-        cards = (try? engine.searchCards(query: query, limit: 80)) ?? []
+        cards = (try? engine.searchCardsByGame(query: query, game: selectedGame, limit: 80)) ?? []
+    }
+
+    func createCustomBinder(name: String, game: String, language: String, targetSetId: String?) {
+        _ = try? engine.createCustomBinder(name: name, game: game, language: language, targetSetId: targetSetId)
+        refreshPortfolio()
+    }
+
+    private func persistWidgetSnapshot() {
+        let d = UserDefaults.standard
+        d.set(formatMoney(portfolio.totalMarketValueCents, currency: selectedCurrency, hidden: privacyMode), forKey: "pricedex_widget_value")
+        d.set(portfolio.roiPercent, forKey: "pricedex_widget_roi")
+        d.set(privacyMode, forKey: "pricedex_widget_privacy")
     }
 
     func addCard(_ card: FfiCard) {
@@ -263,12 +298,13 @@ final class PriceDexStore: ObservableObject {
     }
 
     func refreshPortfolio() {
-        if let summary = try? engine.getPortfolioSummary(currency: "EUR", binderId: nil) {
+        if let summary = try? engine.getPortfolioSummary(currency: selectedCurrency, binderId: nil) {
             portfolio = summary
         }
         analytics = try? engine.getPortfolioAnalytics()
         tradeHistory = (try? engine.listTradeHistory()) ?? []
         alerts = (try? engine.checkTriggeredAlerts()) ?? []
+        persistWidgetSnapshot()
     }
 
     func completeCurrentTrade() {

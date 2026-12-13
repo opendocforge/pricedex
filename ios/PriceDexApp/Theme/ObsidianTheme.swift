@@ -151,9 +151,18 @@ struct GhostButtonStyle: ButtonStyle {
 }
 
 func formatEuro(_ cents: Int64) -> String {
+    formatMoney(cents, currency: "EUR", hidden: false)
+}
+
+func formatMoney(_ minorUnits: Int64, currency: String, hidden: Bool = false) -> String {
+    if hidden { return "••••••" }
+    if currency == "JPY" {
+        return "\(minorUnits) ¥"
+    }
     let f = NumberFormatter()
     f.numberStyle = .currency
-    f.currencyCode = "EUR"
+    f.currencyCode = currency
     f.locale = Locale(identifier: "fr_FR")
-    return f.string(from: NSNumber(value: Double(cents) / 100.0)) ?? "\(cents / 100) €"
+    return f.string(from: NSNumber(value: Double(minorUnits) / 100.0)) ?? "\(minorUnits / 100) \(currency)"
 }
+

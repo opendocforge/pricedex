@@ -99,6 +99,10 @@ fun ScannerScreen(
 
     var mode by remember { mutableStateOf(ScannerMode.CARD) }
     val currentMode by rememberUpdatedState(mode)
+    var autoScanEnabled by remember { mutableStateOf(true) }
+    val currentAutoScan by rememberUpdatedState(autoScanEnabled)
+    var detectedLang by remember { mutableStateOf("FR") }
+    val lastAutoScanMs = remember { java.util.concurrent.atomic.AtomicLong(0L) }
     var candidates by remember { mutableStateOf<List<FfiScanCandidate>>(emptyList()) }
     var pageMatches by remember { mutableStateOf<List<FfiBinderPageMatch>>(emptyList()) }
     var showWrongCardSearch by remember { mutableStateOf(false) }
@@ -109,7 +113,7 @@ fun ScannerScreen(
     var scannedSealed by remember { mutableStateOf<FfiSealedProduct?>(null) }
     var parsedSlab by remember { mutableStateOf<FfiParsedSlab?>(null) }
     var lastBarcode by remember { mutableStateOf<String?>(null) }
-    var statusMessage by remember { mutableStateOf("Aligne ta carte · 3 783 cartes FR/EN/JP indexées") }
+    var statusMessage by remember { mutableStateOf("Scan auto actif · 3 781 cartes indexées") }
 
     val imageCapture = remember {
         ImageCapture.Builder()
@@ -208,7 +212,10 @@ fun ScannerScreen(
                                 .build()
 
                             analysis.setAnalyzer(cameraExecutor) { imageProxy ->
-                                if (currentMode != ScannerMode.BARCODE_SLAB) {
+                                val activeMode = currentMode
+                                if (activeMode != ScannerMode.BARCODE_SLAB &&
+                                    !(activeMode == ScannerMode.CARD && currentAutoScan)
+                                ) {
                                     imageProxy.close()
                                     return@setAnalyzer
                                 }
@@ -217,6 +224,38 @@ fun ScannerScreen(
                                     imageProxy.close()
                                     return@setAnalyzer
                                 }
+
+                                if (activeMode == ScannerMode.CARD) {
+                                    val nowMs = System.currentTimeMillis()
+                                    if (nowMs - lastAutoScanMs.get() < 750L) {
+                                        imageProxy.close()
+                                        return@setAnalyzer
+                                    }
+                                    lastAutoScanMs.set(nowMs)
+                                    val input = InputImage.fromMediaImage(
+                                        mediaImage,
+                                        imageProxy.imageInfo.rotationDegrees
+                                    )
+                                    textRecognizer.process(input)
+                                        .addOnSuccessListener { visionText ->
+                                            val raw = visionText.text.trim()
+                                            if (raw.length >= 4) {
+                                                val lang = detectLanguageFromOcr(raw)
+                                                val res = engine.scanCardHybrid(ByteArray(0), raw, 3u)
+                                                val top = res.firstOrNull()
+                                                if (top != null && top.confidence >= 0.68f) {
+                                                    ContextCompat.getMainExecutor(ctx).execute {
+                                                        candidates = res
+                                                        detectedLang = lang
+                                                        statusMessage = "Auto · ${top.nameFr} ($lang) · ${(top.confidence * 100).toInt()} %"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        .addOnCompleteListener { imageProxy.close() }
+                                    return@setAnalyzer
+                                }
+
                                 val input = InputImage.fromMediaImage(
                                     mediaImage,
                                     imageProxy.imageInfo.rotationDegrees
@@ -305,8 +344,12 @@ fun ScannerScreen(
             // Badge statut discret en haut
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 12.dp)
+                    .align(if (mode == ScannerMode.CARD) Alignment.TopStart else Alignment.TopCenter)
+                    .padding(
+                        top = 12.dp,
+                        start = 12.dp,
+                        end = if (mode == ScannerMode.CARD) 104.dp else 12.dp
+                    )
                     .clip(RoundedCornerShape(50))
                     .background(Color(0xCC09090B))
                     .padding(horizontal = 12.dp, vertical = 5.dp)
@@ -314,8 +357,40 @@ fun ScannerScreen(
                 Text(
                     text = statusMessage,
                     color = ObsidianPalette.TextPrimary,
-                    style = MaterialTheme.typography.labelSmall
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1
                 )
+            }
+
+            // Bouton toggle Scan Auto continu (mode Carte)
+            if (mode == ScannerMode.CARD) {
+                Surface(
+                    onClick = {
+                        autoScanEnabled = !autoScanEnabled
+                        statusMessage = if (autoScanEnabled) {
+                            "Scan auto actif · 3 781 cartes indexées"
+                        } else {
+                            "Scan auto en pause · Appuie pour capturer"
+                        }
+                    },
+                    shape = RoundedCornerShape(50),
+                    color = if (autoScanEnabled) ObsidianPalette.EmeraldTint else Color(0xCC18181B),
+                    border = BorderStroke(
+                        1.dp,
+                        if (autoScanEnabled) ObsidianPalette.Emerald else ObsidianPalette.Border
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 10.dp, end = 12.dp)
+                ) {
+                    Text(
+                        text = if (autoScanEnabled) "Auto ON" else "Auto OFF",
+                        color = if (autoScanEnabled) ObsidianPalette.EmeraldBright else ObsidianPalette.TextMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
             }
 
             // Bouton d'action flottant en bas du viseur
@@ -355,11 +430,13 @@ fun ScannerScreen(
                                         textRecognizer.process(mlInput)
                                             .addOnSuccessListener { visionText ->
                                                 val ocrHint = visionText.text.takeIf { it.isNotBlank() }
+                                                val lang = ocrHint?.let { detectLanguageFromOcr(it) } ?: "FR"
                                                 val res = engine.scanCardHybrid(croppedJpeg, ocrHint, 3u)
                                                 ContextCompat.getMainExecutor(context).execute {
                                                     candidates = res
+                                                    detectedLang = lang
                                                     statusMessage = res.firstOrNull()?.let {
-                                                        "${it.nameFr} · ${(it.confidence * 100).toInt()} %"
+                                                        "${it.nameFr} ($lang) · ${(it.confidence * 100).toInt()} %"
                                                     } ?: "Aucune correspondance"
                                                 }
                                             }
@@ -455,7 +532,7 @@ fun ScannerScreen(
                                 )
                                 Spacer(Modifier.height(3.dp))
                                 StatusPill(
-                                    text = "${if (top.matchedByOcr) "OCR + Vision" else "Vision"} · ${(top.confidence * 100).toInt()} %",
+                                    text = "${if (top.matchedByOcr) "OCR + Vision" else "Vision"} · $detectedLang · ${(top.confidence * 100).toInt()} %",
                                     textColor = ObsidianPalette.EmeraldBright,
                                     backgroundColor = ObsidianPalette.EmeraldTint
                                 )
@@ -475,7 +552,7 @@ fun ScannerScreen(
                                             FfiAddCardRequest(
                                                 catalogId = top.cardId,
                                                 binderId = null,
-                                                language = "FR",
+                                                language = detectedLang,
                                                 finish = "normal",
                                                 condition = "NM",
                                                 gradedCompany = null,
@@ -484,11 +561,11 @@ fun ScannerScreen(
                                                 quantity = 1u,
                                                 purchasePriceCents = null,
                                                 purchaseCurrency = "EUR",
-                                                notes = "Ajouté par scanner"
+                                                notes = "Ajouté par scanner ($detectedLang)"
                                             )
                                         )
                                         onCollectionUpdated()
-                                        statusMessage = "${top.nameFr} ajoutée au patrimoine"
+                                        statusMessage = "${top.nameFr} ($detectedLang) ajoutée au patrimoine"
                                     },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = ObsidianPalette.Emerald,
@@ -837,3 +914,21 @@ private fun cropCardFrame(image: ImageProxy): Pair<Bitmap, ByteArray> {
     cropped.compress(Bitmap.CompressFormat.JPEG, 90, out)
     return Pair(cropped, out.toByteArray())
 }
+
+private fun detectLanguageFromOcr(raw: String): String {
+    if (raw.any { ch ->
+            ch in '\u3040'..'\u309F' || ch in '\u30A0'..'\u30FF' || ch in '\u4E00'..'\u9FFF'
+        }
+    ) {
+        return "JP"
+    }
+    val upper = raw.uppercase()
+    val hasFr = upper.contains("PV") || upper.contains("FAIBLESSE") ||
+        upper.contains("RETRAITE") || upper.contains("DRESSEUR") || upper.contains("BASE")
+    val hasEn = upper.contains("HP") || upper.contains("STAGE ") ||
+        upper.contains("BASIC") || upper.contains("WEAKNESS") ||
+        upper.contains("RESISTANCE") || upper.contains("RETREAT") ||
+        upper.contains("TRAINER") || upper.contains("SUPPORTER")
+    return if (hasEn && !hasFr) "EN" else "FR"
+}
+
