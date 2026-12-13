@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAlert
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Sell
@@ -84,7 +85,7 @@ fun CardDetailSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val current = detail
     if (current == null) {
-        onDismiss()
+        LaunchedEffect(Unit) { onDismiss() }
         return
     }
 
@@ -265,11 +266,16 @@ fun CardDetailSheet(
                         }
                     }
 
-                    // Liens directs marchés
+                    // Liens directs marchés (routés selon le jeu Pokémon / One Piece / Lorcana)
                     val encodedQuery = Uri.encode("${current.card.nameFr} ${current.card.number.substringBefore("/")}")
+                    val cmGameSegment = when (current.card.game) {
+                        "one_piece" -> "OnePiece"
+                        "lorcana" -> "Lorcana"
+                        else -> "Pokemon"
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         MarketLinkChip("Cardmarket", ObsidianPalette.EmeraldBright, Modifier.weight(1f)) {
-                            openExternalUrl("https://www.cardmarket.com/fr/Pokemon/Products/Search?searchString=$encodedQuery")
+                            openExternalUrl("https://www.cardmarket.com/fr/$cmGameSegment/Products/Search?searchString=$encodedQuery")
                         }
                         MarketLinkChip("eBay Vendus", ObsidianPalette.ChampagneGold, Modifier.weight(1f)) {
                             openExternalUrl("https://www.ebay.fr/sch/i.html?_nkw=$encodedQuery&LH_Sold=1&LH_Complete=1")
@@ -289,7 +295,7 @@ fun CardDetailSheet(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(cp.condition, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ObsidianPalette.TextPrimary)
-                                    Text(String.format("%.0f€", cp.priceCents / 100.0), fontSize = 10.sp, color = ObsidianPalette.EmeraldBright)
+                                    Text(formatCompactEuroCents(cp.priceCents), fontSize = 10.sp, color = ObsidianPalette.EmeraldBright, maxLines = 1)
                                 }
                             }
                         }
@@ -361,16 +367,34 @@ fun CardDetailSheet(
                                         }.joinToString(" · ")
                                         Text(sub, style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
                                     }
-                                    TextButton(
-                                        onClick = {
-                                            soldDialogCopy = copy
-                                            soldPriceText = String.format("%.2f", nmPrice / 100.0)
-                                            soldFeesText = "0.00"
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(
+                                            onClick = {
+                                                soldDialogCopy = copy
+                                                soldPriceText = String.format("%.2f", nmPrice / 100.0)
+                                                soldFeesText = "0.00"
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Sell, contentDescription = null, modifier = Modifier.size(16.dp), tint = ObsidianPalette.ChampagneGold)
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Vendue", color = ObsidianPalette.ChampagneGold, fontSize = 12.sp)
                                         }
-                                    ) {
-                                        Icon(Icons.Rounded.Sell, contentDescription = null, modifier = Modifier.size(16.dp), tint = ObsidianPalette.ChampagneGold)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Vendue", color = ObsidianPalette.ChampagneGold, fontSize = 12.sp)
+                                        IconButton(
+                                            onClick = {
+                                                engine.removeCollectionEntry(copy.entryId)
+                                                detail = runCatching { engine.getCardDetail(cardId) }.getOrNull()
+                                                feedback = "Exemplaire retiré de la collection"
+                                                onCollectionChanged()
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                contentDescription = "Retirer",
+                                                tint = ObsidianPalette.TextMuted,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

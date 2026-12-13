@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CatchingPokemon
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FilterList
@@ -63,6 +64,8 @@ private sealed interface CollectionDest {
 fun BinderGridScreen(
     engine: PriceDexEngine,
     sets: List<FfiCardSet>,
+    ownedBySet: Map<String, Int> = emptyMap(),
+    refreshTrigger: Int = 0,
     initialCustomBinderId: String? = null,
     initialQuickJump: CollectionQuickJump? = null,
     onOpenCard: (String) -> Unit,
@@ -125,7 +128,7 @@ fun BinderGridScreen(
         }
     }
 
-    LaunchedEffect(dest, masterQuery) {
+    LaunchedEffect(dest, masterQuery, refreshTrigger) {
         reloadDestination(dest)
     }
 
@@ -201,6 +204,13 @@ fun BinderGridScreen(
                         onValueChange = { setSearch = it },
                         placeholder = { Text("Filtrer une extension (151, Évolution Céleste…)", color = ObsidianPalette.TextMuted, fontSize = 13.sp) },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted, modifier = Modifier.size(19.dp)) },
+                        trailingIcon = if (setSearch.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { setSearch = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Effacer", tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        } else null,
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -272,8 +282,12 @@ fun BinderGridScreen(
                                 }
                             }
                             items(seriesSets, key = { it.id }) { set ->
+                                val ownedInSet = ownedBySet[set.id] ?: 0
+                                val totalInSet = set.totalCards.toInt().coerceAtLeast(1)
+                                val pct = (ownedInSet.toFloat() / totalInSet.toFloat()).coerceIn(0f, 1f)
                                 HairlineCard(
                                     cornerRadius = 14.dp,
+                                    borderColor = if (ownedInSet > 0) ObsidianPalette.Emerald.copy(alpha = 0.45f) else ObsidianPalette.Border,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
@@ -281,45 +295,72 @@ fun BinderGridScreen(
                                             dest = CollectionDest.SetDetail(set)
                                         }
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(9.dp),
-                                            color = ObsidianPalette.SurfaceElevated,
-                                            border = BorderStroke(1.dp, ObsidianPalette.Border)
+                                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(
-                                                text = set.code.take(7),
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = ObsidianPalette.ChampagneGold
+                                            Surface(
+                                                shape = RoundedCornerShape(9.dp),
+                                                color = ObsidianPalette.SurfaceElevated,
+                                                border = BorderStroke(1.dp, ObsidianPalette.Border)
+                                            ) {
+                                                Text(
+                                                    text = set.code.take(7),
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = ObsidianPalette.ChampagneGold
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = set.nameFr,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = ObsidianPalette.TextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${set.totalCards} cartes · ${gameLabel(set.game)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ObsidianPalette.TextMuted
+                                                )
+                                            }
+                                            if (ownedInSet > 0) {
+                                                StatusPill(
+                                                    text = "$ownedInSet/${set.totalCards}",
+                                                    textColor = ObsidianPalette.EmeraldBright,
+                                                    backgroundColor = ObsidianPalette.EmeraldTint
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = Icons.Rounded.ChevronRight,
+                                                contentDescription = null,
+                                                tint = ObsidianPalette.TextMuted,
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = set.nameFr,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = ObsidianPalette.TextPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "${set.totalCards} cartes · ${gameLabel(set.game)}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = ObsidianPalette.TextMuted
-                                            )
+                                        if (ownedInSet > 0) {
+                                            Spacer(Modifier.height(7.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(3.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(ObsidianPalette.SurfaceElevated)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth(pct)
+                                                        .fillMaxHeight()
+                                                        .clip(RoundedCornerShape(50))
+                                                        .background(ObsidianPalette.Emerald)
+                                                )
+                                            }
                                         }
-                                        Icon(
-                                            imageVector = Icons.Rounded.ChevronRight,
-                                            contentDescription = null,
-                                            tint = ObsidianPalette.TextMuted,
-                                            modifier = Modifier.size(18.dp)
-                                        )
                                     }
                                 }
                             }
@@ -1107,9 +1148,9 @@ private fun BinderCardTile(
             overflow = TextOverflow.Ellipsis
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(slot.number, fontSize = 9.sp, color = ObsidianPalette.TextMuted)
+            Text(slot.number, fontSize = 9.sp, color = ObsidianPalette.TextMuted, maxLines = 1)
             slot.marketPriceEurCents?.let {
-                Text(String.format("%.0f€", it / 100.0), fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.EmeraldBright)
+                Text(formatCompactEuroCents(it), fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.EmeraldBright, maxLines = 1)
             }
         }
     }

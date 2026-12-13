@@ -14,10 +14,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Visibility
@@ -39,9 +41,11 @@ import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiCatalogStats
 import uniffi.pricedex_ffi.FfiTradeBalance
 import uniffi.pricedex_ffi.FfiTradeRecord
+import uniffi.pricedex_ffi.PriceDexEngine
 
 @Composable
 fun ToolsAndSettingsScreen(
+    engine: PriceDexEngine,
     selectedCurrency: String,
     privacyMode: Boolean,
     cloudConnected: Boolean,
@@ -73,9 +77,10 @@ fun ToolsAndSettingsScreen(
 
     if (showTradeRoom) {
         TradeRoomDetailScreen(
+            engine = engine,
             balance = tradeBalance,
             qrUri = tradeQrUri,
-            cards = tradeCards,
+            defaultCards = tradeCards,
             history = tradeHistory,
             onBack = { onToggleTradeRoom(false) },
             onAddItem = onAddTradeItem,
@@ -259,7 +264,7 @@ fun ToolsAndSettingsScreen(
 
         item {
             Text(
-                text = "PriceDex v0.7.0 · 100 % gratuit & hors-ligne · ${catalogStats.hashedCards} empreintes visuelles",
+                text = "PriceDex v0.8.0 · 100 % gratuit & hors-ligne · ${catalogStats.hashedCards} empreintes visuelles",
                 style = MaterialTheme.typography.labelSmall,
                 color = ObsidianPalette.TextMuted,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -343,9 +348,10 @@ private fun SettingsRow(
 
 @Composable
 private fun TradeRoomDetailScreen(
+    engine: PriceDexEngine,
     balance: FfiTradeBalance,
     qrUri: String?,
-    cards: List<FfiCard>,
+    defaultCards: List<FfiCard>,
     history: List<FfiTradeRecord>,
     onBack: () -> Unit,
     onAddItem: (String, FfiCard) -> Unit,
@@ -355,6 +361,12 @@ private fun TradeRoomDetailScreen(
     val isBalanced = balance.imbalancePercent <= 5f
     val hasItems = balance.myTotalCents > 0L || balance.partnerTotalCents > 0L
     var confirmArmed by remember(balance.sessionId) { mutableStateOf(false) }
+    var tradeQuery by remember { mutableStateOf("") }
+    val visibleCards = remember(tradeQuery, defaultCards) {
+        val q = tradeQuery.trim()
+        if (q.isEmpty()) defaultCards.take(30)
+        else runCatching { engine.searchCards(q, 25u) }.getOrDefault(emptyList())
+    }
 
     Column(
         modifier = Modifier
@@ -464,8 +476,35 @@ private fun TradeRoomDetailScreen(
 
         Spacer(Modifier.height(12.dp))
 
+        OutlinedTextField(
+            value = tradeQuery,
+            onValueChange = { tradeQuery = it },
+            placeholder = { Text("Rechercher une carte à échanger…", color = ObsidianPalette.TextMuted, fontSize = 13.sp) },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted, modifier = Modifier.size(19.dp)) },
+            trailingIcon = if (tradeQuery.isNotEmpty()) {
+                {
+                    IconButton(onClick = { tradeQuery = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Effacer", tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
+                    }
+                }
+            } else null,
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = ObsidianPalette.Surface,
+                unfocusedContainerColor = ObsidianPalette.Surface,
+                focusedBorderColor = ObsidianPalette.ChampagneGold,
+                unfocusedBorderColor = ObsidianPalette.Border,
+                focusedTextColor = ObsidianPalette.TextPrimary,
+                unfocusedTextColor = ObsidianPalette.TextPrimary
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(10.dp))
+
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-            if (history.isNotEmpty()) {
+            if (history.isNotEmpty() && tradeQuery.isBlank()) {
                 item {
                     SectionTitle("Journal des échanges (${history.size})")
                 }
@@ -487,7 +526,7 @@ private fun TradeRoomDetailScreen(
                 Text("Ajouter une carte à la table", style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
             }
 
-            items(cards.take(30), key = { it.id }) { card ->
+            items(visibleCards, key = { it.id }) { card ->
                 HairlineCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -495,8 +534,8 @@ private fun TradeRoomDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(card.nameFr, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(fmtEur(card.marketPriceEurCents ?: 0L), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = ObsidianPalette.EmeraldBright)
+                            Text("${card.nameFr} · #${card.number}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(formatCompactEuroCents(card.marketPriceEurCents ?: 0L), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = ObsidianPalette.EmeraldBright)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Surface(

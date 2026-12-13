@@ -163,6 +163,12 @@ fun ScannerScreen(
                             onClick = {
                                 mode = m
                                 lastBarcode = null
+                                candidates = emptyList()
+                                pageMatches = emptyList()
+                                centering = null
+                                gradingRoi = null
+                                scannedSealed = null
+                                parsedSlab = null
                                 statusMessage = when (m) {
                                     ScannerMode.CARD -> "Aligne la carte · Rectification 4 coins + OCR + dHash"
                                     ScannerMode.PAGE_3X3 -> "Cadre les 9 pochettes de ta page de classeur 3×3"
@@ -247,7 +253,7 @@ fun ScannerScreen(
                                             val hint = raw.takeIf { it.length >= 3 }
                                             if (hint != null || liveJpeg.isNotEmpty()) {
                                                 val lang = hint?.let { detectLanguageFromOcr(it) } ?: "FR"
-                                                val res = engine.scanCardHybrid(liveJpeg, hint, 3u)
+                                                val res = runCatching { engine.scanCardHybrid(liveJpeg, hint, 3u) }.getOrDefault(emptyList())
                                                 val top = res.firstOrNull()
                                                 if (top != null && top.confidence >= 0.66f) {
                                                     ContextCompat.getMainExecutor(ctx).execute {
@@ -260,7 +266,7 @@ fun ScannerScreen(
                                         }
                                         .addOnFailureListener {
                                             if (liveJpeg.isNotEmpty()) {
-                                                val res = engine.scanCardHybrid(liveJpeg, null, 3u)
+                                                val res = runCatching { engine.scanCardHybrid(liveJpeg, null, 3u) }.getOrDefault(emptyList())
                                                 val top = res.firstOrNull()
                                                 if (top != null && top.confidence >= 0.72f) {
                                                     ContextCompat.getMainExecutor(ctx).execute {
@@ -289,8 +295,8 @@ fun ScannerScreen(
                                                     onTradeQrScanned(raw)
                                                 }
                                             } else {
-                                                val sealed = engine.scanSealedBarcode(raw)
-                                                val slab = engine.parseSlabQr(raw)
+                                                val sealed = runCatching { engine.scanSealedBarcode(raw) }.getOrNull()
+                                                val slab = runCatching { engine.parseSlabQr(raw) }.getOrNull()
                                                 ContextCompat.getMainExecutor(ctx).execute {
                                                     scannedSealed = sealed
                                                     parsedSlab = slab
@@ -386,7 +392,7 @@ fun ScannerScreen(
                     onClick = {
                         autoScanEnabled = !autoScanEnabled
                         statusMessage = if (autoScanEnabled) {
-                            "Scan auto actif · 3 781 cartes indexées"
+                            "Scan auto actif · dHash + OCR hors-ligne"
                         } else {
                             "Scan auto en pause · Appuie pour capturer"
                         }
@@ -426,9 +432,11 @@ fun ScannerScreen(
                             object : ImageCapture.OnImageCapturedCallback() {
                                 override fun onCaptureSuccess(image: ImageProxy) {
                                     if (mode == ScannerMode.PAGE_3X3) {
-                                        val fullJpeg = extractFullFrameJpeg(image)
+                                        val fullJpeg = runCatching { extractFullFrameJpeg(image) }.getOrNull()
                                         image.close()
-                                        val matches = runCatching { engine.scanBinderPage(fullJpeg) }.getOrDefault(emptyList())
+                                        val matches = if (fullJpeg != null) {
+                                            runCatching { engine.scanBinderPage(fullJpeg) }.getOrDefault(emptyList())
+                                        } else emptyList()
                                         ContextCompat.getMainExecutor(context).execute {
                                             pageMatches = matches
                                             statusMessage = if (matches.isNotEmpty()) {
@@ -440,8 +448,15 @@ fun ScannerScreen(
                                         return
                                     }
 
-                                    val (croppedBitmap, croppedJpeg) = cropCardFrame(image)
+                                    val croppedPair = runCatching { cropCardFrame(image) }.getOrNull()
                                     image.close()
+                                    if (croppedPair == null) {
+                                        ContextCompat.getMainExecutor(context).execute {
+                                            statusMessage = "Capture floue — réessaie en stabilisant"
+                                        }
+                                        return
+                                    }
+                                    val (croppedBitmap, croppedJpeg) = croppedPair
 
                                     if (mode == ScannerMode.CARD) {
                                         val mlInput = InputImage.fromBitmap(croppedBitmap, 0)
@@ -449,7 +464,7 @@ fun ScannerScreen(
                                             .addOnSuccessListener { visionText ->
                                                 val ocrHint = visionText.text.takeIf { it.isNotBlank() }
                                                 val lang = ocrHint?.let { detectLanguageFromOcr(it) } ?: "FR"
-                                                val res = engine.scanCardHybrid(croppedJpeg, ocrHint, 3u)
+                                                val res = runCatching { engine.scanCardHybrid(croppedJpeg, ocrHint, 3u) }.getOrDefault(emptyList())
                                                 ContextCompat.getMainExecutor(context).execute {
                                                     candidates = res
                                                     detectedLang = lang
@@ -459,7 +474,7 @@ fun ScannerScreen(
                                                 }
                                             }
                                             .addOnFailureListener {
-                                                val res = engine.scanCardHybrid(croppedJpeg, null, 3u)
+                                                val res = runCatching { engine.scanCardHybrid(croppedJpeg, null, 3u) }.getOrDefault(emptyList())
                                                 ContextCompat.getMainExecutor(context).execute {
                                                     candidates = res
                                                     statusMessage = res.firstOrNull()?.let {
@@ -467,15 +482,25 @@ fun ScannerScreen(
                                                     } ?: "Aucune correspondance"
                                                 }
                                             }
+                                            .addOnCompleteListener { croppedBitmap.recycle() }
                                     } else {
-                                        val report = engine.analyzeCentering(croppedJpeg)
+                                        croppedBitmap.recycle()
+                                        val report = runCatching { engine.analyzeCentering(croppedJpeg) }.getOrNull()
+                                        if (report == null) {
+                                            ContextCompat.getMainExecutor(context).execute {
+                                                statusMessage = "Impossible d'analyser les bordures — réessaie"
+                                            }
+                                            return
+                                        }
                                         val bestCardId = candidates.firstOrNull()?.cardId ?: "pkmn-sv03.5-199"
-                                        val roi = engine.estimateGradingRoi(
-                                            catalogId = bestCardId,
-                                            language = "FR",
-                                            company = "PSA",
-                                            probGrade10 = report.estimatedGrade10Prob
-                                        )
+                                        val roi = runCatching {
+                                            engine.estimateGradingRoi(
+                                                catalogId = bestCardId,
+                                                language = "FR",
+                                                company = "PSA",
+                                                probGrade10 = report.estimatedGrade10Prob
+                                            )
+                                        }.getOrNull()
                                         ContextCompat.getMainExecutor(context).execute {
                                             centering = report
                                             gradingRoi = roi
@@ -566,6 +591,7 @@ fun ScannerScreen(
                                 }
                                 Button(
                                     onClick = {
+                                        val marketCents = runCatching { engine.getCardDetail(top.cardId).card.marketPriceEurCents }.getOrNull()
                                         engine.addCardToCollection(
                                             FfiAddCardRequest(
                                                 catalogId = top.cardId,
@@ -577,13 +603,13 @@ fun ScannerScreen(
                                                 gradedScore = null,
                                                 gradedCert = null,
                                                 quantity = 1u,
-                                                purchasePriceCents = null,
+                                                purchasePriceCents = marketCents,
                                                 purchaseCurrency = "EUR",
                                                 notes = "Ajouté par scanner ($detectedLang)"
                                             )
                                         )
                                         onCollectionUpdated()
-                                        statusMessage = "${top.nameFr} ($detectedLang) ajoutée au patrimoine"
+                                        statusMessage = "✓ ${top.nameFr} ($detectedLang) ajoutée au patrimoine"
                                     },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = ObsidianPalette.Emerald,
@@ -1014,11 +1040,13 @@ private fun extractFullFrameJpeg(image: ImageProxy): ByteArray {
     val buffer = image.planes[0].buffer
     val bytes = ByteArray(buffer.remaining())
     buffer.get(bytes)
-    val rawBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    val rawBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return ByteArray(0)
     val matrix = Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()) }
     val rotated = Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
     val out = ByteArrayOutputStream()
     rotated.compress(Bitmap.CompressFormat.JPEG, 88, out)
+    if (rotated !== rawBitmap) rotated.recycle()
+    rawBitmap.recycle()
     return out.toByteArray()
 }
 
@@ -1027,6 +1055,7 @@ private fun cropCardFrame(image: ImageProxy): Pair<Bitmap, ByteArray> {
     val bytes = ByteArray(buffer.remaining())
     buffer.get(bytes)
     val rawBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        ?: throw IllegalStateException("Impossible de décoder la frame caméra")
     val matrix = Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()) }
     val rotated = Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
 
@@ -1038,6 +1067,8 @@ private fun cropCardFrame(image: ImageProxy): Pair<Bitmap, ByteArray> {
 
     val out = ByteArrayOutputStream()
     cropped.compress(Bitmap.CompressFormat.JPEG, 90, out)
+    if (rotated !== rawBitmap && rotated !== cropped) rotated.recycle()
+    if (rawBitmap !== cropped) rawBitmap.recycle()
     return Pair(cropped, out.toByteArray())
 }
 

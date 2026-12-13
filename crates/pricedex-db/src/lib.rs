@@ -209,43 +209,103 @@ impl PriceDexDb {
 
     /// Instant offline full-text search across FR/EN/JP names, card numbers, set codes, and illustrators.
     pub fn search_cards(&self, query: &str, limit: usize) -> Result<Vec<Card>, DbError> {
+        self.search_cards_by_game(query, None, limit)
+    }
+
+    /// Game-filtered offline search with safe FTS5 prefix matching, `LIKE` fallback, and
+    /// value-prioritized default browsing when `query` is empty.
+    pub fn search_cards_by_game(
+        &self,
+        query: &str,
+        game: Option<TcgGame>,
+        limit: usize,
+    ) -> Result<Vec<Card>, DbError> {
         let conn = self.lock()?;
         let trimmed = query.trim();
         let limit_i64 = limit.max(1) as i64;
+        let game_code = game.as_ref().map(TcgGame::as_str);
 
         if trimmed.is_empty() {
             let mut stmt = conn.prepare(
                 r#"
-                SELECT id, game, set_id, number, name_fr, name_en, name_jp, rarity,
-                       illustrator, pokedex_number, default_finish, image_url, visual_hash
-                FROM cards
-                ORDER BY set_id, number
-                LIMIT ?1
+                SELECT c.id, c.game, c.set_id, c.number, c.name_fr, c.name_en, c.name_jp, c.rarity,
+                       c.illustrator, c.pokedex_number, c.default_finish, c.image_url, c.visual_hash
+                FROM cards c
+                LEFT JOIN (
+                    SELECT catalog_id, MAX(price_cents) AS best_eur
+                    FROM price_quotes
+                    WHERE item_kind = 'card' AND currency = 'EUR'
+                    GROUP BY catalog_id
+                ) pq ON pq.catalog_id = c.id
+                WHERE (?1 IS NULL OR c.game = ?1)
+                ORDER BY
+                    CASE WHEN c.image_url IS NOT NULL AND c.image_url != '' THEN 0 ELSE 1 END,
+                    COALESCE(pq.best_eur, 0) DESC,
+                    c.set_id DESC,
+                    CAST(c.number AS INTEGER),
+                    c.number
+                LIMIT ?2
                 "#,
             )?;
-            let rows = stmt.query_map(params![limit_i64], row_to_card)?;
+            let rows = stmt.query_map(params![game_code, limit_i64], row_to_card)?;
             return rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from);
         }
 
-        // Build safe FTS5 prefix tokens (e.g., "drac 199" -> "\"drac\"* \"199\"*").
-        let fts_query = trimmed
+        // Build safe FTS5 prefix tokens (strip FTS operators/quotes so punctuation never errors).
+        let tokens: Vec<String> = trimmed
             .split_whitespace()
-            .map(|tok| format!("\"{}\"*", tok.replace('"', "")))
-            .collect::<Vec<_>>()
-            .join(" ");
+            .map(|tok| tok.replace(['"', '*', '^', '(', ')'], ""))
+            .filter(|tok| !tok.is_empty())
+            .map(|tok| format!("\"{tok}\"*"))
+            .collect();
 
+        if !tokens.is_empty() {
+            let fts_query = tokens.join(" ");
+            let mut stmt = conn.prepare(
+                r#"
+                SELECT c.id, c.game, c.set_id, c.number, c.name_fr, c.name_en, c.name_jp, c.rarity,
+                       c.illustrator, c.pokedex_number, c.default_finish, c.image_url, c.visual_hash
+                FROM cards_fts f
+                JOIN cards c ON c.id = f.card_id
+                WHERE cards_fts MATCH ?1
+                  AND (?2 IS NULL OR c.game = ?2)
+                ORDER BY
+                    CASE WHEN c.image_url IS NOT NULL AND c.image_url != '' THEN 0 ELSE 1 END,
+                    bm25(cards_fts)
+                LIMIT ?3
+                "#,
+            )?;
+            if let Ok(rows) = stmt.query_map(params![fts_query, game_code, limit_i64], row_to_card) {
+                let collected: Vec<Card> = rows.collect::<Result<Vec<_>, _>>()?;
+                if !collected.is_empty() {
+                    return Ok(collected);
+                }
+            };
+        }
+
+        // Fallback substring search (e.g. partial card number "199/165", middle of a name, etc.)
+        let like_pat = format!("%{trimmed}%");
         let mut stmt = conn.prepare(
             r#"
             SELECT c.id, c.game, c.set_id, c.number, c.name_fr, c.name_en, c.name_jp, c.rarity,
                    c.illustrator, c.pokedex_number, c.default_finish, c.image_url, c.visual_hash
-            FROM cards_fts f
-            JOIN cards c ON c.id = f.card_id
-            WHERE cards_fts MATCH ?1
-            ORDER BY bm25(cards_fts)
-            LIMIT ?2
+            FROM cards c
+            WHERE (?1 IS NULL OR c.game = ?1)
+              AND (
+                  c.name_fr LIKE ?2 COLLATE NOCASE
+                  OR c.name_en LIKE ?2 COLLATE NOCASE
+                  OR c.number LIKE ?2 COLLATE NOCASE
+                  OR c.set_id LIKE ?2 COLLATE NOCASE
+                  OR COALESCE(c.illustrator, '') LIKE ?2 COLLATE NOCASE
+              )
+            ORDER BY
+                CASE WHEN c.image_url IS NOT NULL AND c.image_url != '' THEN 0 ELSE 1 END,
+                c.set_id DESC,
+                CAST(c.number AS INTEGER)
+            LIMIT ?3
             "#,
         )?;
-        let rows = stmt.query_map(params![fts_query, limit_i64], row_to_card)?;
+        let rows = stmt.query_map(params![game_code, like_pat, limit_i64], row_to_card)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
     }
 

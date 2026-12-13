@@ -27,7 +27,7 @@ object PriceFeedClient {
                 readTimeout = 15_000
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "PriceDex-Android/0.3.1")
+                setRequestProperty("User-Agent", "PriceDex-Android/0.8.0")
             }
             try {
                 val code = conn.responseCode

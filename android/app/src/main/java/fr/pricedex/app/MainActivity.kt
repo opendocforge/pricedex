@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.CatchingPokemon
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.NotificationsNone
@@ -96,7 +97,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun mergeBundledCatalogOnce() {
-        val marker = File(filesDir, ".catalog_v072_merged")
+        val marker = File(filesDir, ".catalog_v080_merged")
         if (marker.exists()) return
         try {
             val tmpSnapshot = File(cacheDir, "pricedex-catalog.db")
@@ -112,9 +113,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyBundledPricesIfNewer() {
+        val marker = File(filesDir, ".prices_v080_applied")
+        if (marker.exists()) return
         try {
             val json = assets.open("prices.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
             engine.applyPriceFeedJson(json)
+            marker.writeText("ok")
         } catch (_: Exception) {
             // Live network sync will populate prices when online.
         }
@@ -146,6 +150,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     var showTradeRoom by remember { mutableStateOf(false) }
     var priceFeedUpdatedAt by remember { mutableStateOf(engine.priceFeedUpdatedAt()) }
     var isSyncingPrices by remember { mutableStateOf(false) }
+    var syncErrorMsg by remember { mutableStateOf<String?>(null) }
     var cloudSession by remember { mutableStateOf(CloudSyncClient.loadSession(context)) }
     var catalogStats by remember { mutableStateOf(engine.getCatalogStats()) }
 
@@ -159,6 +164,19 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     var historyRevision by remember { mutableIntStateOf(0) }
 
     val cardIndex = remember(cards) { cards.associateBy { it.id } }
+    val sealedIndex = remember(sealedProducts) { sealedProducts.associateBy { it.id } }
+    val ownedBySet = remember(portfolio.entries, historyRevision) {
+        val uniquePerSet = HashMap<String, MutableSet<String>>()
+        portfolio.entries.forEach { e ->
+            if (e.itemKind == "card") {
+                val sid = runCatching { engine.getCardDetail(e.catalogId).card.setId }.getOrNull()
+                if (sid != null) {
+                    uniquePerSet.getOrPut(sid) { HashSet() }.add(e.catalogId)
+                }
+            }
+        }
+        uniquePerSet.mapValues { it.value.size }
+    }
 
     fun pushWidgetSnapshot(
         summary: FfiPortfolioSummary,
@@ -204,9 +222,11 @@ fun PriceDexRoot(engine: PriceDexEngine) {
         if (isSyncingPrices) return
         scope.launch {
             isSyncingPrices = true
+            syncErrorMsg = null
             try {
                 val res = PriceFeedClient.syncFromNetwork(engine)
                 priceFeedUpdatedAt = res.updatedAt
+                syncErrorMsg = res.error
                 if (res.updatedCards > 0) refreshAll()
             } finally {
                 isSyncingPrices = false
@@ -323,8 +343,10 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     historyRevision = historyRevision,
                     triggeredAlerts = allAlerts.filter { it.triggered },
                     cardLookup = cardIndex,
+                    sealedLookup = sealedIndex,
                     priceFeedDate = PriceFeedClient.formatShortDate(priceFeedUpdatedAt),
                     isSyncingPrices = isSyncingPrices,
+                    syncErrorMsg = syncErrorMsg,
                     onTogglePrivacy = {
                         val nextPriv = !privacyMode
                         privacyMode = nextPriv
@@ -351,6 +373,8 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                 1 -> BinderGridScreen(
                     engine = engine,
                     sets = sets,
+                    ownedBySet = ownedBySet,
+                    refreshTrigger = historyRevision,
                     initialQuickJump = collectionJump,
                     onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
                     onCollectionUpdated = { refreshAll() }
@@ -415,6 +439,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     }
                 )
                 4 -> ToolsAndSettingsScreen(
+                    engine = engine,
                     selectedCurrency = selectedCurrency,
                     privacyMode = privacyMode,
                     cloudConnected = cloudSession.isLoggedIn,
@@ -539,8 +564,10 @@ private fun ObsidianPortfolioScreen(
     historyRevision: Int,
     triggeredAlerts: List<FfiPriceAlert>,
     cardLookup: Map<String, FfiCard>,
+    sealedLookup: Map<String, FfiSealedProduct>,
     priceFeedDate: String,
     isSyncingPrices: Boolean,
+    syncErrorMsg: String?,
     onTogglePrivacy: () -> Unit,
     onSyncPrices: () -> Unit,
     onOpenAlerts: () -> Unit,
@@ -550,6 +577,7 @@ private fun ObsidianPortfolioScreen(
     onRemoveEntry: (String) -> Unit,
     onGoToSearch: () -> Unit
 ) {
+    var pendingDeleteEntry by remember { mutableStateOf<Pair<String, String>?>(null) }
     var selectedRange by remember { mutableIntStateOf(1) }
     val ranges = listOf("7J" to 7u, "30J" to 30u, "90J" to 90u, "1A" to 365u)
     val historyPoints: List<FfiPortfolioPoint> = remember(selectedRange, selectedCurrency, historyRevision, summary.totalMarketValueCents) {
@@ -591,9 +619,13 @@ private fun ObsidianPortfolioScreen(
                         color = ObsidianPalette.TextPrimary
                     )
                     Text(
-                        text = if (isSyncingPrices) "Actualisation des cotes…" else "Cotes à jour · $priceFeedDate",
+                        text = when {
+                            isSyncingPrices -> "Actualisation des cotes…"
+                            syncErrorMsg != null -> "Hors-ligne · cotes du $priceFeedDate"
+                            else -> "Cotes à jour · $priceFeedDate"
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = ObsidianPalette.TextMuted
+                        color = if (syncErrorMsg != null && !isSyncingPrices) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted
                     )
                 }
 
@@ -823,6 +855,8 @@ private fun ObsidianPortfolioScreen(
                     cardLookup[entry.catalogId]
                         ?: if (entry.itemKind == "card") runCatching { engine.getCardDetail(entry.catalogId).card }.getOrNull() else null
                 }
+                val sealedMeta = if (entry.itemKind != "card") sealedLookup[entry.catalogId] else null
+                val displayName = cardMeta?.nameFr ?: sealedMeta?.nameFr ?: entry.catalogId
                 HairlineCard(
                     cornerRadius = 14.dp,
                     modifier = Modifier.fillMaxWidth().clickable {
@@ -843,10 +877,21 @@ private fun ObsidianPortfolioScreen(
                                 compactPlaceholder = true,
                                 modifier = Modifier.width(40.dp).height(56.dp).clip(RoundedCornerShape(6.dp))
                             )
+                        } else if (sealedMeta != null) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = ObsidianPalette.ChampagneTint,
+                                border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.5f)),
+                                modifier = Modifier.width(40.dp).height(56.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("BOX", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ObsidianPalette.ChampagneGold)
+                                }
+                            }
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = cardMeta?.nameFr ?: entry.catalogId,
+                                text = displayName,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = ObsidianPalette.TextPrimary,
@@ -855,7 +900,10 @@ private fun ObsidianPortfolioScreen(
                             )
                             Text(
                                 text = buildString {
-                                    cardMeta?.let { append("#${it.number} · ") }
+                                    when {
+                                        cardMeta != null -> append("#${cardMeta.number} · ")
+                                        sealedMeta != null -> append("${sealedMeta.category} · ${sealedMeta.language} · ")
+                                    }
                                     append("×${entry.quantity}")
                                 },
                                 style = MaterialTheme.typography.labelSmall,
@@ -876,13 +924,37 @@ private fun ObsidianPortfolioScreen(
                                 )
                             }
                         }
-                        IconButton(onClick = { onRemoveEntry(entry.entryId) }, modifier = Modifier.size(28.dp)) {
+                        IconButton(onClick = { pendingDeleteEntry = entry.entryId to displayName }, modifier = Modifier.size(28.dp)) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "Retirer", tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
             }
         }
+    }
+
+    pendingDeleteEntry?.let { (entryId, name) ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteEntry = null },
+            containerColor = ObsidianPalette.Surface,
+            titleContentColor = ObsidianPalette.TextPrimary,
+            textContentColor = ObsidianPalette.TextSecondary,
+            title = { Text("Retirer de ta collection ?") },
+            text = { Text("Supprimer « $name » de ton patrimoine ?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteEntry = null
+                        onRemoveEntry(entryId)
+                    }
+                ) { Text("Supprimer", color = ObsidianPalette.Danger, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteEntry = null }) {
+                    Text("Annuler", color = ObsidianPalette.TextMuted)
+                }
+            }
+        )
     }
 }
 
@@ -929,6 +1001,13 @@ private fun ObsidianSearchScreen(
             onValueChange = onQueryChange,
             placeholder = { Text("Dracaufeu, 199/165, Luffy, Elsa…", color = ObsidianPalette.TextMuted) },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted) },
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Effacer", tint = ObsidianPalette.TextMuted)
+                    }
+                }
+            } else null,
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
@@ -1000,6 +1079,22 @@ private fun ObsidianSearchScreen(
             }
             Spacer(Modifier.height(10.dp))
 
+            if (cards.isEmpty()) {
+                HairlineCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("Aucune carte trouvée", style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
+                        Text(
+                            text = "Essaie un autre nom (FR/EN/JP), un numéro (ex. 199/165) ou change le filtre de jeu.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ObsidianPalette.TextSecondary
+                        )
+                    }
+                }
+            } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 24.dp),
@@ -1067,6 +1162,7 @@ private fun ObsidianSearchScreen(
                         }
                     }
                 }
+            }
             }
         } else {
             val filteredSealed = remember(sealedProducts, query) {

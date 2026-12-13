@@ -102,14 +102,27 @@ fun AnalyticsCsvSheet(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
                     onClick = {
-                        val csv = engine.exportCsv()
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/csv"
-                            putExtra(Intent.EXTRA_SUBJECT, "Collection PriceDex (CSV)")
-                            putExtra(Intent.EXTRA_TEXT, csv)
+                        runCatching {
+                            val csv = engine.exportCsv()
+                            val dir = java.io.File(context.cacheDir, "exports").apply { mkdirs() }
+                            val outFile = java.io.File(dir, "pricedex-collection.csv")
+                            outFile.writeText(csv, Charsets.UTF_8)
+                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                outFile
+                            )
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/csv"
+                                putExtra(Intent.EXTRA_SUBJECT, "Collection PriceDex (CSV)")
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "Exporter ma collection CSV"))
+                            statusMsg = "Fichier pricedex-collection.csv prêt au partage."
+                        }.onFailure {
+                            statusMsg = "Erreur export CSV : ${it.message}"
                         }
-                        context.startActivity(Intent.createChooser(sendIntent, "Exporter ma collection CSV"))
-                        statusMsg = "Export CSV prêt au partage."
                     },
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp),

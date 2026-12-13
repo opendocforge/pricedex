@@ -156,3 +156,18 @@ private fun buildFallbackUrls(rawUrl: String?, thumbnail: Boolean): List<String>
 
     return urls.toList()
 }
+
+/**
+ * Smart compact Euro formatter: avoids rounding 0.05 €–0.49 € cards to "0€".
+ */
+fun formatCompactEuroCents(cents: Long): String {
+    if (cents <= 0L) return "—"
+    val abs = kotlin.math.abs(cents)
+    val sign = if (cents < 0L) "-" else ""
+    return when {
+        abs < 1_000L -> "$sign${String.format("%.2f €", abs / 100.0)}"
+        abs < 10_000L -> "$sign${String.format("%.1f €", abs / 100.0)}"
+        else -> "$sign${String.format("%.0f €", abs / 100.0)}"
+    }
+}
+

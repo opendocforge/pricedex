@@ -265,18 +265,29 @@ fun ShareCollectionSheet(
             // 2. Export Image PNG & PDF natifs hors-ligne
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
+                    enabled = !isPublishing,
                     onClick = {
-                        val (total, items) = collectItemsFor(kind)
-                        val file = generateObsidianSummaryPng(
-                            context = context,
-                            title = "${kind.label} · $ownerLabel",
-                            totalText = formatShareAmount(total, if (kind == ShareKind.PORTFOLIO) currency else "EUR"),
-                            subtitle = "${items.size} carte(s) · Pokédex ${analytics.pokedexOwned}/${analytics.pokedexTotal}",
-                            lines = items.take(8).map { o ->
-                                "${o.optString("name")} (#${o.optString("number")}) · ×${o.optInt("quantity", 1)} — ${formatShareAmount(o.optLong("price_cents"), if (kind == ShareKind.PORTFOLIO) currency else "EUR")}"
+                        scope.launch {
+                            statusMsg = "Génération de la carte PNG…"
+                            runCatching {
+                                val (total, items) = withContext(Dispatchers.IO) { collectItemsFor(kind) }
+                                val file = withContext(Dispatchers.IO) {
+                                    generateObsidianSummaryPng(
+                                        context = context,
+                                        title = "${kind.label} · $ownerLabel",
+                                        totalText = formatShareAmount(total, if (kind == ShareKind.PORTFOLIO) currency else "EUR"),
+                                        subtitle = "${items.size} carte(s) · Pokédex ${analytics.pokedexOwned}/${analytics.pokedexTotal}",
+                                        lines = items.take(8).map { o ->
+                                            "${o.optString("name")} (#${o.optString("number")}) · ×${o.optInt("quantity", 1)} — ${formatShareAmount(o.optLong("price_cents"), if (kind == ShareKind.PORTFOLIO) currency else "EUR")}"
+                                        }
+                                    )
+                                }
+                                shareLocalFile(context, file, "image/png", "Partager la carte PNG")
+                                statusMsg = "Carte PNG prête au partage."
+                            }.onFailure {
+                                statusMsg = "Erreur génération PNG : ${it.message}"
                             }
-                        )
-                        shareLocalFile(context, file, "image/png", "Partager la carte PNG")
+                        }
                     },
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp),
@@ -287,17 +298,28 @@ fun ShareCollectionSheet(
                     Text("Carte PNG", color = ObsidianPalette.ChampagneGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
+                    enabled = !isPublishing,
                     onClick = {
-                        val (total, items) = collectItemsFor(kind)
-                        val file = generateCollectionPdf(
-                            context = context,
-                            title = "PriceDex — ${kind.label} ($ownerLabel)",
-                            totalText = formatShareAmount(total, if (kind == ShareKind.PORTFOLIO) currency else "EUR"),
-                            lines = items.take(40).map { o ->
-                                "${o.optString("name")} #${o.optString("number")} (${o.optString("language")} · ${o.optString("condition")}) ×${o.optInt("quantity", 1)} — ${formatShareAmount(o.optLong("price_cents"), if (kind == ShareKind.PORTFOLIO) currency else "EUR")}"
+                        scope.launch {
+                            statusMsg = "Génération du PDF…"
+                            runCatching {
+                                val (total, items) = withContext(Dispatchers.IO) { collectItemsFor(kind) }
+                                val file = withContext(Dispatchers.IO) {
+                                    generateCollectionPdf(
+                                        context = context,
+                                        title = "PriceDex — ${kind.label} ($ownerLabel)",
+                                        totalText = formatShareAmount(total, if (kind == ShareKind.PORTFOLIO) currency else "EUR"),
+                                        lines = items.take(40).map { o ->
+                                            "${o.optString("name")} #${o.optString("number")} (${o.optString("language")} · ${o.optString("condition")}) ×${o.optInt("quantity", 1)} — ${formatShareAmount(o.optLong("price_cents"), if (kind == ShareKind.PORTFOLIO) currency else "EUR")}"
+                                        }
+                                    )
+                                }
+                                shareLocalFile(context, file, "application/pdf", "Exporter le PDF")
+                                statusMsg = "PDF prêt au partage."
+                            }.onFailure {
+                                statusMsg = "Erreur génération PDF : ${it.message}"
                             }
-                        )
-                        shareLocalFile(context, file, "application/pdf", "Exporter le PDF")
+                        }
                     },
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp),

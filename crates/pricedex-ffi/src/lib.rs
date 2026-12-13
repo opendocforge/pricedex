@@ -1617,23 +1617,13 @@ impl PriceDexEngine {
         limit: u32,
     ) -> Result<Vec<FfiCard>, FfiError> {
         let target_game = game.as_deref().and_then(TcgGame::from_str_code);
-        let fetch_limit = if target_game.is_some() {
-            (limit.max(20) * 6).min(1500) as usize
-        } else {
-            limit as usize
-        };
         let cards = self
             .db
-            .search_cards(&query, fetch_limit)
+            .search_cards_by_game(&query, target_game, limit.max(1) as usize)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
 
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(cards.len());
         for c in cards {
-            if let Some(g) = target_game {
-                if c.game != g {
-                    continue;
-                }
-            }
             let quote = self
                 .db
                 .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
