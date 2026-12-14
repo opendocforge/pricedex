@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
@@ -119,7 +121,10 @@ fun ScannerScreen(
     val currentScanLocked by rememberUpdatedState(scanLocked)
     var torchEnabled by remember { mutableStateOf(false) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var rebindCameraCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
     var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
+    var pendingAddCandidate by remember { mutableStateOf<Pair<FfiScanCandidate, FfiCard?>?>(null) }
     var detectedLang by remember { mutableStateOf("FR") }
     val lastAutoScanMs = remember { AtomicLong(0L) }
     val isAnalyzingFrame = remember { AtomicBoolean(false) }
@@ -148,12 +153,44 @@ fun ScannerScreen(
     val textRecognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
 
-    DisposableEffect(Unit) {
+    // Gère proprement le passage en arrière-plan / retour multitâche (évite caméra noire ou figée)
+    DisposableEffect(lifecycleOwner) {
+        var wasPaused = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    wasPaused = true
+                    torchEnabled = false
+                    isAnalyzingFrame.set(false)
+                    runCatching { boundCamera?.cameraControl?.enableTorch(false) }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    isAnalyzingFrame.set(false)
+                    lastBarcode = null
+                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                        PackageManager.PERMISSION_GRANTED
+                    hasCameraPermission = granted
+                    if (wasPaused && granted) {
+                        wasPaused = false
+                        val pv = previewViewRef
+                        if (pv != null) {
+                            pv.post { runCatching { rebindCameraCallback?.invoke() } }
+                        } else {
+                            runCatching { rebindCameraCallback?.invoke() }
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             runCatching { boundCamera?.cameraControl?.enableTorch(false) }
-            barcodeScanner.close()
-            textRecognizer.close()
-            cameraExecutor.shutdown()
+            runCatching { cameraProviderRef?.unbindAll() }
+            runCatching { barcodeScanner.close() }
+            runCatching { textRecognizer.close() }
+            runCatching { cameraExecutor.shutdown() }
         }
     }
 
@@ -379,14 +416,22 @@ fun ScannerScreen(
                                     }
                             }
 
-                            cameraProvider.unbindAll()
-                            boundCamera = cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                CameraSelector.DEFAULT_BACK_CAMERA,
-                                preview,
-                                imageCapture,
-                                analysis
-                            )
+                            cameraProviderRef = cameraProvider
+                            val doBind = {
+                                runCatching {
+                                    cameraProvider.unbindAll()
+                                    boundCamera = cameraProvider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        CameraSelector.DEFAULT_BACK_CAMERA,
+                                        preview,
+                                        imageCapture,
+                                        analysis
+                                    )
+                                }
+                                Unit
+                            }
+                            rebindCameraCallback = doBind
+                            doBind()
                         }, ContextCompat.getMainExecutor(ctx))
                         previewView
                     },
@@ -735,26 +780,7 @@ fun ScannerScreen(
                                 }
                                 Button(
                                     onClick = {
-                                        val marketCents = topDetail?.marketPriceEurCents
-                                        engine.addCardToCollection(
-                                            FfiAddCardRequest(
-                                                catalogId = top.cardId,
-                                                binderId = null,
-                                                language = if (topDetail?.setId?.startsWith("pkmn-jp-") == true) "JP" else detectedLang,
-                                                finish = "normal",
-                                                condition = "NM",
-                                                gradedCompany = null,
-                                                gradedScore = null,
-                                                gradedCert = null,
-                                                quantity = 1u,
-                                                purchasePriceCents = marketCents,
-                                                purchaseCurrency = "EUR",
-                                                notes = "Ajouté par scanner ($detectedLang)"
-                                            )
-                                        )
-                                        onCollectionUpdated()
-                                        scanLocked = false
-                                        statusMessage = "✓ ${top.nameFr} ($detectedLang) ajoutée au patrimoine"
+                                        pendingAddCandidate = top to topDetail
                                     },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = ObsidianPalette.Emerald,
@@ -1097,6 +1123,42 @@ fun ScannerScreen(
                 TextButton(onClick = { showWrongCardSearch = false }) {
                     Text("Fermer", color = ObsidianPalette.TextMuted)
                 }
+            }
+        )
+    }
+
+    pendingAddCandidate?.let { (candidate, detail) ->
+        val defaultLang = if (detail?.setId?.startsWith("pkmn-jp-") == true) "JP" else detectedLang
+        QuickAddCardDialog(
+            cardName = candidate.nameFr,
+            cardNumber = candidate.number,
+            defaultLanguage = defaultLang,
+            marketPriceEurCents = detail?.marketPriceEurCents,
+            onDismiss = { pendingAddCandidate = null },
+            onConfirm = { lang, cond, qty, paidCents ->
+                runCatching {
+                    engine.addCardToCollection(
+                        FfiAddCardRequest(
+                            catalogId = candidate.cardId,
+                            binderId = null,
+                            language = lang,
+                            finish = "normal",
+                            condition = cond,
+                            gradedCompany = null,
+                            gradedScore = null,
+                            gradedCert = null,
+                            quantity = qty,
+                            purchasePriceCents = paidCents,
+                            purchaseCurrency = "EUR",
+                            notes = "Ajouté par scanner ($lang)"
+                        )
+                    )
+                }
+                pendingAddCandidate = null
+                onCollectionUpdated()
+                scanLocked = false
+                val priceLabel = paidCents?.let { String.format("%.2f €", it / 100.0) } ?: "sans prix"
+                statusMessage = "✓ ${candidate.nameFr} ($lang · $priceLabel) ajoutée au patrimoine"
             }
         )
     }

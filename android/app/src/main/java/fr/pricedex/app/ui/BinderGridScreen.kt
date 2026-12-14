@@ -550,6 +550,7 @@ fun BinderGridScreen(
                 }
 
                 Spacer(Modifier.height(10.dp))
+                var pendingQuickAddSlot by remember { mutableStateOf<FfiBinderSlot?>(null) }
                 val visibleSlots = if (onlyMissing) setSlots.filter { it.ownedQuantity == 0u } else setSlots
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(gridCols),
@@ -563,28 +564,40 @@ fun BinderGridScreen(
                             slot = slot,
                             compact = gridCols == 4,
                             onOpenDetail = { onOpenCard(slot.cardId) },
-                            onQuickAdd = {
-                                engine.addCardToCollection(
-                                    FfiAddCardRequest(
-                                        catalogId = slot.cardId,
-                                        binderId = null,
-                                        language = if (current.set.id.startsWith("pkmn-jp-")) "JP" else "FR",
-                                        finish = "normal",
-                                        condition = "NM",
-                                        gradedCompany = null,
-                                        gradedScore = null,
-                                        gradedCert = null,
-                                        quantity = 1u,
-                                        purchasePriceCents = slot.marketPriceEurCents,
-                                        purchaseCurrency = "EUR",
-                                        notes = null
-                                    )
-                                )
-                                reloadDestination()
-                                onCollectionUpdated()
-                            }
+                            onQuickAdd = { pendingQuickAddSlot = slot }
                         )
                     }
+                }
+
+                pendingQuickAddSlot?.let { slot ->
+                    QuickAddCardDialog(
+                        cardName = slot.nameFr,
+                        cardNumber = slot.number,
+                        defaultLanguage = if (current.set.id.startsWith("pkmn-jp-")) "JP" else "FR",
+                        marketPriceEurCents = slot.marketPriceEurCents,
+                        onDismiss = { pendingQuickAddSlot = null },
+                        onConfirm = { lang, cond, qty, paidCents ->
+                            engine.addCardToCollection(
+                                FfiAddCardRequest(
+                                    catalogId = slot.cardId,
+                                    binderId = null,
+                                    language = lang,
+                                    finish = "normal",
+                                    condition = cond,
+                                    gradedCompany = null,
+                                    gradedScore = null,
+                                    gradedCert = null,
+                                    quantity = qty,
+                                    purchasePriceCents = paidCents,
+                                    purchaseCurrency = "EUR",
+                                    notes = null
+                                )
+                            )
+                            pendingQuickAddSlot = null
+                            reloadDestination()
+                            onCollectionUpdated()
+                        }
+                    )
                 }
             }
 
@@ -690,6 +703,7 @@ fun BinderGridScreen(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
+                var pendingMasterSlot by remember { mutableStateOf<FfiBinderSlot?>(null) }
                 if (masterSlots.isEmpty()) {
                     EmptyBinderState("Aucune carte trouvée pour « $masterQuery ».")
                 } else {
@@ -705,29 +719,41 @@ fun BinderGridScreen(
                                 slot = slot,
                                 compact = gridCols == 4,
                                 onOpenDetail = { onOpenCard(slot.cardId) },
-                                onQuickAdd = {
-                                    engine.addCardToCollection(
-                                        FfiAddCardRequest(
-                                            catalogId = slot.cardId,
-                                            binderId = null,
-                                            language = "FR",
-                                            finish = "normal",
-                                            condition = "NM",
-                                            gradedCompany = null,
-                                            gradedScore = null,
-                                            gradedCert = null,
-                                            quantity = 1u,
-                                            purchasePriceCents = slot.marketPriceEurCents,
-                                            purchaseCurrency = "EUR",
-                                            notes = "Master Set $masterQuery"
-                                        )
-                                    )
-                                    reloadDestination()
-                                    onCollectionUpdated()
-                                }
+                                onQuickAdd = { pendingMasterSlot = slot }
                             )
                         }
                     }
+                }
+
+                pendingMasterSlot?.let { slot ->
+                    QuickAddCardDialog(
+                        cardName = slot.nameFr,
+                        cardNumber = slot.number,
+                        defaultLanguage = if (slot.cardId.startsWith("pkmn-jp-")) "JP" else "FR",
+                        marketPriceEurCents = slot.marketPriceEurCents,
+                        onDismiss = { pendingMasterSlot = null },
+                        onConfirm = { lang, cond, qty, paidCents ->
+                            engine.addCardToCollection(
+                                FfiAddCardRequest(
+                                    catalogId = slot.cardId,
+                                    binderId = null,
+                                    language = lang,
+                                    finish = "normal",
+                                    condition = cond,
+                                    gradedCompany = null,
+                                    gradedScore = null,
+                                    gradedCert = null,
+                                    quantity = qty,
+                                    purchasePriceCents = paidCents,
+                                    purchaseCurrency = "EUR",
+                                    notes = "Master Set $masterQuery"
+                                )
+                            )
+                            pendingMasterSlot = null
+                            reloadDestination()
+                            onCollectionUpdated()
+                        }
+                    )
                 }
             }
 

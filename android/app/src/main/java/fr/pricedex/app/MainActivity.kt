@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +58,7 @@ import fr.pricedex.app.ui.CardDetailSheet
 import fr.pricedex.app.ui.CloudSyncSheet
 import fr.pricedex.app.ui.CollectionQuickJump
 import fr.pricedex.app.ui.PriceAlertsSheet
+import fr.pricedex.app.ui.QuickAddCardDialog
 import fr.pricedex.app.ui.ScannerScreen
 import fr.pricedex.app.ui.ShareCollectionSheet
 import fr.pricedex.app.ui.ToolsAndSettingsScreen
@@ -76,8 +79,63 @@ import uniffi.pricedex_ffi.FfiPortfolioPoint
 import uniffi.pricedex_ffi.FfiPortfolioSummary
 import uniffi.pricedex_ffi.FfiPriceAlert
 import uniffi.pricedex_ffi.FfiSealedProduct
+import androidx.compose.runtime.saveable.rememberSaveable
 import uniffi.pricedex_ffi.PriceDexEngine
 import java.io.File
+
+/**
+ * Process-wide singleton keeping a single Rust/SQLite PriceDexEngine alive across
+ * Activity resumes, multitasking switches, and background WorkManager ticks.
+ */
+object EngineHolder {
+    @Volatile
+    private var instance: PriceDexEngine? = null
+    private val lock = Any()
+
+    fun peek(): PriceDexEngine? = instance
+
+    fun getOrInit(appContext: Context): PriceDexEngine {
+        instance?.let { return it }
+        synchronized(lock) {
+            instance?.let { return it }
+            val ctx = appContext.applicationContext
+            val dbFile = File(ctx.filesDir, "pricedex.db")
+            val eng = PriceDexEngine(dbFile.absolutePath)
+            mergeBundledCatalogOnce(ctx, eng)
+            applyBundledPricesIfNewer(ctx, eng)
+            instance = eng
+            return eng
+        }
+    }
+
+    private fun mergeBundledCatalogOnce(ctx: Context, engine: PriceDexEngine) {
+        val marker = File(ctx.filesDir, ".catalog_v0100_merged")
+        if (marker.exists()) return
+        try {
+            val tmpSnapshot = File(ctx.cacheDir, "pricedex-catalog.db")
+            ctx.assets.open("pricedex-catalog.db").use { input ->
+                tmpSnapshot.outputStream().use { output -> input.copyTo(output) }
+            }
+            engine.mergeCatalogSnapshot(tmpSnapshot.absolutePath)
+            tmpSnapshot.delete()
+            marker.writeText("ok")
+        } catch (_: Exception) {
+            // Starter seed catalog remains active even if bundled asset is absent.
+        }
+    }
+
+    private fun applyBundledPricesIfNewer(ctx: Context, engine: PriceDexEngine) {
+        val marker = File(ctx.filesDir, ".prices_v080_applied")
+        if (marker.exists()) return
+        try {
+            val json = ctx.assets.open("prices.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            engine.applyPriceFeedJson(json)
+            marker.writeText("ok")
+        } catch (_: Exception) {
+            // Live network sync will populate prices when online.
+        }
+    }
+}
 
 class MainActivity : ComponentActivity() {
 
@@ -92,19 +150,16 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             PriceDexObsidianTheme {
-                var readyEngine by remember { mutableStateOf<PriceDexEngine?>(null) }
+                var readyEngine by remember { mutableStateOf(EngineHolder.peek()) }
                 var initError by remember { mutableStateOf<String?>(null) }
 
                 LaunchedEffect(Unit) {
+                    if (readyEngine != null) return@LaunchedEffect
                     try {
                         val loaded = withContext(Dispatchers.IO) {
-                            val dbFile = File(filesDir, "pricedex.db")
-                            val eng = PriceDexEngine(dbFile.absolutePath)
-                            mergeBundledCatalogOnce(eng)
-                            applyBundledPricesIfNewer(eng)
-                            eng
+                            EngineHolder.getOrInit(applicationContext)
                         }
-                        runCatching { PriceAlertWorker.schedulePeriodicCheck(this@MainActivity) }
+                        runCatching { PriceAlertWorker.schedulePeriodicCheck(applicationContext) }
                         readyEngine = loaded
                     } catch (t: Throwable) {
                         initError = t.message ?: t.javaClass.simpleName
@@ -139,6 +194,15 @@ class MainActivity : ComponentActivity() {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.pricedex_logo),
+                                contentDescription = "Logo PriceDex",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(84.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                            )
                             Text(
                                 text = "PriceDex",
                                 style = MaterialTheme.typography.headlineLarge,
@@ -161,34 +225,6 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-
-    private fun mergeBundledCatalogOnce(engine: PriceDexEngine) {
-        val marker = File(filesDir, ".catalog_v0100_merged")
-        if (marker.exists()) return
-        try {
-            val tmpSnapshot = File(cacheDir, "pricedex-catalog.db")
-            assets.open("pricedex-catalog.db").use { input ->
-                tmpSnapshot.outputStream().use { output -> input.copyTo(output) }
-            }
-            engine.mergeCatalogSnapshot(tmpSnapshot.absolutePath)
-            tmpSnapshot.delete()
-            marker.writeText("ok")
-        } catch (_: Exception) {
-            // Starter seed catalog remains active even if bundled asset is absent.
-        }
-    }
-
-    private fun applyBundledPricesIfNewer(engine: PriceDexEngine) {
-        val marker = File(filesDir, ".prices_v080_applied")
-        if (marker.exists()) return
-        try {
-            val json = assets.open("prices.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
-            engine.applyPriceFeedJson(json)
-            marker.writeText("ok")
-        } catch (_: Exception) {
-            // Live network sync will populate prices when online.
-        }
-    }
 }
 
 private data class NavDestination(val label: String, val icon: ImageVector)
@@ -198,27 +234,43 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("pricedex_prefs", Context.MODE_PRIVATE) }
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var selectedCurrency by remember { mutableStateOf(prefs.getString("currency", "EUR") ?: "EUR") }
     var privacyMode by remember { mutableStateOf(prefs.getBoolean("privacy_mode", false)) }
-    var selectedCatalogGame by remember { mutableStateOf<String?>(null) }
+    var selectedCatalogGame by rememberSaveable { mutableStateOf<String?>(null) }
 
-    var portfolio by remember { mutableStateOf(engine.getPortfolioSummary(selectedCurrency, null)) }
-    var analytics by remember { mutableStateOf(engine.getPortfolioAnalytics()) }
-    var sets by remember { mutableStateOf(engine.listSets()) }
+    var portfolio by remember {
+        mutableStateOf(
+            runCatching { engine.getPortfolioSummary(selectedCurrency, null) }.getOrElse {
+                FfiPortfolioSummary(selectedCurrency, 0u, 0u, 0L, 0L, 0L, 0f, 0L, 0L, 0L, 0u, emptyList())
+            }
+        )
+    }
+    var analytics by remember {
+        mutableStateOf(
+            runCatching { engine.getPortfolioAnalytics() }.getOrElse {
+                FfiPortfolioAnalytics(0L, 0u, 1025u, 0u, 0u, emptyList(), emptyList())
+            }
+        )
+    }
+    var sets by remember { mutableStateOf(runCatching { engine.listSets() }.getOrDefault(emptyList())) }
     var allAlerts by remember { mutableStateOf(runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList())) }
-    var query by remember { mutableStateOf("") }
-    var cards by remember { mutableStateOf(engine.searchCardsByGame("", null, 300u)) }
-    var sealedProducts by remember { mutableStateOf(engine.listSealedProducts()) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var cards by remember { mutableStateOf(runCatching { engine.searchCardsByGame(query, selectedCatalogGame, 300u) }.getOrDefault(emptyList())) }
+    var sealedProducts by remember { mutableStateOf(runCatching { engine.listSealedProducts() }.getOrDefault(emptyList())) }
     var trade by remember { mutableStateOf(engine.createTradeSession("EUR")) }
     var tradeQrUri by remember { mutableStateOf<String?>(null) }
-    var tradeHistory by remember { mutableStateOf(engine.listTradeHistory()) }
-    var showTradeRoom by remember { mutableStateOf(false) }
-    var priceFeedUpdatedAt by remember { mutableStateOf(engine.priceFeedUpdatedAt()) }
+    var tradeHistory by remember { mutableStateOf(runCatching { engine.listTradeHistory() }.getOrDefault(emptyList())) }
+    var showTradeRoom by rememberSaveable { mutableStateOf(false) }
+    var priceFeedUpdatedAt by remember { mutableStateOf(runCatching { engine.priceFeedUpdatedAt() }.getOrNull()) }
     var isSyncingPrices by remember { mutableStateOf(false) }
     var syncErrorMsg by remember { mutableStateOf<String?>(null) }
     var cloudSession by remember { mutableStateOf(CloudSyncClient.loadSession(context)) }
-    var catalogStats by remember { mutableStateOf(engine.getCatalogStats()) }
+    var catalogStats by remember {
+        mutableStateOf(
+            runCatching { engine.getCatalogStats() }.getOrElse { FfiCatalogStats(0u, 0u, 0u, 0u) }
+        )
+    }
 
     var showCloudSheet by remember { mutableStateOf(false) }
     var showAnalyticsSheet by remember { mutableStateOf(false) }
@@ -226,7 +278,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     var alertCardId by remember { mutableStateOf<String?>(null) }
     var showShareSheet by remember { mutableStateOf(false) }
     var collectionJump by remember { mutableStateOf<CollectionQuickJump?>(null) }
-    var selectedCardIdForDetail by remember { mutableStateOf<String?>(null) }
+    var selectedCardIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
     var historyRevision by remember { mutableIntStateOf(0) }
 
     val cardIndex = remember(cards) { cards.associateBy { it.id } }
@@ -268,20 +320,22 @@ fun PriceDexRoot(engine: PriceDexEngine) {
         priv: Boolean = privacyMode,
         game: String? = selectedCatalogGame
     ) {
-        val nextPortfolio = engine.getPortfolioSummary(cur, null)
-        val nextAnalytics = engine.getPortfolioAnalytics()
-        val nextUpdated = engine.priceFeedUpdatedAt()
-        portfolio = nextPortfolio
-        analytics = nextAnalytics
-        catalogStats = engine.getCatalogStats()
-        sets = engine.listSets()
-        allAlerts = runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList())
-        cards = engine.searchCardsByGame(query, game, 300u)
-        sealedProducts = engine.listSealedProducts()
-        tradeHistory = engine.listTradeHistory()
-        priceFeedUpdatedAt = nextUpdated
-        historyRevision++
-        pushWidgetSnapshot(nextPortfolio, nextAnalytics, cur, priv, nextUpdated)
+        runCatching {
+            val nextPortfolio = engine.getPortfolioSummary(cur, null)
+            val nextAnalytics = engine.getPortfolioAnalytics()
+            val nextUpdated = engine.priceFeedUpdatedAt()
+            portfolio = nextPortfolio
+            analytics = nextAnalytics
+            catalogStats = engine.getCatalogStats()
+            sets = engine.listSets()
+            allAlerts = runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList())
+            cards = engine.searchCardsByGame(query, game, 300u)
+            sealedProducts = engine.listSealedProducts()
+            tradeHistory = engine.listTradeHistory()
+            priceFeedUpdatedAt = nextUpdated
+            historyRevision++
+            pushWidgetSnapshot(nextPortfolio, nextAnalytics, cur, priv, nextUpdated)
+        }
     }
 
     fun syncPricesNow() {
@@ -456,54 +510,68 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                         selectedTab = 4
                     }
                 )
-                3 -> ObsidianSearchScreen(
-                    query = query,
-                    selectedGame = selectedCatalogGame,
-                    catalogStats = catalogStats,
-                    cards = cards,
-                    sealedProducts = sealedProducts,
-                    onGameChange = { nextGame ->
-                        selectedCatalogGame = nextGame
-                        cards = engine.searchCardsByGame(query, nextGame, 300u)
-                    },
-                    onQueryChange = {
-                        query = it
-                        cards = engine.searchCardsByGame(it, selectedCatalogGame, 300u)
-                    },
-                    onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
-                    onQuickAddCard = { card ->
-                        engine.addCardToCollection(
-                            FfiAddCardRequest(
-                                catalogId = card.id,
-                                binderId = null,
-                                language = if (card.setId.startsWith("pkmn-jp-")) "JP" else "FR",
-                                finish = "normal",
-                                condition = "NM",
-                                gradedCompany = null,
-                                gradedScore = null,
-                                gradedCert = null,
-                                quantity = 1u,
-                                purchasePriceCents = card.marketPriceEurCents,
-                                purchaseCurrency = "EUR",
-                                notes = null
+                3 -> {
+                    var pendingAddCard by remember { mutableStateOf<FfiCard?>(null) }
+                    ObsidianSearchScreen(
+                        query = query,
+                        selectedGame = selectedCatalogGame,
+                        catalogStats = catalogStats,
+                        cards = cards,
+                        sealedProducts = sealedProducts,
+                        onGameChange = { nextGame ->
+                            selectedCatalogGame = nextGame
+                            cards = runCatching { engine.searchCardsByGame(query, nextGame, 300u) }.getOrDefault(emptyList())
+                        },
+                        onQueryChange = {
+                            query = it
+                            cards = runCatching { engine.searchCardsByGame(it, selectedCatalogGame, 300u) }.getOrDefault(emptyList())
+                        },
+                        onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
+                        onQuickAddCard = { card -> pendingAddCard = card },
+                        onAddSealed = { product, lang, qty, purchasePriceCents ->
+                            engine.addSealedToCollection(
+                                FfiAddSealedRequest(
+                                    catalogId = product.id,
+                                    language = lang,
+                                    quantity = qty,
+                                    purchasePriceCents = purchasePriceCents,
+                                    purchaseCurrency = "EUR",
+                                    notes = null
+                                )
                             )
+                            refreshAll()
+                        }
+                    )
+                    pendingAddCard?.let { card ->
+                        QuickAddCardDialog(
+                            cardName = card.nameFr,
+                            cardNumber = card.number,
+                            defaultLanguage = if (card.setId.startsWith("pkmn-jp-")) "JP" else "FR",
+                            marketPriceEurCents = card.marketPriceEurCents,
+                            onDismiss = { pendingAddCard = null },
+                            onConfirm = { lang, cond, qty, paidCents ->
+                                engine.addCardToCollection(
+                                    FfiAddCardRequest(
+                                        catalogId = card.id,
+                                        binderId = null,
+                                        language = lang,
+                                        finish = "normal",
+                                        condition = cond,
+                                        gradedCompany = null,
+                                        gradedScore = null,
+                                        gradedCert = null,
+                                        quantity = qty,
+                                        purchasePriceCents = paidCents,
+                                        purchaseCurrency = "EUR",
+                                        notes = null
+                                    )
+                                )
+                                pendingAddCard = null
+                                refreshAll()
+                            }
                         )
-                        refreshAll()
-                    },
-                    onAddSealed = { product, lang, qty, purchasePriceCents ->
-                        engine.addSealedToCollection(
-                            FfiAddSealedRequest(
-                                catalogId = product.id,
-                                language = lang,
-                                quantity = qty,
-                                purchasePriceCents = purchasePriceCents,
-                                purchaseCurrency = "EUR",
-                                notes = null
-                            )
-                        )
-                        refreshAll()
                     }
-                )
+                }
                 4 -> ToolsAndSettingsScreen(
                     engine = engine,
                     selectedCurrency = selectedCurrency,
@@ -682,22 +750,37 @@ private fun ObsidianPortfolioScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.clickable(onClick = onSyncPrices)) {
-                    Text(
-                        text = "PriceDex",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = ObsidianPalette.TextPrimary
+                Row(
+                    modifier = Modifier.clickable(onClick = onSyncPrices),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.pricedex_logo),
+                        contentDescription = "Logo PriceDex",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.4f), RoundedCornerShape(10.dp))
                     )
-                    Text(
-                        text = when {
-                            isSyncingPrices -> "Actualisation des cotes…"
-                            syncErrorMsg != null -> "Hors-ligne · cotes du $priceFeedDate"
-                            else -> "Dernière synchro · $priceFeedDate"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (syncErrorMsg != null && !isSyncingPrices) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted
-                    )
+                    Column {
+                        Text(
+                            text = "PriceDex",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = ObsidianPalette.TextPrimary
+                        )
+                        Text(
+                            text = when {
+                                isSyncingPrices -> "Actualisation des cotes…"
+                                syncErrorMsg != null -> "Hors-ligne · cotes du $priceFeedDate"
+                                else -> "Dernière synchro · $priceFeedDate"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (syncErrorMsg != null && !isSyncingPrices) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted
+                        )
+                    }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1624,8 +1707,10 @@ private fun ObsidianSearchScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val cents = sealedPriceText.replace(',', '.').toDoubleOrNull()?.let { (it * 100.0).toLong() }
-                            ?: prod.marketPriceEurCents
+                        val cents = sealedPriceText.trim().takeIf { it.isNotEmpty() }
+                            ?.replace(',', '.')
+                            ?.toDoubleOrNull()
+                            ?.let { kotlin.math.round(it * 100.0).toLong().coerceAtLeast(0L) }
                         onAddSealed(prod, sealedLang, sealedQty.toUInt(), cents)
                         pendingAddSealed = null
                     },

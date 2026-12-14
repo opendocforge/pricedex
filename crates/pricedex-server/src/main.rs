@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use axum::{
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
-    response::Html,
+    http::{header, HeaderMap, StatusCode},
+    response::{Html, IntoResponse},
     routing::{get, post},
     Json, Router,
 };
@@ -23,6 +23,9 @@ use sync::{
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
+
+const LOGO_V4_PNG: &[u8] = include_bytes!("../assets/logo-128.png");
+const FAVICON_V4_PNG: &[u8] = include_bytes!("../assets/favicon-48.png");
 
 #[derive(Clone)]
 pub struct AppState {
@@ -54,6 +57,9 @@ struct RoiQuery {
 
 pub fn build_router(state: AppState) -> Router {
     Router::new()
+        .route("/", get(render_home_html))
+        .route("/logo.png", get(serve_logo_png))
+        .route("/favicon.ico", get(serve_favicon_png))
         .route("/health", get(health))
         .route("/share/{share_id}", get(render_public_share_html))
         .route("/api/v1/sets", get(list_sets))
@@ -73,6 +79,45 @@ pub fn build_router(state: AppState) -> Router {
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+async fn serve_logo_png() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        LOGO_V4_PNG,
+    )
+}
+
+async fn serve_favicon_png() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        FAVICON_V4_PNG,
+    )
+}
+
+async fn render_home_html(State(state): State<AppState>) -> Html<String> {
+    let storage = state.sync_store.storage_kind();
+    let version = env!("CARGO_PKG_VERSION");
+    Html(format!(
+        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PriceDex — Portfolio &amp; Scanner TCG</title><link rel="icon" type="image/png" href="/favicon.ico"><style>
+body{{margin:0;min-height:100vh;background:radial-gradient(circle at 20% 0%,#13203d 0%,#09090B 55%);color:#FAFAFA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}}
+.card{{max-width:560px;width:100%;background:#111115;border:1px solid #23232C;border-radius:20px;padding:32px;text-align:center;box-shadow:0 24px 64px rgba(0,0,0,.55)}}
+.logo{{width:96px;height:96px;border-radius:22px;border:1px solid rgba(59,130,246,.35);box-shadow:0 12px 32px rgba(244,63,94,.22);margin-bottom:16px}}
+h1{{margin:0 0 6px;font-size:30px;letter-spacing:-.5px}}
+.tag{{display:inline-block;padding:4px 12px;border-radius:999px;background:rgba(52,211,153,.12);color:#34D399;border:1px solid rgba(52,211,153,.35);font-size:12px;font-weight:600;margin-bottom:14px}}
+p{{color:#A1A1AA;font-size:14px;line-height:1.6;margin:0 0 22px}}
+.pills{{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:20px}}
+.pill{{background:#18181E;border:1px solid #27272A;border-radius:10px;padding:6px 12px;font-size:12px;color:#E4E4E7}}
+.meta{{font-size:12px;color:#71717A}}
+.meta a{{color:#60A5FA;text-decoration:none}}
+</style></head><body><main class="card"><img class="logo" src="/logo.png" alt="Logo PriceDex"><h1>PriceDex</h1><div class="tag">API en ligne · v{version}</div><p>Suivi de patrimoine TCG (Pokémon FR/EN/JP, scellés, scanner caméra hors-ligne et cotes marché en temps réel).</p><div class="pills"><span class="pill">57 757+ cartes Pokémon</span><span class="pill">4 210+ produits scellés</span><span class="pill">Stockage : {storage}</span></div><div class="meta"><a href="/health">/health</a> · <a href="/api/v1/sets">/api/v1/sets</a> · <a href="/api/v1/sync/prices">/api/v1/sync/prices</a></div></main></body></html>"#
+    ))
 }
 
 async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
@@ -375,10 +420,12 @@ async fn render_public_share_html(
     }
 
     let html = format!(
-        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} — PriceDex</title><style>
+        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} — PriceDex</title><link rel="icon" type="image/png" href="/favicon.ico"><style>
 body{{margin:0;background:#09090B;color:#FAFAFA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:20px}}
 .wrap{{max-width:960px;margin:0 auto}}
 .hero{{background:#111115;border:1px solid #23232C;border-radius:16px;padding:20px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}}
+.brand{{display:flex;align-items:center;gap:14px}}
+.brand-logo{{width:48px;height:48px;border-radius:12px;border:1px solid rgba(59,130,246,.35);flex-shrink:0}}
 .eyebrow{{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#EAB308;font-weight:700}}
 h1{{margin:4px 0 2px;font-size:24px}}
 .owner{{color:#A1A1AA;font-size:13px}}
@@ -390,7 +437,7 @@ h1{{margin:4px 0 2px;font-size:24px}}
 .sub{{font-size:11px;color:#A1A1AA}}
 .price{{font-size:13px;font-weight:700;color:#34D399;font-variant-numeric:tabular-nums}}
 footer{{text-align:center;color:#71717A;font-size:12px;margin-top:28px}}
-</style></head><body><div class="wrap"><div class="hero"><div><div class="eyebrow">PRICEDEX · {kind}</div><h1>{title}</h1><div class="owner">Partagé par {owner} · {count} carte(s)</div></div><div class="total">{total}</div></div><div class="grid">{cards}</div><footer>Généré gratuitement avec PriceDex — Portfolio TCG hors-ligne</footer></div></body></html>"#,
+</style></head><body><div class="wrap"><div class="hero"><div class="brand"><img class="brand-logo" src="/logo.png" alt="PriceDex"><div><div class="eyebrow">PRICEDEX · {kind}</div><h1>{title}</h1><div class="owner">Partagé par {owner} · {count} carte(s)</div></div></div><div class="total">{total}</div></div><div class="grid">{cards}</div><footer>Généré gratuitement avec PriceDex — Portfolio TCG hors-ligne</footer></div></body></html>"#,
         title = html_escape(&share.title),
         kind = html_escape(&share.kind.to_uppercase()),
         owner = html_escape(&share.owner_label),

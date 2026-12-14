@@ -568,18 +568,49 @@ fun CardDetailSheet(
                     OutlinedTextField(
                         value = purchaseEurText,
                         onValueChange = { purchaseEurText = it },
-                        label = { Text("Prix d'achat (€)") },
+                        label = { Text("Prix payé (€)") },
+                        placeholder = { Text("Ex. 12.50 ou 0 si tirée en booster", fontSize = 12.sp) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        Surface(
+                            onClick = { purchaseEurText = "0.00" },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (purchaseEurText == "0.00" || purchaseEurText == "0") ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
+                            border = BorderStroke(1.dp, if (purchaseEurText == "0.00" || purchaseEurText == "0") ObsidianPalette.Emerald else ObsidianPalette.Border),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                                Text("0 € (Booster)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.EmeraldBright)
+                            }
+                        }
+                        current.card.marketPriceEurCents?.takeIf { it > 0L }?.let { marketCents ->
+                            Surface(
+                                onClick = { purchaseEurText = String.format("%.2f", marketCents / 100.0) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = ObsidianPalette.SurfaceElevated,
+                                border = BorderStroke(1.dp, ObsidianPalette.Border),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                                    Text("Cote (${String.format("%.2f €", marketCents / 100.0)})", fontSize = 11.sp, color = ObsidianPalette.TextSecondary, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         val matchedGrade = current.gradedEstimates.firstOrNull { it.label == selectedGrade }
-                        val cents = purchaseEurText.replace(',', '.').toDoubleOrNull()?.let { (it * 100.0).toLong() }
+                        val cents = purchaseEurText.trim().takeIf { it.isNotEmpty() }
+                            ?.replace(',', '.')
+                            ?.toDoubleOrNull()
+                            ?.let { kotlin.math.round(it * 100.0).toLong().coerceAtLeast(0L) }
                         engine.addCardToCollection(
                             FfiAddCardRequest(
                                 catalogId = cardId,

@@ -31,7 +31,7 @@ class PriceAlertWorker(
         return try {
             val dbFile = File(applicationContext.filesDir, "pricedex.db")
             if (!dbFile.exists()) return Result.success()
-            val engine = PriceDexEngine(dbFile.absolutePath)
+            val engine = EngineHolder.getOrInit(applicationContext)
             runCatching { PriceFeedClient.syncFromNetwork(engine) }
             val triggered = engine.checkTriggeredAlerts()
             if (triggered.isNotEmpty()) {
