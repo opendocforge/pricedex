@@ -348,7 +348,10 @@ impl PriceDexDb {
         let mut card_stmt = conn.prepare(
             "SELECT id, name_fr, name_en, pokedex_number, image_url \
              FROM cards WHERE pokedex_number IS NOT NULL AND pokedex_number > 0 \
-             ORDER BY pokedex_number ASC, id ASC",
+             ORDER BY pokedex_number ASC, \
+                      CASE WHEN set_id LIKE 'pkmn-jp-%' THEN 1 ELSE 0 END, \
+                      CASE WHEN image_url IS NOT NULL AND image_url != '' THEN 0 ELSE 1 END, \
+                      id ASC",
         )?;
 
         let mut by_dex: BTreeMap<u32, PokedexSlotRecord> = BTreeMap::new();
@@ -605,8 +608,15 @@ impl PriceDexDb {
             SELECT id, game, set_id, number, name_fr, name_en, name_jp, rarity,
                    illustrator, pokedex_number, default_finish, image_url, visual_hash
             FROM cards
-            WHERE LOWER(name_fr) LIKE ?1 OR LOWER(name_en) LIKE ?1
-            ORDER BY set_id DESC, CAST(number AS INTEGER), number
+            WHERE LOWER(name_fr) LIKE ?1
+               OR LOWER(name_en) LIKE ?1
+               OR LOWER(COALESCE(name_jp, '')) LIKE ?1
+            ORDER BY
+                CASE WHEN set_id LIKE 'pkmn-jp-%' THEN 1 ELSE 0 END,
+                CASE WHEN image_url IS NOT NULL AND image_url != '' THEN 0 ELSE 1 END,
+                set_id DESC,
+                CAST(number AS INTEGER),
+                number
             LIMIT ?2
             "#,
         )?;

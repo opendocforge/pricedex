@@ -138,6 +138,7 @@ fun BinderGridScreen(
         if (q.isEmpty()) byGame
         else byGame.filter {
             it.nameFr.contains(q, ignoreCase = true) ||
+                it.nameEn.contains(q, ignoreCase = true) ||
                 it.code.contains(q, ignoreCase = true) ||
                 it.series.contains(q, ignoreCase = true)
         }
@@ -173,7 +174,7 @@ fun BinderGridScreen(
                         modifier = Modifier.fillMaxWidth().padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        listOf(0 to "Extensions (${sets.size})", 1 to "Mes Listes").forEach { (idx, label) ->
+                        listOf(0 to "Extensions (${filteredSets.size})", 1 to "Mes Listes").forEach { (idx, label) ->
                             val active = hubTab == idx
                             Surface(
                                 onClick = { hubTab = idx },
@@ -202,7 +203,7 @@ fun BinderGridScreen(
                     OutlinedTextField(
                         value = setSearch,
                         onValueChange = { setSearch = it },
-                        placeholder = { Text("Filtrer une extension (151, Évolution Céleste…)", color = ObsidianPalette.TextMuted, fontSize = 13.sp) },
+                        placeholder = { Text("Filtrer une extension (151, Skyridge, Eevee Heroes…)", color = ObsidianPalette.TextMuted, fontSize = 13.sp) },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted, modifier = Modifier.size(19.dp)) },
                         trailingIcon = if (setSearch.isNotEmpty()) {
                             {
@@ -230,6 +231,7 @@ fun BinderGridScreen(
                             listOf<Pair<String?, String>>(
                                 null to "Tous",
                                 "pokemon" to "Pokémon",
+                                "pokemon_jp" to "Pokémon JP",
                                 "one_piece" to "One Piece",
                                 "lorcana" to "Lorcana"
                             )
@@ -324,7 +326,7 @@ fun BinderGridScreen(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = "${set.totalCards} cartes · ${gameLabel(set.game)}",
+                                                    text = "${set.totalCards} cartes · ${if (set.id.startsWith("pkmn-jp-")) "Pokémon JP" else gameLabel(set.game)}",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = ObsidianPalette.TextMuted
                                                 )
@@ -566,7 +568,7 @@ fun BinderGridScreen(
                                     FfiAddCardRequest(
                                         catalogId = slot.cardId,
                                         binderId = null,
-                                        language = "FR",
+                                        language = if (current.set.id.startsWith("pkmn-jp-")) "JP" else "FR",
                                         finish = "normal",
                                         condition = "NM",
                                         gradedCompany = null,

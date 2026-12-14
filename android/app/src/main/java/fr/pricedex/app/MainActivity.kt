@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun mergeBundledCatalogOnce() {
-        val marker = File(filesDir, ".catalog_v081_merged")
+        val marker = File(filesDir, ".catalog_v090_merged")
         if (marker.exists()) return
         try {
             val tmpSnapshot = File(cacheDir, "pricedex-catalog.db")
@@ -146,7 +146,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     var sets by remember { mutableStateOf(engine.listSets()) }
     var allAlerts by remember { mutableStateOf(runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList())) }
     var query by remember { mutableStateOf("") }
-    var cards by remember { mutableStateOf(engine.searchCardsByGame("", null, 80u)) }
+    var cards by remember { mutableStateOf(engine.searchCardsByGame("", null, 300u)) }
     var sealedProducts by remember { mutableStateOf(engine.listSealedProducts()) }
     var trade by remember { mutableStateOf(engine.createTradeSession("EUR")) }
     var tradeQrUri by remember { mutableStateOf<String?>(null) }
@@ -214,7 +214,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
         catalogStats = engine.getCatalogStats()
         sets = engine.listSets()
         allAlerts = runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList())
-        cards = engine.searchCardsByGame(query, game, 80u)
+        cards = engine.searchCardsByGame(query, game, 300u)
         sealedProducts = engine.listSealedProducts()
         tradeHistory = engine.listTradeHistory()
         priceFeedUpdatedAt = nextUpdated
@@ -402,11 +402,11 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     sealedProducts = sealedProducts,
                     onGameChange = { nextGame ->
                         selectedCatalogGame = nextGame
-                        cards = engine.searchCardsByGame(query, nextGame, 80u)
+                        cards = engine.searchCardsByGame(query, nextGame, 300u)
                     },
                     onQueryChange = {
                         query = it
-                        cards = engine.searchCardsByGame(it, selectedCatalogGame, 80u)
+                        cards = engine.searchCardsByGame(it, selectedCatalogGame, 300u)
                     },
                     onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
                     onQuickAddCard = { card ->
@@ -414,7 +414,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                             FfiAddCardRequest(
                                 catalogId = card.id,
                                 binderId = null,
-                                language = "FR",
+                                language = if (card.setId.startsWith("pkmn-jp-")) "JP" else "FR",
                                 finish = "normal",
                                 condition = "NM",
                                 gradedCompany = null,
@@ -904,7 +904,7 @@ private fun ObsidianPortfolioScreen(
                     ) {
                         Text("Ta collection est prête", style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
                         Text(
-                            text = "Scanne ta première carte ou recherche-la parmi 22 000+ cartes et 2 900+ produits scellés.",
+                            text = "Scanne ta première carte ou recherche-la parmi 57 000+ cartes (FR/EN/JP) et 4 200+ coffrets & scellés.",
                             style = MaterialTheme.typography.bodySmall,
                             color = ObsidianPalette.TextSecondary
                         )
@@ -1265,6 +1265,7 @@ private fun ObsidianSearchScreen(
                 listOf<Pair<String?, String>>(
                     null to "Tous",
                     "pokemon" to "Pokémon",
+                    "pokemon_jp" to "Pokémon JP",
                     "one_piece" to "One Piece",
                     "lorcana" to "Lorcana"
                 )
@@ -1342,7 +1343,11 @@ private fun ObsidianSearchScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "#${card.number} · ${card.rarity}",
+                                        text = buildString {
+                                            append("#${card.number}")
+                                            if (card.setId.startsWith("pkmn-jp-")) append(" · JP")
+                                            append(" · ${card.rarity}")
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ObsidianPalette.TextMuted,
                                         maxLines = 1,
@@ -1408,7 +1413,7 @@ private fun ObsidianSearchScreen(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
             val filteredSealed = remember(sealedProducts, query, selectedGame, selectedSealedCategory) {
                 val terms = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -1423,12 +1428,22 @@ private fun ObsidianSearchScreen(
                         }
                     }
                 val ordered = if (selectedSealedCategory == null && terms.isEmpty()) {
-                    base.sortedBy { if (it.category == "case") 1 else 0 }
+                    base.sortedWith(
+                        compareBy<FfiSealedProduct> { if (it.id.startsWith("pkmn-jp-sealed-")) 1 else 0 }
+                            .thenBy { if (it.category == "case") 1 else 0 }
+                    )
                 } else {
                     base
                 }
-                ordered.take(150).toList()
+                ordered.toList()
             }
+
+            Text(
+                text = "${filteredSealed.size} produit(s) scellé(s)",
+                style = MaterialTheme.typography.labelSmall,
+                color = ObsidianPalette.TextMuted,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
 
             if (filteredSealed.isEmpty()) {
                 HairlineCard(modifier = Modifier.fillMaxWidth()) {
@@ -1439,7 +1454,7 @@ private fun ObsidianSearchScreen(
                     ) {
                         Text("Aucun produit scellé trouvé", style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
                         Text(
-                            text = "Essaie « ETB », « Display », « 151 », « Bundle », « OP-05 » ou réinitialise les filtres.",
+                            text = "Essaie « ETB », « Display », « Demi-Display », « 30e Anniversaire », « 151 », « Bundle » ou réinitialise les filtres.",
                             style = MaterialTheme.typography.bodySmall,
                             color = ObsidianPalette.TextSecondary
                         )
@@ -1487,17 +1502,27 @@ private fun ObsidianSearchScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = sealedCategoryLabel(product.category),
+                                        text = buildString {
+                                            append(sealedCategoryLabel(product.category))
+                                            if (product.id.startsWith("pkmn-jp-sealed-")) append(" · JP")
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ObsidianPalette.TextMuted,
                                         maxLines = 1
                                     )
-                                    product.marketPriceEurCents?.let {
+                                    val priceCents = product.marketPriceEurCents
+                                    if (priceCents != null) {
                                         Text(
-                                            text = formatCents(it),
+                                            text = formatCents(priceCents),
                                             color = ObsidianPalette.EmeraldBright,
                                             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                             fontWeight = FontWeight.SemiBold
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "Cote non dispo",
+                                            color = ObsidianPalette.TextMuted,
+                                            style = MaterialTheme.typography.labelSmall
                                         )
                                     }
                                 }
@@ -1607,6 +1632,7 @@ private fun sealedImageUrl(sealedId: String): String? {
 }
 
 private fun sealedGameCode(sealedId: String): String = when {
+    sealedId.startsWith("pkmn-jp-sealed-") -> "pokemon_jp"
     sealedId.startsWith("op-sealed-") || sealedId.startsWith("sealed-op") -> "one_piece"
     sealedId.startsWith("lorcana-sealed-") || sealedId.startsWith("sealed-lorcana") -> "lorcana"
     else -> "pokemon"

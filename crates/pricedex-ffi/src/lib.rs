@@ -666,7 +666,7 @@ impl PriceDexEngine {
         };
         let cards = self
             .db
-            .list_all_cards(50_000)
+            .list_all_cards(250_000)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         let matches = match_card_hybrid(
             query_hash,
@@ -1566,7 +1566,7 @@ impl PriceDexEngine {
     pub fn scan_binder_page(&self, image_bytes: Vec<u8>) -> Result<Vec<FfiBinderPageMatch>, FfiError> {
         let cards = self
             .db
-            .list_all_cards(50_000)
+            .list_all_cards(250_000)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         let matches = pricedex_vision::scan_binder_page_3x3(&image_bytes, &cards)
             .map_err(|e| FfiError::Vision { msg: e.to_string() })?;
@@ -1582,12 +1582,11 @@ impl PriceDexEngine {
             .collect())
     }
 
-    /// Liste les extensions filtrées par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+    /// Liste les extensions filtrées par jeu (`pokemon`, `pokemon_jp`, `one_piece`, `lorcana`, ou `None` = tous).
     pub fn list_sets_by_game(&self, game: Option<String>) -> Result<Vec<FfiCardSet>, FfiError> {
-        let parsed = game.as_deref().and_then(TcgGame::from_str_code);
         let sets = self
             .db
-            .list_sets(parsed)
+            .list_sets_filtered(game.as_deref())
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         Ok(sets
             .into_iter()
@@ -1603,17 +1602,16 @@ impl PriceDexEngine {
             .collect())
     }
 
-    /// Recherche de cartes filtrée par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+    /// Recherche de cartes filtrée par jeu (`pokemon`, `pokemon_jp`, `one_piece`, `lorcana`, ou `None` = tous).
     pub fn search_cards_by_game(
         &self,
         query: String,
         game: Option<String>,
         limit: u32,
     ) -> Result<Vec<FfiCard>, FfiError> {
-        let target_game = game.as_deref().and_then(TcgGame::from_str_code);
         let cards = self
             .db
-            .search_cards_by_game(&query, target_game, limit.max(1) as usize)
+            .search_cards_filtered(&query, game.as_deref(), limit.max(1) as usize)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
 
         let mut out = Vec::with_capacity(cards.len());
@@ -1655,7 +1653,7 @@ impl PriceDexEngine {
     pub fn get_pokemon_master_set(&self, pokemon_name: String) -> Result<Vec<FfiBinderSlot>, FfiError> {
         let cards = self
             .db
-            .list_cards_by_pokemon_name(&pokemon_name, 300)
+            .list_cards_by_pokemon_name(&pokemon_name, 1000)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         let entries = self
             .db

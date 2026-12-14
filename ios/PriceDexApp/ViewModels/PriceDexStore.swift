@@ -67,7 +67,7 @@ final class PriceDexStore: ObservableObject {
         self.portfolio = try! engine.getPortfolioSummary(currency: savedCurrency, binderId: nil)
         self.sets = (try? engine.listSets()) ?? []
         self.alerts = (try? engine.checkTriggeredAlerts()) ?? []
-        self.cards = (try? engine.searchCardsByGame(query: "", game: nil, limit: 80)) ?? []
+        self.cards = (try? engine.searchCardsByGame(query: "", game: nil, limit: 300)) ?? []
         self.trade = try! engine.createTradeSession(currency: "EUR")
         self.priceFeedUpdatedAt = engine.priceFeedUpdatedAt()
     }
@@ -202,7 +202,7 @@ final class PriceDexStore: ObservableObject {
         priceFeedUpdatedAt = engine.priceFeedUpdatedAt()
         if updated > 0 {
             refreshPortfolio()
-            cards = (try? engine.searchCardsByGame(query: searchQuery, game: selectedGame, limit: 80)) ?? cards
+            cards = (try? engine.searchCardsByGame(query: searchQuery, game: selectedGame, limit: 300)) ?? cards
         }
     }
 
@@ -220,12 +220,12 @@ final class PriceDexStore: ObservableObject {
 
     func setGame(_ game: String?) {
         selectedGame = game
-        cards = (try? engine.searchCardsByGame(query: searchQuery, game: game, limit: 80)) ?? []
+        cards = (try? engine.searchCardsByGame(query: searchQuery, game: game, limit: 300)) ?? []
     }
 
     func search(_ query: String) {
         searchQuery = query
-        cards = (try? engine.searchCardsByGame(query: query, game: selectedGame, limit: 80)) ?? []
+        cards = (try? engine.searchCardsByGame(query: query, game: selectedGame, limit: 300)) ?? []
     }
 
     func createCustomBinder(name: String, game: String, language: String, targetSetId: String?) {

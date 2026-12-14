@@ -113,37 +113,28 @@ pub fn merge_tcgdex_set(
     jp_names_by_local_id: &HashMap<String, String>,
     card_details_by_id: &HashMap<String, TcgDexCardDetail>,
 ) -> (CardSet, Vec<Card>) {
-    let total_cards = fr
+    let fr_total = fr
         .card_count
         .as_ref()
         .map(|c| c.total.max(c.official))
         .unwrap_or(fr.cards.len() as u32);
+    let en_total = en
+        .and_then(|e| e.card_count.as_ref())
+        .map(|c| c.total.max(c.official))
+        .unwrap_or_else(|| en.map(|e| e.cards.len() as u32).unwrap_or(0));
     let official_count = fr
         .card_count
         .as_ref()
         .map(|c| c.official)
         .filter(|&v| v > 0)
-        .unwrap_or(total_cards);
+        .or_else(|| {
+            en.and_then(|e| e.card_count.as_ref())
+                .map(|c| c.official)
+                .filter(|&v| v > 0)
+        })
+        .unwrap_or(fr_total.max(en_total));
 
     let set_id = format!("pkmn-{}", fr.id);
-    let card_set = CardSet {
-        id: set_id.clone(),
-        game: TcgGame::Pokemon,
-        code: fr.id.to_ascii_uppercase(),
-        name_fr: fr.name.clone(),
-        name_en: en.map(|e| e.name.clone()).unwrap_or_else(|| fr.name.clone()),
-        series: fr
-            .serie
-            .as_ref()
-            .map(|s| s.name.clone())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "Pokémon TCG".into()),
-        total_cards,
-        release_date: fr
-            .release_date
-            .as_deref()
-            .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()),
-    };
 
     let en_by_local_id: HashMap<&str, &TcgDexCardBrief> = en
         .map(|e| {
@@ -154,10 +145,12 @@ pub fn merge_tcgdex_set(
         })
         .unwrap_or_default();
 
-    let cards = fr
+    let mut seen_local_ids = std::collections::HashSet::with_capacity(fr.cards.len());
+    let mut cards: Vec<Card> = fr
         .cards
         .iter()
         .map(|brief| {
+            seen_local_ids.insert(brief.local_id.as_str());
             let detail = card_details_by_id.get(&brief.id);
             let name_en = en_by_local_id
                 .get(brief.local_id.as_str())
@@ -205,6 +198,64 @@ pub fn merge_tcgdex_set(
             }
         })
         .collect();
+
+    // Include EN-only cards (e.g. promos / secret cards missing from TCGdex FR) so sets stay 100% complete.
+    if let Some(en_set) = en {
+        for brief in &en_set.cards {
+            if seen_local_ids.contains(brief.local_id.as_str()) {
+                continue;
+            }
+            let detail = card_details_by_id.get(&brief.id);
+            let name_jp = jp_names_by_local_id.get(&brief.local_id).cloned();
+            let rarity = detail
+                .and_then(|d| d.rarity.clone())
+                .filter(|r| !r.is_empty())
+                .unwrap_or_else(|| "Promo".into());
+            let default_finish =
+                infer_default_finish(&rarity, detail.and_then(|d| d.variants.as_ref()));
+            let image_url = brief
+                .image
+                .as_ref()
+                .filter(|s| !s.is_empty())
+                .or_else(|| detail.and_then(|d| d.image.as_ref()).filter(|s| !s.is_empty()))
+                .map(|base| format!("{base}/high.webp"));
+            cards.push(Card {
+                id: format!("pkmn-{}", brief.id),
+                game: TcgGame::Pokemon,
+                set_id: set_id.clone(),
+                number: format!("{}/{official_count}", brief.local_id),
+                name_fr: brief.name.clone(),
+                name_en: brief.name.clone(),
+                name_jp,
+                rarity,
+                illustrator: detail.and_then(|d| d.illustrator.clone()),
+                pokedex_number: detail.and_then(|d| d.dex_id.first().copied()),
+                default_finish,
+                image_url,
+                visual_hash: None,
+            });
+        }
+    }
+
+    let total_cards = fr_total.max(en_total).max(cards.len() as u32);
+    let card_set = CardSet {
+        id: set_id,
+        game: TcgGame::Pokemon,
+        code: fr.id.to_ascii_uppercase(),
+        name_fr: fr.name.clone(),
+        name_en: en.map(|e| e.name.clone()).unwrap_or_else(|| fr.name.clone()),
+        series: fr
+            .serie
+            .as_ref()
+            .map(|s| s.name.clone())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Pokémon TCG".into()),
+        total_cards,
+        release_date: fr
+            .release_date
+            .as_deref()
+            .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()),
+    };
 
     (card_set, cards)
 }
@@ -397,7 +448,8 @@ mod tests {
             "name": "Scarlet & Violet—151",
             "cardCount": { "official": 165, "total": 207 },
             "cards": [
-                { "id": "sv03.5-199", "localId": "199", "name": "Charizard ex", "image": "https://assets.tcgdex.net/en/sv/sv03.5/199" }
+                { "id": "sv03.5-199", "localId": "199", "name": "Charizard ex", "image": "https://assets.tcgdex.net/en/sv/sv03.5/199" },
+                { "id": "sv03.5-208", "localId": "208", "name": "Mew ex Promo", "image": "https://assets.tcgdex.net/en/sv/sv03.5/208" }
             ]
         }"#;
         let detail_json = r#"{
@@ -422,13 +474,15 @@ mod tests {
         let (set, cards) = merge_tcgdex_set(&fr, Some(&en), &jp, &details);
         assert_eq!(set.id, "pkmn-sv03.5");
         assert_eq!(set.name_en, "Scarlet & Violet—151");
-        assert_eq!(cards.len(), 1);
+        assert_eq!(cards.len(), 2);
         assert_eq!(cards[0].name_fr, "Dracaufeu ex");
         assert_eq!(cards[0].name_en, "Charizard ex");
         assert_eq!(cards[0].name_jp.as_deref(), Some("リザードンex"));
         assert_eq!(cards[0].number, "199/165");
         assert_eq!(cards[0].default_finish, CardFinish::AltArt);
         assert_eq!(cards[0].pokedex_number, Some(6));
+        assert_eq!(cards[1].id, "pkmn-sv03.5-208");
+        assert_eq!(cards[1].name_en, "Mew ex Promo");
 
         let db = PriceDexDb::open_in_memory().unwrap();
         db.upsert_set(&set).unwrap();

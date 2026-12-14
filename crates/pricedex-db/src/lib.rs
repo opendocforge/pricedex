@@ -104,18 +104,48 @@ impl PriceDexDb {
     }
 
     pub fn list_sets(&self, game: Option<TcgGame>) -> Result<Vec<CardSet>, DbError> {
+        self.list_sets_filtered(game.as_ref().map(TcgGame::as_str))
+    }
+
+    /// Lists sets filtered by game code: `"pokemon"` (International FR/EN only), `"pokemon_jp"`
+    /// (Japanese Pokémon sets only), `"one_piece"`, `"lorcana"`, or `None` (all sets, Intl first).
+    pub fn list_sets_filtered(&self, filter: Option<&str>) -> Result<Vec<CardSet>, DbError> {
         let conn = self.lock()?;
         let mut results = Vec::new();
-        let sql = match game {
-            Some(_) => "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date FROM card_sets WHERE game = ?1 ORDER BY release_date DESC",
-            None => "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date FROM card_sets ORDER BY release_date DESC",
+        let sql = match filter {
+            Some("pokemon") => {
+                "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date \
+                 FROM card_sets \
+                 WHERE game = 'pokemon' AND id NOT LIKE 'pkmn-jp-%' \
+                 ORDER BY COALESCE(release_date, '') DESC, name_fr ASC"
+            }
+            Some("pokemon_jp") => {
+                "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date \
+                 FROM card_sets \
+                 WHERE game = 'pokemon' AND id LIKE 'pkmn-jp-%' \
+                 ORDER BY COALESCE(release_date, '') DESC, name_fr ASC"
+            }
+            Some("one_piece") => {
+                "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date \
+                 FROM card_sets \
+                 WHERE game = 'one_piece' \
+                 ORDER BY COALESCE(release_date, '') DESC, name_fr ASC"
+            }
+            Some("lorcana") => {
+                "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date \
+                 FROM card_sets \
+                 WHERE game = 'lorcana' \
+                 ORDER BY COALESCE(release_date, '') DESC, name_fr ASC"
+            }
+            _ => {
+                "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date \
+                 FROM card_sets \
+                 ORDER BY CASE WHEN id LIKE 'pkmn-jp-%' THEN 1 ELSE 0 END, \
+                          COALESCE(release_date, '') DESC, name_fr ASC"
+            }
         };
         let mut stmt = conn.prepare(sql)?;
-        let rows = if let Some(g) = game {
-            stmt.query_map(params![g.as_str()], row_to_set)?
-        } else {
-            stmt.query_map([], row_to_set)?
-        };
+        let rows = stmt.query_map([], row_to_set)?;
         for row in rows {
             results.push(row?);
         }
@@ -220,13 +250,30 @@ impl PriceDexDb {
         game: Option<TcgGame>,
         limit: usize,
     ) -> Result<Vec<Card>, DbError> {
+        self.search_cards_filtered(query, game.as_ref().map(TcgGame::as_str), limit)
+    }
+
+    /// Extended offline search supporting `"pokemon"` (Intl FR/EN only), `"pokemon_jp"`
+    /// (Japanese Pokémon only), `"one_piece"`, `"lorcana"`, or `None` (all games, Intl first).
+    pub fn search_cards_filtered(
+        &self,
+        query: &str,
+        filter: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<Card>, DbError> {
         let conn = self.lock()?;
         let trimmed = query.trim();
         let limit_i64 = limit.max(1) as i64;
-        let game_code = game.as_ref().map(TcgGame::as_str);
+        let filter_clause = match filter {
+            Some("pokemon") => "c.game = 'pokemon' AND c.set_id NOT LIKE 'pkmn-jp-%'",
+            Some("pokemon_jp") => "c.game = 'pokemon' AND c.set_id LIKE 'pkmn-jp-%'",
+            Some("one_piece") => "c.game = 'one_piece'",
+            Some("lorcana") => "c.game = 'lorcana'",
+            _ => "1=1",
+        };
 
         if trimmed.is_empty() {
-            let mut stmt = conn.prepare(
+            let sql = format!(
                 r#"
                 SELECT c.id, c.game, c.set_id, c.number, c.name_fr, c.name_en, c.name_jp, c.rarity,
                        c.illustrator, c.pokedex_number, c.default_finish, c.image_url, c.visual_hash
@@ -237,17 +284,19 @@ impl PriceDexDb {
                     WHERE item_kind = 'card' AND currency = 'EUR'
                     GROUP BY catalog_id
                 ) pq ON pq.catalog_id = c.id
-                WHERE (?1 IS NULL OR c.game = ?1)
+                WHERE {filter_clause}
                 ORDER BY
                     CASE WHEN c.image_url IS NOT NULL AND c.image_url != '' THEN 0 ELSE 1 END,
+                    CASE WHEN c.set_id LIKE 'pkmn-jp-%' THEN 1 ELSE 0 END,
                     COALESCE(pq.best_eur, 0) DESC,
                     c.set_id DESC,
                     CAST(c.number AS INTEGER),
                     c.number
-                LIMIT ?2
-                "#,
-            )?;
-            let rows = stmt.query_map(params![game_code, limit_i64], row_to_card)?;
+                LIMIT ?1
+                "#
+            );
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map(params![limit_i64], row_to_card)?;
             return rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from);
         }
 
@@ -261,21 +310,23 @@ impl PriceDexDb {
 
         if !tokens.is_empty() {
             let fts_query = tokens.join(" ");
-            let mut stmt = conn.prepare(
+            let sql = format!(
                 r#"
                 SELECT c.id, c.game, c.set_id, c.number, c.name_fr, c.name_en, c.name_jp, c.rarity,
                        c.illustrator, c.pokedex_number, c.default_finish, c.image_url, c.visual_hash
                 FROM cards_fts f
                 JOIN cards c ON c.id = f.card_id
                 WHERE cards_fts MATCH ?1
-                  AND (?2 IS NULL OR c.game = ?2)
+                  AND ({filter_clause})
                 ORDER BY
                     CASE WHEN c.image_url IS NOT NULL AND c.image_url != '' THEN 0 ELSE 1 END,
+                    CASE WHEN c.set_id LIKE 'pkmn-jp-%' THEN 1 ELSE 0 END,
                     bm25(cards_fts)
-                LIMIT ?3
-                "#,
-            )?;
-            if let Ok(rows) = stmt.query_map(params![fts_query, game_code, limit_i64], row_to_card) {
+                LIMIT ?2
+                "#
+            );
+            let mut stmt = conn.prepare(&sql)?;
+            if let Ok(rows) = stmt.query_map(params![fts_query, limit_i64], row_to_card) {
                 let collected: Vec<Card> = rows.collect::<Result<Vec<_>, _>>()?;
                 if !collected.is_empty() {
                     return Ok(collected);
@@ -283,29 +334,32 @@ impl PriceDexDb {
             };
         }
 
-        // Fallback substring search (e.g. partial card number "199/165", middle of a name, etc.)
+        // Fallback substring search (e.g. partial card number "199/165", middle of a name, JP kana, etc.)
         let like_pat = format!("%{trimmed}%");
-        let mut stmt = conn.prepare(
+        let sql = format!(
             r#"
             SELECT c.id, c.game, c.set_id, c.number, c.name_fr, c.name_en, c.name_jp, c.rarity,
                    c.illustrator, c.pokedex_number, c.default_finish, c.image_url, c.visual_hash
             FROM cards c
-            WHERE (?1 IS NULL OR c.game = ?1)
+            WHERE ({filter_clause})
               AND (
-                  c.name_fr LIKE ?2 COLLATE NOCASE
-                  OR c.name_en LIKE ?2 COLLATE NOCASE
-                  OR c.number LIKE ?2 COLLATE NOCASE
-                  OR c.set_id LIKE ?2 COLLATE NOCASE
-                  OR COALESCE(c.illustrator, '') LIKE ?2 COLLATE NOCASE
+                  c.name_fr LIKE ?1 COLLATE NOCASE
+                  OR c.name_en LIKE ?1 COLLATE NOCASE
+                  OR COALESCE(c.name_jp, '') LIKE ?1 COLLATE NOCASE
+                  OR c.number LIKE ?1 COLLATE NOCASE
+                  OR c.set_id LIKE ?1 COLLATE NOCASE
+                  OR COALESCE(c.illustrator, '') LIKE ?1 COLLATE NOCASE
               )
             ORDER BY
                 CASE WHEN c.image_url IS NOT NULL AND c.image_url != '' THEN 0 ELSE 1 END,
+                CASE WHEN c.set_id LIKE 'pkmn-jp-%' THEN 1 ELSE 0 END,
                 c.set_id DESC,
                 CAST(c.number AS INTEGER)
-            LIMIT ?3
-            "#,
-        )?;
-        let rows = stmt.query_map(params![game_code, like_pat, limit_i64], row_to_card)?;
+            LIMIT ?2
+            "#
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![like_pat, limit_i64], row_to_card)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
     }
 
@@ -838,21 +892,22 @@ impl PriceDexDb {
     }
 
     /// Merges an external offline SQLite catalog snapshot (e.g., generated by `pricedex-importer`)
-    /// inside a single fast SQLite transaction without altering the user's personal collection or binders.
+    /// inside a single fast SQLite `ATTACH DATABASE` transaction without altering the user's
+    /// personal collection, binders, or price history.
     pub fn merge_catalog_from_path<P: AsRef<Path>>(&self, snapshot_path: P) -> Result<usize, DbError> {
-        let snapshot = PriceDexDb::open_file(snapshot_path)?;
-        let sets = snapshot.list_sets(None)?;
-        let cards = snapshot.list_all_cards(100_000)?;
-        let sealed = snapshot.list_sealed_products()?;
-
+        let path_str = snapshot_path.as_ref().to_string_lossy().to_string();
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        conn.execute("ATTACH DATABASE ?1 AS snap", params![path_str])?;
 
-        {
-            let mut set_stmt = tx.prepare(
+        let merge_result: Result<usize, DbError> = (|| {
+            let tx = conn.transaction()?;
+
+            tx.execute(
                 r#"
-                INSERT INTO card_sets (id, game, code, name_fr, name_en, series, total_cards, release_date)
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                INSERT INTO main.card_sets (id, game, code, name_fr, name_en, series, total_cards, release_date)
+                SELECT id, game, code, name_fr, name_en, series, total_cards, release_date
+                FROM snap.card_sets
+                WHERE true
                 ON CONFLICT(id) DO UPDATE SET
                     game = excluded.game,
                     code = excluded.code,
@@ -862,29 +917,19 @@ impl PriceDexDb {
                     total_cards = excluded.total_cards,
                     release_date = excluded.release_date
                 "#,
+                [],
             )?;
-            for set in &sets {
-                set_stmt.execute(params![
-                    set.id,
-                    set.game.as_str(),
-                    set.code,
-                    set.name_fr,
-                    set.name_en,
-                    set.series,
-                    set.total_cards,
-                    set.release_date.map(|d| d.to_string()),
-                ])?;
-            }
-        }
 
-        {
-            let mut card_stmt = tx.prepare(
+            tx.execute(
                 r#"
-                INSERT INTO cards (
+                INSERT INTO main.cards (
                     id, game, set_id, number, name_fr, name_en, name_jp, rarity,
                     illustrator, pokedex_number, default_finish, image_url, visual_hash
                 )
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                SELECT id, game, set_id, number, name_fr, name_en, name_jp, rarity,
+                       illustrator, pokedex_number, default_finish, image_url, visual_hash
+                FROM snap.cards
+                WHERE true
                 ON CONFLICT(id) DO UPDATE SET
                     game = excluded.game,
                     set_id = excluded.set_id,
@@ -899,47 +944,30 @@ impl PriceDexDb {
                     image_url = COALESCE(excluded.image_url, cards.image_url),
                     visual_hash = COALESCE(excluded.visual_hash, cards.visual_hash)
                 "#,
+                [],
             )?;
-            for card in &cards {
-                let hash_hex = card.visual_hash.map(|h| format!("{h:016x}"));
-                card_stmt.execute(params![
-                    card.id,
-                    card.game.as_str(),
-                    card.set_id,
-                    card.number,
-                    card.name_fr,
-                    card.name_en,
-                    card.name_jp,
-                    card.rarity,
-                    card.illustrator,
-                    card.pokedex_number,
-                    card.default_finish.as_str(),
-                    card.image_url,
-                    hash_hex,
-                ])?;
-            }
-        }
 
-        // Reconstruit l'index FTS5 d'un coup en SQL (ultra-rapide même pour 20 000+ cartes)
-        tx.execute("DELETE FROM cards_fts", [])?;
-        tx.execute(
-            r#"
-            INSERT INTO cards_fts (card_id, name_fr, name_en, name_jp, number, set_code, illustrator, rarity)
-            SELECT c.id, c.name_fr, c.name_en, COALESCE(c.name_jp, ''), c.number,
-                   COALESCE(s.code, ''), COALESCE(c.illustrator, ''), c.rarity
-            FROM cards c
-            LEFT JOIN card_sets s ON s.id = c.set_id
-            "#,
-            [],
-        )?;
-
-        {
-            let mut sealed_stmt = tx.prepare(
+            // Reconstruit l'index FTS5 d'un coup en SQL (ultra-rapide même pour 60 000+ cartes)
+            tx.execute("DELETE FROM main.cards_fts", [])?;
+            tx.execute(
                 r#"
-                INSERT INTO sealed_products (
+                INSERT INTO main.cards_fts (card_id, name_fr, name_en, name_jp, number, set_code, illustrator, rarity)
+                SELECT c.id, c.name_fr, c.name_en, COALESCE(c.name_jp, ''), c.number,
+                       COALESCE(s.code, ''), COALESCE(c.illustrator, ''), c.rarity
+                FROM main.cards c
+                LEFT JOIN main.card_sets s ON s.id = c.set_id
+                "#,
+                [],
+            )?;
+
+            tx.execute(
+                r#"
+                INSERT INTO main.sealed_products (
                     id, game, set_id, name_fr, name_en, category, ean_barcode, language, msrp_eur_cents
                 )
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                SELECT id, game, set_id, name_fr, name_en, category, ean_barcode, language, msrp_eur_cents
+                FROM snap.sealed_products
+                WHERE true
                 ON CONFLICT(id) DO UPDATE SET
                     game = excluded.game,
                     set_id = excluded.set_id,
@@ -950,24 +978,17 @@ impl PriceDexDb {
                     language = excluded.language,
                     msrp_eur_cents = COALESCE(excluded.msrp_eur_cents, sealed_products.msrp_eur_cents)
                 "#,
+                [],
             )?;
-            for p in &sealed {
-                sealed_stmt.execute(params![
-                    p.id,
-                    p.game.as_str(),
-                    p.set_id,
-                    p.name_fr,
-                    p.name_en,
-                    p.category.as_str(),
-                    p.ean_barcode,
-                    p.language.as_str(),
-                    p.msrp_eur_cents,
-                ])?;
-            }
-        }
 
-        tx.commit()?;
-        Ok(cards.len())
+            let count: i64 =
+                tx.query_row("SELECT COUNT(*) FROM snap.cards", [], |r| r.get(0))?;
+            tx.commit()?;
+            Ok(count.max(0) as usize)
+        })();
+
+        let _ = conn.execute("DETACH DATABASE snap", []);
+        merge_result
     }
 
     /// Exports collection entries as JSON for incremental cloud synchronization.
@@ -1218,5 +1239,62 @@ mod tests {
         let items = db2.list_collection_entries(None).unwrap();
         assert_eq!(items[0].quantity, 2);
         assert_eq!(items[0].purchase_price_cents, Some(15000));
+    }
+
+    #[test]
+    fn snapshot_merge_and_pokemon_jp_filters_work() {
+        let snap_path = std::env::temp_dir().join("pricedex_test_snap_v090.db");
+        let _ = std::fs::remove_file(&snap_path);
+        let snap = PriceDexDb::open_file(&snap_path).unwrap();
+        seed::seed_pokemon_starter_catalog(&snap).unwrap();
+        snap.upsert_set(&CardSet {
+            id: "pkmn-jp-SV2a".into(),
+            game: TcgGame::Pokemon,
+            code: "SV2A".into(),
+            name_fr: "ポケモンカード151 (SV2a)".into(),
+            name_en: "Pokemon Card 151 (SV2a)".into(),
+            series: "Japon · Écarlate & Violet (SV)".into(),
+            total_cards: 210,
+            release_date: NaiveDate::from_ymd_opt(2023, 6, 16),
+        })
+        .unwrap();
+        snap.upsert_card(&Card {
+            id: "pkmn-jp-SV2a-201".into(),
+            game: TcgGame::Pokemon,
+            set_id: "pkmn-jp-SV2a".into(),
+            number: "201/165".into(),
+            name_fr: "Dracaufeu ex".into(),
+            name_en: "Charizard ex".into(),
+            name_jp: Some("リザードンex".into()),
+            rarity: "SAR".into(),
+            illustrator: Some("miki kudo".into()),
+            pokedex_number: Some(6),
+            default_finish: CardFinish::AltArt,
+            image_url: Some("https://example.com/jp.webp".into()),
+            visual_hash: None,
+        })
+        .unwrap();
+        drop(snap);
+
+        let user_db = PriceDexDb::open_in_memory().unwrap();
+        let merged = user_db.merge_catalog_from_path(&snap_path).unwrap();
+        assert!(merged >= 3);
+        let _ = std::fs::remove_file(&snap_path);
+
+        let intl_sets = user_db.list_sets_filtered(Some("pokemon")).unwrap();
+        assert!(intl_sets.iter().all(|s| !s.id.starts_with("pkmn-jp-")));
+        let jp_sets = user_db.list_sets_filtered(Some("pokemon_jp")).unwrap();
+        assert_eq!(jp_sets.len(), 1);
+        assert_eq!(jp_sets[0].id, "pkmn-jp-SV2a");
+
+        let intl_cards = user_db
+            .search_cards_filtered("Dracaufeu", Some("pokemon"), 50)
+            .unwrap();
+        assert!(intl_cards.iter().all(|c| !c.set_id.starts_with("pkmn-jp-")));
+        let jp_cards = user_db
+            .search_cards_filtered("Dracaufeu", Some("pokemon_jp"), 50)
+            .unwrap();
+        assert_eq!(jp_cards.len(), 1);
+        assert_eq!(jp_cards[0].id, "pkmn-jp-SV2a-201");
     }
 }

@@ -69,7 +69,9 @@ fun CardDetailSheet(
     var showAddDialog by remember { mutableStateOf(false) }
 
     var selectedBinderId by remember(cardId) { mutableStateOf<String?>(null) }
-    var selectedLang by remember(cardId) { mutableStateOf("FR") }
+    var selectedLang by remember(cardId) {
+        mutableStateOf(if (detail?.card?.setId?.startsWith("pkmn-jp-") == true) "JP" else "FR")
+    }
     var selectedFinish by remember(cardId) { mutableStateOf("normal") }
     var selectedCondition by remember(cardId) { mutableStateOf("NM") }
     var selectedGrade by remember(cardId) { mutableStateOf("Brute") }
@@ -125,6 +127,7 @@ fun CardDetailSheet(
                     )
                     val meta = buildList {
                         add("#${current.card.number}")
+                        if (current.card.setId.startsWith("pkmn-jp-")) add("JP")
                         add(current.card.rarity)
                         current.card.illustrator?.let { add(it) }
                     }.joinToString(" · ")
