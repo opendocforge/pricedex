@@ -6,16 +6,17 @@ use pricedex_db::{
     multitcg::seed_multitcg_catalog, seed::seed_pokemon_starter_catalog, PriceDexDb,
 };
 use pricedex_domain::{
-    AlertDirection, Binder, BinderMode, CardCondition, CardFinish, CardLanguage, CollectionEntry,
-    Currency, GradedInfo, GradingCompany, ItemKind, PriceAlert, PriceQuote, PriceSource, TcgGame,
+    AlertDirection, Binder, BinderMode, Card, CardCondition, CardFinish, CardLanguage,
+    CollectionEntry, Currency, GradedInfo, GradingCompany, ItemKind, PriceAlert, PriceQuote,
+    PriceSource, TcgGame,
 };
 use pricedex_pricing::{
     compute_portfolio, estimate_grading_roi, evaluate_price_alerts, FxRates, LiquidityTier,
 };
 use pricedex_trade::{FairnessVerdict, TradeLineItem, TradeSession, TradeSide};
 use pricedex_vision::{
-    analyze_card_centering_from_bytes, compute_dhash_from_bytes, match_card_by_dhash,
-    match_card_hybrid, normalize_barcode, parse_slab_qr_or_cert,
+    analyze_card_centering_from_bytes, compute_dhash_from_bytes, compute_dual_dhash_from_bytes,
+    match_card_by_dhash, match_card_hybrid_dual, normalize_barcode, parse_slab_qr_or_cert,
 };
 use thiserror::Error;
 use uuid::Uuid;
@@ -396,6 +397,7 @@ pub struct PriceDexEngine {
     db: PriceDexDb,
     fx: FxRates,
     trades: Mutex<HashMap<String, TradeSession>>,
+    scan_cache: Mutex<Option<Vec<Card>>>,
 }
 
 #[uniffi::export]
@@ -415,6 +417,7 @@ impl PriceDexEngine {
             db,
             fx: FxRates::default(),
             trades: Mutex::new(HashMap::new()),
+            scan_cache: Mutex::new(None),
         }))
     }
 
@@ -433,6 +436,7 @@ impl PriceDexEngine {
             db,
             fx: FxRates::default(),
             trades: Mutex::new(HashMap::new()),
+            scan_cache: Mutex::new(None),
         }))
     }
 
@@ -442,6 +446,9 @@ impl PriceDexEngine {
             .db
             .merge_catalog_from_path(&snapshot_path)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        if let Ok(mut guard) = self.scan_cache.lock() {
+            *guard = None;
+        }
         Ok(count as u32)
     }
 
@@ -659,19 +666,26 @@ impl PriceDexEngine {
         ocr_text_hint: Option<String>,
         top_k: u32,
     ) -> Result<Vec<FfiScanCandidate>, FfiError> {
-        let query_hash = if image_bytes.is_empty() {
+        let query_hashes = if image_bytes.is_empty() {
             None
         } else {
-            compute_dhash_from_bytes(&image_bytes).ok()
+            compute_dual_dhash_from_bytes(&image_bytes).ok()
         };
-        let cards = self
-            .db
-            .list_all_cards(250_000)
-            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        let matches = match_card_hybrid(
-            query_hash,
+        let mut cache_guard = self.scan_cache.lock().map_err(|_| FfiError::Database {
+            msg: "scan cache mutex poisoned".into(),
+        })?;
+        if cache_guard.is_none() {
+            let loaded = self
+                .db
+                .list_all_cards(250_000)
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+            *cache_guard = Some(loaded);
+        }
+        let cards = cache_guard.as_deref().unwrap_or(&[]);
+        let matches = match_card_hybrid_dual(
+            query_hashes,
             ocr_text_hint.as_deref(),
-            &cards,
+            cards,
             top_k.max(1) as usize,
         );
         Ok(matches
@@ -1564,11 +1578,18 @@ impl PriceDexEngine {
 
     /// Scanne une page complète de classeur 3×3 en une seule photo (hors-ligne, Rust).
     pub fn scan_binder_page(&self, image_bytes: Vec<u8>) -> Result<Vec<FfiBinderPageMatch>, FfiError> {
-        let cards = self
-            .db
-            .list_all_cards(250_000)
-            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        let matches = pricedex_vision::scan_binder_page_3x3(&image_bytes, &cards)
+        let mut cache_guard = self.scan_cache.lock().map_err(|_| FfiError::Database {
+            msg: "scan cache mutex poisoned".into(),
+        })?;
+        if cache_guard.is_none() {
+            let loaded = self
+                .db
+                .list_all_cards(250_000)
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+            *cache_guard = Some(loaded);
+        }
+        let cards = cache_guard.as_deref().unwrap_or(&[]);
+        let matches = pricedex_vision::scan_binder_page_3x3(&image_bytes, cards)
             .map_err(|e| FfiError::Vision { msg: e.to_string() })?;
         Ok(matches
             .into_iter()

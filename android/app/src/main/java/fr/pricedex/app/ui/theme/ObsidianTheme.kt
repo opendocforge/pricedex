@@ -178,7 +178,8 @@ fun StatusPill(
 fun PortfolioSparkline(
     points: List<Float>,
     lineColor: Color = ObsidianPalette.Emerald,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val safePoints = if (points.size >= 2) points else listOf(0.35f, 0.42f, 0.40f, 0.58f, 0.65f, 0.85f)
 
@@ -190,8 +191,8 @@ fun PortfolioSparkline(
         val minV = safePoints.minOrNull() ?: 0f
         val maxV = safePoints.maxOrNull() ?: 1f
         val range = (maxV - minV).takeIf { it > 0.0001f } ?: 1f
-        val padTop = 8.dp.toPx()
-        val padBottom = 6.dp.toPx()
+        val padTop = (if (compact) 4.dp else 8.dp).toPx()
+        val padBottom = (if (compact) 3.dp else 6.dp).toPx()
         val usableH = (h - padTop - padBottom).coerceAtLeast(1f)
         val stepX = w / (safePoints.size - 1).coerceAtLeast(1)
 
@@ -222,7 +223,7 @@ fun PortfolioSparkline(
         drawPath(
             path = fillPath,
             brush = Brush.verticalGradient(
-                colors = listOf(lineColor.copy(alpha = 0.28f), Color.Transparent),
+                colors = listOf(lineColor.copy(alpha = if (compact) 0.20f else 0.28f), Color.Transparent),
                 startY = 0f,
                 endY = h
             )
@@ -232,14 +233,14 @@ fun PortfolioSparkline(
             path = strokePath,
             color = lineColor,
             style = Stroke(
-                width = 2.4.dp.toPx(),
+                width = (if (compact) 1.7.dp else 2.4.dp).toPx(),
                 cap = StrokeCap.Round,
                 join = StrokeJoin.Round
             )
         )
 
         val last = coords.last()
-        drawCircle(color = lineColor.copy(alpha = 0.25f), radius = 7.dp.toPx(), center = last)
-        drawCircle(color = lineColor, radius = 3.5.dp.toPx(), center = last)
+        drawCircle(color = lineColor.copy(alpha = 0.25f), radius = (if (compact) 4.8.dp else 7.dp).toPx(), center = last)
+        drawCircle(color = lineColor, radius = (if (compact) 2.5.dp else 3.5.dp).toPx(), center = last)
     }
 }

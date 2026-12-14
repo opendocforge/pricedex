@@ -144,6 +144,16 @@ pub fn compute_dhash_from_bytes(image_bytes: &[u8]) -> Result<u64, VisionError> 
     Ok(compute_dhash(&rectified))
 }
 
+/// Computes BOTH direct cropped dHash and 4-corner rectified dHash so clean viewfinder crops
+/// are never degraded by false border detection on yellow/silver Pokémon card edges.
+pub fn compute_dual_dhash_from_bytes(image_bytes: &[u8]) -> Result<(u64, u64), VisionError> {
+    let img = image::load_from_memory(image_bytes)?;
+    let direct = compute_dhash(&img);
+    let (rectified, _) = detect_and_rectify_card(&img);
+    let rect = compute_dhash(&rectified);
+    Ok((direct, rect))
+}
+
 /// Computes dHash directly on already-cropped official card art (e.g., TCGdex `low.webp`).
 pub fn compute_dhash_from_flat_bytes(image_bytes: &[u8]) -> Result<u64, VisionError> {
     let img = image::load_from_memory(image_bytes)?;
@@ -154,21 +164,156 @@ pub fn hamming_distance(a: u64, b: u64) -> u32 {
     (a ^ b).count_ones()
 }
 
-/// Extracts candidate card collector numbers (e.g., `"199/165"`, `"025/165"`, `"SVP 085"`)
-/// from raw on-device OCR text produced by ML Kit (Android) or Apple Vision (iOS).
+/// Folds French accents and punctuation into clean space-separated lowercase ASCII tokens.
+fn fold_ascii_lower(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut prev_space = true;
+    for ch in input.chars() {
+        let mapped: Option<&str> = match ch {
+            'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => Some("e"),
+            'à' | 'â' | 'ä' | 'À' | 'Â' | 'Ä' => Some("a"),
+            'î' | 'ï' | 'Î' | 'Ï' => Some("i"),
+            'ô' | 'ö' | 'Ô' | 'Ö' => Some("o"),
+            'ù' | 'û' | 'ü' | 'Ù' | 'Û' | 'Ü' => Some("u"),
+            'ç' | 'Ç' => Some("c"),
+            'œ' | 'Œ' => Some("oe"),
+            'æ' | 'Æ' => Some("ae"),
+            'ÿ' | 'Ÿ' => Some("y"),
+            'ñ' | 'Ñ' => Some("n"),
+            '×' => Some("x"),
+            c if c.is_ascii_alphanumeric() => {
+                out.push(c.to_ascii_lowercase());
+                prev_space = false;
+                continue;
+            }
+            _ => None,
+        };
+        if let Some(s) = mapped {
+            out.push_str(s);
+            prev_space = false;
+        } else if !prev_space {
+            out.push(' ');
+            prev_space = true;
+        }
+    }
+    out.trim().to_string()
+}
+
+/// Checks if `needle` appears in `haystack` on word boundaries (so `"mew"` does NOT match `"mewtwo"`).
+fn contains_word_phrase(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return false;
+    }
+    let hb = haystack.as_bytes();
+    let nb = needle.as_bytes();
+    let mut start = 0usize;
+    while let Some(pos) = haystack[start..].find(needle) {
+        let abs = start + pos;
+        let left_ok = abs == 0 || hb[abs - 1] == b' ';
+        let right_idx = abs + nb.len();
+        let right_ok = right_idx == hb.len() || hb[right_idx] == b' ';
+        if left_ok && right_ok {
+            return true;
+        }
+        start = abs + 1;
+    }
+    false
+}
+
+fn fix_ocr_digit_confusions(token: &str) -> String {
+    // Only substitute O->0 and I/l->1 when the token already looks numeric/promo-like.
+    let digits = token.chars().filter(|c| c.is_ascii_digit()).count();
+    if digits == 0 {
+        return token.to_string();
+    }
+    token
+        .chars()
+        .map(|c| match c {
+            'O' | 'o' => '0',
+            'I' | 'l' => '1',
+            _ => c,
+        })
+        .collect()
+}
+
+/// Extracts candidate card collector numbers (`"199/165"`, `"199 / 165"`, `"TG05/TG30"`,
+/// `"XY101"`, `"SWSH260"`, `"SVP085"`, `"OP05-119"`) from raw on-device OCR text.
 pub fn extract_card_numbers_from_ocr(ocr_text: &str) -> Vec<String> {
     let mut found = Vec::new();
-    for token in ocr_text.split(|c: char| c.is_whitespace() || c == '|' || c == ',' || c == ';') {
-        let clean = token.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '/');
+    // Collapse spaces around `/` or `|` when flanked by alphanumeric tokens (e.g. "199 / 165" -> "199/165").
+    let raw_tokens: Vec<&str> = ocr_text
+        .split(|c: char| c.is_whitespace() || c == ',' || c == ';')
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let mut merged: Vec<String> = Vec::with_capacity(raw_tokens.len());
+    let mut i = 0;
+    while i < raw_tokens.len() {
+        if i + 2 < raw_tokens.len() && matches!(raw_tokens[i + 1], "/" | "|" | "\\") {
+            merged.push(format!("{}/{}", raw_tokens[i], raw_tokens[i + 2]));
+            i += 3;
+            continue;
+        }
+        // Merge split promo prefixes like "SVP 085", "MEP 012", "SWSH 260", "XY 101"
+        if i + 1 < raw_tokens.len() {
+            let p_up = raw_tokens[i].to_ascii_uppercase();
+            if matches!(
+                p_up.as_str(),
+                "SVP" | "SWSH" | "MEP" | "XY" | "SM" | "BW" | "DP" | "HGSS"
+            ) && raw_tokens[i + 1]
+                .chars()
+                .all(|c| c.is_ascii_digit() || matches!(c, 'O' | 'o' | 'I' | 'l'))
+            {
+                merged.push(format!(
+                    "{}{}",
+                    p_up,
+                    fix_ocr_digit_confusions(raw_tokens[i + 1])
+                ));
+            }
+        }
+        merged.push(raw_tokens[i].replace(['|', '\\'], "/"));
+        i += 1;
+    }
+
+    for token in &merged {
+        let clean = token.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '/' && c != '-');
         if let Some((left, right)) = clean.split_once('/') {
-            let l_ok = !left.is_empty()
-                && left.len() <= 5
-                && left.chars().any(|c| c.is_ascii_digit());
-            let r_ok = !right.is_empty()
-                && right.len() <= 5
-                && right.chars().all(|c| c.is_ascii_digit());
+            let l_fix = fix_ocr_digit_confusions(left);
+            let r_fix = fix_ocr_digit_confusions(right);
+            let l_ok = !l_fix.is_empty()
+                && l_fix.len() <= 6
+                && l_fix.chars().any(|c| c.is_ascii_digit());
+            let r_ok = !r_fix.is_empty()
+                && r_fix.len() <= 6
+                && r_fix.chars().any(|c| c.is_ascii_digit())
+                && r_fix.chars().all(|c| c.is_ascii_alphanumeric());
             if l_ok && r_ok {
-                found.push(format!("{left}/{right}"));
+                let norm = normalize_card_number(&format!("{l_fix}/{r_fix}"));
+                if !found.contains(&norm) {
+                    found.push(norm);
+                }
+            }
+            continue;
+        }
+
+        // Standalone promo codes like XY101, SWSH260, SVP085, SM158, BW50, DP24, OP05-119
+        let up = clean.to_ascii_uppercase();
+        let is_promo = (up.starts_with("XY")
+            || up.starts_with("SWSH")
+            || up.starts_with("SVP")
+            || up.starts_with("MEP")
+            || up.starts_with("SM")
+            || up.starts_with("BW")
+            || up.starts_with("DP")
+            || up.starts_with("HGSS")
+            || up.starts_with("OP"))
+            && up.len() >= 4
+            && up.len() <= 10
+            && up.chars().any(|c| c.is_ascii_digit());
+        if is_promo {
+            let fixed = fix_ocr_digit_confusions(&up);
+            if !found.contains(&fixed) {
+                found.push(fixed);
             }
         }
     }
@@ -210,56 +355,154 @@ pub fn match_card_hybrid(
     cards: &[Card],
     top_k: usize,
 ) -> Vec<ScanCandidate> {
+    let dual = query_hash.map(|h| (h, h));
+    match_card_hybrid_dual(dual, ocr_text, cards, top_k)
+}
+
+/// Upgraded 4-anchor hybrid matcher fusing dual dHash (direct crop + rectified),
+/// top-of-card accent-folded name match, collector/promo number, illustrator, and set code.
+pub fn match_card_hybrid_dual(
+    query_hashes: Option<(u64, u64)>,
+    ocr_text: Option<&str>,
+    cards: &[Card],
+    top_k: usize,
+) -> Vec<ScanCandidate> {
     let ocr_raw = ocr_text.unwrap_or("").trim();
-    let ocr_lower = ocr_raw.to_ascii_lowercase();
+    let ocr_folded = fold_ascii_lower(ocr_raw);
+    let header_raw: String = ocr_raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .take(4)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let header_folded = fold_ascii_lower(&header_raw);
     let ocr_numbers = extract_card_numbers_from_ocr(ocr_raw);
+    let ocr_has_jp = ocr_raw.chars().any(|ch| {
+        ('\u{3040}'..='\u{309F}').contains(&ch)
+            || ('\u{30A0}'..='\u{30FF}').contains(&ch)
+            || ('\u{4E00}'..='\u{9FFF}').contains(&ch)
+    });
+    let ocr_upper_tokens: std::collections::HashSet<String> = ocr_folded
+        .split_whitespace()
+        .filter(|t| t.len() >= 2 && t.len() <= 10)
+        .map(|t| t.to_ascii_uppercase())
+        .collect();
 
-    let mut scored: Vec<ScanCandidate> = cards
+    // Numerator-only set for partial matches when the denominator is obscured by glare.
+    let ocr_numerators: Vec<&str> = ocr_numbers
         .iter()
-        .map(|card| {
-            let (dist, visual_score) = match (query_hash, card.visual_hash) {
-                (Some(qh), Some(ch)) => {
-                    let d = hamming_distance(qh, ch);
-                    (d, (1.0 - (d as f32 / 64.0)).clamp(0.0, 1.0))
-                }
-                _ => (32, 0.35),
-            };
+        .filter_map(|n| n.split_once('/').map(|(l, _)| l))
+        .collect();
 
-            let mut ocr_boost = 0.0f32;
-            let mut ocr_hit = false;
+    let mut scored: Vec<(ScanCandidate, usize)> = Vec::with_capacity(64);
 
-            // Exact or zero-padded card number match (e.g. "004/102" == "4/102").
+    for card in cards {
+        let (dist, visual_score, has_visual) = match (query_hashes, card.visual_hash) {
+            (Some((h_direct, h_rect)), Some(ch)) => {
+                let d = hamming_distance(h_direct, ch).min(hamming_distance(h_rect, ch));
+                (d, (1.0 - (d as f32 / 64.0)).clamp(0.0, 1.0), true)
+            }
+            _ => (32, 0.30, false),
+        };
+
+        let mut ocr_boost = 0.0f32;
+        let mut ocr_hit = false;
+        let mut number_matched = false;
+        let mut name_match_len = 0usize;
+
+        // 1. Collector / promo number match
+        if !ocr_numbers.is_empty() {
             let card_num_norm = normalize_card_number(&card.number);
+            let card_left = card_num_norm.split_once('/').map(|(l, _)| l).unwrap_or(&card_num_norm);
             if ocr_numbers
                 .iter()
-                .any(|n| normalize_card_number(n) == card_num_norm)
+                .any(|n| n == &card_num_norm || (!n.contains('/') && n == card_left))
             {
-                ocr_boost += 0.52;
+                ocr_boost += 0.56;
+                ocr_hit = true;
+                number_matched = true;
+            } else if ocr_numerators.iter().any(|&l| l == card_left && card_left.len() >= 2) {
+                ocr_boost += 0.14;
+            }
+        }
+
+        // 2. Accent-folded word-boundary card name match (strong bonus when in top 4 header lines)
+        if !ocr_folded.is_empty() {
+            let fr_f = fold_ascii_lower(&card.name_fr);
+            let en_f = fold_ascii_lower(&card.name_en);
+            let jp_hit = card
+                .name_jp
+                .as_deref()
+                .is_some_and(|jp| !jp.is_empty() && ocr_raw.contains(jp));
+
+            let in_header = (fr_f.len() >= 3 && contains_word_phrase(&header_folded, &fr_f))
+                || (en_f.len() >= 3 && contains_word_phrase(&header_folded, &en_f));
+            let in_body = !in_header
+                && ((fr_f.len() >= 3 && contains_word_phrase(&ocr_folded, &fr_f))
+                    || (en_f.len() >= 3 && contains_word_phrase(&ocr_folded, &en_f)));
+
+            if in_header || jp_hit {
+                name_match_len = fr_f.len().max(en_f.len());
+                ocr_boost += 0.42 + (name_match_len.min(18) as f32 * 0.004);
+                ocr_hit = true;
+            } else if in_body {
+                name_match_len = fr_f.len().max(en_f.len());
+                ocr_boost += if number_matched { 0.30 } else { 0.14 };
                 ocr_hit = true;
             }
+        }
 
-            // Card name match in FR / EN / JP.
-            if !ocr_lower.is_empty() {
-                let name_fr_l = card.name_fr.to_ascii_lowercase();
-                let name_en_l = card.name_en.to_ascii_lowercase();
-                if (name_fr_l.len() >= 3 && ocr_lower.contains(&name_fr_l))
-                    || (name_en_l.len() >= 3 && ocr_lower.contains(&name_en_l))
-                    || card
-                        .name_jp
-                        .as_deref()
-                        .is_some_and(|jp| !jp.is_empty() && ocr_raw.contains(jp))
+        // 3. Illustrator match (printed bottom-left: "Illus. ...")
+        if ocr_hit {
+            if let Some(illus) = card.illustrator.as_deref() {
+                let illus_f = fold_ascii_lower(illus);
+                if illus_f
+                    .split_whitespace()
+                    .any(|tok| tok.len() >= 4 && contains_word_phrase(&ocr_folded, tok))
                 {
-                    ocr_boost += 0.38;
-                    ocr_hit = true;
+                    ocr_boost += 0.16;
                 }
             }
+        }
 
-            let combined = if ocr_hit {
-                (visual_score * 0.35 + ocr_boost).clamp(0.0, 0.99)
-            } else {
-                visual_score
-            };
+        // 4. Set code token match (e.g. MEW, SVI, OBF, PAL, XY, SV2A, S8B)
+        if ocr_hit && !ocr_upper_tokens.is_empty() {
+            let set_tail = card
+                .set_id
+                .strip_prefix("pkmn-jp-")
+                .or_else(|| card.set_id.strip_prefix("pkmn-"))
+                .unwrap_or(&card.set_id)
+                .to_ascii_uppercase();
+            if set_tail.len() >= 2 && ocr_upper_tokens.contains(&set_tail) {
+                ocr_boost += 0.12;
+            }
+        }
 
+        // Skip zero-signal cards early for blazing speed across 58,000+ cards!
+        if !ocr_hit && !has_visual {
+            continue;
+        }
+
+        let is_jp = card.set_id.starts_with("pkmn-jp-");
+        let lang_adj = match (ocr_has_jp, is_jp) {
+            (false, true) if !ocr_folded.is_empty() => -0.08,
+            (true, true) => 0.08,
+            _ => 0.0,
+        };
+
+        let combined = if ocr_hit {
+            let vis_part = if has_visual { visual_score * 0.25 } else { 0.08 };
+            (vis_part + ocr_boost + lang_adj).clamp(0.0, 0.99)
+        } else {
+            (visual_score + lang_adj).clamp(0.0, 0.99)
+        };
+
+        if combined < 0.32 {
+            continue;
+        }
+
+        scored.push((
             ScanCandidate {
                 card_id: card.id.clone(),
                 name_fr: card.name_fr.clone(),
@@ -267,24 +510,26 @@ pub fn match_card_hybrid(
                 hamming_distance: dist,
                 confidence: combined,
                 matched_by_ocr: ocr_hit,
-            }
-        })
-        .collect();
+            },
+            name_match_len,
+        ));
+    }
 
-    scored.sort_by(|a, b| {
+    scored.sort_by(|(a, len_a), (b, len_b)| {
         b.confidence
             .partial_cmp(&a.confidence)
             .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| len_b.cmp(len_a))
             .then_with(|| a.hamming_distance.cmp(&b.hamming_distance))
     });
     scored.truncate(top_k.max(1));
-    scored
+    scored.into_iter().map(|(c, _)| c).collect()
 }
 
 fn normalize_card_number(num: &str) -> String {
     if let Some((l, r)) = num.split_once('/') {
-        let l_trim = l.trim_start_matches('0');
-        let r_trim = r.trim_start_matches('0');
+        let l_trim = l.trim().trim_start_matches('0');
+        let r_trim = r.trim().trim_start_matches('0');
         format!(
             "{}/{}",
             if l_trim.is_empty() { "0" } else { l_trim },

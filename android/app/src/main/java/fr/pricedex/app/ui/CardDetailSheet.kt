@@ -9,6 +9,8 @@ import android.hardware.SensorManager
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAlert
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -44,6 +47,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
@@ -67,6 +72,7 @@ fun CardDetailSheet(
     val binders = remember(cardId) { runCatching { engine.listBinders() }.getOrDefault(emptyList()) }
     var activeTab by remember(cardId) { mutableIntStateOf(0) } // 0 = Marché, 1 = Ma Collection
     var showAddDialog by remember { mutableStateOf(false) }
+    var showFullscreenCard by remember { mutableStateOf(false) }
 
     var selectedBinderId by remember(cardId) { mutableStateOf<String?>(null) }
     var selectedLang by remember(cardId) {
@@ -108,7 +114,7 @@ fun CardDetailSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.88f)
+                .fillMaxHeight(0.94f)
         ) {
             // 1. En-tête compact + Alerte & Wishlist
             Row(
@@ -219,12 +225,13 @@ fun CardDetailSheet(
                 }
 
                 if (activeTab == 0) {
-                    // Carte Holo + Prix principal côte à côte / compact
+                    // Grande carte Holo 3D (tap pour agrandir plein écran)
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         HoloTiltCardImage(
                             imageUrl = current.card.imageUrl,
                             contentDescription = current.card.nameFr,
-                            cardNumber = current.card.number
+                            cardNumber = current.card.number,
+                            onClick = { showFullscreenCard = true }
                         )
                     }
 
@@ -649,6 +656,46 @@ fun CardDetailSheet(
             }
         )
     }
+    // Plein écran au tap sur la grande carte
+    if (showFullscreenCard) {
+        Dialog(
+            onDismissRequest = { showFullscreenCard = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xEE09090B))
+                    .clickable { showFullscreenCard = false }
+                    .padding(20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .aspectRatio(63f / 88f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .border(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                ) {
+                    CardArtworkImage(
+                        imageUrl = current.card.imageUrl,
+                        cardName = current.card.nameFr,
+                        cardNumber = current.card.number,
+                        thumbnail = false,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                IconButton(
+                    onClick = { showFullscreenCard = false },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 12.dp, end = 4.dp)
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Fermer", tint = ObsidianPalette.TextPrimary)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -681,7 +728,8 @@ private fun MarketLinkChip(
 private fun HoloTiltCardImage(
     imageUrl: String?,
     contentDescription: String,
-    cardNumber: String = ""
+    cardNumber: String = "",
+    onClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var tiltX by remember { mutableFloatStateOf(0f) }
@@ -705,8 +753,10 @@ private fun HoloTiltCardImage(
 
     Box(
         modifier = Modifier
-            .width(172.dp)
+            .fillMaxWidth(0.78f)
+            .widthIn(max = 296.dp)
             .aspectRatio(63f / 88f)
+            .clickable(onClick = onClick)
             .pointerInput(Unit) {
                 detectDragGestures { _, drag ->
                     tiltX = (tiltX + drag.x / 180f).coerceIn(-1f, 1f)
@@ -718,7 +768,8 @@ private fun HoloTiltCardImage(
                 rotationX = -tiltY * 10f
                 cameraDistance = 14f * density
             }
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .border(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
             .background(ObsidianPalette.SurfaceElevated)
             .drawWithContent {
                 drawContent()
