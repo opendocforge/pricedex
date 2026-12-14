@@ -660,7 +660,7 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func listSets() throws  -> [FfiCardSet]
     
     /**
-     * Liste les extensions filtrées par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     * Liste les extensions filtrées par jeu (`pokemon`, `pokemon_jp`, `one_piece`, `lorcana`, ou `None` = tous).
      */
     func listSetsByGame(game: String?) throws  -> [FfiCardSet]
     
@@ -708,7 +708,7 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func searchCards(query: String, limit: UInt32) throws  -> [FfiCard]
     
     /**
-     * Recherche de cartes filtrée par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     * Recherche de cartes filtrée par jeu (`pokemon`, `pokemon_jp`, `one_piece`, `lorcana`, ou `None` = tous).
      */
     func searchCardsByGame(query: String, game: String?, limit: UInt32) throws  -> [FfiCard]
     
@@ -1124,7 +1124,7 @@ open func listSets()throws  -> [FfiCardSet] {
 }
     
     /**
-     * Liste les extensions filtrées par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     * Liste les extensions filtrées par jeu (`pokemon`, `pokemon_jp`, `one_piece`, `lorcana`, ou `None` = tous).
      */
 open func listSetsByGame(game: String?)throws  -> [FfiCardSet] {
     return try  FfiConverterSequenceTypeFfiCardSet.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
@@ -1275,7 +1275,7 @@ open func searchCards(query: String, limit: UInt32)throws  -> [FfiCard] {
 }
     
     /**
-     * Recherche de cartes filtrée par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     * Recherche de cartes filtrée par jeu (`pokemon`, `pokemon_jp`, `one_piece`, `lorcana`, ou `None` = tous).
      */
 open func searchCardsByGame(query: String, game: String?, limit: UInt32)throws  -> [FfiCard] {
     return try  FfiConverterSequenceTypeFfiCard.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
@@ -5698,7 +5698,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sets() != 17186) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sets_by_game() != 34226) {
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sets_by_game() != 34257) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_trade_history() != 31293) {
@@ -5746,7 +5746,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_search_cards() != 60805) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_search_cards_by_game() != 43165) {
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_search_cards_by_game() != 51883) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_toggle_wishlist() != 57906) {

@@ -1319,7 +1319,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sets() != 17186.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sets_by_game() != 34226.toShort()) {
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sets_by_game() != 34257.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_trade_history() != 31293.toShort()) {
@@ -1367,7 +1367,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_search_cards() != 60805.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_search_cards_by_game() != 43165.toShort()) {
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_search_cards_by_game() != 51883.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_toggle_wishlist() != 57906.toShort()) {
@@ -1893,7 +1893,7 @@ public interface PriceDexEngineInterface {
     fun `listSets`(): List<FfiCardSet>
     
     /**
-     * Liste les extensions filtrées par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     * Liste les extensions filtrées par jeu (`pokemon`, `pokemon_jp`, `one_piece`, `lorcana`, ou `None` = tous).
      */
     fun `listSetsByGame`(`game`: kotlin.String?): List<FfiCardSet>
     
@@ -1941,7 +1941,7 @@ public interface PriceDexEngineInterface {
     fun `searchCards`(`query`: kotlin.String, `limit`: kotlin.UInt): List<FfiCard>
     
     /**
-     * Recherche de cartes filtrée par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     * Recherche de cartes filtrée par jeu (`pokemon`, `pokemon_jp`, `one_piece`, `lorcana`, ou `None` = tous).
      */
     fun `searchCardsByGame`(`query`: kotlin.String, `game`: kotlin.String?, `limit`: kotlin.UInt): List<FfiCard>
     
@@ -2556,7 +2556,7 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
 
     
     /**
-     * Liste les extensions filtrées par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     * Liste les extensions filtrées par jeu (`pokemon`, `pokemon_jp`, `one_piece`, `lorcana`, ou `None` = tous).
      */
     @Throws(FfiException::class)override fun `listSetsByGame`(`game`: kotlin.String?): List<FfiCardSet> {
             return FfiConverterSequenceTypeFfiCardSet.lift(
@@ -2778,7 +2778,7 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
 
     
     /**
-     * Recherche de cartes filtrée par jeu (`pokemon`, `one_piece`, `lorcana`, ou `None` = tous).
+     * Recherche de cartes filtrée par jeu (`pokemon`, `pokemon_jp`, `one_piece`, `lorcana`, ou `None` = tous).
      */
     @Throws(FfiException::class)override fun `searchCardsByGame`(`query`: kotlin.String, `game`: kotlin.String?, `limit`: kotlin.UInt): List<FfiCard> {
             return FfiConverterSequenceTypeFfiCard.lift(

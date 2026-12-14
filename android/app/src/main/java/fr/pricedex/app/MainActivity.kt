@@ -64,7 +64,9 @@ import fr.pricedex.app.ui.theme.ObsidianPalette
 import fr.pricedex.app.ui.theme.PortfolioSparkline
 import fr.pricedex.app.ui.theme.PriceDexObsidianTheme
 import fr.pricedex.app.ui.theme.StatusPill
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uniffi.pricedex_ffi.FfiAddCardRequest
 import uniffi.pricedex_ffi.FfiAddSealedRequest
 import uniffi.pricedex_ffi.FfiCard
@@ -78,7 +80,6 @@ import uniffi.pricedex_ffi.PriceDexEngine
 import java.io.File
 
 class MainActivity : ComponentActivity() {
-    private lateinit var engine: PriceDexEngine
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,20 +88,81 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#0D0D11"))
         )
 
-        val dbFile = File(filesDir, "pricedex.db")
-        engine = PriceDexEngine(dbFile.absolutePath)
-        mergeBundledCatalogOnce()
-        applyBundledPricesIfNewer()
-        PriceAlertWorker.schedulePeriodicCheck(this)
+        val needsCatalogMerge = !File(filesDir, ".catalog_v090_merged").exists()
 
         setContent {
             PriceDexObsidianTheme {
-                PriceDexRoot(engine = engine)
+                var readyEngine by remember { mutableStateOf<PriceDexEngine?>(null) }
+                var initError by remember { mutableStateOf<String?>(null) }
+
+                LaunchedEffect(Unit) {
+                    try {
+                        val loaded = withContext(Dispatchers.IO) {
+                            val dbFile = File(filesDir, "pricedex.db")
+                            val eng = PriceDexEngine(dbFile.absolutePath)
+                            mergeBundledCatalogOnce(eng)
+                            applyBundledPricesIfNewer(eng)
+                            eng
+                        }
+                        runCatching { PriceAlertWorker.schedulePeriodicCheck(this@MainActivity) }
+                        readyEngine = loaded
+                    } catch (t: Throwable) {
+                        initError = t.message ?: t.javaClass.simpleName
+                    }
+                }
+
+                when {
+                    readyEngine != null -> PriceDexRoot(engine = readyEngine!!)
+                    initError != null -> Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(ObsidianPalette.Background)
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text("PriceDex", style = MaterialTheme.typography.headlineMedium, color = ObsidianPalette.ChampagneGold, fontWeight = FontWeight.Bold)
+                            Text("Erreur au démarrage : $initError", style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.Danger)
+                        }
+                    }
+                    else -> Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(ObsidianPalette.Background)
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Text(
+                                text = "PriceDex",
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = ObsidianPalette.TextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            CircularProgressIndicator(
+                                color = ObsidianPalette.ChampagneGold,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(30.dp)
+                            )
+                            Text(
+                                text = if (needsCatalogMerge) "Installation du catalogue Pokémon (57 757 cartes)…" else "Chargement de ta collection…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ObsidianPalette.TextMuted
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 
-    private fun mergeBundledCatalogOnce() {
+    private fun mergeBundledCatalogOnce(engine: PriceDexEngine) {
         val marker = File(filesDir, ".catalog_v090_merged")
         if (marker.exists()) return
         try {
@@ -116,7 +178,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun applyBundledPricesIfNewer() {
+    private fun applyBundledPricesIfNewer(engine: PriceDexEngine) {
         val marker = File(filesDir, ".prices_v080_applied")
         if (marker.exists()) return
         try {
