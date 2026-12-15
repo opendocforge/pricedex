@@ -264,7 +264,7 @@ fun ToolsAndSettingsScreen(
 
         item {
             Text(
-                text = "PriceDex v0.11.0 · 100 % gratuit & hors-ligne · ${catalogStats.hashedCards} empreintes visuelles",
+                text = "PriceDex v0.11.1 · 100 % gratuit & hors-ligne · ${catalogStats.hashedCards} empreintes visuelles",
                 style = MaterialTheme.typography.labelSmall,
                 color = ObsidianPalette.TextMuted,
                 modifier = Modifier.padding(horizontal = 4.dp)

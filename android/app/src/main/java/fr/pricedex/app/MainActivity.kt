@@ -110,7 +110,7 @@ object EngineHolder {
     }
 
     private fun mergeBundledCatalogOnce(ctx: Context, engine: PriceDexEngine) {
-        val marker = File(ctx.filesDir, ".catalog_v0100_merged")
+        val marker = File(ctx.filesDir, ".catalog_v0111_merged")
         if (marker.exists()) return
         try {
             val tmpSnapshot = File(ctx.cacheDir, "pricedex-catalog.db")
@@ -126,7 +126,7 @@ object EngineHolder {
     }
 
     private fun applyBundledPricesIfNewer(ctx: Context, engine: PriceDexEngine) {
-        val marker = File(ctx.filesDir, ".prices_v080_applied")
+        val marker = File(ctx.filesDir, ".prices_v0111_applied")
         if (marker.exists()) return
         try {
             val json = ctx.assets.open("prices.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -147,7 +147,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#0D0D11"))
         )
 
-        val needsCatalogMerge = !File(filesDir, ".catalog_v0100_merged").exists()
+        val needsCatalogMerge = !File(filesDir, ".catalog_v0111_merged").exists()
 
         setContent {
             PriceDexObsidianTheme {

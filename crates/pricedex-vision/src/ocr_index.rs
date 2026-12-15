@@ -102,10 +102,23 @@ impl ScanIndex {
                 .unwrap_or_default();
 
             if !num_norm.is_empty() {
-                by_num_norm.entry(num_norm).or_default().push(idx);
+                by_num_norm.entry(num_norm.clone()).or_default().push(idx);
             }
             if !num_left.is_empty() {
                 by_num_left.entry(num_left.clone()).or_default().push(idx);
+            }
+            // Classic Collection / reprint cards carry their original vintage number (e.g. "149/147"
+            // in rarity "Collection Classique · 149/147") on the physical card face.
+            for tok in card.rarity.split(|c: char| c.is_whitespace() || c == '·' || c == '|') {
+                if tok.contains('/') && tok.chars().any(|c| c.is_ascii_digit()) {
+                    let (alt_norm, alt_left, _) = canonicalize_card_number(tok);
+                    if !alt_norm.is_empty() && alt_norm != num_norm {
+                        by_num_norm.entry(alt_norm).or_default().push(idx);
+                    }
+                    if !alt_left.is_empty() && alt_left != num_left {
+                        by_num_left.entry(alt_left).or_default().push(idx);
+                    }
+                }
             }
 
             indexed.push(IndexedCard {
@@ -1078,9 +1091,11 @@ fn build_printed_set_codes(set_id: &str, db_code: Option<&str>) -> Vec<String> {
         "pkmn-me02" => &["PFL", "ME02"],
         "pkmn-me02.5" => &["ASC", "ME02.5"],
         "pkmn-me03" => &["POR", "ME03"],
-        "pkmn-me04" => &["CHR", "ME04"],
-        "pkmn-me05" => &["PTB", "ME05"],
+        "pkmn-me04" => &["CRI", "CHR", "ME04"],
+        "pkmn-me05" => &["PBL", "PTB", "ME05"],
         "pkmn-me06" => &["DLR", "ME06"],
+        "pkmn-me07" => &["FLO", "ME07"],
+        "pkmn-30th" | "pkmn-30th-c" => &["30C"],
         "pkmn-mep" => &["MEP"],
         "pkmn-mee" => &["MEE"],
         // Sword & Shield era
@@ -1231,5 +1246,41 @@ mod tests {
         // Hamming distance = 24 bits (old matcher returned 62% false positive!) -> V2 returns empty!
         let res = idx.match_hybrid(Some((0x00FF_FFFF_FFFF_FFFF, 0x00FF_FFFF_FFFF_FFFF)), None, 3);
         assert!(res.is_empty());
+    }
+
+    #[test]
+    fn matches_30th_classic_lugia_by_vintage_number_and_30c_code() {
+        let mut classic = sample_card(
+            "pkmn-30th-c-029",
+            "pkmn-30th-c",
+            "029/30",
+            "Lugia",
+            "Lugia",
+            Some("Kouki Saitou"),
+        );
+        classic.rarity = "Collection Classique · 149/147".into();
+        let vintage = sample_card(
+            "pkmn-ecard2-149",
+            "pkmn-ecard2",
+            "149/147",
+            "Lugia",
+            "Lugia",
+            Some("Kouki Saitou"),
+        );
+        let mut sets = HashMap::new();
+        sets.insert(
+            "pkmn-30th-c".into(),
+            SetScanMeta { code: "30C".into(), release_year: Some(2026) },
+        );
+        sets.insert(
+            "pkmn-ecard2".into(),
+            SetScanMeta { code: "ECARD2".into(), release_year: Some(2003) },
+        );
+
+        let idx = ScanIndex::build(&[vintage, classic], &sets);
+        let ocr = "[HEADER]\nBASE Lugia PV 80\n[FOOTER]\n30C FR 149/147 ©2026 Pokémon";
+        let res = idx.match_hybrid(None, Some(ocr), 3);
+        assert_eq!(res[0].card_id, "pkmn-30th-c-029");
+        assert!(res[0].confidence >= 0.95);
     }
 }

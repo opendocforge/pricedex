@@ -133,7 +133,7 @@ pub fn seed_pokemon_starter_catalog(db: &PriceDexDb) -> Result<(), DbError> {
             illustrator: Some("YASHIRO Nanaco".into()),
             pokedex_number: Some(197),
             default_finish: CardFinish::AltArt,
-            image_url: None,
+            image_url: Some("https://assets.tcgdex.net/fr/sv/sv08.5/161/high.webp".into()),
             visual_hash: Some(0x7d82_00fe_4a91_bb10),
         },
         Card {
@@ -148,7 +148,7 @@ pub fn seed_pokemon_starter_catalog(db: &PriceDexDb) -> Result<(), DbError> {
             illustrator: Some("KEIICHIRO ITO".into()),
             pokedex_number: Some(197),
             default_finish: CardFinish::AltArt,
-            image_url: None,
+            image_url: Some("https://assets.tcgdex.net/fr/swsh/swsh7/215/high.webp".into()),
             visual_hash: Some(0x52af_e130_987c_41a2),
         },
         Card {
@@ -163,7 +163,7 @@ pub fn seed_pokemon_starter_catalog(db: &PriceDexDb) -> Result<(), DbError> {
             illustrator: Some("Mitsuhiro Arita".into()),
             pokedex_number: Some(6),
             default_finish: CardFinish::Holo,
-            image_url: None,
+            image_url: Some("https://assets.tcgdex.net/fr/base/base1/4/high.webp".into()),
             visual_hash: Some(0xa009_74bc_11d5_fe88),
         },
     ];
