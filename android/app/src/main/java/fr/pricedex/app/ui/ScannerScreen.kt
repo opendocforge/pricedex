@@ -95,6 +95,7 @@ enum class ScannerMode(val label: String) {
 fun ScannerScreen(
     engine: PriceDexEngine,
     onOpenCard: (String) -> Unit,
+    onOpenSealed: (String) -> Unit = {},
     onCollectionUpdated: () -> Unit,
     onTradeQrScanned: (String) -> Unit
 ) {
@@ -923,27 +924,38 @@ fun ScannerScreen(
                                         )
                                     }
                                 }
-                                Button(
-                                    onClick = {
-                                        engine.addSealedToCollection(
-                                            FfiAddSealedRequest(
-                                                catalogId = p.id,
-                                                language = p.language,
-                                                quantity = 1u,
-                                                purchasePriceCents = p.marketPriceEurCents,
-                                                purchaseCurrency = "EUR",
-                                                notes = "Scanné par EAN"
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(
+                                        onClick = { onOpenSealed(p.id) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, ObsidianPalette.Border),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Text("Fiche", color = ObsidianPalette.TextPrimary, fontSize = 12.sp)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            engine.addSealedToCollection(
+                                                FfiAddSealedRequest(
+                                                    catalogId = p.id,
+                                                    language = p.language,
+                                                    quantity = 1u,
+                                                    purchasePriceCents = p.marketPriceEurCents,
+                                                    purchaseCurrency = "EUR",
+                                                    notes = "Scanné par EAN"
+                                                )
                                             )
-                                        )
-                                        onCollectionUpdated()
-                                        statusMessage = "${p.nameFr} ajouté"
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = ObsidianPalette.Emerald,
-                                        contentColor = Color(0xFF042F1E)
-                                    ),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) { Text("+1") }
+                                            onCollectionUpdated()
+                                            statusMessage = "${p.nameFr} ajouté"
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = ObsidianPalette.Emerald,
+                                            contentColor = Color(0xFF042F1E)
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    ) { Text("+1") }
+                                }
                             }
                         }
                         parsedSlab?.let { s ->

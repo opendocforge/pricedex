@@ -60,6 +60,7 @@ import fr.pricedex.app.ui.CollectionQuickJump
 import fr.pricedex.app.ui.PriceAlertsSheet
 import fr.pricedex.app.ui.QuickAddCardDialog
 import fr.pricedex.app.ui.ScannerScreen
+import fr.pricedex.app.ui.SealedDetailSheet
 import fr.pricedex.app.ui.ShareCollectionSheet
 import fr.pricedex.app.ui.ToolsAndSettingsScreen
 import fr.pricedex.app.ui.theme.HairlineCard
@@ -279,6 +280,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     var showShareSheet by remember { mutableStateOf(false) }
     var collectionJump by remember { mutableStateOf<CollectionQuickJump?>(null) }
     var selectedCardIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedSealedIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
     var historyRevision by remember { mutableIntStateOf(0) }
 
     val cardIndex = remember(cards) { cards.associateBy { it.id } }
@@ -484,6 +486,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                         selectedTab = 1
                     },
                     onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
+                    onOpenSealed = { sealedId -> selectedSealedIdForDetail = sealedId },
                     onRemoveEntry = { entryId ->
                         engine.removeCollectionEntry(entryId)
                         refreshAll()
@@ -502,6 +505,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                 2 -> ScannerScreen(
                     engine = engine,
                     onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
+                    onOpenSealed = { sealedId -> selectedSealedIdForDetail = sealedId },
                     onCollectionUpdated = { refreshAll() },
                     onTradeQrScanned = { uri ->
                         trade = engine.importTradeQrUri(uri)
@@ -527,6 +531,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                             cards = runCatching { engine.searchCardsByGame(it, selectedCatalogGame, 300u) }.getOrDefault(emptyList())
                         },
                         onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
+                        onOpenSealed = { sealedId -> selectedSealedIdForDetail = sealedId },
                         onQuickAddCard = { card -> pendingAddCard = card },
                         onAddSealed = { product, lang, qty, purchasePriceCents ->
                             engine.addSealedToCollection(
@@ -684,6 +689,30 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     onDismiss = { selectedCardIdForDetail = null }
                 )
             }
+
+            selectedSealedIdForDetail?.let { sealedId ->
+                val product = sealedIndex[sealedId]
+                if (product != null) {
+                    val ownedForProduct = portfolio.entries.filter {
+                        it.catalogId == sealedId && it.itemKind != "card"
+                    }
+                    SealedDetailSheet(
+                        engine = engine,
+                        product = product,
+                        ownedEntries = ownedForProduct,
+                        currency = selectedCurrency,
+                        onCreateAlert = { sid ->
+                            selectedSealedIdForDetail = null
+                            alertCardId = sid
+                            showAlertsSheet = true
+                        },
+                        onCollectionChanged = { refreshAll() },
+                        onDismiss = { selectedSealedIdForDetail = null }
+                    )
+                } else {
+                    selectedSealedIdForDetail = null
+                }
+            }
         }
     }
 }
@@ -709,6 +738,7 @@ private fun ObsidianPortfolioScreen(
     onOpenAnalytics: () -> Unit,
     onOpenPokedex: () -> Unit,
     onOpenCard: (String) -> Unit,
+    onOpenSealed: (String) -> Unit,
     onRemoveEntry: (String) -> Unit,
     onGoToSearch: () -> Unit
 ) {
@@ -1082,7 +1112,7 @@ private fun ObsidianPortfolioScreen(
                                         if (entry.itemKind == "card") {
                                             onOpenCard(entry.catalogId)
                                         } else {
-                                            pendingDeleteEntry = entry.entryId to displayName
+                                            onOpenSealed(entry.catalogId)
                                         }
                                     },
                                     onLongClick = {
@@ -1171,6 +1201,7 @@ private fun ObsidianPortfolioScreen(
                     cornerRadius = 14.dp,
                     modifier = Modifier.fillMaxWidth().clickable {
                         if (entry.itemKind == "card") onOpenCard(entry.catalogId)
+                        else onOpenSealed(entry.catalogId)
                     }
                 ) {
                     Row(
@@ -1308,6 +1339,7 @@ private fun ObsidianSearchScreen(
     onGameChange: (String?) -> Unit,
     onQueryChange: (String) -> Unit,
     onOpenCard: (String) -> Unit,
+    onOpenSealed: (String) -> Unit,
     onQuickAddCard: (FfiCard) -> Unit,
     onAddSealed: (FfiSealedProduct, String, UInt, Long?) -> Unit
 ) {
@@ -1537,7 +1569,7 @@ private fun ObsidianSearchScreen(
                                 )
                             }
                             items(sealedSlice, key = { "u_s_${it.id}" }) { product ->
-                                SearchSealedRow(product = product, onAdd = { openAddSealedDialog(product) })
+                                SearchSealedRow(product = product, onOpen = { onOpenSealed(product.id) }, onAdd = { openAddSealedDialog(product) })
                             }
                         }
 
@@ -1550,7 +1582,7 @@ private fun ObsidianSearchScreen(
                                 )
                             }
                             items(sealedSlice, key = { "u_s2_${it.id}" }) { product ->
-                                SearchSealedRow(product = product, onAdd = { openAddSealedDialog(product) })
+                                SearchSealedRow(product = product, onOpen = { onOpenSealed(product.id) }, onAdd = { openAddSealedDialog(product) })
                             }
                         }
 
@@ -1639,7 +1671,7 @@ private fun ObsidianSearchScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         items(filteredSealed, key = { it.id }) { product ->
-                            SearchSealedRow(product = product, onAdd = { openAddSealedDialog(product) })
+                            SearchSealedRow(product = product, onOpen = { onOpenSealed(product.id) }, onAdd = { openAddSealedDialog(product) })
                         }
                     }
                 }
@@ -1831,11 +1863,12 @@ private fun SearchCardRow(
 @Composable
 private fun SearchSealedRow(
     product: FfiSealedProduct,
+    onOpen: () -> Unit,
     onAdd: () -> Unit
 ) {
     HairlineCard(
         cornerRadius = 14.dp,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onAdd)
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(10.dp),
