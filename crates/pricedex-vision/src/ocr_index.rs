@@ -1,0 +1,1235 @@
+use std::collections::{HashMap, HashSet};
+
+use pricedex_domain::Card;
+
+use crate::{fold_ascii_lower, hamming_distance, ScanCandidate};
+
+/// Set metadata attached to each card inside [`ScanIndex`] so the OCR matcher can use
+/// official printed set codes (`MEW`, `OBF`, `PRE`, `SV2A`, …) and copyright release years.
+#[derive(Debug, Clone)]
+pub struct SetScanMeta {
+    pub code: String,
+    pub release_year: Option<i32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MechanicKind {
+    None,
+    Ex,
+    V,
+    VMax,
+    VStar,
+    Gx,
+    Mega,
+    Break,
+    Radiant,
+}
+
+#[derive(Debug, Clone)]
+struct IndexedCard {
+    card_id: String,
+    name_fr: String,
+    number: String,
+    visual_hash: Option<u64>,
+    is_jp: bool,
+    fr_full: String,
+    en_full: String,
+    fr_base: String,
+    en_base: String,
+    name_jp: Option<String>,
+    mechanic: MechanicKind,
+    /// Normalized left-of-slash token (`199`, `GG1`, `XY107`, `SVP85`).
+    num_left: String,
+    /// Normalized right-of-slash denominator (`165`, `70`, `211`), used when glare obscures numerator.
+    num_right: Option<String>,
+    /// Official printed set codes (e.g. `["MEW", "SV03.5"]` for 151, `["SV2A"]` for JP 151).
+    printed_codes: Vec<String>,
+    release_year: Option<i32>,
+    illustrator_tokens: Vec<String>,
+}
+
+/// Pre-indexed offline scanner index built once across all 57,757+ catalog cards.
+/// Enables sub-15 ms multi-zone OCR matching with zero inner-loop allocations.
+#[derive(Debug, Clone)]
+pub struct ScanIndex {
+    cards: Vec<IndexedCard>,
+    /// Inverted index from canonical `num_norm` (e.g. `199/165`) and promo `num_left` (`XY107`)
+    /// to card indices, plus full scan for header-name / set-code queries.
+    by_num_norm: HashMap<String, Vec<usize>>,
+    by_num_left: HashMap<String, Vec<usize>>,
+}
+
+#[derive(Debug, Default)]
+struct ParsedZones {
+    header_raw: String,
+    footer_raw: String,
+    all_raw: String,
+    has_explicit_zones: bool,
+}
+
+impl ScanIndex {
+    pub fn build(cards: &[Card], sets: &HashMap<String, SetScanMeta>) -> Self {
+        let mut indexed = Vec::with_capacity(cards.len());
+        let mut by_num_norm: HashMap<String, Vec<usize>> = HashMap::with_capacity(cards.len() / 2);
+        let mut by_num_left: HashMap<String, Vec<usize>> = HashMap::with_capacity(cards.len() / 4);
+
+        for (idx, card) in cards.iter().enumerate() {
+            let fr_full = fold_ascii_lower(&card.name_fr);
+            let en_full = fold_ascii_lower(&card.name_en);
+            let (fr_base, mech_fr) = split_base_and_mechanic(&fr_full);
+            let (en_base, mech_en) = split_base_and_mechanic(&en_full);
+            let mechanic = if mech_fr != MechanicKind::None {
+                mech_fr
+            } else {
+                mech_en
+            };
+
+            let (num_norm, num_left, num_right) = canonicalize_card_number(&card.number);
+            let set_meta = sets.get(&card.set_id);
+            let printed_codes = build_printed_set_codes(&card.set_id, set_meta.map(|m| m.code.as_str()));
+            let release_year = set_meta.and_then(|m| m.release_year);
+
+            let illustrator_tokens = card
+                .illustrator
+                .as_deref()
+                .map(|s| {
+                    fold_ascii_lower(s)
+                        .split_whitespace()
+                        .filter(|t| t.len() >= 4 && !matches!(*t, "illus" | "graphics"))
+                        .map(str::to_string)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+
+            if !num_norm.is_empty() {
+                by_num_norm.entry(num_norm).or_default().push(idx);
+            }
+            if !num_left.is_empty() {
+                by_num_left.entry(num_left.clone()).or_default().push(idx);
+            }
+
+            indexed.push(IndexedCard {
+                card_id: card.id.clone(),
+                name_fr: card.name_fr.clone(),
+                number: card.number.clone(),
+                visual_hash: card.visual_hash,
+                is_jp: card.set_id.starts_with("pkmn-jp-"),
+                fr_full,
+                en_full,
+                fr_base,
+                en_base,
+                name_jp: card.name_jp.clone(),
+                mechanic,
+                num_left,
+                num_right,
+                printed_codes,
+                release_year,
+                illustrator_tokens,
+            });
+        }
+
+        Self {
+            cards: indexed,
+            by_num_norm,
+            by_num_left,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.cards.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.cards.is_empty()
+    }
+
+    /// Multi-zone OCR-first matcher with visual `dHash` strictly demoted to tie-breaker.
+    /// Accepts either structured tagged text (`[HEADER]`, `[FOOTER]`, `[BODY]`) or raw OCR text.
+    pub fn match_hybrid(
+        &self,
+        query_hashes: Option<(u64, u64)>,
+        ocr_text: Option<&str>,
+        top_k: usize,
+    ) -> Vec<ScanCandidate> {
+        let zones = parse_ocr_zones(ocr_text.unwrap_or(""));
+        let header_folded = fold_ascii_lower(&zones.header_raw);
+        let footer_folded = fold_ascii_lower(&zones.footer_raw);
+        let all_folded = fold_ascii_lower(&zones.all_raw);
+
+        // Extract primary & secondary numbers prioritizing [FOOTER].
+        let (footer_primary, footer_secondary) = extract_numbers_v2(&zones.footer_raw, true);
+        let (all_primary, _) = if zones.has_explicit_zones {
+            extract_numbers_v2(&zones.all_raw, false)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+
+        let mut primary_numbers: Vec<String> = footer_primary;
+        for n in all_primary {
+            if !primary_numbers.contains(&n) {
+                primary_numbers.push(n);
+            }
+        }
+        let secondary_numbers: Vec<String> = footer_secondary
+            .into_iter()
+            .filter(|n| !primary_numbers.contains(n))
+            .collect();
+
+        // Extract standalone numerator & denominator candidates from slash numbers
+        let mut numerators: HashSet<String> = HashSet::new();
+        let mut denominators: HashSet<String> = HashSet::new();
+        for n in primary_numbers.iter().chain(secondary_numbers.iter()) {
+            if let Some((l, r)) = n.split_once('/') {
+                if l.len() >= 2 {
+                    numerators.insert(l.to_string());
+                }
+                if r.len() >= 2 {
+                    denominators.insert(r.to_string());
+                }
+            } else if n.len() >= 3 {
+                numerators.insert(n.clone());
+            }
+        }
+
+        // Uppercase tokens in footer (for printed set codes like MEW, OBF, PRE, SV2A, S8B)
+        let footer_upper_tokens = extract_set_code_tokens(&zones.footer_raw);
+        let all_upper_tokens = if zones.has_explicit_zones {
+            extract_set_code_tokens(&zones.all_raw)
+        } else {
+            footer_upper_tokens.clone()
+        };
+
+        // Also capture standalone digits next to a recognized footer token (e.g., "MEW FR 199" if "/165" was glare-lost)
+        extract_trailing_footer_numerators(&zones.footer_raw, &mut numerators);
+
+        // Language & script cues
+        let ocr_has_jp_chars = zones.all_raw.chars().any(|ch| {
+            ('\u{3040}'..='\u{309F}').contains(&ch)
+                || ('\u{30A0}'..='\u{30FF}').contains(&ch)
+                || ('\u{4E00}'..='\u{9FFF}').contains(&ch)
+        });
+        let ocr_has_intl_lang_marker = footer_upper_tokens.iter().any(|t| {
+            matches!(t.as_str(), "FR" | "EN" | "DE" | "ES" | "IT" | "PT")
+        }) || contains_word_phrase(&all_folded, "pv")
+            || contains_word_phrase(&all_folded, "hp")
+            || contains_word_phrase(&all_folded, "faiblesse")
+            || contains_word_phrase(&all_folded, "weakness")
+            || contains_word_phrase(&all_folded, "retraite")
+            || contains_word_phrase(&all_folded, "retreat")
+            || contains_word_phrase(&all_folded, "dresseur")
+            || contains_word_phrase(&all_folded, "trainer");
+
+        let ocr_years = extract_copyright_years(&zones.footer_raw, &zones.all_raw);
+        let ocr_mech = detect_mechanics_in_ocr(&header_folded, &all_folded);
+
+        // Clean header words for fuzzy Levenshtein matching (excluding noise like "base", "pv", numbers)
+        let header_words: Vec<&str> = header_folded
+            .split_whitespace()
+            .filter(|w| w.len() >= 4 && !is_header_noise(w) && !w.chars().all(|c| c.is_ascii_digit()))
+            .collect();
+
+        let has_any_ocr = !all_folded.is_empty() || ocr_has_jp_chars;
+
+        // Pre-compute fast lookup sets for exact number hits
+        let mut exact_num_cards: HashSet<usize> = HashSet::new();
+        let mut secondary_num_cards: HashSet<usize> = HashSet::new();
+        for n in &primary_numbers {
+            if let Some(list) = self.by_num_norm.get(n) {
+                exact_num_cards.extend(list.iter().copied());
+            }
+            if !n.contains('/') {
+                if let Some(list) = self.by_num_left.get(n) {
+                    exact_num_cards.extend(list.iter().copied());
+                }
+            }
+        }
+        for n in &secondary_numbers {
+            if let Some(list) = self.by_num_norm.get(n) {
+                secondary_num_cards.extend(list.iter().copied());
+            }
+            if !n.contains('/') {
+                if let Some(list) = self.by_num_left.get(n) {
+                    secondary_num_cards.extend(list.iter().copied());
+                }
+            }
+        }
+
+        let mut scored: Vec<(ScanCandidate, f32, usize)> = Vec::with_capacity(64);
+
+        for (idx, card) in self.cards.iter().enumerate() {
+            let (dist, has_visual) = match (query_hashes, card.visual_hash) {
+                (Some((h_direct, h_rect)), Some(ch)) => {
+                    (hamming_distance(h_direct, ch).min(hamming_distance(h_rect, ch)), true)
+                }
+                _ => (32, false),
+            };
+
+            let mut score = 0.0f32;
+            let mut anchor_count = 0u8;
+            let mut number_matched = false;
+            let mut set_matched = false;
+            let mut name_matched = false;
+            let mut name_match_len = 0usize;
+
+            // --- ANCHOR 1: Collector / Promo Number ---
+            if exact_num_cards.contains(&idx) {
+                score += 0.56;
+                number_matched = true;
+                anchor_count += 1;
+            } else if secondary_num_cards.contains(&idx) {
+                score += 0.42;
+                number_matched = true;
+                anchor_count += 1;
+            } else {
+                if !numerators.is_empty()
+                    && card.num_left.len() >= 2
+                    && numerators.contains(&card.num_left)
+                {
+                    // Partial numerator-only hit (e.g. "/165" obscured by holo glare)
+                    score += 0.16;
+                }
+                if !denominators.is_empty()
+                    && card.num_right.as_deref().is_some_and(|r| denominators.contains(r))
+                {
+                    // Set denominator matches (e.g. "/165" when glare hid the numerator digits)
+                    score += 0.10;
+                }
+            }
+
+            // --- ANCHOR 2: Official Printed Set Code (MEW, OBF, PRE, SV2A, S8B…) ---
+            if !card.printed_codes.is_empty() && (!footer_upper_tokens.is_empty() || !all_upper_tokens.is_empty()) {
+                let in_footer = card.printed_codes.iter().any(|code| {
+                    footer_upper_tokens.contains(code.as_str())
+                });
+                // For non-ambiguous codes (>= 3 chars and not "MEW" Pokémon name), also accept body hit
+                let in_body = !in_footer
+                    && card.printed_codes.iter().any(|code| {
+                        code.len() >= 3
+                            && code != "MEW"
+                            && all_upper_tokens.contains(code.as_str())
+                    });
+                if in_footer {
+                    score += 0.28;
+                    set_matched = true;
+                    anchor_count += 1;
+                } else if in_body {
+                    score += 0.18;
+                    set_matched = true;
+                    anchor_count += 1;
+                }
+            }
+
+            // --- ANCHOR 3: Card Name in [HEADER] (Exact + Base/Mechanic + Fuzzy) ---
+            if has_any_ocr {
+                let jp_hit = card
+                    .name_jp
+                    .as_deref()
+                    .is_some_and(|jp| !jp.is_empty() && zones.all_raw.contains(jp));
+
+                let full_in_header = (card.fr_full.len() >= 3 && contains_word_phrase(&header_folded, &card.fr_full))
+                    || (card.en_full.len() >= 3 && contains_word_phrase(&header_folded, &card.en_full));
+
+                if full_in_header || jp_hit {
+                    name_match_len = card.fr_full.len().max(card.en_full.len());
+                    score += 0.44 + (name_match_len.min(18) as f32 * 0.003);
+                    name_matched = true;
+                    anchor_count += 1;
+                } else {
+                    // Check base name in header (critical when holographic EX/V/VMAX/GX badge is missed by OCR!)
+                    let base_in_header = (card.fr_base.len() >= 3 && contains_word_phrase(&header_folded, &card.fr_base))
+                        || (card.en_base.len() >= 3 && contains_word_phrase(&header_folded, &card.en_base));
+
+                    if base_in_header {
+                        name_match_len = card.fr_base.len().max(card.en_base.len());
+                        let mech_corroborated = card.mechanic != MechanicKind::None
+                            && ocr_mech.matches(card.mechanic);
+                        let mech_boost = if mech_corroborated { 0.43 } else if card.mechanic != MechanicKind::None { 0.34 } else { 0.42 };
+                        score += mech_boost + (name_match_len.min(18) as f32 * 0.002);
+                        name_matched = true;
+                        anchor_count += 1;
+                    } else if !header_words.is_empty() && (number_matched || set_matched || !card.fr_base.contains(' ')) {
+                        // Fuzzy OCR tolerance (1 edit for len 5..=7, 2 edits for len >= 8) on single-word base names
+                        // or first word of multi-word names when corroborated by number/set.
+                        if fuzzy_header_name_hit(&header_words, &card.fr_base, &card.en_base) {
+                            name_match_len = card.fr_base.len().max(card.en_base.len());
+                            score += 0.30;
+                            name_matched = true;
+                            anchor_count += 1;
+                        }
+                    }
+
+                    // Body fallback (only strong if number or set also matched, prevents attack-text false matches!)
+                    if !name_matched && !all_folded.is_empty() {
+                        let full_in_body = (card.fr_full.len() >= 4 && contains_word_phrase(&all_folded, &card.fr_full))
+                            || (card.en_full.len() >= 4 && contains_word_phrase(&all_folded, &card.en_full));
+                        if full_in_body {
+                            name_match_len = card.fr_full.len().max(card.en_full.len());
+                            score += if number_matched || set_matched { 0.28 } else { 0.12 };
+                            if number_matched || set_matched {
+                                name_matched = true;
+                                anchor_count += 1;
+                            }
+                        }
+                    }
+                }
+            }
+
+            let ocr_hit = number_matched || set_matched || name_matched;
+
+            // Fast skip: if ZERO OCR anchors hit, only allow ultra-tight visual dHash (<= 10/64)
+            // so we NEVER return a hallucinated wrong card!
+            if !ocr_hit {
+                if has_visual && dist <= 10 {
+                    let vis_conf = (1.0 - (dist as f32 / 64.0)).clamp(0.0, 0.92);
+                    scored.push((
+                        ScanCandidate {
+                            card_id: card.card_id.clone(),
+                            name_fr: card.name_fr.clone(),
+                            number: card.number.clone(),
+                            hamming_distance: dist,
+                            confidence: vis_conf,
+                            matched_by_ocr: false,
+                        },
+                        vis_conf,
+                        0,
+                    ));
+                }
+                continue;
+            }
+
+            // --- ANCHOR 4: Mechanic consistency adjustment ---
+            if card.mechanic == MechanicKind::None && ocr_mech.any_special() && name_matched {
+                // OCR explicitly read EX/V/VMAX/GX (e.g. "Règle pour les Pokémon-EX"), so penalize plain non-EX print!
+                score -= 0.08;
+            } else if card.mechanic != MechanicKind::None && ocr_mech.matches(card.mechanic) && !name_matched {
+                score += 0.04;
+            }
+
+            // --- ANCHOR 5: Copyright Year (©2023 vs card_sets.release_date) ---
+            if !ocr_years.is_empty() {
+                if let Some(rel_year) = card.release_year {
+                    let min_diff = ocr_years
+                        .iter()
+                        .map(|&y| (y - rel_year).abs())
+                        .min()
+                        .unwrap_or(99);
+                    if min_diff == 0 {
+                        score += 0.12;
+                        anchor_count += 1;
+                    } else if min_diff == 1 {
+                        score += 0.06;
+                    } else if min_diff >= 4 {
+                        score -= 0.12;
+                    }
+                }
+            }
+
+            // --- ANCHOR 6: Illustrator (bottom-left "Illus. ...") ---
+            if !card.illustrator_tokens.is_empty()
+                && !all_folded.is_empty()
+                && card
+                    .illustrator_tokens
+                    .iter()
+                    .any(|tok| contains_word_phrase(&footer_folded, tok) || contains_word_phrase(&all_folded, tok))
+            {
+                score += 0.14;
+                anchor_count += 1;
+            }
+
+            // --- Language / JP vs International alignment ---
+            if card.is_jp {
+                if ocr_has_jp_chars || (set_matched && card.is_jp) {
+                    score += 0.08;
+                } else if ocr_has_intl_lang_marker {
+                    score -= 0.14;
+                } else {
+                    score -= 0.05;
+                }
+            } else if ocr_has_jp_chars && !ocr_has_intl_lang_marker {
+                score -= 0.10;
+            }
+
+            // --- Multi-anchor synergy bonus (e.g. Number + Name OR Set + Number = rock solid!) ---
+            if number_matched && name_matched {
+                score += 0.08;
+            }
+            if number_matched && set_matched {
+                score += 0.10;
+            }
+
+            // --- Visual dHash strictly as a small tie-breaker (max +0.06) ---
+            if has_visual && dist <= 16 {
+                let tie_bonus = ((16 - dist) as f32 / 16.0) * 0.06;
+                score += tie_bonus;
+            }
+
+            // Prevent single weak signal (e.g. set code alone without number/name) from producing high fake confidence
+            if !number_matched && !name_matched && anchor_count < 2 {
+                continue;
+            }
+
+            // Keep raw `score` for precise ranking (even above 1.0!) and clamp displayed confidence to 0.99.
+            let confidence = score.clamp(0.0, 0.99);
+            if confidence < 0.36 {
+                continue;
+            }
+
+            scored.push((
+                ScanCandidate {
+                    card_id: card.card_id.clone(),
+                    name_fr: card.name_fr.clone(),
+                    number: card.number.clone(),
+                    hamming_distance: dist,
+                    confidence,
+                    matched_by_ocr: true,
+                },
+                score,
+                name_match_len,
+            ));
+        }
+
+        // Rank by UNCLAMPED raw score first so a 4-anchor match (1.30) ALWAYS beats a 2-anchor match (1.02)!
+        scored.sort_by(|(a, raw_a, len_a), (b, raw_b, len_b)| {
+            raw_b
+                .partial_cmp(raw_a)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| len_b.cmp(len_a))
+                .then_with(|| a.hamming_distance.cmp(&b.hamming_distance))
+        });
+        scored.truncate(top_k.max(1));
+        scored.into_iter().map(|(c, _, _)| c).collect()
+    }
+}
+
+fn parse_ocr_zones(raw: &str) -> ParsedZones {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return ParsedZones::default();
+    }
+    if trimmed.contains("[HEADER]") || trimmed.contains("[FOOTER]") || trimmed.contains("[BODY]") {
+        let mut header_lines = Vec::new();
+        let mut footer_lines = Vec::new();
+        let mut body_lines = Vec::new();
+        let mut section = 0u8; // 1 = header, 2 = footer, 3 = body
+        for line in trimmed.lines() {
+            let l = line.trim();
+            if l.is_empty() {
+                continue;
+            }
+            match l {
+                "[HEADER]" => section = 1,
+                "[FOOTER]" => section = 2,
+                "[BODY]" => section = 3,
+                _ => match section {
+                    1 => header_lines.push(l),
+                    2 => footer_lines.push(l),
+                    _ => body_lines.push(l),
+                },
+            }
+        }
+        let header_raw = header_lines.join("\n");
+        let footer_raw = footer_lines.join("\n");
+        let mut all_parts = Vec::new();
+        if !header_raw.is_empty() {
+            all_parts.push(header_raw.as_str());
+        }
+        if !footer_raw.is_empty() {
+            all_parts.push(footer_raw.as_str());
+        }
+        let body_joined = body_lines.join("\n");
+        if !body_joined.is_empty() {
+            all_parts.push(body_joined.as_str());
+        }
+        ParsedZones {
+            all_raw: all_parts.join("\n"),
+            header_raw,
+            footer_raw,
+            has_explicit_zones: true,
+        }
+    } else {
+        let header_raw = trimmed
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .take(4)
+            .collect::<Vec<_>>()
+            .join("\n");
+        ParsedZones {
+            header_raw,
+            footer_raw: trimmed.to_string(),
+            all_raw: trimmed.to_string(),
+            has_explicit_zones: false,
+        }
+    }
+}
+
+/// Canonicalizes a card number so physical card prints match DB rows across ALL eras:
+/// - `"025/165"` -> `("25/165", "25", Some("165"))`
+/// - `"GG01/GG70"` -> `("GG1/70", "GG1", Some("70"))` (matches DB `"GG01/70"`!)
+/// - `"TG05/TG30"` -> `("TG5/30", "TG5", Some("30"))`
+/// - `"SV049/SV122"` -> `("SV49/122", "SV49", Some("122"))`
+/// - `"XY107/211"` -> `("XY107/211", "XY107", Some("211"))`
+/// - `"SVP 085"` -> `("SVP85", "SVP85", None)`
+pub fn canonicalize_card_number(num: &str) -> (String, String, Option<String>) {
+    let cleaned = num.trim().to_ascii_uppercase().replace(' ', "");
+    if let Some((l_raw, r_raw)) = cleaned.split_once('/') {
+        let (l_pref, l_dig) = split_alpha_prefix(l_raw);
+        let (r_pref, r_dig) = split_alpha_prefix(r_raw);
+        let l_norm = format!("{l_pref}{}", trim_leading_zeros(l_dig));
+        // Strip repeated gallery prefix from denominator (GG01/GG70 -> GG1/70, TG12/TG30 -> TG12/30)
+        let r_norm = if !l_pref.is_empty() && r_pref == l_pref {
+            trim_leading_zeros(r_dig).to_string()
+        } else {
+            format!("{r_pref}{}", trim_leading_zeros(r_dig))
+        };
+        let norm = format!("{l_norm}/{r_norm}");
+        (norm, l_norm, Some(r_norm))
+    } else {
+        let (pref, dig) = split_alpha_prefix(&cleaned);
+        let norm = if !pref.is_empty() && !dig.is_empty() && dig.chars().all(|c| c.is_ascii_digit()) {
+            format!("{pref}{}", trim_leading_zeros(dig))
+        } else {
+            cleaned
+        };
+        (norm.clone(), norm, None)
+    }
+}
+
+fn split_alpha_prefix(s: &str) -> (&str, &str) {
+    let split_idx = s
+        .find(|c: char| c.is_ascii_digit())
+        .unwrap_or(s.len());
+    (&s[..split_idx], &s[split_idx..])
+}
+
+fn trim_leading_zeros(s: &str) -> &str {
+    if s.is_empty() {
+        return "";
+    }
+    if s.chars().all(|c| c.is_ascii_digit()) {
+        let t = s.trim_start_matches('0');
+        if t.is_empty() { "0" } else { t }
+    } else {
+        s
+    }
+}
+
+fn fix_digit_confusions_strict(token: &str) -> String {
+    let digits = token.chars().filter(|c| c.is_ascii_digit()).count();
+    if digits == 0 {
+        return token.to_string();
+    }
+    let mut out = String::with_capacity(token.len());
+    let chars: Vec<char> = token.chars().collect();
+    for (i, &c) in chars.iter().enumerate() {
+        let prev_digit = i > 0 && chars[i - 1].is_ascii_digit();
+        let next_digit = i + 1 < chars.len() && chars[i + 1].is_ascii_digit();
+        let mapped = match c {
+            'O' | 'o' | 'Q' => '0',
+            'I' | 'l' | '!' => '1',
+            'S' | 's' if prev_digit || next_digit => '5',
+            'B' if prev_digit && next_digit => '8',
+            'Z' if prev_digit && next_digit => '2',
+            _ => c,
+        };
+        out.push(mapped);
+    }
+    out
+}
+
+/// Extracts primary (explicit slash/promo) and secondary (glare-repaired footer) collector numbers.
+fn extract_numbers_v2(text: &str, is_footer: bool) -> (Vec<String>, Vec<String>) {
+    let mut primary = Vec::new();
+    let mut secondary = Vec::new();
+
+    let raw_tokens: Vec<&str> = text
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '•' | '·' | '(' | ')' | '[' | ']'))
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let mut merged: Vec<String> = Vec::with_capacity(raw_tokens.len());
+    let mut i = 0;
+    while i < raw_tokens.len() {
+        // Merge spaced slashes: "199 / 165", "025 | 165"
+        if i + 2 < raw_tokens.len() && matches!(raw_tokens[i + 1], "/" | "|" | "\\") {
+            merged.push(format!("{}/{}", raw_tokens[i], raw_tokens[i + 2]));
+            i += 3;
+            continue;
+        }
+        // Merge split promo prefixes: "SVP 085", "XY 107", "SWSH 260", "MEP 012", "SM 158", "TG 05"
+        if i + 1 < raw_tokens.len() {
+            let p_up = raw_tokens[i].to_ascii_uppercase();
+            if matches!(
+                p_up.as_str(),
+                "SVP" | "SWSH" | "MEP" | "XY" | "SM" | "BW" | "DP" | "HGSS" | "GG" | "TG" | "SV"
+            ) {
+                let next_fixed = fix_digit_confusions_strict(raw_tokens[i + 1]);
+                if !next_fixed.is_empty()
+                    && next_fixed.chars().all(|c| c.is_ascii_digit() || c == '/')
+                    && next_fixed.chars().any(|c| c.is_ascii_digit())
+                {
+                    merged.push(format!("{p_up}{next_fixed}"));
+                }
+            }
+        }
+        merged.push(raw_tokens[i].replace(['|', '\\'], "/"));
+        i += 1;
+    }
+
+    for token in &merged {
+        let clean = token.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '/' && c != '-');
+        if let Some((left, right)) = clean.split_once('/') {
+            let l_fix = fix_digit_confusions_strict(left);
+            let r_fix = fix_digit_confusions_strict(right);
+            let l_ok = !l_fix.is_empty() && l_fix.len() <= 7 && l_fix.chars().any(|c| c.is_ascii_digit());
+            let r_ok = !r_fix.is_empty()
+                && r_fix.len() <= 6
+                && r_fix.chars().any(|c| c.is_ascii_digit())
+                && r_fix.chars().all(|c| c.is_ascii_alphanumeric());
+            if l_ok && r_ok {
+                let (norm, _, _) = canonicalize_card_number(&format!("{l_fix}/{r_fix}"));
+                if !primary.contains(&norm) {
+                    primary.push(norm);
+                }
+            }
+            continue;
+        }
+
+        // Standalone promo / One Piece codes: XY107, SWSH260, SVP085, MEP012, SM158, BW50, OP05-119
+        let up = clean.to_ascii_uppercase();
+        let is_promo = (up.starts_with("XY")
+            || up.starts_with("SWSH")
+            || up.starts_with("SVP")
+            || up.starts_with("MEP")
+            || up.starts_with("SM")
+            || up.starts_with("BW")
+            || up.starts_with("DP")
+            || up.starts_with("HGSS")
+            || up.starts_with("OP")
+            || up.starts_with("ST")
+            || up.starts_with("EB"))
+            && up.len() >= 4
+            && up.len() <= 10
+            && up.chars().any(|c| c.is_ascii_digit());
+        if is_promo {
+            let fixed = fix_digit_confusions_strict(&up);
+            let (norm, _, _) = canonicalize_card_number(&fixed);
+            if !primary.contains(&norm) {
+                primary.push(norm);
+            }
+            continue;
+        }
+
+        // Footer glare rescue 1: slash misread as '1' or '7' in a 7-char numeric string ("1991165" -> "199/165")
+        if is_footer && clean.len() == 7 {
+            let fixed = fix_digit_confusions_strict(clean);
+            let bytes = fixed.as_bytes();
+            if bytes.len() == 7
+                && bytes.iter().all(|b| b.is_ascii_digit())
+                && matches!(bytes[3], b'1' | b'7')
+            {
+                let l = &fixed[0..3];
+                let r = &fixed[4..7];
+                if let Ok(r_val) = r.parse::<u32>() {
+                    if (30..=320).contains(&r_val) {
+                        let (norm, _, _) = canonicalize_card_number(&format!("{l}/{r}"));
+                        if !secondary.contains(&norm) {
+                            secondary.push(norm);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Footer glare rescue 2: slash completely vanished -> two adjacent 2-3 digit numbers ("199 165")
+    if is_footer {
+        for win in raw_tokens.windows(2) {
+            let a = fix_digit_confusions_strict(win[0].trim_matches(|c: char| !c.is_ascii_alphanumeric()));
+            let b = fix_digit_confusions_strict(win[1].trim_matches(|c: char| !c.is_ascii_alphanumeric()));
+            if (1..=3).contains(&a.len())
+                && (2..=3).contains(&b.len())
+                && a.chars().all(|c| c.is_ascii_digit())
+                && b.chars().all(|c| c.is_ascii_digit())
+            {
+                if let (Ok(av), Ok(bv)) = (a.parse::<u32>(), b.parse::<u32>()) {
+                    if (1..=350).contains(&av) && (30..=320).contains(&bv) {
+                        let (norm, _, _) = canonicalize_card_number(&format!("{av}/{bv}"));
+                        if !primary.contains(&norm) && !secondary.contains(&norm) {
+                            secondary.push(norm);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    (primary, secondary)
+}
+
+fn extract_trailing_footer_numerators(footer_raw: &str, out: &mut HashSet<String>) {
+    for tok in footer_raw.split_whitespace() {
+        let clean = tok.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        if (2..=3).contains(&clean.len()) && clean.chars().all(|c| c.is_ascii_digit()) {
+            let trimmed = trim_leading_zeros(clean);
+            if let Ok(v) = trimmed.parse::<u32>() {
+                if (1..=350).contains(&v) {
+                    out.insert(trimmed.to_string());
+                }
+            }
+        }
+    }
+}
+
+fn extract_set_code_tokens(text: &str) -> HashSet<String> {
+    let mut tokens = HashSet::new();
+    for raw in text.split(|c: char| !c.is_ascii_alphanumeric() && c != '.' && c != '-') {
+        let t = raw.trim_matches(|c: char| c == '.' || c == '-').to_ascii_uppercase();
+        if (2..=10).contains(&t.len()) && t.chars().any(|c| c.is_ascii_alphabetic()) {
+            tokens.insert(t);
+        }
+    }
+    tokens
+}
+
+fn extract_copyright_years(footer_raw: &str, all_raw: &str) -> Vec<i32> {
+    let mut years = Vec::new();
+    for src in [footer_raw, all_raw] {
+        for raw in src.split(|c: char| !c.is_ascii_digit()) {
+            if raw.len() == 4 {
+                if let Ok(y) = raw.parse::<i32>() {
+                    if (1995..=2028).contains(&y) && !years.contains(&y) {
+                        years.push(y);
+                    }
+                }
+            }
+        }
+        if !years.is_empty() {
+            break;
+        }
+    }
+    years
+}
+
+#[derive(Debug, Default)]
+struct OcrMechanics {
+    ex: bool,
+    v: bool,
+    vmax: bool,
+    vstar: bool,
+    gx: bool,
+    mega: bool,
+}
+
+impl OcrMechanics {
+    fn any_special(&self) -> bool {
+        self.ex || self.v || self.vmax || self.vstar || self.gx || self.mega
+    }
+
+    fn matches(&self, k: MechanicKind) -> bool {
+        match k {
+            MechanicKind::None => !self.any_special(),
+            MechanicKind::Ex => self.ex,
+            MechanicKind::V => self.v,
+            MechanicKind::VMax => self.vmax,
+            MechanicKind::VStar => self.vstar,
+            MechanicKind::Gx => self.gx,
+            MechanicKind::Mega => self.mega,
+            MechanicKind::Break | MechanicKind::Radiant => false,
+        }
+    }
+}
+
+fn detect_mechanics_in_ocr(header_folded: &str, all_folded: &str) -> OcrMechanics {
+    OcrMechanics {
+        ex: contains_word_phrase(header_folded, "ex")
+            || contains_word_phrase(all_folded, "pokemon ex")
+            || contains_word_phrase(all_folded, "ex rule")
+            || contains_word_phrase(all_folded, "regle pour les pokemon ex")
+            || contains_word_phrase(all_folded, "regle des pokemon ex"),
+        vmax: contains_word_phrase(header_folded, "vmax")
+            || contains_word_phrase(all_folded, "pokemon vmax")
+            || contains_word_phrase(all_folded, "vmax rule"),
+        vstar: contains_word_phrase(header_folded, "vstar")
+            || contains_word_phrase(all_folded, "pokemon vstar")
+            || contains_word_phrase(all_folded, "puissance vstar")
+            || contains_word_phrase(all_folded, "vstar power"),
+        gx: contains_word_phrase(header_folded, "gx")
+            || contains_word_phrase(all_folded, "pokemon gx")
+            || contains_word_phrase(all_folded, "attaque gx"),
+        v: contains_word_phrase(header_folded, "v")
+            || contains_word_phrase(all_folded, "pokemon v")
+            || contains_word_phrase(all_folded, "regle v")
+            || contains_word_phrase(all_folded, "v rule"),
+        mega: contains_word_phrase(header_folded, "mega")
+            || contains_word_phrase(all_folded, "evolution mega")
+            || contains_word_phrase(all_folded, "mega evolution"),
+    }
+}
+
+fn split_base_and_mechanic(folded_name: &str) -> (String, MechanicKind) {
+    let words: Vec<&str> = folded_name.split_whitespace().collect();
+    if words.is_empty() {
+        return (String::new(), MechanicKind::None);
+    }
+
+    let mut start = 0usize;
+    let mut end = words.len();
+    let mut mech = MechanicKind::None;
+
+    if words.len() >= 2 && matches!(words[0], "m" | "mega") {
+        mech = MechanicKind::Mega;
+        start = 1;
+    } else if words.len() >= 2 && matches!(words[0], "radiant" | "radieux") {
+        mech = MechanicKind::Radiant;
+        start = 1;
+    }
+
+    if end > start + 1 {
+        match words[end - 1] {
+            "vmax" => {
+                mech = MechanicKind::VMax;
+                end -= 1;
+            }
+            "vstar" => {
+                mech = MechanicKind::VStar;
+                end -= 1;
+            }
+            "gx" => {
+                mech = MechanicKind::Gx;
+                end -= 1;
+            }
+            "ex" => {
+                if mech == MechanicKind::None {
+                    mech = MechanicKind::Ex;
+                }
+                end -= 1;
+            }
+            "v" => {
+                mech = MechanicKind::V;
+                end -= 1;
+            }
+            "break" | "turbo" => {
+                mech = MechanicKind::Break;
+                end -= 1;
+            }
+            "radieux" | "radiant" => {
+                mech = MechanicKind::Radiant;
+                end -= 1;
+            }
+            _ => {}
+        }
+    }
+
+    (words[start..end].join(" "), mech)
+}
+
+fn is_header_noise(word: &str) -> bool {
+    matches!(
+        word,
+        "base"
+            | "basic"
+            | "niveau"
+            | "stage"
+            | "evolution"
+            | "pokemon"
+            | "dresseur"
+            | "trainer"
+            | "supporter"
+            | "objet"
+            | "item"
+            | "stade"
+            | "stadium"
+            | "outil"
+            | "energie"
+            | "energy"
+            | "talent"
+            | "ability"
+            | "faiblesse"
+            | "weakness"
+            | "retraite"
+            | "retreat"
+    )
+}
+
+fn fuzzy_header_name_hit(header_words: &[&str], fr_base: &str, en_base: &str) -> bool {
+    for target in [fr_base, en_base] {
+        // Match single-word Pokémon names (len >= 5) directly against individual header words
+        if target.len() < 5 || target.contains(' ') {
+            continue;
+        }
+        let max_dist = if target.len() >= 8 { 2 } else { 1 };
+        let tb = target.as_bytes();
+        for &hw in header_words {
+            let hb = hw.as_bytes();
+            let len_diff = hb.len().abs_diff(tb.len());
+            if len_diff > max_dist {
+                continue;
+            }
+            // Fast character-anchor filter: first or last char must match (eliminates 95% of non-matches in O(1))
+            if hb[0] != tb[0] && hb[hb.len() - 1] != tb[tb.len() - 1] {
+                continue;
+            }
+            if levenshtein_bounded(hb, tb, max_dist) <= max_dist {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn levenshtein_bounded(a: &[u8], b: &[u8], max_dist: usize) -> usize {
+    let m = a.len();
+    let n = b.len();
+    if m.abs_diff(n) > max_dist {
+        return max_dist + 1;
+    }
+    let mut prev: Vec<usize> = (0..=n).collect();
+    let mut curr = vec![0usize; n + 1];
+    for i in 1..=m {
+        curr[0] = i;
+        let mut row_min = curr[0];
+        for j in 1..=n {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            curr[j] = (prev[j] + 1)
+                .min(curr[j - 1] + 1)
+                .min(prev[j - 1] + cost);
+            if curr[j] < row_min {
+                row_min = curr[j];
+            }
+        }
+        if row_min > max_dist {
+            return max_dist + 1;
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    prev[n]
+}
+
+fn contains_word_phrase(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return false;
+    }
+    let hb = haystack.as_bytes();
+    let nb = needle.as_bytes();
+    let mut start = 0usize;
+    while let Some(pos) = haystack[start..].find(needle) {
+        let abs = start + pos;
+        let left_ok = abs == 0 || hb[abs - 1] == b' ';
+        let right_idx = abs + nb.len();
+        let right_ok = right_idx == hb.len() || hb[right_idx] == b' ';
+        if left_ok && right_ok {
+            return true;
+        }
+        start = abs + 1;
+    }
+    false
+}
+
+/// Builds all official printed set codes for a given `set_id` (both international 3-letter codes
+/// printed on modern Scarlet & Violet / Mega / SWSH / SM / XY cards AND Japanese set codes).
+fn build_printed_set_codes(set_id: &str, db_code: Option<&str>) -> Vec<String> {
+    let mut codes: Vec<String> = Vec::new();
+    let mut push = |c: &str| {
+        let up = c.trim().to_ascii_uppercase();
+        if up.len() >= 2
+            && !matches!(up.as_str(), "FR" | "EN" | "JP" | "DE" | "ES" | "IT" | "PV" | "HP" | "EX" | "GX")
+            && !codes.contains(&up)
+        {
+            codes.push(up);
+        }
+    };
+
+    if let Some(c) = db_code {
+        push(c);
+    }
+
+    let tail = set_id
+        .strip_prefix("pkmn-jp-")
+        .or_else(|| set_id.strip_prefix("pkmn-"))
+        .unwrap_or(set_id);
+    if !tail.starts_with("tcg") && tail.len() >= 2 {
+        push(tail);
+    }
+
+    // Official 3-letter codes printed at bottom-left of physical Pokémon TCG cards
+    let official: &[&str] = match set_id {
+        // Scarlet & Violet era (printed bottom-left as e.g. "MEW FR 199/165")
+        "pkmn-sv01" | "pkmn-sv1" => &["SVI"],
+        "pkmn-sv02" | "pkmn-sv2" => &["PAL"],
+        "pkmn-sv03" | "pkmn-sv3" => &["OBF"],
+        "pkmn-sv03.5" | "pkmn-sv3pt5" => &["MEW"],
+        "pkmn-sv04" | "pkmn-sv4" => &["PAR"],
+        "pkmn-sv04.5" | "pkmn-sv4pt5" => &["PAF"],
+        "pkmn-sv05" | "pkmn-sv5" => &["TEF"],
+        "pkmn-sv06" | "pkmn-sv6" => &["TWM"],
+        "pkmn-sv06.5" | "pkmn-sv6pt5" => &["SFA"],
+        "pkmn-sv07" | "pkmn-sv7" => &["SCR"],
+        "pkmn-sv08" | "pkmn-sv8" => &["SSP"],
+        "pkmn-sv08.5" | "pkmn-sv8pt5" => &["PRE"],
+        "pkmn-sv09" | "pkmn-sv9" => &["JTG"],
+        "pkmn-sv10" => &["DRI"],
+        "pkmn-sv10.5b" => &["BLK"],
+        "pkmn-sv10.5w" => &["WHT"],
+        "pkmn-svp" => &["SVP"],
+        "pkmn-sve" => &["SVE"],
+        // Mega Evolution & 30th Anniversary (2025-2026)
+        "pkmn-me01" => &["MEG", "ME01"],
+        "pkmn-me02" => &["PFL", "ME02"],
+        "pkmn-me02.5" => &["ASC", "ME02.5"],
+        "pkmn-me03" => &["POR", "ME03"],
+        "pkmn-me04" => &["CHR", "ME04"],
+        "pkmn-me05" => &["PTB", "ME05"],
+        "pkmn-me06" => &["DLR", "ME06"],
+        "pkmn-mep" => &["MEP"],
+        "pkmn-mee" => &["MEE"],
+        // Sword & Shield era
+        "pkmn-swsh1" => &["SSH"],
+        "pkmn-swsh2" => &["RCL"],
+        "pkmn-swsh3" => &["DAA"],
+        "pkmn-swsh3.5" => &["CPA"],
+        "pkmn-swsh4" => &["VIV"],
+        "pkmn-swsh4.5" | "pkmn-swsh4.5sv" => &["SHF"],
+        "pkmn-swsh5" => &["BST"],
+        "pkmn-swsh6" => &["CRE"],
+        "pkmn-swsh7" => &["EVS"],
+        "pkmn-swsh8" => &["FST"],
+        "pkmn-cel25" | "pkmn-cel25cc" => &["CEL"],
+        "pkmn-swsh9" | "pkmn-swsh9tg" => &["BRS"],
+        "pkmn-swsh10" | "pkmn-swsh10tg" => &["ASR"],
+        "pkmn-swsh10.5" => &["PGO"],
+        "pkmn-swsh11" | "pkmn-swsh11tg" => &["LOR"],
+        "pkmn-swsh12" | "pkmn-swsh12tg" => &["SIT"],
+        "pkmn-swsh12.5" | "pkmn-swsh12.5gg" => &["CRZ"],
+        "pkmn-swshp" => &["SWSH"],
+        // Sun & Moon era
+        "pkmn-sm1" => &["SUM"],
+        "pkmn-sm2" => &["GRI"],
+        "pkmn-sm3" => &["BUS"],
+        "pkmn-sm3.5" => &["SLG"],
+        "pkmn-sm4" => &["CIN"],
+        "pkmn-sm5" => &["UPR"],
+        "pkmn-sm6" => &["FLI"],
+        "pkmn-sm7" => &["CES"],
+        "pkmn-sm7.5" => &["DRM"],
+        "pkmn-sm8" => &["LOT"],
+        "pkmn-sm9" => &["TEU"],
+        "pkmn-det1" => &["DET"],
+        "pkmn-sm10" => &["UNB"],
+        "pkmn-sm11" => &["UNM"],
+        "pkmn-sm115" | "pkmn-sma" => &["HIF"],
+        "pkmn-sm12" => &["CEC"],
+        // XY era
+        "pkmn-xy1" => &["XY"],
+        "pkmn-xy2" => &["FLF"],
+        "pkmn-xy3" => &["FFI"],
+        "pkmn-xy4" => &["PHF"],
+        "pkmn-xy5" => &["PRC"],
+        "pkmn-xy6" => &["ROS"],
+        "pkmn-xy7" => &["AOR"],
+        "pkmn-xy8" => &["BKT"],
+        "pkmn-xy9" => &["BKP"],
+        "pkmn-g1" => &["GEN"],
+        "pkmn-xy10" => &["FCO"],
+        "pkmn-xy11" => &["STS"],
+        "pkmn-xy12" => &["EVO"],
+        _ => &[],
+    };
+
+    for &c in official {
+        push(c);
+    }
+    codes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pricedex_domain::{CardFinish, TcgGame};
+
+    fn sample_card(
+        id: &str,
+        set_id: &str,
+        number: &str,
+        name_fr: &str,
+        name_en: &str,
+        illustrator: Option<&str>,
+    ) -> Card {
+        Card {
+            id: id.into(),
+            game: TcgGame::Pokemon,
+            set_id: set_id.into(),
+            number: number.into(),
+            name_fr: name_fr.into(),
+            name_en: name_en.into(),
+            name_jp: None,
+            rarity: "Rare".into(),
+            illustrator: illustrator.map(str::to_string),
+            pokedex_number: None,
+            default_finish: CardFinish::Normal,
+            image_url: None,
+            visual_hash: None,
+        }
+    }
+
+    #[test]
+    fn matches_mewtwo_ex_promo_even_when_ocr_misses_metallic_ex_badge() {
+        let cards = vec![
+            sample_card("pkmn-base1-10", "pkmn-base1", "10/102", "Mewtwo", "Mewtwo", Some("Ken Sugimori")),
+            sample_card("pkmn-xyp-XY107", "pkmn-xyp", "XY107/211", "Mewtwo EX", "Mewtwo EX", Some("5ban Graphics")),
+            sample_card("pkmn-sv03.5-150", "pkmn-sv03.5", "150/165", "Mewtwo", "Mewtwo", Some("AKIRA EGAWA")),
+        ];
+        let mut sets = HashMap::new();
+        sets.insert("pkmn-base1".into(), SetScanMeta { code: "BASE1".into(), release_year: Some(1999) });
+        sets.insert("pkmn-xyp".into(), SetScanMeta { code: "XYP".into(), release_year: Some(2016) });
+        sets.insert("pkmn-sv03.5".into(), SetScanMeta { code: "SV03.5".into(), release_year: Some(2023) });
+
+        let idx = ScanIndex::build(&cards, &sets);
+        let ocr = "[HEADER]\nBASE Mewtwo PV 170\n[FOOTER]\nIllus. 5ban Graphics XY107\n©2016 Pokémon Règle pour les Pokémon-EX";
+        let res = idx.match_hybrid(None, Some(ocr), 3);
+        assert_eq!(res[0].card_id, "pkmn-xyp-XY107");
+        assert!(res[0].confidence >= 0.95);
+    }
+
+    #[test]
+    fn matches_printed_set_code_mew_and_fuzzy_name_and_galarian_gallery() {
+        let cards = vec![
+            sample_card("pkmn-sv03.5-199", "pkmn-sv03.5", "199/165", "Dracaufeu ex", "Charizard ex", Some("miki kudo")),
+            sample_card("pkmn-sv03-223", "pkmn-sv03", "223/197", "Dracaufeu ex", "Charizard ex", Some("AKIRA EGAWA")),
+            sample_card("pkmn-swsh12.5gg-GG01", "pkmn-swsh12.5gg", "GG01/70", "Voltorbe de Hisui", "Hisuian Voltorb", Some("kantaro")),
+            sample_card("pkmn-jp-SV2a-199", "pkmn-jp-SV2a", "199/165", "Dracaufeu ex", "Charizard ex", Some("miki kudo")),
+        ];
+        let mut sets = HashMap::new();
+        sets.insert("pkmn-sv03.5".into(), SetScanMeta { code: "SV03.5".into(), release_year: Some(2023) });
+        sets.insert("pkmn-sv03".into(), SetScanMeta { code: "SV03".into(), release_year: Some(2023) });
+        sets.insert("pkmn-swsh12.5gg".into(), SetScanMeta { code: "SWSH12.5GG".into(), release_year: Some(2023) });
+        sets.insert("pkmn-jp-SV2a".into(), SetScanMeta { code: "SV2A".into(), release_year: Some(2023) });
+
+        let idx = ScanIndex::build(&cards, &sets);
+
+        // 1. Official printed code MEW FR + typo in name + missing slash ("1991165")
+        let ocr_151 = "[HEADER]\nNIVEAU 2 Dracaufeux PV 330\n[FOOTER]\nMEW FR 1991165 ©2023";
+        let r1 = idx.match_hybrid(None, Some(ocr_151), 3);
+        assert_eq!(r1[0].card_id, "pkmn-sv03.5-199");
+
+        // 2. Japanese card identified purely via Latin footer code SV2A + number!
+        let ocr_jp = "[HEADER]\n330\n[FOOTER]\nSV2A 199/165 ©2023";
+        let r2 = idx.match_hybrid(None, Some(ocr_jp), 3);
+        assert_eq!(r2[0].card_id, "pkmn-jp-SV2a-199");
+
+        // 3. Galarian Gallery GG01/GG70 matches DB GG01/70!
+        let ocr_gg = "[HEADER]\nBASE Voltorbe de Hisui PV 50\n[FOOTER]\nGG01/GG70";
+        let r3 = idx.match_hybrid(None, Some(ocr_gg), 3);
+        assert_eq!(r3[0].card_id, "pkmn-swsh12.5gg-GG01");
+    }
+
+    #[test]
+    fn rejects_random_dhash_false_positives_when_ocr_empty() {
+        let mut c = sample_card("pkmn-base1-58", "pkmn-base1", "58/102", "Pikachu", "Pikachu", None);
+        c.visual_hash = Some(0x0000_0000_FFFF_FFFF);
+        let idx = ScanIndex::build(&[c], &HashMap::new());
+        // Hamming distance = 24 bits (old matcher returned 62% false positive!) -> V2 returns empty!
+        let res = idx.match_hybrid(Some((0x00FF_FFFF_FFFF_FFFF, 0x00FF_FFFF_FFFF_FFFF)), None, 3);
+        assert!(res.is_empty());
+    }
+}

@@ -121,12 +121,15 @@ fun ScannerScreen(
     var scanLocked by remember { mutableStateOf(false) }
     val currentScanLocked by rememberUpdatedState(scanLocked)
     var torchEnabled by remember { mutableStateOf(false) }
+    var zoomRatio by remember { mutableFloatStateOf(1.0f) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var rebindCameraCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
     var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
     var pendingAddCandidate by remember { mutableStateOf<Pair<FfiScanCandidate, FfiCard?>?>(null) }
     var detectedLang by remember { mutableStateOf("FR") }
+    var liveSignals by remember { mutableStateOf(OcrLiveSignals()) }
+    val consensus = remember { ScanConsensusAccumulator() }
     val lastAutoScanMs = remember { AtomicLong(0L) }
     val isAnalyzingFrame = remember { AtomicBoolean(false) }
     var candidates by remember { mutableStateOf<List<FfiScanCandidate>>(emptyList()) }
@@ -143,7 +146,7 @@ fun ScannerScreen(
     var slabQuery by remember { mutableStateOf("") }
     var slabResults by remember { mutableStateOf<List<FfiCard>>(emptyList()) }
     var lastBarcode by remember { mutableStateOf<String?>(null) }
-    var statusMessage by remember { mutableStateOf("Aligne ta carte · Touche l'écran pour la mise au point") }
+    var statusMessage by remember { mutableStateOf("Aligne le Nom en haut et le N° en bas · Touche pour focus") }
 
     val imageCapture = remember {
         ImageCapture.Builder()
@@ -163,6 +166,7 @@ fun ScannerScreen(
                     wasPaused = true
                     torchEnabled = false
                     isAnalyzingFrame.set(false)
+                    consensus.reset()
                     runCatching { boundCamera?.cameraControl?.enableTorch(false) }
                 }
                 Lifecycle.Event.ON_RESUME -> {
@@ -223,6 +227,8 @@ fun ScannerScreen(
                                 mode = m
                                 scanLocked = false
                                 lastBarcode = null
+                                consensus.reset()
+                                liveSignals = OcrLiveSignals()
                                 candidates = emptyList()
                                 pageMatches = emptyList()
                                 centering = null
@@ -230,7 +236,7 @@ fun ScannerScreen(
                                 scannedSealed = null
                                 parsedSlab = null
                                 statusMessage = when (m) {
-                                    ScannerMode.CARD -> "Aligne ta carte · Touche l'écran pour la mise au point"
+                                    ScannerMode.CARD -> "Aligne le Nom en haut et le N° en bas · Touche pour focus"
                                     ScannerMode.PAGE_3X3 -> "Cadre les 9 pochettes de ta page de classeur 3×3"
                                     ScannerMode.PREGRADE -> "Mesure centrage G/D · H/B + calcul ROI PSA 10"
                                     ScannerMode.BARCODE_SLAB -> "Vise un code-barres EAN, un QR Slab ou un QR Échange"
@@ -292,7 +298,7 @@ fun ScannerScreen(
                             val resSelector = ResolutionSelector.Builder()
                                 .setResolutionStrategy(
                                     ResolutionStrategy(
-                                        AndroidSize(1280, 960),
+                                        AndroidSize(1440, 1920),
                                         ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
                                     )
                                 )
@@ -317,62 +323,66 @@ fun ScannerScreen(
 
                                 if (activeMode == ScannerMode.CARD) {
                                     val nowMs = System.currentTimeMillis()
-                                    if (nowMs - lastAutoScanMs.get() < 650L) {
+                                    if (nowMs - lastAutoScanMs.get() < 550L) {
                                         isAnalyzingFrame.set(false)
                                         imageProxy.close()
                                         return@setAnalyzer
                                     }
                                     lastAutoScanMs.set(nowMs)
 
-                                    // Crop EXACTLY the green card frame so OCR reads card title + number cleanly without desk noise!
-                                    val croppedPair = runCatching { cropImageProxyForCard(imageProxy) }.getOrNull()
+                                    val croppedPair = runCatching { cropImageProxyForCardV2(imageProxy) }.getOrNull()
                                     imageProxy.close()
                                     if (croppedPair == null) {
                                         isAnalyzingFrame.set(false)
                                         return@setAnalyzer
                                     }
-                                    val (ocrBmp, dhashJpeg) = croppedPair
-                                    val input = InputImage.fromBitmap(ocrBmp, 0)
+                                    val (cardBmp, dhashJpeg) = croppedPair
+                                    try {
+                                        val frameOcr = runMultiZoneCardOcr(
+                                            cardBitmap = cardBmp,
+                                            recognizer = textRecognizer,
+                                            isHighPrecisionCapture = false
+                                        )
+                                        val merged = consensus.mergeFrame(frameOcr, nowMs)
+                                        val hint = merged.taggedOcr.takeIf { it.isNotBlank() }
+                                        val res = if (hint != null) {
+                                            runCatching { engine.scanCardHybrid(dhashJpeg, hint, 5u) }.getOrDefault(emptyList())
+                                        } else {
+                                            emptyList()
+                                        }
+                                        val top = res.firstOrNull()
+                                        val votes = consensus.recordCandidateVote(
+                                            if (top != null && top.matchedByOcr && top.confidence >= 0.65f) top.cardId else null
+                                        )
+                                        val shouldLock = top != null && top.matchedByOcr &&
+                                            (top.confidence >= 0.90f || (top.confidence >= 0.72f && votes >= 2))
 
-                                    textRecognizer.process(input)
-                                        .addOnSuccessListener(cameraExecutor) { visionText ->
-                                            val raw = visionText.text.trim()
-                                            val hint = raw.takeIf { it.length >= 3 }
-                                            val lang = hint?.let { detectLanguageFromOcr(it) } ?: "FR"
-                                            val res = runCatching { engine.scanCardHybrid(dhashJpeg, hint, 3u) }.getOrDefault(emptyList())
-                                            val top = res.firstOrNull()
-                                            val previewLine = raw.lines().firstOrNull { it.trim().length >= 3 }?.trim()?.take(22)
-                                            ContextCompat.getMainExecutor(ctx).execute {
-                                                if (top != null && top.confidence >= 0.56f) {
-                                                    candidates = res
-                                                    detectedLang = lang
-                                                    if (top.confidence >= 0.80f && top.matchedByOcr) {
-                                                        scanLocked = true
-                                                        statusMessage = "✓ Verrouillé · ${top.nameFr} ($lang) · ${(top.confidence * 100).toInt()} %"
-                                                    } else {
-                                                        statusMessage = "${top.nameFr} ($lang) · ${(top.confidence * 100).toInt()} %"
-                                                    }
-                                                } else if (!previewLine.isNullOrBlank()) {
-                                                    statusMessage = "Lecture : « $previewLine »…"
+                                        ContextCompat.getMainExecutor(ctx).execute {
+                                            liveSignals = merged.signals
+                                            detectedLang = merged.signals.detectedLang
+                                            if (top != null && top.confidence >= 0.45f) {
+                                                candidates = res
+                                                if (shouldLock) {
+                                                    scanLocked = true
+                                                    statusMessage = "✓ Verrouillé · ${top.nameFr} #${top.number} · ${(top.confidence * 100).toInt()} %"
+                                                } else {
+                                                    statusMessage = "${top.nameFr} #${top.number} · ${(top.confidence * 100).toInt()} % (stabilise…)"
+                                                }
+                                            } else {
+                                                val sigSummary = listOfNotNull(
+                                                    merged.signals.detectedName,
+                                                    merged.signals.detectedNumber,
+                                                    merged.signals.detectedSetCode
+                                                ).joinToString(" · ")
+                                                if (sigSummary.isNotBlank()) {
+                                                    statusMessage = "Lu : $sigSummary"
                                                 }
                                             }
                                         }
-                                        .addOnFailureListener(cameraExecutor) {
-                                            if (dhashJpeg.isNotEmpty()) {
-                                                val res = runCatching { engine.scanCardHybrid(dhashJpeg, null, 3u) }.getOrDefault(emptyList())
-                                                val top = res.firstOrNull()
-                                                if (top != null && top.confidence >= 0.72f) {
-                                                    ContextCompat.getMainExecutor(ctx).execute {
-                                                        candidates = res
-                                                        statusMessage = "Vision · ${top.nameFr} · ${(top.confidence * 100).toInt()} %"
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        .addOnCompleteListener(cameraExecutor) {
-                                            ocrBmp.recycle()
-                                            isAnalyzingFrame.set(false)
-                                        }
+                                    } finally {
+                                        cardBmp.recycle()
+                                        isAnalyzingFrame.set(false)
+                                    }
                                     return@setAnalyzer
                                 }
 
@@ -473,6 +483,7 @@ fun ScannerScreen(
                 ObsidianCenteringOverlay(
                     showCenteringGuides = mode == ScannerMode.PREGRADE,
                     showBinderGrid = mode == ScannerMode.PAGE_3X3,
+                    showOcrZoneGuides = mode == ScannerMode.CARD,
                     psaEligible = if (mode == ScannerMode.PREGRADE) centering?.psa10Eligible else null,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -485,7 +496,7 @@ fun ScannerScreen(
                     .padding(
                         top = 12.dp,
                         start = 12.dp,
-                        end = if (mode == ScannerMode.CARD) 144.dp else 60.dp
+                        end = if (mode == ScannerMode.CARD) 186.dp else 60.dp
                     )
                     .clip(RoundedCornerShape(50))
                     .background(Color(0xCC09090B))
@@ -500,14 +511,40 @@ fun ScannerScreen(
                 )
             }
 
-            // Contrôles haut-droite : Flash / Torche + Auto ON/OFF
+            // Contrôles haut-droite : Zoom 1×/1.5×/2× + Flash / Torche + Auto ON/OFF
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 10.dp, end = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (hasCameraPermission && mode == ScannerMode.CARD) {
+                    Surface(
+                        onClick = {
+                            val nextZoom = when {
+                                zoomRatio < 1.25f -> 1.5f
+                                zoomRatio < 1.75f -> 2.0f
+                                else -> 1.0f
+                            }
+                            val maxZoom = boundCamera?.cameraInfo?.zoomState?.value?.maxZoomRatio ?: 2.0f
+                            val applied = nextZoom.coerceAtMost(maxZoom)
+                            zoomRatio = applied
+                            runCatching { boundCamera?.cameraControl?.setZoomRatio(applied) }
+                        },
+                        shape = RoundedCornerShape(50),
+                        color = if (zoomRatio > 1.05f) ObsidianPalette.ChampagneTint else Color(0xCC18181B),
+                        border = BorderStroke(1.dp, if (zoomRatio > 1.05f) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                    ) {
+                        Text(
+                            text = if (zoomRatio == 1.5f) "1.5×" else "${zoomRatio.toInt()}×",
+                            color = if (zoomRatio > 1.05f) ObsidianPalette.ChampagneGold else ObsidianPalette.TextPrimary,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+                }
                 if (hasCameraPermission) {
                     Surface(
                         onClick = {
@@ -533,13 +570,16 @@ fun ScannerScreen(
                             if (scanLocked) {
                                 scanLocked = false
                                 autoScanEnabled = true
-                                statusMessage = "Scan auto relancé · Aligne la carte"
+                                consensus.reset()
+                                liveSignals = OcrLiveSignals()
+                                candidates = emptyList()
+                                statusMessage = "Nouvelle carte · Aligne le Nom et le N°"
                             } else {
                                 autoScanEnabled = !autoScanEnabled
                                 statusMessage = if (autoScanEnabled) {
-                                    "Scan auto actif · 57 700+ cartes"
+                                    "Scan auto actif · OCR multi-zones"
                                 } else {
-                                    "Scan auto en pause · Appuie pour capturer"
+                                    "Scan auto en pause · Appuie sur Capturer HD"
                                 }
                             }
                         },
@@ -571,7 +611,7 @@ fun ScannerScreen(
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                         )
                     }
                 }
@@ -582,10 +622,18 @@ fun ScannerScreen(
                 Button(
                     enabled = hasCameraPermission,
                     onClick = {
+                        if (mode == ScannerMode.CARD && scanLocked) {
+                            scanLocked = false
+                            consensus.reset()
+                            liveSignals = OcrLiveSignals()
+                            candidates = emptyList()
+                            statusMessage = "Nouvelle carte · Aligne le Nom et le N°"
+                            return@Button
+                        }
                         scanLocked = false
                         statusMessage = when (mode) {
                             ScannerMode.PAGE_3X3 -> "Découpe 3×3 + dHash Rust en cours..."
-                            ScannerMode.CARD -> "Capture haute précision + OCR en cours..."
+                            ScannerMode.CARD -> "Photo HD + OCR Nom & N° en cours..."
                             else -> "Calcul centrage PSA/BGS en cours..."
                         }
                         imageCapture.takePicture(
@@ -609,7 +657,7 @@ fun ScannerScreen(
                                         return
                                     }
 
-                                    val croppedPair = runCatching { cropCardFrame(image) }.getOrNull()
+                                    val croppedPair = runCatching { cropHighResCaptureForCardV2(image) }.getOrNull()
                                     image.close()
                                     if (croppedPair == null) {
                                         ContextCompat.getMainExecutor(context).execute {
@@ -620,31 +668,31 @@ fun ScannerScreen(
                                     val (croppedBitmap, croppedJpeg) = croppedPair
 
                                     if (mode == ScannerMode.CARD) {
-                                        val mlInput = InputImage.fromBitmap(croppedBitmap, 0)
-                                        textRecognizer.process(mlInput)
-                                            .addOnSuccessListener(cameraExecutor) { visionText ->
-                                                val ocrHint = visionText.text.takeIf { it.isNotBlank() }
-                                                val lang = ocrHint?.let { detectLanguageFromOcr(it) } ?: "FR"
-                                                val res = runCatching { engine.scanCardHybrid(croppedJpeg, ocrHint, 3u) }.getOrDefault(emptyList())
-                                                ContextCompat.getMainExecutor(context).execute {
-                                                    candidates = res
-                                                    detectedLang = lang
-                                                    scanLocked = res.isNotEmpty()
-                                                    statusMessage = res.firstOrNull()?.let {
-                                                        "✓ ${it.nameFr} ($lang) · ${(it.confidence * 100).toInt()} %"
-                                                    } ?: "Aucune correspondance — améliore l'éclairage ou utilise le flash"
-                                                }
+                                        try {
+                                            val frameOcr = runMultiZoneCardOcr(
+                                                cardBitmap = croppedBitmap,
+                                                recognizer = textRecognizer,
+                                                isHighPrecisionCapture = true
+                                            )
+                                            val merged = consensus.mergeFrame(frameOcr)
+                                            val ocrHint = merged.taggedOcr.takeIf { it.isNotBlank() }
+                                            val res = if (ocrHint != null) {
+                                                runCatching { engine.scanCardHybrid(croppedJpeg, ocrHint, 5u) }.getOrDefault(emptyList())
+                                            } else {
+                                                emptyList()
                                             }
-                                            .addOnFailureListener(cameraExecutor) {
-                                                val res = runCatching { engine.scanCardHybrid(croppedJpeg, null, 3u) }.getOrDefault(emptyList())
-                                                ContextCompat.getMainExecutor(context).execute {
-                                                    candidates = res
-                                                    statusMessage = res.firstOrNull()?.let {
-                                                        "${it.nameFr} · ${(it.confidence * 100).toInt()} %"
-                                                    } ?: "Aucune correspondance"
-                                                }
+                                            ContextCompat.getMainExecutor(context).execute {
+                                                liveSignals = merged.signals
+                                                detectedLang = merged.signals.detectedLang
+                                                candidates = res
+                                                scanLocked = res.isNotEmpty()
+                                                statusMessage = res.firstOrNull()?.let {
+                                                    "✓ ${it.nameFr} #${it.number} (${merged.signals.detectedLang}) · ${(it.confidence * 100).toInt()} %"
+                                                } ?: "Numéro/Nom illisible — passe en zoom 1.5× ou active le flash"
                                             }
-                                            .addOnCompleteListener(cameraExecutor) { croppedBitmap.recycle() }
+                                        } finally {
+                                            croppedBitmap.recycle()
+                                        }
                                     } else {
                                         croppedBitmap.recycle()
                                         val report = runCatching { engine.analyzeCentering(croppedJpeg) }.getOrNull()
@@ -728,6 +776,7 @@ fun ScannerScreen(
                         val topDetail = remember(top.cardId) {
                             runCatching { engine.getCardDetail(top.cardId).card }.getOrNull()
                         }
+                        OcrSignalsRow(signals = liveSignals)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -755,6 +804,9 @@ fun ScannerScreen(
                                 Text(
                                     text = buildString {
                                         append("#${top.number}")
+                                        topDetail?.setId?.removePrefix("pkmn-")?.uppercase()?.let {
+                                            append(" · $it")
+                                        }
                                         topDetail?.marketPriceEurCents?.let {
                                             append(" · ${String.format("%.2f €", it / 100.0)}")
                                         }
@@ -762,10 +814,11 @@ fun ScannerScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ObsidianPalette.EmeraldBright,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 StatusPill(
-                                    text = "${if (top.matchedByOcr) "OCR + Vision" else "Vision"} · $detectedLang · ${(top.confidence * 100).toInt()} %",
+                                    text = "${if (top.matchedByOcr) "OCR Multi-Zones" else "Vision"} · $detectedLang · ${(top.confidence * 100).toInt()} %",
                                     textColor = ObsidianPalette.EmeraldBright,
                                     backgroundColor = ObsidianPalette.EmeraldTint
                                 )
@@ -804,7 +857,11 @@ fun ScannerScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                                 candidates.drop(1).take(2).forEach { alt ->
                                     Surface(
-                                        onClick = { onOpenCard(alt.cardId) },
+                                        onClick = {
+                                            // Bascule cette variante en carte principale en 1 tap
+                                            candidates = listOf(alt) + candidates.filterNot { it.cardId == alt.cardId }
+                                            scanLocked = true
+                                        },
                                         shape = RoundedCornerShape(8.dp),
                                         color = ObsidianPalette.SurfaceElevated,
                                         border = BorderStroke(1.dp, ObsidianPalette.Border)
@@ -814,14 +871,17 @@ fun ScannerScreen(
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                             fontSize = 10.sp,
                                             color = ObsidianPalette.TextSecondary,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
                             }
                             TextButton(
                                 onClick = {
-                                    correctionQuery = top.nameFr.substringBefore(" ")
+                                    correctionQuery = liveSignals.detectedNumber
+                                        ?: liveSignals.detectedName
+                                        ?: top.nameFr.substringBefore(" ")
                                     correctionResults = engine.searchCards(correctionQuery, 12u)
                                     showWrongCardSearch = true
                                 },
@@ -829,7 +889,7 @@ fun ScannerScreen(
                             ) {
                                 Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(14.dp), tint = ObsidianPalette.ChampagneGold)
                                 Spacer(Modifier.width(4.dp))
-                                Text("Pas la bonne ?", fontSize = 11.sp, color = ObsidianPalette.ChampagneGold)
+                                Text("Autre ?", fontSize = 11.sp, color = ObsidianPalette.ChampagneGold)
                             }
                         }
                     } else if (mode == ScannerMode.PAGE_3X3 && pageMatches.isNotEmpty()) {
@@ -990,10 +1050,36 @@ fun ScannerScreen(
                                 ) { Text("Enregistrer", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
                             }
                         }
+                    } else if (mode == ScannerMode.CARD) {
+                        OcrSignalsRow(signals = liveSignals)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Aligne le Nom en haut et le N° en bas (zoom 1.5× si petit)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ObsidianPalette.TextSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    correctionQuery = liveSignals.detectedNumber ?: liveSignals.detectedName ?: ""
+                                    correctionResults = engine.searchCards(correctionQuery, 12u)
+                                    showWrongCardSearch = true
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(14.dp), tint = ObsidianPalette.ChampagneGold)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Saisir N°", fontSize = 11.sp, color = ObsidianPalette.ChampagneGold)
+                            }
+                        }
                     } else {
                         Text(
                             text = when (mode) {
-                                ScannerMode.CARD -> "Prêt · 57 700+ cartes FR/EN/JP · Touche pour focus, flash en haut à droite"
+                                ScannerMode.CARD -> "Aligne le Nom en haut et le N° en bas"
                                 ScannerMode.PAGE_3X3 -> "Aligne une page de 9 pochettes : ajout en 1 photo (100 % gratuit)"
                                 ScannerMode.PREGRADE -> "Aligne les 4 bordures dans le cadre pour calculer le centrage PSA/BGS"
                                 ScannerMode.BARCODE_SLAB -> "Détection automatique EAN-13, QR PSA/PCA/CGC et QR Échange"
@@ -1169,6 +1255,9 @@ fun ScannerScreen(
                 pendingAddCandidate = null
                 onCollectionUpdated()
                 scanLocked = false
+                consensus.reset()
+                liveSignals = OcrLiveSignals()
+                candidates = emptyList()
                 val priceLabel = paidCents?.let { String.format("%.2f €", it / 100.0) } ?: "sans prix"
                 statusMessage = "✓ ${candidate.nameFr} ($lang · $priceLabel) ajoutée au patrimoine"
             }
@@ -1177,9 +1266,74 @@ fun ScannerScreen(
 }
 
 @Composable
+private fun OcrSignalsRow(signals: OcrLiveSignals) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val nameOk = !signals.detectedName.isNullOrBlank()
+        val numOk = !signals.detectedNumber.isNullOrBlank()
+        val setOk = !signals.detectedSetCode.isNullOrBlank()
+        OcrSignalChip(
+            label = if (nameOk) "✓ ${signals.detectedName}" else "Nom…",
+            active = nameOk,
+            accent = ObsidianPalette.EmeraldBright,
+            tint = ObsidianPalette.EmeraldTint
+        )
+        OcrSignalChip(
+            label = if (numOk) "✓ #${signals.detectedNumber}" else "N°…",
+            active = numOk,
+            accent = ObsidianPalette.ChampagneGold,
+            tint = ObsidianPalette.ChampagneTint
+        )
+        if (setOk) {
+            OcrSignalChip(
+                label = "✓ ${signals.detectedSetCode}",
+                active = true,
+                accent = Color(0xFF60A5FA),
+                tint = Color(0x223B82F6)
+            )
+        } else if (!signals.detectedYear.isNullOrBlank()) {
+            OcrSignalChip(
+                label = "©${signals.detectedYear}",
+                active = true,
+                accent = ObsidianPalette.TextSecondary,
+                tint = ObsidianPalette.SurfaceElevated
+            )
+        }
+    }
+}
+
+@Composable
+private fun OcrSignalChip(
+    label: String,
+    active: Boolean,
+    accent: Color,
+    tint: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(7.dp),
+        color = if (active) tint else ObsidianPalette.SurfaceElevated,
+        border = BorderStroke(0.8.dp, if (active) accent.copy(alpha = 0.55f) else ObsidianPalette.Border)
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (active) accent else ObsidianPalette.TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
 private fun ObsidianCenteringOverlay(
     showCenteringGuides: Boolean,
     showBinderGrid: Boolean,
+    showOcrZoneGuides: Boolean = false,
     psaEligible: Boolean?,
     modifier: Modifier = Modifier
 ) {
@@ -1206,8 +1360,8 @@ private fun ObsidianCenteringOverlay(
         }
 
         val cardAspect = 63f / 88f
-        val frameWidth = size.width * 0.72f
-        val frameHeight = (frameWidth / cardAspect).coerceAtMost(size.height * 0.68f)
+        val frameWidth = size.width * 0.74f
+        val frameHeight = (frameWidth / cardAspect).coerceAtMost(size.height * 0.70f)
         val adjustedWidth = frameHeight * cardAspect
         val left = (size.width - adjustedWidth) / 2f
         val top = (size.height - frameHeight) / 2f
@@ -1225,6 +1379,34 @@ private fun ObsidianCenteringOverlay(
             cornerRadius = CornerRadius(20f, 20f),
             style = Stroke(width = 4.5f)
         )
+
+        if (showOcrZoneGuides) {
+            // Zone HAUT (Nom + PV) : bande pointillée discrète émeraude
+            val headerInset = adjustedWidth * 0.04f
+            val headerH = frameHeight * 0.16f
+            drawRoundRect(
+                color = ObsidianPalette.EmeraldBright.copy(alpha = 0.55f),
+                topLeft = Offset(left + headerInset, top + frameHeight * 0.03f),
+                size = Size(adjustedWidth - headerInset * 2, headerH),
+                cornerRadius = CornerRadius(10f, 10f),
+                style = Stroke(
+                    width = 2.0f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                )
+            )
+            // Zone BAS (Numéro + Code Série + ©Année) : bande pointillée dorée
+            val footerH = frameHeight * 0.15f
+            drawRoundRect(
+                color = ObsidianPalette.ChampagneGold.copy(alpha = 0.65f),
+                topLeft = Offset(left + headerInset, top + frameHeight - footerH - frameHeight * 0.03f),
+                size = Size(adjustedWidth - headerInset * 2, footerH),
+                cornerRadius = CornerRadius(10f, 10f),
+                style = Stroke(
+                    width = 2.0f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                )
+            )
+        }
 
         if (showCenteringGuides) {
             val insetX = adjustedWidth * 0.075f
@@ -1267,84 +1449,6 @@ private fun extractFullFrameJpeg(image: ImageProxy): ByteArray {
     if (rotated !== rawBitmap) rotated.recycle()
     rawBitmap.recycle()
     return out.toByteArray()
-}
-
-private fun cropCardFrame(image: ImageProxy): Pair<Bitmap, ByteArray> {
-    val buffer = image.planes[0].buffer
-    val bytes = ByteArray(buffer.remaining())
-    buffer.get(bytes)
-    val rawBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-        ?: throw IllegalStateException("Impossible de décoder la frame caméra")
-    val matrix = Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()) }
-    val rotated = Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
-
-    val cropped = cropCardRect(rotated)
-    // Scale down giant 12MP camera captures to sharp ~720×1008 for fast ML Kit OCR + crisp Rust dHash
-    val ocrBmp = if (cropped.width > 760) {
-        val targetH = ((760f * cropped.height) / cropped.width).toInt().coerceAtLeast(64)
-        Bitmap.createScaledBitmap(cropped, 760, targetH, true).also {
-            if (it !== cropped) cropped.recycle()
-        }
-    } else {
-        cropped
-    }
-    val dhashBmp = Bitmap.createScaledBitmap(ocrBmp, 220, 308, true)
-    val out = ByteArrayOutputStream()
-    dhashBmp.compress(Bitmap.CompressFormat.JPEG, 86, out)
-    dhashBmp.recycle()
-
-    if (rotated !== rawBitmap && rotated !== ocrBmp) rotated.recycle()
-    if (rawBitmap !== ocrBmp) rawBitmap.recycle()
-    return Pair(ocrBmp, out.toByteArray())
-}
-
-private fun cropCardRect(rotated: Bitmap): Bitmap {
-    val cardAspect = 63f / 88f
-    val maxW = rotated.width * 0.78f
-    val maxH = rotated.height * 0.74f
-    val frameH = (maxW / cardAspect).coerceAtMost(maxH)
-    val frameW = frameH * cardAspect
-    val cropW = frameW.toInt().coerceIn(64, rotated.width)
-    val cropH = frameH.toInt().coerceIn(64, rotated.height)
-    val startX = ((rotated.width - cropW) / 2).coerceAtLeast(0)
-    val startY = ((rotated.height - cropH) / 2).coerceAtLeast(0)
-    return Bitmap.createBitmap(rotated, startX, startY, cropW, cropH)
-}
-
-private fun detectLanguageFromOcr(raw: String): String {
-    if (raw.any { ch ->
-            ch in '\u3040'..'\u309F' || ch in '\u30A0'..'\u30FF' || ch in '\u4E00'..'\u9FFF'
-        }
-    ) {
-        return "JP"
-    }
-    val upper = raw.uppercase()
-    val hasFr = upper.contains("PV") || upper.contains("FAIBLESSE") ||
-        upper.contains("RETRAITE") || upper.contains("DRESSEUR") || upper.contains("BASE")
-    val hasEn = upper.contains("HP") || upper.contains("STAGE ") ||
-        upper.contains("BASIC") || upper.contains("WEAKNESS") ||
-        upper.contains("RESISTANCE") || upper.contains("RETREAT") ||
-        upper.contains("TRAINER") || upper.contains("SUPPORTER")
-    return if (hasEn && !hasFr) "EN" else "FR"
-}
-
-private fun cropImageProxyForCard(imageProxy: ImageProxy): Pair<Bitmap, ByteArray> {
-    val bmp = imageProxy.toBitmap()
-    val rot = imageProxy.imageInfo.rotationDegrees
-    val rotated = if (rot != 0) {
-        val matrix = Matrix().apply { postRotate(rot.toFloat()) }
-        Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
-    } else {
-        bmp
-    }
-    val cropped = cropCardRect(rotated)
-    val dhashBmp = Bitmap.createScaledBitmap(cropped, 220, 308, true)
-    val out = ByteArrayOutputStream()
-    dhashBmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
-    dhashBmp.recycle()
-    if (rotated !== bmp && rotated !== cropped) rotated.recycle()
-    if (bmp !== cropped) bmp.recycle()
-    return Pair(cropped, out.toByteArray())
 }
 
 

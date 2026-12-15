@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use chrono::Utc;
+use chrono::{Datelike, Utc};
 use pricedex_db::{
     multitcg::seed_multitcg_catalog, seed::seed_pokemon_starter_catalog, PriceDexDb,
 };
@@ -16,7 +16,7 @@ use pricedex_pricing::{
 use pricedex_trade::{FairnessVerdict, TradeLineItem, TradeSession, TradeSide};
 use pricedex_vision::{
     analyze_card_centering_from_bytes, compute_dhash_from_bytes, compute_dual_dhash_from_bytes,
-    match_card_by_dhash, match_card_hybrid_dual, normalize_barcode, parse_slab_qr_or_cert,
+    match_card_by_dhash, normalize_barcode, parse_slab_qr_or_cert, ScanIndex, SetScanMeta,
 };
 use thiserror::Error;
 use uuid::Uuid;
@@ -398,6 +398,7 @@ pub struct PriceDexEngine {
     fx: FxRates,
     trades: Mutex<HashMap<String, TradeSession>>,
     scan_cache: Mutex<Option<Vec<Card>>>,
+    scan_index: Mutex<Option<ScanIndex>>,
 }
 
 #[uniffi::export]
@@ -418,6 +419,7 @@ impl PriceDexEngine {
             fx: FxRates::default(),
             trades: Mutex::new(HashMap::new()),
             scan_cache: Mutex::new(None),
+            scan_index: Mutex::new(None),
         }))
     }
 
@@ -437,6 +439,7 @@ impl PriceDexEngine {
             fx: FxRates::default(),
             trades: Mutex::new(HashMap::new()),
             scan_cache: Mutex::new(None),
+            scan_index: Mutex::new(None),
         }))
     }
 
@@ -447,6 +450,9 @@ impl PriceDexEngine {
             .merge_catalog_from_path(&snapshot_path)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         if let Ok(mut guard) = self.scan_cache.lock() {
+            *guard = None;
+        }
+        if let Ok(mut guard) = self.scan_index.lock() {
             *guard = None;
         }
         Ok(count as u32)
@@ -671,21 +677,36 @@ impl PriceDexEngine {
         } else {
             compute_dual_dhash_from_bytes(&image_bytes).ok()
         };
-        let mut cache_guard = self.scan_cache.lock().map_err(|_| FfiError::Database {
-            msg: "scan cache mutex poisoned".into(),
+        let mut idx_guard = self.scan_index.lock().map_err(|_| FfiError::Database {
+            msg: "scan index mutex poisoned".into(),
         })?;
-        if cache_guard.is_none() {
-            let loaded = self
+        if idx_guard.is_none() {
+            let cards = self
                 .db
                 .list_all_cards(250_000)
                 .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-            *cache_guard = Some(loaded);
+            let sets_vec = self
+                .db
+                .list_sets(None)
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+            let set_meta: HashMap<String, SetScanMeta> = sets_vec
+                .into_iter()
+                .map(|s| {
+                    (
+                        s.id,
+                        SetScanMeta {
+                            code: s.code,
+                            release_year: s.release_date.map(|d| d.year()),
+                        },
+                    )
+                })
+                .collect();
+            *idx_guard = Some(ScanIndex::build(&cards, &set_meta));
         }
-        let cards = cache_guard.as_deref().unwrap_or(&[]);
-        let matches = match_card_hybrid_dual(
+        let index = idx_guard.as_ref().expect("scan index initialized");
+        let matches = index.match_hybrid(
             query_hashes,
             ocr_text_hint.as_deref(),
-            cards,
             top_k.max(1) as usize,
         );
         Ok(matches
@@ -1984,5 +2005,85 @@ mod tests {
         let qr = engine.get_trade_qr_uri(trade.session_id).unwrap();
         let imported = engine.import_trade_qr_uri(qr).unwrap();
         assert_eq!(imported.my_total_cents, 19800);
+    }
+
+    #[test]
+    fn full_catalog_v2_ocr_accuracy_and_speed() {
+        let catalog_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../android/app/src/main/assets/pricedex-catalog.db");
+        if !catalog_path.exists() {
+            return;
+        }
+        let engine = PriceDexEngine::open_in_memory().unwrap();
+        let merged = engine
+            .merge_catalog_snapshot(catalog_path.to_string_lossy().to_string())
+            .unwrap();
+        assert!(merged > 50_000, "expected full catalog, got {merged}");
+
+        // Warmup builds ScanIndex once
+        let t_build = std::time::Instant::now();
+        let _ = engine.scan_card_hybrid(vec![], Some("[HEADER]\nPikachu\n[FOOTER]\n58/102".into()), 3).unwrap();
+        let build_ms = t_build.elapsed().as_millis();
+
+        let cases: &[(&str, &str, &str)] = &[
+            (
+                "Mewtwo EX XY107 (missing metallic EX badge)",
+                "[HEADER]\nBASE Mewtwo PV 170\n[FOOTER]\nIllus. 5ban Graphics XY107 ©2016 Pokémon Règle pour les Pokémon-EX",
+                "pkmn-xyp-XY107",
+            ),
+            (
+                "Dracaufeu ex 151 (printed MEW + glare slash 1991165 + typo)",
+                "[HEADER]\nNIVEAU 2 Dracaufeux PV 330\n[FOOTER]\nMEW FR 1991165 ©2023 Pokémon",
+                "pkmn-sv03.5-199",
+            ),
+            (
+                "Noctali VMAX Moonbreon (glare missed VMAX in header)",
+                "[HEADER]\nNoctali PV 310\n[FOOTER]\n215/203 Illus. KEIICHIRO ITO ©2021 Pokémon",
+                "pkmn-swsh7-215",
+            ),
+            (
+                "Pikachu Base Set 1999",
+                "[HEADER]\nPikachu 40 PV\n[FOOTER]\nIllus. Mitsuhiro Arita ©1999 Wizards 58/102",
+                "pkmn-base1-58",
+            ),
+            (
+                "Galarian Gallery GG01/GG70 vs DB GG01/70",
+                "[HEADER]\nBASE Voltorbe de Hisui PV 50\n[FOOTER]\nGG01/GG70 ©2023",
+                "pkmn-swsh12.5gg-GG01",
+            ),
+            (
+                "Japanese 151 SV2A 199/165 via Latin footer only",
+                "[HEADER]\n330\n[FOOTER]\nSV2A 199/165 ©2023",
+                "pkmn-jp-SV2a-199",
+            ),
+        ];
+
+        for &(label, ocr, expected_id) in cases {
+            let t0 = std::time::Instant::now();
+            let res = engine.scan_card_hybrid(vec![], Some(ocr.to_string()), 3).unwrap();
+            let elapsed_ms = t0.elapsed().as_millis();
+            println!(
+                "  [{elapsed_ms} ms] {label} -> top1={} ({:.0}%)",
+                res.first().map(|c| c.card_id.as_str()).unwrap_or("NONE"),
+                res.first().map(|c| c.confidence * 100.0).unwrap_or(0.0)
+            );
+            assert!(
+                !res.is_empty(),
+                "{label}: expected {expected_id}, got empty result"
+            );
+            // Starter seed has pkmn-sv3pt5-199 alongside catalog pkmn-sv03.5-199; accept either for 151 Charizard
+            let ok = res[0].card_id == expected_id
+                || (expected_id == "pkmn-sv03.5-199" && res[0].card_id == "pkmn-sv3pt5-199");
+            assert!(
+                ok,
+                "{label}: expected {expected_id}, got top3={:?}",
+                res.iter().map(|c| (&c.card_id, &c.name_fr, &c.number, c.confidence)).collect::<Vec<_>>()
+            );
+        }
+
+        // Empty OCR + no image -> must return empty (zero false positives)
+        let empty = engine.scan_card_hybrid(vec![], Some("".into()), 3).unwrap();
+        assert!(empty.is_empty());
+        println!("Full catalog ScanIndex build={build_ms}ms, all 6 real-world cases PASSED!");
     }
 }

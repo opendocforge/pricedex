@@ -1,3 +1,4 @@
+pub mod ocr_index;
 pub mod rectify;
 
 use image::{imageops::FilterType, DynamicImage, GenericImageView, GrayImage};
@@ -5,6 +6,7 @@ use pricedex_domain::{Card, GradingCompany};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use ocr_index::{ScanIndex, SetScanMeta};
 pub use rectify::{detect_and_rectify_card, detect_card_quad, rectify_card_perspective, CardQuad, Point2f};
 
 #[derive(Debug, Error)]
@@ -165,7 +167,7 @@ pub fn hamming_distance(a: u64, b: u64) -> u32 {
 }
 
 /// Folds French accents and punctuation into clean space-separated lowercase ASCII tokens.
-fn fold_ascii_lower(input: &str) -> String {
+pub(crate) fn fold_ascii_lower(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut prev_space = true;
     for ch in input.chars() {
