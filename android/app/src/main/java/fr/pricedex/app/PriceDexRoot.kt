@@ -199,16 +199,25 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                             icon = {
                                 if (isScanner) {
                                     // Le Scanner, seul accès à l'appareil photo : rond plein, toujours visible.
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = ObsidianPalette.Accent
-                                    ) {
-                                        Icon(
-                                            imageVector = dest.icon,
-                                            contentDescription = label,
-                                            tint = ObsidianPalette.OnAccent,
-                                            modifier = Modifier.padding(10.dp).size(22.dp)
-                                        )
+                                    // La boîte garde la taille d'une icône : le libellé reste aligné sur les autres
+                                    // onglets, le rond déborde vers le haut.
+                                    Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = ObsidianPalette.Accent,
+                                            modifier = Modifier
+                                                .requiredSize(38.dp)
+                                                .offset(y = (-6).dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = dest.icon,
+                                                    contentDescription = label,
+                                                    tint = ObsidianPalette.OnAccent,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 } else {
                                     Icon(

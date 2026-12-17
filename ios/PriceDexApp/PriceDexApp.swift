@@ -37,6 +37,7 @@ struct PriceDexApp: App {
 
 struct ContentView: View {
     @EnvironmentObject var store: PriceDexStore
+    @AppStorage(themeDarkKey) private var themeDark = false
     @State private var tab = 0
 
     var body: some View {
@@ -49,7 +50,13 @@ struct ContentView: View {
                 .tag(1)
             // Le Scanner, seul accès à l'appareil photo : rond plein dans la barre d'onglets.
             ScannerView()
-                .tabItem { Label("Scanner", systemImage: "viewfinder.circle.fill") }
+                .tabItem {
+                    Label {
+                        Text("Scanner")
+                    } icon: {
+                        Image(uiImage: scannerTabImage(dark: themeDark)).renderingMode(.original)
+                    }
+                }
                 .tag(2)
             CatalogView()
                 .tabItem { Label("Recherche", systemImage: "magnifyingglass") }
@@ -155,7 +162,7 @@ struct PortfolioView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
                         HStack(spacing: 0) {
-                            Text(store.privacyMode ? "••••" : "\(up ? "+" : "")\(formatMoney(delta.cents, currency: store.selectedCurrency)) (\(String(format: "%@%.1f %%", up ? "+" : "", delta.pct)))")
+                            Text(store.privacyMode ? "••••" : "\(up ? "+" : "")\(formatMoney(delta.cents, currency: store.selectedCurrency)) (\(String(format: "%@%.1f %%", locale: Locale(identifier: "fr_FR"), up ? "+" : "", delta.pct)))")
                                 .fontWeight(.semibold)
                                 .monospacedDigit()
                                 .foregroundStyle(store.privacyMode ? Obsidian.textMuted : (up ? Obsidian.gain : Obsidian.danger))

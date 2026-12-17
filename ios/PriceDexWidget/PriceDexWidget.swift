@@ -51,7 +51,7 @@ struct PriceDexWidgetView: View {
                 .monospacedDigit()
                 .foregroundStyle(.white)
                 .minimumScaleFactor(0.7)
-            Text(entry.privacyMode ? "Mode discret" : String(format: "%@%.1f %%", entry.roiPercent >= 0 ? "+" : "", entry.roiPercent))
+            Text(entry.privacyMode ? "Mode discret" : String(format: "%@%.1f %%", locale: Locale(identifier: "fr_FR"), entry.roiPercent >= 0 ? "+" : "", entry.roiPercent))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(entry.privacyMode ? Color(red: 0.56, green: 0.56, blue: 0.58) : (entry.roiPercent >= 0 ? Color(red: 0.20, green: 0.83, blue: 0.60) : Color(red: 0.97, green: 0.44, blue: 0.44)))
         }

@@ -113,6 +113,26 @@ struct PriceDexMark: View {
     }
 }
 
+/// Icône de l'onglet Scanner : rond plein à la couleur de la marque, viseur en négatif.
+/// Rendue en image, car la barre d'onglets colore sinon toutes les icônes en gris.
+func scannerTabImage(dark: Bool) -> UIImage {
+    let size = CGSize(width: 32, height: 32)
+    let background = dark ? UIColor.white : UIColor(hex: 0x0A0A0A)
+    let foreground = dark ? UIColor.black : UIColor.white
+    let image = UIGraphicsImageRenderer(size: size).image { _ in
+        background.setFill()
+        UIBezierPath(ovalIn: CGRect(origin: .zero, size: size)).fill()
+        let config = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+        if let symbol = UIImage(systemName: "viewfinder", withConfiguration: config)?
+            .withTintColor(foreground, renderingMode: .alwaysOriginal) {
+            let s = symbol.size
+            symbol.draw(in: CGRect(x: (size.width - s.width) / 2, y: (size.height - s.height) / 2,
+                                   width: s.width, height: s.height))
+        }
+    }
+    return image.withRenderingMode(.alwaysOriginal)
+}
+
 /// Carte à bordure fine (hairline) — brique de base du design.
 struct HairlineCard<Content: View>: View {
     var padding: CGFloat = 16
