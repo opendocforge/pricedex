@@ -162,8 +162,10 @@ fun BinderGridScreen(
                 it.series.contains(q, ignoreCase = true)
         }
     }
-    val groupedSets = remember(filteredSets) {
-        filteredSets.groupBy { it.series.ifBlank { "Autres extensions" } }
+    val otherSetsLabel = stringResource(R.string.other_sets)
+    val allGamesLabel = stringResource(R.string.filter_all_games)
+    val groupedSets = remember(filteredSets, otherSetsLabel) {
+        filteredSets.groupBy { it.series.ifBlank { otherSetsLabel } }
     }
 
     BackHandler(enabled = dest != CollectionDest.Hub) {
@@ -193,7 +195,7 @@ fun BinderGridScreen(
                         modifier = Modifier.fillMaxWidth().padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        listOf(0 to "Extensions (${filteredSets.size})", 1 to "Mes Listes").forEach { (idx, label) ->
+                        listOf(0 to stringResource(R.string.binder_tab_sets, filteredSets.size), 1 to stringResource(R.string.binder_tab_lists)).forEach { (idx, label) ->
                             val active = hubTab == idx
                             Surface(
                                 onClick = { hubTab = idx },
@@ -248,7 +250,7 @@ fun BinderGridScreen(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(
                             listOf<Pair<String?, String>>(
-                                null to "Tous",
+                                null to allGamesLabel,
                                 "pokemon" to "Pokémon",
                                 "pokemon_jp" to "Pokémon JP",
                                 "one_piece" to "One Piece",
@@ -345,7 +347,7 @@ fun BinderGridScreen(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = "${set.totalCards} cartes · ${if (set.id.startsWith("pkmn-jp-")) "Pokémon JP" else gameLabel(set.game)}",
+                                                    text = pluralStringResource(R.plurals.set_card_count, set.totalCards.toInt(), set.totalCards.toInt()) + " · " + (if (set.id.startsWith("pkmn-jp-")) "Pokémon JP" else gameLabel(set.game)),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = ObsidianPalette.TextMuted
                                                 )
@@ -491,7 +493,7 @@ fun BinderGridScreen(
 
                         if (customBinders.isEmpty()) {
                             item {
-                                EmptyBinderState("Crée un classeur personnalisé (ex. « Mes Dracaufeu », « Classeur OP-05 ») pour organiser tes cartes librement.")
+                                EmptyBinderState(stringResource(R.string.binder_empty_custom))
                             }
                         } else {
                             items(customBinders, key = { it.id }) { b ->
@@ -561,7 +563,7 @@ fun BinderGridScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Reste à compléter : ${String.format("%.2f €", missingValueCents / 100.0)}",
+                        text = stringResource(R.string.binder_missing_value, String.format("%.2f €", missingValueCents / 100.0)),
                         style = MaterialTheme.typography.bodySmall,
                         color = ObsidianPalette.TextMuted
                     )
@@ -647,8 +649,8 @@ fun BinderGridScreen(
             is CollectionDest.CustomBinderDetail -> {
                 val binderObj = customBinders.firstOrNull { it.id == current.binderId }
                 DetailTopBar(
-                    title = binderObj?.name ?: "Classeur",
-                    subtitle = binderObj?.let { "${gameLabel(it.game)} · ${it.language}" } ?: "Classeur personnalisé",
+                    title = binderObj?.name ?: stringResource(R.string.binder_default_title),
+                    subtitle = binderObj?.let { "${gameLabel(it.game)} · ${it.language}" } ?: stringResource(R.string.binder_custom),
                     badge = "${customSlots.size}",
                     gridCols = gridCols,
                     onToggleCols = { gridCols = if (gridCols == 3) 4 else 3 },
@@ -689,7 +691,7 @@ fun BinderGridScreen(
 
                 Spacer(Modifier.height(10.dp))
                 if (customSlots.isEmpty()) {
-                    EmptyBinderState("Ce classeur est vide. Ouvre une carte et sélectionne ce classeur lors de l'ajout.")
+                    EmptyBinderState(stringResource(R.string.binder_empty))
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(gridCols),
@@ -715,7 +717,7 @@ fun BinderGridScreen(
                 val owned = masterSlots.count { it.ownedQuantity > 0u }
                 val suggestions = listOf("Dracaufeu", "Pikachu", "Noctali", "Mew", "Ectoplasma", "Luffy", "Elsa")
                 DetailTopBar(
-                    title = "Master Set · ${masterQuery.ifBlank { "Recherche" }}",
+                    title = "Master Set · ${masterQuery.ifBlank { stringResource(R.string.search_word) }}",
                     subtitle = stringResource(R.string.all_printings),
                     badge = "$owned/${masterSlots.size}",
                     gridCols = gridCols,
@@ -749,7 +751,7 @@ fun BinderGridScreen(
                 Spacer(Modifier.height(10.dp))
                 var pendingMasterSlot by remember { mutableStateOf<FfiBinderSlot?>(null) }
                 if (masterSlots.isEmpty()) {
-                    EmptyBinderState("Aucune carte trouvée pour « $masterQuery ».")
+                    EmptyBinderState(stringResource(R.string.master_no_card, masterQuery))
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(gridCols),
@@ -887,7 +889,7 @@ fun BinderGridScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 if (wishlist.isEmpty()) {
-                    EmptyBinderState("Ta Wishlist est vide. Ouvre une carte et touche le cœur pour la suivre.")
+                    EmptyBinderState(stringResource(R.string.wishlist_empty))
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(gridCols),
@@ -940,7 +942,7 @@ fun BinderGridScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 if (duplicates.isEmpty()) {
-                    EmptyBinderState("Aucun doublon pour le moment.")
+                    EmptyBinderState(stringResource(R.string.duplicates_empty))
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(gridCols),

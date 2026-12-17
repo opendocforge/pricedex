@@ -1,6 +1,7 @@
 package fr.pricedex.app.ui
 
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import fr.pricedex.app.R
 import android.os.Bundle
@@ -110,9 +111,9 @@ internal fun ObsidianSearchScreen(
             placeholder = {
                 Text(
                     when (searchScope) {
-                        1 -> "Dracaufeu, 199/165, Luffy, Elsa…"
-                        2 -> "ETB 151, Display Évolution Céleste, Coffret…"
-                        else -> "Carte ou coffret : 151, Dracaufeu, ETB, Pikachu…"
+                        1 -> stringResource(R.string.search_hint_cards)
+                        2 -> stringResource(R.string.search_hint_sealed)
+                        else -> stringResource(R.string.search_hint_all)
                     },
                     color = ObsidianPalette.TextMuted
                 )
@@ -144,9 +145,9 @@ internal fun ObsidianSearchScreen(
         HairlineCard(cornerRadius = 11.dp, modifier = Modifier.fillMaxWidth()) {
             Row(modifier = Modifier.fillMaxWidth().padding(3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf(
-                    0 to "Tout",
-                    1 to "Cartes (${catalogStats.totalCards})",
-                    2 to "Scellés (${sealedProducts.size})"
+                    0 to stringResource(R.string.search_scope_all),
+                    1 to stringResource(R.string.search_scope_cards, catalogStats.totalCards.toInt()),
+                    2 to stringResource(R.string.search_scope_sealed, sealedProducts.size)
                 ).forEach { (scopeIdx, label) ->
                     val active = searchScope == scopeIdx
                     Surface(
@@ -176,7 +177,7 @@ internal fun ObsidianSearchScreen(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(
                 listOf<Pair<String?, String>>(
-                    null to "Tous",
+                    null to context.getString(R.string.filter_all_games),
                     "pokemon" to "Pokémon",
                     "pokemon_jp" to "Pokémon JP",
                     "one_piece" to "One Piece",
@@ -208,14 +209,14 @@ internal fun ObsidianSearchScreen(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(
                     listOf<Pair<String?, String>>(
-                        null to "Tout",
-                        "booster_box" to "Displays",
+                        null to context.getString(R.string.search_scope_all),
+                        "booster_box" to context.getString(R.string.sealed_filter_displays),
                         "elite_trainer_box" to "ETB",
-                        "booster_bundle" to "Bundles",
-                        "collection_box" to "Coffrets",
-                        "tin" to "Pokébox / Tins",
-                        "blister" to "Boosters / Decks",
-                        "case" to "Cases"
+                        "booster_bundle" to context.getString(R.string.sealed_filter_bundles),
+                        "collection_box" to context.getString(R.string.sealed_filter_boxes),
+                        "tin" to context.getString(R.string.sealed_filter_tins),
+                        "blister" to context.getString(R.string.sealed_filter_blisters),
+                        "case" to context.getString(R.string.sealed_filter_cases)
                     )
                 ) { (catCode, label) ->
                     val active = selectedSealedCategory == catCode
@@ -268,8 +269,8 @@ internal fun ObsidianSearchScreen(
                         if (sealedFirstInUnified && sealedSlice.isNotEmpty()) {
                             item(key = "hdr_sealed_top") {
                                 UnifiedSectionHeader(
-                                    title = "COFFRETS & SCELLÉS (${filteredSealed.size})",
-                                    actionLabel = if (filteredSealed.size > sealedSlice.size) "Voir tout →" else null,
+                                    title = stringResource(R.string.search_sealed_header, filteredSealed.size),
+                                    actionLabel = if (filteredSealed.size > sealedSlice.size) stringResource(R.string.see_all_arrow) else null,
                                     onAction = { searchScope = 2 }
                                 )
                             }
@@ -281,8 +282,8 @@ internal fun ObsidianSearchScreen(
                         if (!sealedFirstInUnified && sealedSlice.isNotEmpty()) {
                             item(key = "hdr_sealed_mid") {
                                 UnifiedSectionHeader(
-                                    title = "COFFRETS & SCELLÉS (${filteredSealed.size})",
-                                    actionLabel = if (filteredSealed.size > sealedSlice.size) "Voir tout →" else null,
+                                    title = stringResource(R.string.search_sealed_header, filteredSealed.size),
+                                    actionLabel = if (filteredSealed.size > sealedSlice.size) stringResource(R.string.see_all_arrow) else null,
                                     onAction = { searchScope = 2 }
                                 )
                             }
@@ -294,8 +295,8 @@ internal fun ObsidianSearchScreen(
                         if (cards.isNotEmpty()) {
                             item(key = "hdr_cards") {
                                 UnifiedSectionHeader(
-                                    title = "CARTES (${cards.size}${if (cards.size >= 300) "+" else ""})",
-                                    actionLabel = if (cards.size >= 20) "Cartes seules →" else null,
+                                    title = stringResource(R.string.search_cards_header, "${cards.size}${if (cards.size >= 300) "+" else ""}"),
+                                    actionLabel = if (cards.size >= 20) stringResource(R.string.cards_only_arrow) else null,
                                     onAction = { searchScope = 1 }
                                 )
                             }
@@ -348,7 +349,7 @@ internal fun ObsidianSearchScreen(
             // ===== MODE SCELLÉS UNIQUEMENT =====
             else -> {
                 Text(
-                    text = "${filteredSealed.size} produit(s) scellé(s)",
+                    text = pluralStringResource(R.plurals.sealed_products_count, filteredSealed.size, filteredSealed.size),
                     style = MaterialTheme.typography.labelSmall,
                     color = ObsidianPalette.TextMuted,
                     modifier = Modifier.padding(bottom = 6.dp)
@@ -614,7 +615,7 @@ private fun SearchSealedRow(
                 if (priceCents != null) {
                     // Sans cote : valeur relevée à l'import du catalogue, signalée comme estimation.
                     Text(
-                        text = if (product.marketPriceIsEstimate) "≈ ${formatCents(priceCents)} · estimé" else formatCents(priceCents),
+                        text = if (product.marketPriceIsEstimate) stringResource(R.string.estimated_price, formatCents(priceCents)) else formatCents(priceCents),
                         color = if (product.marketPriceIsEstimate) ObsidianPalette.TextSecondary else ObsidianPalette.EmeraldBright,
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold

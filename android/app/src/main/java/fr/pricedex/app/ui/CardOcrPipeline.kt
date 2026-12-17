@@ -402,7 +402,7 @@ fun cropHighResCaptureForCardV2(image: ImageProxy): Pair<Bitmap, ByteArray> {
     val bytes = ByteArray(buffer.remaining())
     buffer.get(bytes)
     val rawBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-        ?: throw IllegalStateException("Impossible de décoder la photo HD")
+        ?: throw IllegalStateException("Could not decode the HD capture")
     val matrix = Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()) }
     val rotated = Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
 

@@ -49,10 +49,10 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
-private enum class ShareKind(val code: String, val label: String) {
-    PORTFOLIO("portfolio", "Portfolio"),
-    WISHLIST("wishlist", "Wishlist"),
-    DUPLICATES("duplicates", "Doublons")
+private enum class ShareKind(val code: String, @androidx.annotation.StringRes val labelRes: Int) {
+    PORTFOLIO("portfolio", R.string.share_kind_portfolio),
+    WISHLIST("wishlist", R.string.share_kind_wishlist),
+    DUPLICATES("duplicates", R.string.share_kind_duplicates)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,7 +71,7 @@ fun ShareCollectionSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var kind by remember { mutableStateOf(ShareKind.PORTFOLIO) }
-    var ownerLabel by remember { mutableStateOf(CloudSyncClient.loadSession(context).email?.substringBefore("@") ?: "Collectionneur") }
+    var ownerLabel by remember { mutableStateOf(CloudSyncClient.loadSession(context).email?.substringBefore("@") ?: context.getString(R.string.share_default_owner)) }
     var isPublishing by remember { mutableStateOf(false) }
     var publicUrl by remember { mutableStateOf<String?>(null) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
@@ -101,7 +101,7 @@ fun ShareCollectionSheet(
                         put("name", w.card.nameFr)
                         put("number", w.card.number)
                         put("language", w.language)
-                        put("condition", "Recherchée")
+                        put("condition", context.getString(R.string.share_condition_wanted))
                         put("quantity", 1)
                         put("price_cents", w.card.marketPriceEurCents ?: 0L)
                         put("image_url", w.card.imageUrl ?: JSONObject.NULL)
@@ -117,7 +117,7 @@ fun ShareCollectionSheet(
                         put("name", d.nameFr)
                         put("number", d.number)
                         put("language", "FR")
-                        put("condition", "Échange")
+                        put("condition", context.getString(R.string.share_condition_trade))
                         put("quantity", d.ownedQuantity.toInt())
                         put("price_cents", d.marketPriceEurCents ?: 0L)
                         put("image_url", d.imageUrl ?: JSONObject.NULL)
@@ -170,7 +170,7 @@ fun ShareCollectionSheet(
                     ) {
                         Box(Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                text = k.label,
+                                text = stringResource(k.labelRes),
                                 fontSize = 12.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary
@@ -195,12 +195,12 @@ fun ShareCollectionSheet(
                 onClick = {
                     scope.launch {
                         isPublishing = true
-                        statusMsg = "Création du lien web public…"
+                        statusMsg = context.getString(R.string.share_creating_link)
                         val (total, items) = withContext(Dispatchers.IO) { collectItemsFor(kind) }
                         val title = when (kind) {
-                            ShareKind.PORTFOLIO -> "Collection de $ownerLabel"
-                            ShareKind.WISHLIST -> "Wishlist de $ownerLabel"
-                            ShareKind.DUPLICATES -> "Doublons d'échange de $ownerLabel"
+                            ShareKind.PORTFOLIO -> context.getString(R.string.share_title_portfolio, ownerLabel)
+                            ShareKind.WISHLIST -> context.getString(R.string.share_title_wishlist, ownerLabel)
+                            ShareKind.DUPLICATES -> context.getString(R.string.share_title_duplicates, ownerLabel)
                         }
                         val url = publishPublicShare(
                             baseUrl = CloudSyncClient.loadSession(context).serverUrl,
@@ -215,9 +215,9 @@ fun ShareCollectionSheet(
                         if (url != null) {
                             publicUrl = url
                             clipboard.setText(AnnotatedString(url))
-                            statusMsg = "Lien public copié dans le presse-papiers !"
+                            statusMsg = context.getString(R.string.share_link_copied)
                         } else {
-                            statusMsg = "Impossible de joindre le serveur Render (réessaie dans quelques secondes)"
+                            statusMsg = context.getString(R.string.share_server_unreachable)
                         }
                     }
                 },
@@ -249,9 +249,9 @@ fun ShareCollectionSheet(
                             onClick = {
                                 val send = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, "Voici ma ${kind.label} PriceDex : $url")
+                                    putExtra(Intent.EXTRA_TEXT, context.getString(R.string.share_link_text, context.getString(kind.labelRes), url))
                                 }
-                                context.startActivity(Intent.createChooser(send, "Partager le lien"))
+                                context.startActivity(Intent.createChooser(send, context.getString(R.string.share_link_chooser)))
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp),
@@ -271,24 +271,24 @@ fun ShareCollectionSheet(
                     enabled = !isPublishing,
                     onClick = {
                         scope.launch {
-                            statusMsg = "Génération de la carte PNG…"
+                            statusMsg = context.getString(R.string.share_png_generating)
                             runCatching {
                                 val (total, items) = withContext(Dispatchers.IO) { collectItemsFor(kind) }
                                 val file = withContext(Dispatchers.IO) {
                                     generateObsidianSummaryPng(
                                         context = context,
-                                        title = "${kind.label} · $ownerLabel",
+                                        title = "${context.getString(kind.labelRes)} · $ownerLabel",
                                         totalText = formatShareAmount(total, if (kind == ShareKind.PORTFOLIO) currency else "EUR"),
-                                        subtitle = "${items.size} carte(s) · Pokédex ${analytics.pokedexOwned}/${analytics.pokedexTotal}",
+                                        subtitle = context.resources.getQuantityString(R.plurals.share_png_subtitle, items.size, items.size, analytics.pokedexOwned.toInt(), analytics.pokedexTotal.toInt()),
                                         lines = items.take(8).map { o ->
                                             "${o.optString("name")} (#${o.optString("number")}) · ×${o.optInt("quantity", 1)} — ${formatShareAmount(o.optLong("price_cents"), if (kind == ShareKind.PORTFOLIO) currency else "EUR")}"
                                         }
                                     )
                                 }
-                                shareLocalFile(context, file, "image/png", "Partager la carte PNG")
-                                statusMsg = "Carte PNG prête au partage."
+                                shareLocalFile(context, file, "image/png", context.getString(R.string.share_png_chooser))
+                                statusMsg = context.getString(R.string.share_png_ready)
                             }.onFailure {
-                                statusMsg = "Erreur génération PNG : ${it.message}"
+                                statusMsg = context.getString(R.string.share_png_error, it.message ?: it.javaClass.simpleName)
                             }
                         }
                     },
@@ -304,23 +304,23 @@ fun ShareCollectionSheet(
                     enabled = !isPublishing,
                     onClick = {
                         scope.launch {
-                            statusMsg = "Génération du PDF…"
+                            statusMsg = context.getString(R.string.share_pdf_generating)
                             runCatching {
                                 val (total, items) = withContext(Dispatchers.IO) { collectItemsFor(kind) }
                                 val file = withContext(Dispatchers.IO) {
                                     generateCollectionPdf(
                                         context = context,
-                                        title = "PriceDex — ${kind.label} ($ownerLabel)",
+                                        title = "PriceDex — ${context.getString(kind.labelRes)} ($ownerLabel)",
                                         totalText = formatShareAmount(total, if (kind == ShareKind.PORTFOLIO) currency else "EUR"),
                                         lines = items.take(40).map { o ->
                                             "${o.optString("name")} #${o.optString("number")} (${o.optString("language")} · ${o.optString("condition")}) ×${o.optInt("quantity", 1)} — ${formatShareAmount(o.optLong("price_cents"), if (kind == ShareKind.PORTFOLIO) currency else "EUR")}"
                                         }
                                     )
                                 }
-                                shareLocalFile(context, file, "application/pdf", "Exporter le PDF")
-                                statusMsg = "PDF prêt au partage."
+                                shareLocalFile(context, file, "application/pdf", context.getString(R.string.share_pdf_chooser))
+                                statusMsg = context.getString(R.string.share_pdf_ready)
                             }.onFailure {
-                                statusMsg = "Erreur génération PDF : ${it.message}"
+                                statusMsg = context.getString(R.string.share_pdf_error, it.message ?: it.javaClass.simpleName)
                             }
                         }
                     },
@@ -433,7 +433,7 @@ private fun generateObsidianSummaryPng(
         canvas.drawText("• ${line.take(46)}", 104f, y, rowPaint)
         y += 82f
     }
-    canvas.drawText("Généré gratuitement avec PriceDex", 104f, h - 104f, subPaint)
+    canvas.drawText(context.getString(R.string.share_png_footer), 104f, h - 104f, subPaint)
 
     val dir = File(context.cacheDir, "exports").apply { mkdirs() }
     val outFile = File(dir, "pricedex-share.png")
@@ -463,7 +463,7 @@ private fun generateCollectionPdf(
         textSize = 11f
     }
     c.drawText(title, 36f, 48f, titlePaint)
-    c.drawText("Valeur totale : $totalText", 36f, 70f, bodyPaint)
+    c.drawText(context.getString(R.string.share_pdf_total, totalText), 36f, 70f, bodyPaint)
     var y = 104f
     for (line in lines) {
         if (y > 800f) break

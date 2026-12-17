@@ -1,5 +1,6 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import fr.pricedex.app.R
 import android.Manifest
@@ -88,11 +89,11 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
-enum class ScannerMode(val label: String) {
-    CARD("Carte"),
-    PAGE_3X3("Page 3×3"),
-    PREGRADE("Centrage"),
-    BARCODE_SLAB("Scellé/QR")
+enum class ScannerMode(@androidx.annotation.StringRes val labelRes: Int) {
+    CARD(R.string.scan_mode_card),
+    PAGE_3X3(R.string.scan_mode_page),
+    PREGRADE(R.string.scan_mode_pregrade),
+    BARCODE_SLAB(R.string.scan_mode_barcode)
 }
 
 @OptIn(ExperimentalGetImage::class)
@@ -150,7 +151,7 @@ fun ScannerScreen(
     var slabGrade by remember { mutableStateOf(10.0f) }
     var slabQuery by remember { mutableStateOf("") }
     var slabResults by remember { mutableStateOf<List<FfiCard>>(emptyList()) }
-    var statusMessage by remember { mutableStateOf("Aligne le Nom en haut et le N° en bas · Touche pour focus") }
+    var statusMessage by remember { mutableStateOf(context.getString(R.string.scan_hint_card_focus)) }
     val scope = rememberCoroutineScope()
 
     // Recherches de correction et de slab : lancées hors du thread principal, avec un court délai
@@ -176,7 +177,7 @@ fun ScannerScreen(
                     onCollectionUpdated()
                     statusMessage = success
                 }
-                .onFailure { statusMessage = "Ajout impossible : ${it.message ?: it.javaClass.simpleName}" }
+                .onFailure { statusMessage = context.getString(R.string.err_add_failed_detail, it.message ?: it.javaClass.simpleName) }
         }
     }
     var lastBarcode by remember { mutableStateOf<String?>(null) }
@@ -271,10 +272,10 @@ fun ScannerScreen(
                                 scannedSealed = null
                                 parsedSlab = null
                                 statusMessage = when (m) {
-                                    ScannerMode.CARD -> "Aligne le Nom en haut et le N° en bas · Touche pour focus"
-                                    ScannerMode.PAGE_3X3 -> "Cadre les 9 pochettes de ta page de classeur 3×3"
-                                    ScannerMode.PREGRADE -> "Mesure centrage G/D · H/B + calcul ROI PSA 10"
-                                    ScannerMode.BARCODE_SLAB -> "Vise un code-barres EAN, un QR Slab ou un QR Échange"
+                                    ScannerMode.CARD -> context.getString(R.string.scan_hint_card_focus)
+                                    ScannerMode.PAGE_3X3 -> context.getString(R.string.scan_hint_page)
+                                    ScannerMode.PREGRADE -> context.getString(R.string.scan_hint_pregrade)
+                                    ScannerMode.BARCODE_SLAB -> context.getString(R.string.scan_hint_barcode)
                                 }
                             },
                             shape = RoundedCornerShape(9.dp),
@@ -287,7 +288,7 @@ fun ScannerScreen(
                                 modifier = Modifier.padding(vertical = 8.dp)
                             ) {
                                 Text(
-                                    text = m.label,
+                                    text = stringResource(m.labelRes),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (selected) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
@@ -400,7 +401,7 @@ fun ScannerScreen(
                                                 candidates = res
                                                 if (shouldLock) {
                                                     scanLocked = true
-                                                    statusMessage = "✓ Verrouillé · ${top.nameFr} #${top.number} · ${(top.confidence * 100).toInt()} %"
+                                                    statusMessage = context.getString(R.string.scan_locked, top.nameFr, top.number, (top.confidence * 100).toInt())
                                                 } else {
                                                     statusMessage = "${top.nameFr} #${top.number} · ${(top.confidence * 100).toInt()} % (stabilise…)"
                                                 }
@@ -411,7 +412,7 @@ fun ScannerScreen(
                                                     merged.signals.detectedSetCode
                                                 ).joinToString(" · ")
                                                 if (sigSummary.isNotBlank()) {
-                                                    statusMessage = "Lu : $sigSummary"
+                                                    statusMessage = context.getString(R.string.scan_read, sigSummary)
                                                 }
                                             }
                                         }
@@ -439,7 +440,7 @@ fun ScannerScreen(
                                             lastBarcode = raw
                                             if (raw.startsWith("pricedex://trade/")) {
                                                 ContextCompat.getMainExecutor(ctx).execute {
-                                                    statusMessage = "Salon d'échange importé"
+                                                    statusMessage = context.getString(R.string.scan_trade_imported)
                                                     onTradeQrScanned(raw)
                                                 }
                                             } else {
@@ -449,9 +450,9 @@ fun ScannerScreen(
                                                     scannedSealed = sealed
                                                     parsedSlab = slab
                                                     statusMessage = when {
-                                                        sealed != null -> "Scellé identifié : ${sealed.nameFr}"
+                                                        sealed != null -> context.getString(R.string.scan_sealed_found, sealed.nameFr)
                                                         slab != null -> "Slab ${slab.company} #${slab.certNumber}"
-                                                        else -> "Code détecté : $raw"
+                                                        else -> context.getString(R.string.scan_code_detected, raw)
                                                     }
                                                 }
                                             }
@@ -609,13 +610,13 @@ fun ScannerScreen(
                                 consensus.reset()
                                 liveSignals = OcrLiveSignals()
                                 candidates = emptyList()
-                                statusMessage = "Nouvelle carte · Aligne le Nom et le N°"
+                                statusMessage = context.getString(R.string.scan_new_card)
                             } else {
                                 autoScanEnabled = !autoScanEnabled
                                 statusMessage = if (autoScanEnabled) {
-                                    "Scan auto actif · OCR multi-zones"
+                                    context.getString(R.string.scan_auto_on_msg)
                                 } else {
-                                    "Scan auto en pause · Appuie sur Capturer HD"
+                                    context.getString(R.string.scan_auto_paused_msg)
                                 }
                             }
                         },
@@ -636,7 +637,7 @@ fun ScannerScreen(
                     ) {
                         Text(
                             text = when {
-                                scanLocked -> "Relancer"
+                                scanLocked -> stringResource(R.string.scan_restart)
                                 autoScanEnabled -> "Auto ON"
                                 else -> "Auto OFF"
                             },
@@ -663,14 +664,14 @@ fun ScannerScreen(
                             consensus.reset()
                             liveSignals = OcrLiveSignals()
                             candidates = emptyList()
-                            statusMessage = "Nouvelle carte · Aligne le Nom et le N°"
+                            statusMessage = context.getString(R.string.scan_new_card)
                             return@Button
                         }
                         scanLocked = false
                         statusMessage = when (mode) {
-                            ScannerMode.PAGE_3X3 -> "Découpe 3×3 + dHash Rust en cours..."
-                            ScannerMode.CARD -> "Photo HD + OCR Nom & N° en cours..."
-                            else -> "Calcul centrage PSA/BGS en cours..."
+                            ScannerMode.PAGE_3X3 -> context.getString(R.string.scan_processing_page)
+                            ScannerMode.CARD -> context.getString(R.string.scan_processing_card)
+                            else -> context.getString(R.string.scan_processing_pregrade)
                         }
                         imageCapture.takePicture(
                             cameraExecutor,
@@ -685,9 +686,9 @@ fun ScannerScreen(
                                         ContextCompat.getMainExecutor(context).execute {
                                             pageMatches = matches
                                             statusMessage = if (matches.isNotEmpty()) {
-                                                "${matches.size} / 9 carte(s) reconnue(s) sur la page !"
+                                                context.resources.getQuantityString(R.plurals.scan_page_recognized, matches.size, matches.size)
                                             } else {
-                                                "Aucune carte reconnue — rapproche la page 3×3"
+                                                context.getString(R.string.scan_page_none)
                                             }
                                         }
                                         return
@@ -697,7 +698,7 @@ fun ScannerScreen(
                                     image.close()
                                     if (croppedPair == null) {
                                         ContextCompat.getMainExecutor(context).execute {
-                                            statusMessage = "Capture floue — touche l'écran pour faire le point"
+                                            statusMessage = context.getString(R.string.scan_blurry)
                                         }
                                         return
                                     }
@@ -725,7 +726,7 @@ fun ScannerScreen(
                                                 scanLocked = res.isNotEmpty()
                                                 statusMessage = res.firstOrNull()?.let {
                                                     "✓ ${it.nameFr} #${it.number} (${merged.signals.detectedLang}) · ${(it.confidence * 100).toInt()} %"
-                                                } ?: "Numéro/Nom illisible — passe en zoom 1.5× ou active le flash"
+                                                } ?: context.getString(R.string.scan_unreadable)
                                             }
                                         } finally {
                                             croppedBitmap.recycle()
@@ -735,7 +736,7 @@ fun ScannerScreen(
                                         val report = runCatching { engine.analyzeCentering(croppedJpeg) }.getOrNull()
                                         if (report == null) {
                                             ContextCompat.getMainExecutor(context).execute {
-                                                statusMessage = "Impossible d'analyser les bordures — réessaie"
+                                                statusMessage = context.getString(R.string.scan_borders_failed)
                                             }
                                             return
                                         }
@@ -758,7 +759,7 @@ fun ScannerScreen(
 
                                 override fun onError(exception: ImageCaptureException) {
                                     ContextCompat.getMainExecutor(context).execute {
-                                        statusMessage = "Erreur capture : ${exception.message}"
+                                        statusMessage = context.getString(R.string.scan_capture_error, exception.message ?: exception.javaClass.simpleName)
                                     }
                                 }
                             }
@@ -785,9 +786,9 @@ fun ScannerScreen(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = when (mode) {
-                            ScannerMode.PAGE_3X3 -> "Scanner la page 3×3"
-                            ScannerMode.CARD -> if (scanLocked) "Capturer une autre carte" else "Capturer (Haute Précision)"
-                            else -> "Analyser centrage & ROI"
+                            ScannerMode.PAGE_3X3 -> stringResource(R.string.scan_btn_page)
+                            ScannerMode.CARD -> stringResource(if (scanLocked) R.string.scan_btn_another else R.string.scan_btn_capture_hd)
+                            else -> stringResource(R.string.scan_btn_pregrade)
                         },
                         fontWeight = FontWeight.SemiBold
                     )
@@ -936,7 +937,7 @@ fun ScannerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${pageMatches.size} carte(s) détectée(s)",
+                                text = pluralStringResource(R.plurals.scan_page_detected, pageMatches.size, pageMatches.size),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = ObsidianPalette.TextPrimary
                             )
@@ -944,7 +945,7 @@ fun ScannerScreen(
                                 onClick = {
                                     val matches = pageMatches
                                     pageMatches = emptyList()
-                                    addToCollection("✓ ${matches.size} carte(s) ajoutée(s) !") {
+                                    addToCollection(context.resources.getQuantityString(R.plurals.scan_page_added, matches.size, matches.size)) {
                                     matches.forEach { m ->
                                         engine.addCardToCollection(
                                             FfiAddCardRequest(
@@ -959,7 +960,7 @@ fun ScannerScreen(
                                                 quantity = 1u,
                                                 purchasePriceCents = null,
                                                 purchaseCurrency = "EUR",
-                                                notes = "Scan page 3×3"
+                                                notes = context.getString(R.string.notes_scan_page)
                                             )
                                         )
                                     }
@@ -988,12 +989,12 @@ fun ScannerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Note centrage ${String.format("%.1f", c.centeringSubgrade)}/10",
+                                text = stringResource(R.string.scan_centering_grade, String.format("%.1f", c.centeringSubgrade)),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = ObsidianPalette.TextPrimary
                             )
                             StatusPill(
-                                text = if (c.psa10Eligible) "PSA 10 Éligible" else "Plutôt PSA 9",
+                                text = stringResource(if (c.psa10Eligible) R.string.scan_psa10_eligible else R.string.scan_psa9_likely),
                                 textColor = if (c.psa10Eligible) ObsidianPalette.EmeraldBright else ObsidianPalette.ChampagneGold,
                                 backgroundColor = if (c.psa10Eligible) ObsidianPalette.EmeraldTint else ObsidianPalette.ChampagneTint
                             )
@@ -1016,7 +1017,7 @@ fun ScannerScreen(
                                     Text(p.nameFr, style = MaterialTheme.typography.titleMedium)
                                     p.marketPriceEurCents?.let {
                                         Text(
-                                            "${if (p.marketPriceIsEstimate) "Valeur estimée" else "Cote"} : ${String.format("%.2f €", it / 100.0)}",
+                                            context.getString(if (p.marketPriceIsEstimate) R.string.scan_sealed_estimated_value else R.string.scan_sealed_price, String.format("%.2f €", it / 100.0)),
                                             color = if (p.marketPriceIsEstimate) ObsidianPalette.TextSecondary else ObsidianPalette.EmeraldBright,
                                             style = MaterialTheme.typography.bodySmall
                                         )
@@ -1033,7 +1034,7 @@ fun ScannerScreen(
                                     }
                                     Button(
                                         onClick = {
-                                            addToCollection("${p.nameFr} ajouté") {
+                                            addToCollection(context.getString(R.string.scan_item_added, p.nameFr)) {
                                             engine.addSealedToCollection(
                                                 FfiAddSealedRequest(
                                                     catalogId = p.id,
@@ -1041,7 +1042,7 @@ fun ScannerScreen(
                                                     quantity = 1u,
                                                     purchasePriceCents = p.marketPriceEurCents,
                                                     purchaseCurrency = "EUR",
-                                                    notes = "Scanné par EAN"
+                                                    notes = context.getString(R.string.notes_scanned_ean)
                                                 )
                                             )
                                             }
@@ -1115,10 +1116,10 @@ fun ScannerScreen(
                     } else {
                         Text(
                             text = when (mode) {
-                                ScannerMode.CARD -> "Aligne le Nom en haut et le N° en bas"
-                                ScannerMode.PAGE_3X3 -> "Aligne une page de 9 pochettes : ajout en 1 photo (100 % gratuit)"
-                                ScannerMode.PREGRADE -> "Aligne les 4 bordures dans le cadre pour calculer le centrage PSA/BGS"
-                                ScannerMode.BARCODE_SLAB -> "Détection automatique EAN-13, QR PSA/PCA/CGC et QR Échange"
+                                ScannerMode.CARD -> stringResource(R.string.scan_guide_card)
+                                ScannerMode.PAGE_3X3 -> stringResource(R.string.scan_guide_page)
+                                ScannerMode.PREGRADE -> stringResource(R.string.scan_guide_pregrade)
+                                ScannerMode.BARCODE_SLAB -> stringResource(R.string.scan_guide_barcode)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = ObsidianPalette.TextSecondary
@@ -1167,7 +1168,7 @@ fun ScannerScreen(
                         Surface(
                             onClick = {
                                 showSlabSaveDialog = false
-                                addToCollection("✓ ${card.nameFr} (${slab.company} $slabGrade) ajouté !") {
+                                addToCollection(context.getString(R.string.scan_slab_added, card.nameFr, slab.company, slabGrade)) {
                                 engine.addCardToCollection(
                                     FfiAddCardRequest(
                                         catalogId = card.id,
@@ -1181,7 +1182,7 @@ fun ScannerScreen(
                                         quantity = 1u,
                                         purchasePriceCents = card.marketPriceEurCents,
                                         purchaseCurrency = "EUR",
-                                        notes = "Slab scanné #${slab.certNumber}"
+                                        notes = context.getString(R.string.notes_scanned_slab, slab.certNumber)
                                     )
                                 )
                                 }
@@ -1264,8 +1265,8 @@ fun ScannerScreen(
             marketPriceEurCents = detail?.marketPriceEurCents,
             onDismiss = { pendingAddCandidate = null },
             onConfirm = { lang, cond, qty, paidCents ->
-                val priceLabel = paidCents?.let { String.format("%.2f €", it / 100.0) } ?: "sans prix"
-                addToCollection("✓ ${candidate.nameFr} ($lang · $priceLabel) ajoutée au patrimoine") {
+                val priceLabel = paidCents?.let { String.format("%.2f €", it / 100.0) } ?: context.getString(R.string.scan_no_price)
+                addToCollection(context.getString(R.string.scan_card_added, candidate.nameFr, lang, priceLabel)) {
                     engine.addCardToCollection(
                         FfiAddCardRequest(
                             catalogId = candidate.cardId,
@@ -1279,7 +1280,7 @@ fun ScannerScreen(
                             quantity = qty,
                             purchasePriceCents = paidCents,
                             purchaseCurrency = "EUR",
-                            notes = "Ajouté par scanner ($lang)"
+                            notes = context.getString(R.string.notes_scanner_added, lang)
                         )
                     )
                 }
