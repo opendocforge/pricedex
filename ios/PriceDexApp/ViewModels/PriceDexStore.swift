@@ -25,6 +25,8 @@ final class PriceDexStore: ObservableObject {
     @Published var analytics: FfiPortfolioAnalytics?
     @Published var priceFeedUpdatedAt: String?
     @Published var isSyncingPrices: Bool = false
+    /// Raison du dernier ajout rapide qui a échoué ; affichée dans une alerte par `ContentView`.
+    @Published var addCardError: String?
 
     // Cloud sync (Render API)
     @Published var cloudServerUrl: String
@@ -306,61 +308,73 @@ final class PriceDexStore: ObservableObject {
         WidgetCenter.shared.reloadTimelines(ofKind: WidgetSnapshot.widgetKind)
     }
 
-    func addCard(_ card: FfiCard) {
-        let req = FfiAddCardRequest(
-            catalogId: card.id,
-            binderId: "binder-default-151-fr",
-            language: "FR",
-            finish: "alt_art",
-            condition: "NM",
-            gradedCompany: nil,
-            gradedScore: nil,
-            gradedCert: nil,
-            quantity: 1,
+    @discardableResult
+    func addCard(_ card: FfiCard) -> Bool {
+        quickAddCard(
+            cardId: card.id,
+            name: card.nameFr,
             purchasePriceCents: card.marketPriceEurCents,
-            purchaseCurrency: "EUR",
             notes: nil
         )
-        _ = try? engine.addCardToCollection(input: req)
-        refreshPortfolio()
     }
 
-    func addBinderSlot(_ slot: FfiBinderSlot) {
-        let req = FfiAddCardRequest(
-            catalogId: slot.cardId,
-            binderId: "binder-default-151-fr",
-            language: "FR",
-            finish: "normal",
-            condition: "NM",
-            gradedCompany: nil,
-            gradedScore: nil,
-            gradedCert: nil,
-            quantity: 1,
+    @discardableResult
+    func addBinderSlot(_ slot: FfiBinderSlot) -> Bool {
+        quickAddCard(
+            cardId: slot.cardId,
+            name: slot.nameFr,
             purchasePriceCents: slot.marketPriceEurCents,
-            purchaseCurrency: "EUR",
             notes: nil
         )
-        _ = try? engine.addCardToCollection(input: req)
-        refreshPortfolio()
     }
 
-    func addScannedCard(_ candidate: FfiScanCandidate) {
-        let req = FfiAddCardRequest(
-            catalogId: candidate.cardId,
-            binderId: "binder-default-151-fr",
-            language: "FR",
-            finish: "alt_art",
-            condition: "NM",
-            gradedCompany: nil,
-            gradedScore: nil,
-            gradedCert: nil,
-            quantity: 1,
+    @discardableResult
+    func addScannedCard(_ candidate: FfiScanCandidate) -> Bool {
+        quickAddCard(
+            cardId: candidate.cardId,
+            name: candidate.nameFr,
             purchasePriceCents: nil,
-            purchaseCurrency: "EUR",
             notes: "Ajouté par scanner"
         )
-        _ = try? engine.addCardToCollection(input: req)
+    }
+
+    /// Ajout en un geste (recherche, classeur, scanner) : la finition est celle du catalogue,
+    /// comme dans la fiche carte, et la carte n'est rangée dans aucun classeur, comme sur Android.
+    /// En cas d'échec, `addCardError` porte le message à afficher et la fonction renvoie `false`.
+    private func quickAddCard(cardId: String, name: String, purchasePriceCents: Int64?, notes: String?) -> Bool {
+        do {
+            let finish = try engine.getCardDetail(cardId: cardId).defaultFinish
+            let req = FfiAddCardRequest(
+                catalogId: cardId,
+                binderId: nil,
+                language: "FR",
+                finish: finish,
+                condition: "NM",
+                gradedCompany: nil,
+                gradedScore: nil,
+                gradedCert: nil,
+                quantity: 1,
+                purchasePriceCents: purchasePriceCents,
+                purchaseCurrency: "EUR",
+                notes: notes
+            )
+            _ = try engine.addCardToCollection(input: req)
+        } catch {
+            addCardError = "\(name) n'a pas été ajoutée à la collection : \(Self.describe(error))"
+            return false
+        }
         refreshPortfolio()
+        return true
+    }
+
+    /// Message lisible d'une erreur du moteur. La description générée par UniFFI affiche
+    /// le nom du cas Swift (`FfiError.Database(msg: …)`) : on n'en garde que le message.
+    nonisolated static func describe(_ error: Error) -> String {
+        guard let ffiError = error as? FfiError else { return error.localizedDescription }
+        switch ffiError {
+        case .Database(let msg), .Vision(let msg), .Trade(let msg), .InvalidArgument(let msg):
+            return msg
+        }
     }
 
     func refreshPortfolio() {
