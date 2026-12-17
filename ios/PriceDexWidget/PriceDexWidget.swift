@@ -45,19 +45,19 @@ struct PriceDexWidgetView: View {
             Text("PRICEDEX")
                 .font(.system(size: 10, weight: .bold))
                 .tracking(1.2)
-                .foregroundStyle(Color(red: 0.92, green: 0.70, blue: 0.03))
+                .foregroundStyle(.white)
             Text(entry.valueText)
                 .font(.system(size: 24, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(.white)
                 .minimumScaleFactor(0.7)
-            Text(entry.privacyMode ? "Mode discret" : String(format: "%@%.1f %%", entry.roiPercent >= 0 ? "+" : "", entry.roiPercent))
+            Text(entry.privacyMode ? "Mode discret" : String(format: "%@%.1f %%", locale: Locale(identifier: "fr_FR"), entry.roiPercent >= 0 ? "+" : "", entry.roiPercent))
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(entry.privacyMode ? .gray : (entry.roiPercent >= 0 ? Color(red: 0.20, green: 0.83, blue: 0.60) : Color(red: 0.96, green: 0.25, blue: 0.37)))
+                .foregroundStyle(entry.privacyMode ? Color(red: 0.56, green: 0.56, blue: 0.58) : (entry.roiPercent >= 0 ? Color(red: 0.20, green: 0.83, blue: 0.60) : Color(red: 0.97, green: 0.44, blue: 0.44)))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding(14)
-        .containerBackground(Color(red: 0.035, green: 0.035, blue: 0.043), for: .widget)
+        .containerBackground(Color.black, for: .widget)
     }
 }
 

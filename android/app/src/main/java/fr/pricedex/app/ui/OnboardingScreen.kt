@@ -93,8 +93,8 @@ fun OnboardingScreen(onFinish: (OnboardingExit) -> Unit) {
                             onClick = { language = code },
                             label = { Text(code, fontWeight = FontWeight.SemiBold) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ObsidianPalette.ChampagneTint,
-                                selectedLabelColor = ObsidianPalette.ChampagneGold,
+                                selectedContainerColor = ObsidianPalette.AccentTint,
+                                selectedLabelColor = ObsidianPalette.Accent,
                                 labelColor = ObsidianPalette.TextSecondary
                             )
                         )
@@ -149,8 +149,8 @@ private fun OnboardingStep(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Surface(shape = RoundedCornerShape(24.dp), color = ObsidianPalette.ChampagneTint) {
-            Icon(icon, contentDescription = null, tint = ObsidianPalette.ChampagneGold, modifier = Modifier.padding(22.dp).size(44.dp))
+        Surface(shape = RoundedCornerShape(24.dp), color = ObsidianPalette.AccentTint) {
+            Icon(icon, contentDescription = null, tint = ObsidianPalette.Accent, modifier = Modifier.padding(22.dp).size(44.dp))
         }
         Text(
             text = title,
@@ -175,7 +175,7 @@ private fun PrimaryButton(label: String, onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().height(52.dp),
         shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Emerald, contentColor = ObsidianPalette.OnEmerald)
+        colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Accent, contentColor = ObsidianPalette.OnAccent)
     ) { Text(label, fontWeight = FontWeight.SemiBold) }
 }
 
@@ -187,7 +187,7 @@ private fun StepDots(current: Int, total: Int) {
                 modifier = Modifier
                     .size(width = if (i == current) 22.dp else 8.dp, height = 8.dp)
                     .background(
-                        if (i == current) ObsidianPalette.ChampagneGold else ObsidianPalette.BorderSubtle,
+                        if (i == current) ObsidianPalette.Accent else ObsidianPalette.BorderSubtle,
                         RoundedCornerShape(4.dp)
                     )
             )

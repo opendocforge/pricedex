@@ -97,7 +97,7 @@ fun AnalyticsCsvSheet(
                         Text(
                             text = "${if (pos) "+" else ""}${String.format("%.2f €", analytics.realizedProfitCents / 100.0)}",
                             style = MaterialTheme.typography.titleMedium,
-                            color = if (pos) ObsidianPalette.EmeraldBright else ObsidianPalette.Danger,
+                            color = if (pos) ObsidianPalette.Gain else ObsidianPalette.Danger,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -112,7 +112,7 @@ fun AnalyticsCsvSheet(
                         Text(
                             text = "${analytics.pokedexOwned} / ${analytics.pokedexTotal}",
                             style = MaterialTheme.typography.titleMedium,
-                            color = ObsidianPalette.ChampagneGold,
+                            color = ObsidianPalette.Accent,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -151,7 +151,7 @@ fun AnalyticsCsvSheet(
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ObsidianPalette.ChampagneGold,
+                        containerColor = ObsidianPalette.Accent,
                         contentColor = ObsidianPalette.Background
                     )
                 ) {
@@ -210,7 +210,7 @@ fun AnalyticsCsvSheet(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ObsidianPalette.Emerald,
+                        containerColor = ObsidianPalette.Accent,
                         contentColor = ObsidianPalette.Background
                     )
                 ) {
@@ -219,7 +219,7 @@ fun AnalyticsCsvSheet(
             }
 
             if (!statusMsg.isNullOrBlank()) {
-                Text(statusMsg ?: "", style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.EmeraldBright)
+                Text(statusMsg ?: "", style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.Gain)
             }
 
             // Top Hausses & Baisses
@@ -254,7 +254,7 @@ fun AnalyticsCsvSheet(
                                 Icon(
                                     imageVector = if (up) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown,
                                     contentDescription = if (up) "En hausse" else "En baisse",
-                                    tint = if (up) ObsidianPalette.Emerald else ObsidianPalette.Danger,
+                                    tint = if (up) ObsidianPalette.Gain else ObsidianPalette.Danger,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Column {
@@ -268,8 +268,8 @@ fun AnalyticsCsvSheet(
                             }
                             StatusPill(
                                 text = String.format("%s%.1f%%", if (up) "+" else "", m.deltaPercent),
-                                textColor = if (up) ObsidianPalette.EmeraldBright else ObsidianPalette.Danger,
-                                backgroundColor = if (up) ObsidianPalette.EmeraldTint else ObsidianPalette.DangerTint
+                                textColor = if (up) ObsidianPalette.Gain else ObsidianPalette.Danger,
+                                backgroundColor = if (up) ObsidianPalette.GainTint else ObsidianPalette.DangerTint
                             )
                         }
                     }
@@ -305,8 +305,8 @@ fun AnalyticsCsvSheet(
                             }
                             StatusPill(
                                 text = "${if (pos) "+" else ""}${String.format("%.2f €", s.realizedProfitCents / 100.0)}",
-                                textColor = if (pos) ObsidianPalette.EmeraldBright else ObsidianPalette.Danger,
-                                backgroundColor = if (pos) ObsidianPalette.EmeraldTint else ObsidianPalette.DangerTint
+                                textColor = if (pos) ObsidianPalette.Gain else ObsidianPalette.Danger,
+                                backgroundColor = if (pos) ObsidianPalette.GainTint else ObsidianPalette.DangerTint
                             )
                         }
                     }

@@ -79,7 +79,7 @@
     <string name="add_first_card">Add my first card</string>
     <string name="remove_from_collection_q">Remove from your collection?</string>
     <string name="search_card_or_box_hint">Search a card or a box (151, Pikachu, ETB…)</string>
-    <string name="collection_preview">My collection at a glance</string>
+    <string name="collection_preview">My collection</string>
     <string name="empty_portfolio_help">Scan your first card or look it up among 57,000+ cards (FR/EN/JP) and 4,200+ boxes &amp; sealed products.</string>
     <string name="privacy_mode">Privacy mode</string>
     <string name="price_alerts">Price alerts</string>
@@ -149,6 +149,9 @@
     <string name="tools_caps">TOOLS &amp; PREFERENCES</string>
     <string name="tab_more">More</string>
     <string name="display_currency">Display currency</string>
+    <string name="appearance">Appearance</string>
+    <string name="appearance_light">Light</string>
+    <string name="appearance_dark">Dark</string>
     <string name="privacy_mode_help">Hides the value in the app and the widget</string>
     <string name="trade_mode_title">Trade mode (P2P · QR)</string>
     <string name="trade_mode_subtitle">Compare a live trade with a QR code</string>
@@ -317,6 +320,9 @@
     <string name="prices_last_sync">Last sync · %1$s</string>
     <string name="allocation_graded">Graded</string>
     <string name="allocation_sealed">Sealed</string>
+    <string name="allocation_raw">Raw</string>
+    <string name="allocation_realized">Realised</string>
+    <string name="since_purchase">since purchase</string>
     <plurals name="tools_active_alerts">
         <item quantity="one">%d active alert · auto check every 6 h</item>
         <item quantity="other">%d active alerts · auto check every 6 h</item>

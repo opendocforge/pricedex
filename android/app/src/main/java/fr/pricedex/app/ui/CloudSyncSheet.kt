@@ -119,7 +119,7 @@ fun CloudSyncSheet(
                     Icon(
                         imageVector = if (session.isLoggedIn) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
                         contentDescription = null,
-                        tint = if (session.isLoggedIn) ObsidianPalette.Emerald else ObsidianPalette.ChampagneGold
+                        tint = if (session.isLoggedIn) ObsidianPalette.Gain else ObsidianPalette.Accent
                     )
                     Column {
                         Text(
@@ -136,8 +136,8 @@ fun CloudSyncSheet(
                 }
                 StatusPill(
                     text = stringResource(if (session.isLoggedIn) R.string.cloud_state_signed_in else R.string.cloud_state_signed_out),
-                    textColor = if (session.isLoggedIn) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary,
-                    backgroundColor = if (session.isLoggedIn) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated
+                    textColor = if (session.isLoggedIn) ObsidianPalette.Gain else ObsidianPalette.TextSecondary,
+                    backgroundColor = if (session.isLoggedIn) ObsidianPalette.GainTint else ObsidianPalette.SurfaceElevated
                 )
             }
 
@@ -183,7 +183,7 @@ fun CloudSyncSheet(
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ObsidianPalette.ChampagneGold,
+                        containerColor = ObsidianPalette.Accent,
                         contentColor = ObsidianPalette.Background
                     )
                 ) {
@@ -266,7 +266,7 @@ fun CloudSyncSheet(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ObsidianPalette.ChampagneGold,
+                        focusedBorderColor = ObsidianPalette.Accent,
                         unfocusedBorderColor = ObsidianPalette.Border,
                         focusedTextColor = ObsidianPalette.TextPrimary,
                         unfocusedTextColor = ObsidianPalette.TextPrimary
@@ -283,7 +283,7 @@ fun CloudSyncSheet(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ObsidianPalette.ChampagneGold,
+                        focusedBorderColor = ObsidianPalette.Accent,
                         unfocusedBorderColor = ObsidianPalette.Border,
                         focusedTextColor = ObsidianPalette.TextPrimary,
                         unfocusedTextColor = ObsidianPalette.TextPrimary
@@ -322,7 +322,7 @@ fun CloudSyncSheet(
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ObsidianPalette.ChampagneGold,
+                        containerColor = ObsidianPalette.Accent,
                         contentColor = ObsidianPalette.Background
                     )
                 ) {
@@ -345,7 +345,7 @@ fun CloudSyncSheet(
                 Text(
                     text = statusMessage ?: "",
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (statusIsError) ObsidianPalette.Danger else ObsidianPalette.EmeraldBright
+                    color = if (statusIsError) ObsidianPalette.Danger else ObsidianPalette.Gain
                 )
             }
 
@@ -378,7 +378,7 @@ fun CloudSyncSheet(
                     Text(
                         text = stringResource(R.string.test_server),
                         style = MaterialTheme.typography.labelSmall,
-                        color = ObsidianPalette.ChampagneGold
+                        color = ObsidianPalette.Accent
                     )
                 }
             }
@@ -392,7 +392,7 @@ fun CloudSyncSheet(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ObsidianPalette.ChampagneGold,
+                        focusedBorderColor = ObsidianPalette.Accent,
                         unfocusedBorderColor = ObsidianPalette.Border,
                         focusedTextColor = ObsidianPalette.TextPrimary,
                         unfocusedTextColor = ObsidianPalette.TextPrimary

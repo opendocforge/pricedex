@@ -33,10 +33,10 @@ struct BinderGridView: View {
                                 } label: {
                                     Text(s.code)
                                         .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(selected ? Obsidian.background : Obsidian.textSecondary)
+                                        .foregroundStyle(selected ? Obsidian.onAccent : Obsidian.textSecondary)
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 7)
-                                        .background(selected ? Obsidian.gold : Obsidian.surface)
+                                        .background(selected ? Obsidian.accent : Obsidian.surface)
                                         .overlay(Capsule().stroke(selected ? Color.clear : Obsidian.border, lineWidth: 1))
                                         .clipShape(Capsule())
                                 }
@@ -53,14 +53,13 @@ struct BinderGridView: View {
                             Text("/ \(slots.count) cartes")
                                 .font(.subheadline).foregroundStyle(Obsidian.textMuted)
                             Spacer()
-                            StatusPill(text: "\(Int(progress * 100)) %", color: Obsidian.gold)
+                            StatusPill(text: "\(Int(progress * 100)) %", color: Obsidian.textPrimary)
                         }
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
                                 Capsule().fill(Obsidian.surfaceElevated)
                                 Capsule()
-                                    .fill(LinearGradient(colors: [Obsidian.gold, Obsidian.emerald],
-                                                         startPoint: .leading, endPoint: .trailing))
+                                    .fill(Obsidian.accent)
                                     .frame(width: geo.size.width * progress)
                             }
                         }
@@ -69,7 +68,7 @@ struct BinderGridView: View {
                             Text("Afficher uniquement les manquantes")
                                 .font(.subheadline).foregroundStyle(Obsidian.textSecondary)
                         }
-                        .tint(Obsidian.emerald)
+                        .tint(Obsidian.accent)
                     }
 
                     LazyVGrid(columns: columns, spacing: 10) {
@@ -128,10 +127,10 @@ private struct BinderPocketCell: View {
                 if owned {
                     Text("×\(slot.ownedQuantity)")
                         .font(.system(size: 11, weight: .bold)).monospacedDigit()
-                        .foregroundStyle(Obsidian.background)
+                        .foregroundStyle(Obsidian.onAccent)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Obsidian.gold)
+                        .background(Obsidian.accent)
                         .clipShape(Capsule())
                         .padding(4)
                 }
@@ -147,7 +146,7 @@ private struct BinderPocketCell: View {
                 if let price = slot.marketPriceEurCents {
                     Text(String(format: "%.0f €", Double(price) / 100.0))
                         .font(.system(size: 11, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(Obsidian.emerald)
+                        .foregroundStyle(Obsidian.textPrimary)
                 }
             }
         }
@@ -155,7 +154,7 @@ private struct BinderPocketCell: View {
         .background(Obsidian.surface)
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(owned ? Obsidian.gold.opacity(0.6) : Obsidian.border, lineWidth: 1)
+                .stroke(owned ? Obsidian.accent.opacity(0.35) : Obsidian.border, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .onTapGesture(perform: onTap)

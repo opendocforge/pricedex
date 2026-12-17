@@ -74,7 +74,7 @@ fun QuickAddCardDialog(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ObsidianPalette.ChampagneGold,
+                        focusedBorderColor = ObsidianPalette.Accent,
                         unfocusedBorderColor = ObsidianPalette.Border,
                         focusedTextColor = ObsidianPalette.TextPrimary,
                         unfocusedTextColor = ObsidianPalette.TextPrimary
@@ -87,12 +87,12 @@ fun QuickAddCardDialog(
                     Surface(
                         onClick = { priceText = "0.00" },
                         shape = RoundedCornerShape(8.dp),
-                        color = if (priceText == "0.00" || priceText == "0") ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
-                        border = BorderStroke(1.dp, if (priceText == "0.00" || priceText == "0") ObsidianPalette.Emerald else ObsidianPalette.Border),
+                        color = if (priceText == "0.00" || priceText == "0") ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
+                        border = BorderStroke(1.dp, if (priceText == "0.00" || priceText == "0") ObsidianPalette.Accent else ObsidianPalette.Border),
                         modifier = Modifier.weight(1f)
                     ) {
                         Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                            Text(stringResource(R.string.zero_booster), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.EmeraldBright)
+                            Text(stringResource(R.string.zero_booster), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.Accent)
                         }
                     }
                     if (marketPriceEurCents != null && marketPriceEurCents > 0L) {
@@ -118,11 +118,11 @@ fun QuickAddCardDialog(
                             onClick = { language = code },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
-                            color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
-                            border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
+                            color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
+                            border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                         ) {
                             Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                Text(code, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary)
+                                Text(code, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
                             }
                         }
                     }
@@ -136,11 +136,11 @@ fun QuickAddCardDialog(
                             onClick = { condition = cond },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
-                            color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated,
-                            border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                            color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
+                            border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                         ) {
                             Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                Text(cond, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary)
+                                Text(cond, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
                             }
                         }
                     }
@@ -154,11 +154,11 @@ fun QuickAddCardDialog(
                             onClick = { quantity = q },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
-                            color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated,
-                            border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                            color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
+                            border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                         ) {
                             Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                Text("×$q", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary)
+                                Text("×$q", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
                             }
                         }
                     }
@@ -177,7 +177,7 @@ fun QuickAddCardDialog(
                     onConfirm(language, condition, quantity.toUInt(), cents)
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ObsidianPalette.ChampagneGold,
+                    containerColor = ObsidianPalette.Accent,
                     contentColor = ObsidianPalette.Background
                 )
             ) {

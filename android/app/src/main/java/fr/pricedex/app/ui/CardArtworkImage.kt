@@ -66,7 +66,7 @@ fun CardArtworkImage(
                     text = cardNumber.substringBefore("/").take(6),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = ObsidianPalette.ChampagneGold.copy(alpha = 0.7f),
+                    color = ObsidianPalette.Accent.copy(alpha = 0.7f),
                     maxLines = 1
                 )
             } else {
@@ -80,7 +80,7 @@ fun CardArtworkImage(
                             text = cardNumber,
                             fontSize = if (thumbnail) 11.sp else 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = ObsidianPalette.ChampagneGold.copy(alpha = 0.72f),
+                            color = ObsidianPalette.Accent.copy(alpha = 0.72f),
                             maxLines = 1
                         )
                     }

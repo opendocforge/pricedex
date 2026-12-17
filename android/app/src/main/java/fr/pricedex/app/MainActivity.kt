@@ -3,22 +3,18 @@ package fr.pricedex.app
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import android.content.Context
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -107,12 +103,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(ObsidianPalette.Background.toArgb()),
-            navigationBarStyle = SystemBarStyle.dark(ObsidianPalette.NavBackground.toArgb())
-        )
+        // Mode clair par défaut, mode sombre si l'utilisateur l'a choisi dans « Plus ».
+        ObsidianPalette.load(this)
+        window.setBackgroundDrawable(ColorDrawable(ObsidianPalette.Background.toArgb()))
 
         setContent {
+            val dark = ObsidianPalette.isDark
+            // Icônes de la barre d'état foncées en mode clair, claires en mode sombre.
+            LaunchedEffect(dark) {
+                val bar = ObsidianPalette.Background.toArgb()
+                val nav = ObsidianPalette.NavBackground.toArgb()
+                enableEdgeToEdge(
+                    statusBarStyle = if (dark) SystemBarStyle.dark(bar) else SystemBarStyle.light(bar, bar),
+                    navigationBarStyle = if (dark) SystemBarStyle.dark(nav) else SystemBarStyle.light(nav, nav)
+                )
+                window.setBackgroundDrawable(ColorDrawable(bar))
+            }
             PriceDexObsidianTheme {
                 var readyEngine by remember { mutableStateOf(EngineHolder.peek()) }
                 var initError by remember { mutableStateOf<String?>(null) }
@@ -143,7 +149,7 @@ class MainActivity : ComponentActivity() {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("PriceDex", style = MaterialTheme.typography.headlineMedium, color = ObsidianPalette.ChampagneGold, fontWeight = FontWeight.Bold)
+                            Text("PriceDex", style = MaterialTheme.typography.headlineMedium, color = ObsidianPalette.Accent, fontWeight = FontWeight.Bold)
                             Text(stringResource(R.string.startup_error, initError ?: ""), style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.Danger)
                         }
                     }
@@ -158,14 +164,11 @@ class MainActivity : ComponentActivity() {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.pricedex_logo),
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_pricedex_mark),
                                 contentDescription = stringResource(R.string.cd_logo),
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(84.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .border(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                                tint = ObsidianPalette.TextPrimary,
+                                modifier = Modifier.size(72.dp)
                             )
                             Text(
                                 text = "PriceDex",
@@ -174,7 +177,7 @@ class MainActivity : ComponentActivity() {
                                 fontWeight = FontWeight.Bold
                             )
                             CircularProgressIndicator(
-                                color = ObsidianPalette.ChampagneGold,
+                                color = ObsidianPalette.Accent,
                                 strokeWidth = 2.5.dp,
                                 modifier = Modifier.size(30.dp)
                             )

@@ -163,7 +163,7 @@ fun SealedDetailSheet(
                     Icon(
                         imageVector = Icons.Rounded.AddAlert,
                         contentDescription = stringResource(R.string.price_alert),
-                        tint = ObsidianPalette.ChampagneGold,
+                        tint = ObsidianPalette.Accent,
                         modifier = Modifier.padding(9.dp).size(18.dp)
                     )
                 }
@@ -194,7 +194,7 @@ fun SealedDetailSheet(
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted,
+                                    color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextMuted,
                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
                                 )
                             }
@@ -217,8 +217,8 @@ fun SealedDetailSheet(
                 if (!feedback.isNullOrBlank()) {
                     StatusPill(
                         text = feedback!!,
-                        textColor = ObsidianPalette.EmeraldBright,
-                        backgroundColor = ObsidianPalette.EmeraldTint
+                        textColor = ObsidianPalette.Gain,
+                        backgroundColor = ObsidianPalette.GainTint
                     )
                 }
 
@@ -232,7 +232,7 @@ fun SealedDetailSheet(
                                 .aspectRatio(1f)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(ObsidianPalette.SurfaceElevated)
-                                .border(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                                .border(1.dp, ObsidianPalette.Accent.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
                                 .clickable { showFullscreenImage = true }
                         ) {
                             CardArtworkImage(
@@ -245,7 +245,7 @@ fun SealedDetailSheet(
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = ObsidianPalette.Background.copy(alpha = 0.8f),
-                                border = BorderStroke(0.5.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.5f)),
+                                border = BorderStroke(0.5.dp, ObsidianPalette.Accent.copy(alpha = 0.5f)),
                                 modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
                             ) {
                                 Text(
@@ -253,7 +253,7 @@ fun SealedDetailSheet(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.8.sp,
-                                    color = ObsidianPalette.ChampagneGold,
+                                    color = ObsidianPalette.Accent,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                 )
                             }
@@ -281,7 +281,7 @@ fun SealedDetailSheet(
                                         color = when {
                                             marketCents <= 0L -> ObsidianPalette.TextSecondary
                                             isEstimate -> ObsidianPalette.TextPrimary
-                                            else -> ObsidianPalette.EmeraldBright
+                                            else -> ObsidianPalette.Gain
                                         },
                                         fontWeight = FontWeight.Bold
                                     )
@@ -295,8 +295,8 @@ fun SealedDetailSheet(
                                 }
                                 StatusPill(
                                     text = categoryLabel.substringBefore(" ("),
-                                    textColor = ObsidianPalette.ChampagneGold,
-                                    backgroundColor = ObsidianPalette.ChampagneTint
+                                    textColor = ObsidianPalette.Accent,
+                                    backgroundColor = ObsidianPalette.AccentTint
                                 )
                             }
 
@@ -304,7 +304,7 @@ fun SealedDetailSheet(
                                 PortfolioSparkline(
                                     points = sparklinePoints,
                                     modifier = Modifier.fillMaxWidth().height(64.dp),
-                                    lineColor = ObsidianPalette.Emerald
+                                    lineColor = ObsidianPalette.Accent
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -338,10 +338,10 @@ fun SealedDetailSheet(
                         else -> "Pokemon"
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SealedMarketLinkChip("Cardmarket", ObsidianPalette.EmeraldBright, Modifier.weight(1f)) {
+                        SealedMarketLinkChip("Cardmarket", ObsidianPalette.Accent, Modifier.weight(1f)) {
                             openExternalUrl("https://www.cardmarket.com/fr/$cmGameSegment/Products/Search?searchString=$encodedQuery")
                         }
-                        SealedMarketLinkChip("eBay Vendus", ObsidianPalette.ChampagneGold, Modifier.weight(1f)) {
+                        SealedMarketLinkChip("eBay Vendus", ObsidianPalette.Accent, Modifier.weight(1f)) {
                             openExternalUrl("https://www.ebay.fr/sch/i.html?_nkw=$encodedQuery&LH_Sold=1&LH_Complete=1")
                         }
                         SealedMarketLinkChip("Vinted", ObsidianPalette.Sky, Modifier.weight(1f)) {
@@ -418,7 +418,7 @@ fun SealedDetailSheet(
                                             Text(
                                                 text = subParts.joinToString(" · "),
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = if ((pnl ?: 0L) >= 0L) ObsidianPalette.EmeraldBright else ObsidianPalette.Danger
+                                                color = if ((pnl ?: 0L) >= 0L) ObsidianPalette.Gain else ObsidianPalette.Danger
                                             )
                                         }
                                     }
@@ -431,9 +431,9 @@ fun SealedDetailSheet(
                                             },
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                                         ) {
-                                            Icon(Icons.Rounded.Sell, contentDescription = null, modifier = Modifier.size(16.dp), tint = ObsidianPalette.ChampagneGold)
+                                            Icon(Icons.Rounded.Sell, contentDescription = null, modifier = Modifier.size(16.dp), tint = ObsidianPalette.Accent)
                                             Spacer(Modifier.width(4.dp))
-                                            Text(stringResource(R.string.sold_m), color = ObsidianPalette.ChampagneGold, fontSize = 12.sp)
+                                            Text(stringResource(R.string.sold_m), color = ObsidianPalette.Accent, fontSize = 12.sp)
                                         }
                                         IconButton(onClick = { pendingRemoveEntry = entry }) {
                                             Icon(
@@ -468,7 +468,7 @@ fun SealedDetailSheet(
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ObsidianPalette.ChampagneGold,
+                        containerColor = ObsidianPalette.Accent,
                         contentColor = ObsidianPalette.Background
                     )
                 ) {
@@ -507,12 +507,12 @@ fun SealedDetailSheet(
                         Surface(
                             onClick = { purchaseEurText = "0.00" },
                             shape = RoundedCornerShape(8.dp),
-                            color = if (purchaseEurText == "0.00" || purchaseEurText == "0") ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
-                            border = BorderStroke(1.dp, if (purchaseEurText == "0.00" || purchaseEurText == "0") ObsidianPalette.Emerald else ObsidianPalette.Border),
+                            color = if (purchaseEurText == "0.00" || purchaseEurText == "0") ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
+                            border = BorderStroke(1.dp, if (purchaseEurText == "0.00" || purchaseEurText == "0") ObsidianPalette.Accent else ObsidianPalette.Border),
                             modifier = Modifier.weight(1f)
                         ) {
                             Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                Text(stringResource(R.string.zero_gift), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.EmeraldBright)
+                                Text(stringResource(R.string.zero_gift), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.Accent)
                             }
                         }
                         if (marketCents > 0L) {
@@ -543,11 +543,11 @@ fun SealedDetailSheet(
                                 onClick = { selectedLang = code },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
+                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
+                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                             ) {
                                 Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                                    Text(code, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary)
+                                    Text(code, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
                                 }
                             }
                         }
@@ -561,11 +561,11 @@ fun SealedDetailSheet(
                                 onClick = { selectedQty = q },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
+                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                             ) {
                                 Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                                    Text("×$q", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary)
+                                    Text("×$q", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
                                 }
                             }
                         }
@@ -599,7 +599,7 @@ fun SealedDetailSheet(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ObsidianPalette.ChampagneGold,
+                        containerColor = ObsidianPalette.Accent,
                         contentColor = ObsidianPalette.Background
                     )
                 ) { Text(stringResource(R.string.add), fontWeight = FontWeight.Bold) }
@@ -694,8 +694,8 @@ fun SealedDetailSheet(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ObsidianPalette.Emerald,
-                        contentColor = ObsidianPalette.OnEmerald
+                        containerColor = ObsidianPalette.Accent,
+                        contentColor = ObsidianPalette.OnAccent
                     )
                 ) { Text(stringResource(R.string.confirm_sale), fontWeight = FontWeight.Bold) }
             },
@@ -727,7 +727,7 @@ fun SealedDetailSheet(
                         .aspectRatio(1f)
                         .clip(RoundedCornerShape(20.dp))
                         .background(ObsidianPalette.SurfaceElevated)
-                        .border(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                        .border(1.dp, ObsidianPalette.Accent.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
                 ) {
                     CardArtworkImage(
                         imageUrl = imageUrl,

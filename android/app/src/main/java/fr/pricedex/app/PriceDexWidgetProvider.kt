@@ -1,7 +1,7 @@
 package fr.pricedex.app
 
 import androidx.compose.ui.graphics.toArgb
-import fr.pricedex.app.ui.theme.ObsidianPalette
+import fr.pricedex.app.ui.theme.DarkPriceDexColors
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -70,9 +70,9 @@ class PriceDexWidgetProvider : AppWidgetProvider() {
                 setTextViewText(R.id.widget_roi, roiText)
                 setTextColor(
                     R.id.widget_roi,
-                    if (privacy) ObsidianPalette.TextSecondary.toArgb()
-                    else if (roiPos) ObsidianPalette.EmeraldBright.toArgb()
-                    else ObsidianPalette.Danger.toArgb()
+                    if (privacy) DarkPriceDexColors.textSecondary.toArgb()
+                    else if (roiPos) DarkPriceDexColors.gain.toArgb()
+                    else DarkPriceDexColors.danger.toArgb()
                 )
                 setTextViewText(R.id.widget_pokedex, pokedex)
                 setTextViewText(R.id.widget_updated, updated)

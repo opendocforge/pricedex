@@ -3,9 +3,10 @@ package fr.pricedex.app.ui
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,7 +40,6 @@ import fr.pricedex.app.R
 import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
 import fr.pricedex.app.ui.theme.PortfolioSparkline
-import fr.pricedex.app.ui.theme.StatusPill
 import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiPortfolioAnalytics
 import uniffi.pricedex_ffi.FfiPortfolioPoint
@@ -95,6 +94,14 @@ internal fun ObsidianPortfolioScreen(
         pts.takeIf { it.size >= 2 && it.any { v -> v > 0f } }
     }
 
+    val rangeLabel = stringResource(ranges[selectedRange].first)
+    val periodChange: Triple<Long, Double, String>? = remember(historyPoints, curveByRange, rangeLabel) {
+        val first = historyPoints.firstOrNull()?.marketValueCents ?: 0L
+        val last = historyPoints.lastOrNull()?.marketValueCents ?: 0L
+        if (curveByRange == null || first <= 0L) null
+        else Triple(last - first, (last - first) * 100.0 / first, rangeLabel)
+    }
+
     val sortedEntries = remember(summary.entries) {
         summary.entries.sortedByDescending { it.totalMarketValueCents }
     }
@@ -111,7 +118,7 @@ internal fun ObsidianPortfolioScreen(
         contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Header sobre : PriceDex + date cotes à gauche, Discret & Alertes à droite
+        // 1. En-tête : logo + date des cotes à gauche, Discret et Alertes à droite
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -119,87 +126,81 @@ internal fun ObsidianPortfolioScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    modifier = Modifier.clickable(onClick = onSyncPrices),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onSyncPrices)
+                        .padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.pricedex_logo),
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_pricedex_mark),
                         contentDescription = stringResource(R.string.cd_logo),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        tint = ObsidianPalette.TextPrimary,
+                        modifier = Modifier.size(28.dp)
                     )
-                    Column {
-                        Text(
-                            text = "PriceDex",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = ObsidianPalette.TextPrimary
-                        )
-                        Text(
-                            text = when {
-                                isSyncingPrices -> stringResource(R.string.prices_refreshing)
-                                syncErrorMsg != null -> stringResource(R.string.prices_offline_since, priceFeedDate)
-                                else -> stringResource(R.string.prices_last_sync, priceFeedDate)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (syncErrorMsg != null && !isSyncingPrices) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted
-                        )
-                    }
+                    Text(
+                        text = when {
+                            isSyncingPrices -> stringResource(R.string.prices_refreshing)
+                            syncErrorMsg != null -> stringResource(R.string.prices_offline_since, priceFeedDate)
+                            else -> stringResource(R.string.prices_last_sync, priceFeedDate)
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (syncErrorMsg != null && !isSyncingPrices) ObsidianPalette.Danger else ObsidianPalette.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        onClick = onTogglePrivacy,
-                        shape = RoundedCornerShape(11.dp),
-                        color = if (privacyMode) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
-                        border = BorderStroke(1.dp, if (privacyMode) ObsidianPalette.ChampagneGold.copy(alpha = 0.6f) else ObsidianPalette.Border)
-                    ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onTogglePrivacy) {
                         Icon(
                             imageVector = if (privacyMode) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                             contentDescription = stringResource(R.string.privacy_mode),
-                            tint = if (privacyMode) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
-                            modifier = Modifier.padding(9.dp).size(19.dp)
+                            tint = ObsidianPalette.TextPrimary,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
-                    Surface(
-                        onClick = onOpenAlerts,
-                        shape = RoundedCornerShape(11.dp),
-                        color = if (triggeredAlerts.isNotEmpty()) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
-                        border = BorderStroke(1.dp, if (triggeredAlerts.isNotEmpty()) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.NotificationsNone,
-                            contentDescription = stringResource(R.string.price_alerts),
-                            tint = if (triggeredAlerts.isNotEmpty()) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
-                            modifier = Modifier.padding(9.dp).size(19.dp)
-                        )
+                    IconButton(onClick = onOpenAlerts) {
+                        Box {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsNone,
+                                contentDescription = stringResource(R.string.price_alerts),
+                                tint = ObsidianPalette.TextPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            if (triggeredAlerts.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(ObsidianPalette.Danger)
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // 2. Barre de recherche rapide unifiée (cartes + coffrets/scellés)
+        // 2. Recherche rapide unifiée (cartes + coffrets/scellés), en pilule
         item {
             Surface(
                 onClick = onGoToSearch,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(50),
                 color = ObsidianPalette.Surface,
-                border = BorderStroke(1.dp, ObsidianPalette.Border),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted, modifier = Modifier.size(17.dp))
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
                     Text(
                         text = stringResource(R.string.search_card_or_box_hint),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = ObsidianPalette.TextMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -208,138 +209,152 @@ internal fun ObsidianPortfolioScreen(
             }
         }
 
-        // 3. Bandeau Patrimoine & courbe ultra-fin (met en avant la galerie de cartes en dessous)
+        // 3. Valeur de la collection en grand, variation, courbe pleine largeur et périodes
         item {
-            HairlineCard(cornerRadius = 15.dp, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = formatMoney(summary.totalMarketValueCents, selectedCurrency, privacyMode),
+                            style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum", letterSpacing = (-1).sp),
+                            color = ObsidianPalette.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        // Variation sur la période choisie si l'historique existe, sinon depuis l'achat.
+                        val (deltaCents, deltaPct, deltaLabel) = periodChange
+                            ?: Triple(summary.unrealizedPnlCents, summary.roiPercent.toDouble(), stringResource(R.string.since_purchase))
+                        val up = deltaCents >= 0L
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = formatMoney(summary.totalMarketValueCents, selectedCurrency, privacyMode),
-                                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                                color = ObsidianPalette.TextPrimary,
-                                fontWeight = FontWeight.Bold
+                                text = if (privacyMode) "••••" else "${if (up) "+" else ""}${formatMoney(deltaCents, selectedCurrency, false)} (${if (up) "+" else ""}${String.format("%.1f", deltaPct)} %)",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (privacyMode) ObsidianPalette.TextMuted else if (up) ObsidianPalette.Gain else ObsidianPalette.Danger
                             )
-                            StatusPill(
-                                text = if (privacyMode) "Discret" else "${if (isPositive) "+" else ""}${String.format("%.1f", summary.roiPercent)} %",
-                                textColor = if (privacyMode) ObsidianPalette.TextSecondary else if (isPositive) ObsidianPalette.EmeraldBright else ObsidianPalette.Danger,
-                                backgroundColor = if (privacyMode) ObsidianPalette.SurfaceElevated else if (isPositive) ObsidianPalette.EmeraldTint else ObsidianPalette.DangerTint
+                            Text(
+                                text = " · $deltaLabel",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ObsidianPalette.TextMuted
                             )
                         }
-                        Surface(
-                            onClick = onOpenPokedex,
-                            shape = RoundedCornerShape(50),
-                            color = ObsidianPalette.SurfaceElevated,
-                            border = BorderStroke(1.dp, ObsidianPalette.Border)
+                    }
+                    Surface(
+                        onClick = onOpenPokedex,
+                        shape = RoundedCornerShape(50),
+                        color = ObsidianPalette.Surface,
+                        modifier = Modifier.padding(top = 6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            Icon(Icons.Rounded.CatchingPokemon, contentDescription = null, tint = ObsidianPalette.TextPrimary, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = "${analytics.pokedexOwned}/${analytics.pokedexTotal}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.SemiBold,
+                                color = ObsidianPalette.TextPrimary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                // Sans historique, la période ne changerait rien : état vide seul.
+                if (curveByRange == null) {
+                    Text(
+                        text = stringResource(R.string.portfolio_no_history),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ObsidianPalette.TextSecondary,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    PortfolioSparkline(
+                        points = curveByRange,
+                        lineColor = ObsidianPalette.Accent,
+                        baselineColor = ObsidianPalette.Border,
+                        modifier = Modifier.fillMaxWidth().height(96.dp)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        ranges.forEachIndexed { idx, (label, _) ->
+                            val active = selectedRange == idx
+                            Surface(
+                                onClick = { selectedRange = idx },
+                                shape = RoundedCornerShape(50),
+                                color = if (active) ObsidianPalette.Surface else Color.Transparent,
+                                modifier = Modifier.semantics { selected = active }
                             ) {
-                                Icon(Icons.Rounded.CatchingPokemon, contentDescription = null, tint = ObsidianPalette.EmeraldBright, modifier = Modifier.size(11.dp))
                                 Text(
-                                    text = "${analytics.pokedexOwned}/${analytics.pokedexTotal}",
-                                    fontSize = 11.sp,
+                                    text = stringResource(label),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (active) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = ObsidianPalette.TextPrimary
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                                 )
                             }
                         }
                     }
-
-                    // Sans historique, la période ne changerait rien : état vide seul.
-                    if (curveByRange == null) {
-                        Text(
-                            text = stringResource(R.string.portfolio_no_history),
-                            fontSize = 11.sp,
-                            color = ObsidianPalette.TextSecondary,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            PortfolioSparkline(
-                                points = curveByRange,
-                                lineColor = if (isPositive) ObsidianPalette.Emerald else ObsidianPalette.Danger,
-                                compact = true,
-                                modifier = Modifier.weight(1f).height(26.dp)
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                ranges.forEachIndexed { idx, (label, _) ->
-                                    val active = selectedRange == idx
-                                    Surface(
-                                        onClick = { selectedRange = idx },
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = if (active) ObsidianPalette.SurfaceElevated else Color.Transparent,
-                                        border = if (active) BorderStroke(1.dp, ObsidianPalette.Border) else null
-                                    ) {
-                                        Text(
-                                            text = stringResource(label),
-                                            fontSize = 11.sp,
-                                            color = if (active) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
-                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(thickness = 1.dp, color = ObsidianPalette.BorderSubtle)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenAnalytics),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AllocationColumn("Brutes", formatMoney(summary.singlesValueCents, selectedCurrency, privacyMode), ObsidianPalette.TextPrimary)
-                        AllocationColumn(stringResource(R.string.allocation_graded), formatMoney(summary.gradedValueCents, selectedCurrency, privacyMode), ObsidianPalette.ChampagneGold)
-                        AllocationColumn(stringResource(R.string.allocation_sealed), formatMoney(summary.sealedValueCents, selectedCurrency, privacyMode), ObsidianPalette.TextPrimary)
-                        val rpPos = realizedInCurrency >= 0L
-                        AllocationColumn(
-                            "P&L",
-                            if (privacyMode) "••••" else "${if (rpPos) "+" else ""}${formatMoney(realizedInCurrency, selectedCurrency, false)}",
-                            if (privacyMode) ObsidianPalette.TextSecondary else if (rpPos) ObsidianPalette.EmeraldBright else ObsidianPalette.Danger
-                        )
-                    }
                 }
+
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(thickness = 1.dp, color = ObsidianPalette.BorderSubtle)
+
+                // Répartition, à plat ; un tap ouvre l'analyse.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenAnalytics)
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AllocationColumn(stringResource(R.string.allocation_raw), formatMoney(summary.singlesValueCents, selectedCurrency, privacyMode), ObsidianPalette.TextPrimary)
+                    AllocationColumn(stringResource(R.string.allocation_graded), formatMoney(summary.gradedValueCents, selectedCurrency, privacyMode), ObsidianPalette.TextPrimary)
+                    AllocationColumn(stringResource(R.string.allocation_sealed), formatMoney(summary.sealedValueCents, selectedCurrency, privacyMode), ObsidianPalette.TextPrimary)
+                    val rpPos = realizedInCurrency >= 0L
+                    AllocationColumn(
+                        stringResource(R.string.allocation_realized),
+                        if (privacyMode) "••••" else "${if (rpPos) "+" else ""}${formatMoney(realizedInCurrency, selectedCurrency, false)}",
+                        if (privacyMode) ObsidianPalette.TextSecondary else if (rpPos) ObsidianPalette.Gain else ObsidianPalette.Danger
+                    )
+                }
+                HorizontalDivider(thickness = 1.dp, color = ObsidianPalette.BorderSubtle)
             }
         }
 
         // Bannière alertes déclenchées
         if (triggeredAlerts.isNotEmpty()) {
             item {
-                HairlineCard(
-                    cornerRadius = 14.dp,
-                    borderColor = ObsidianPalette.ChampagneGold.copy(alpha = 0.5f),
-                    backgroundColor = ObsidianPalette.ChampagneTint,
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenAlerts)
+                Surface(
+                    onClick = onOpenAlerts,
+                    shape = RoundedCornerShape(16.dp),
+                    color = ObsidianPalette.Surface,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             text = pluralStringResource(R.plurals.alerts_reached, triggeredAlerts.size, triggeredAlerts.size),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ObsidianPalette.ChampagneGold,
-                            fontWeight = FontWeight.SemiBold
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ObsidianPalette.TextPrimary,
+                            fontWeight = FontWeight.Bold
                         )
                         triggeredAlerts.take(2).forEach { a ->
                             val curStr = a.currentPriceCents?.let { formatMoney(it, a.currency, privacyMode) } ?: "—"
                             Text(
                                 text = "${a.cardName} · $curStr (seuil ${formatMoney(a.thresholdCents, a.currency, privacyMode)})",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ObsidianPalette.TextPrimary,
+                                color = ObsidianPalette.TextSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -349,51 +364,41 @@ internal fun ObsidianPortfolioScreen(
             }
         }
 
-        // 4. En-tête Galerie : "Aperçu de mes cartes" + Switch Grille / Liste
+        // 4. En-tête de la galerie : « Ma collection » + Grille / Liste
         item {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
                     Text(
                         text = stringResource(R.string.collection_preview),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleLarge,
                         color = ObsidianPalette.TextPrimary,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = pluralStringResource(R.plurals.items_sorted_by_value, summary.totalItems.toInt(), summary.totalItems.toInt()),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = ObsidianPalette.TextMuted
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Surface(
-                        onClick = { gridMode = true },
-                        shape = RoundedCornerShape(9.dp),
-                        color = if (gridMode) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
-                        border = BorderStroke(1.dp, if (gridMode) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
-                    ) {
+                Row {
+                    IconButton(onClick = { gridMode = true }, modifier = Modifier.semantics { selected = gridMode }) {
                         Icon(
                             imageVector = Icons.Rounded.GridView,
                             contentDescription = stringResource(R.string.gallery_view),
-                            tint = if (gridMode) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted,
-                            modifier = Modifier.padding(7.dp).size(17.dp)
+                            tint = if (gridMode) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
-                    Surface(
-                        onClick = { gridMode = false },
-                        shape = RoundedCornerShape(9.dp),
-                        color = if (!gridMode) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
-                        border = BorderStroke(1.dp, if (!gridMode) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
-                    ) {
+                    IconButton(onClick = { gridMode = false }, modifier = Modifier.semantics { selected = !gridMode }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ViewList,
                             contentDescription = stringResource(R.string.list_view),
-                            tint = if (!gridMode) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted,
-                            modifier = Modifier.padding(7.dp).size(17.dp)
+                            tint = if (!gridMode) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -417,8 +422,8 @@ internal fun ObsidianPortfolioScreen(
                         Spacer(Modifier.height(4.dp))
                         Button(
                             onClick = onGoToSearch,
-                            colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.ChampagneGold, contentColor = ObsidianPalette.Background),
-                            shape = RoundedCornerShape(12.dp)
+                            colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Accent, contentColor = ObsidianPalette.OnAccent),
+                            shape = RoundedCornerShape(50)
                         ) {
                             Text(stringResource(R.string.add_first_card), fontWeight = FontWeight.SemiBold)
                         }
@@ -445,11 +450,11 @@ internal fun ObsidianPortfolioScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(63f / 88f)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .border(
-                                    width = if (isHighValue) 1.2.dp else 1.dp,
-                                    color = if (isHighValue) ObsidianPalette.ChampagneGold.copy(alpha = 0.55f) else ObsidianPalette.Border,
-                                    shape = RoundedCornerShape(12.dp)
+                                    width = if (isHighValue) 1.5.dp else 1.dp,
+                                    color = if (isHighValue) ObsidianPalette.Accent.copy(alpha = 0.4f) else ObsidianPalette.Border,
+                                    shape = RoundedCornerShape(10.dp)
                                 )
                                 .background(ObsidianPalette.SurfaceElevated)
                                 .combinedClickable(
@@ -489,7 +494,7 @@ internal fun ObsidianPortfolioScreen(
                                         },
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = ObsidianPalette.ChampagneGold,
+                                        color = ObsidianPalette.Accent,
                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                     )
                                 }
@@ -519,7 +524,7 @@ internal fun ObsidianPortfolioScreen(
                                             .size(6.dp)
                                             .clip(CircleShape)
                                             .background(
-                                                if ((entry.unrealizedPnlCents ?: 0L) >= 0L) ObsidianPalette.Emerald
+                                                if ((entry.unrealizedPnlCents ?: 0L) >= 0L) ObsidianPalette.Gain
                                                 else ObsidianPalette.Danger
                                             )
                                     )
@@ -601,7 +606,7 @@ internal fun ObsidianPortfolioScreen(
                                 Text(
                                     text = if (privacyMode) "•••" else "${if (pnl >= 0) "+" else ""}${formatMoney(pnl, selectedCurrency, false)}",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = if (privacyMode) ObsidianPalette.TextMuted else if (pnl >= 0) ObsidianPalette.EmeraldBright else ObsidianPalette.Danger
+                                    color = if (privacyMode) ObsidianPalette.TextMuted else if (pnl >= 0) ObsidianPalette.Gain else ObsidianPalette.Danger
                                 )
                             }
                         }

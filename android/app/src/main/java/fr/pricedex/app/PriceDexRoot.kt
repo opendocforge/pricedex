@@ -7,7 +7,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import android.app.Application
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -166,7 +165,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                 TextButton(onClick = {
                     crashReport = null
                     CrashLog.share(context, report)
-                }) { Text(stringResource(R.string.crash_send), color = ObsidianPalette.ChampagneGold) }
+                }) { Text(stringResource(R.string.crash_send), color = ObsidianPalette.Accent) }
             },
             dismissButton = {
                 TextButton(onClick = {
@@ -199,20 +198,26 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                             onClick = { goToTab(idx) },
                             icon = {
                                 if (isScanner) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = if (selected) ObsidianPalette.Emerald else ObsidianPalette.ChampagneTint,
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (selected) ObsidianPalette.Emerald else ObsidianPalette.ChampagneGold.copy(alpha = 0.7f)
-                                        )
-                                    ) {
-                                        Icon(
-                                            imageVector = dest.icon,
-                                            contentDescription = label,
-                                            tint = if (selected) ObsidianPalette.OnEmerald else ObsidianPalette.ChampagneGold,
-                                            modifier = Modifier.padding(8.dp).size(20.dp)
-                                        )
+                                    // Le Scanner, seul accès à l'appareil photo : rond plein, toujours visible.
+                                    // La boîte garde la taille d'une icône : le libellé reste aligné sur les autres
+                                    // onglets, le rond déborde vers le haut.
+                                    Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = ObsidianPalette.Accent,
+                                            modifier = Modifier
+                                                .requiredSize(38.dp)
+                                                .offset(y = (-6).dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = dest.icon,
+                                                    contentDescription = label,
+                                                    tint = ObsidianPalette.OnAccent,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 } else {
                                     Icon(
@@ -226,16 +231,16 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                                 Text(
                                     text = label,
                                     fontSize = 11.sp,
-                                    fontWeight = if (selected || isScanner) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     maxLines = 1
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = ObsidianPalette.Emerald,
-                                selectedTextColor = ObsidianPalette.EmeraldBright,
+                                selectedIconColor = ObsidianPalette.Accent,
+                                selectedTextColor = ObsidianPalette.Accent,
                                 unselectedIconColor = ObsidianPalette.TextMuted,
-                                unselectedTextColor = if (isScanner) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted,
-                                indicatorColor = if (isScanner) Color.Transparent else ObsidianPalette.EmeraldTint
+                                unselectedTextColor = ObsidianPalette.TextMuted,
+                                indicatorColor = Color.Transparent
                             )
                         )
                     }
@@ -465,7 +470,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
 /** Shown on first launch while the full catalogue installs in the background. */
 @Composable
 private fun CatalogInstallBanner() {
-    Surface(color = ObsidianPalette.ChampagneTint, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = ObsidianPalette.AccentTint, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .statusBarsPadding()
@@ -474,7 +479,7 @@ private fun CatalogInstallBanner() {
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             CircularProgressIndicator(
-                color = ObsidianPalette.ChampagneGold,
+                color = ObsidianPalette.Accent,
                 strokeWidth = 2.dp,
                 modifier = Modifier.size(16.dp)
             )

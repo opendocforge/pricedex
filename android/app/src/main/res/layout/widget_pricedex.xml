@@ -18,7 +18,8 @@
             android:layout_height="18dp"
             android:layout_marginEnd="6dp"
             android:contentDescription="@string/cd_logo"
-            android:src="@drawable/pricedex_logo" />
+            android:src="@drawable/ic_pricedex_mark"
+            android:tint="#FFFFFFFF" />
 
         <TextView
             android:id="@+id/widget_title"
@@ -27,7 +28,7 @@
             android:layout_weight="1"
             android:letterSpacing="0.08"
             android:text="@string/widget_title"
-            android:textColor="#85858F"
+            android:textColor="#8E8E93"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -47,7 +48,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:text="0.00 €"
-        android:textColor="#FAFAFA"
+        android:textColor="#FFFFFF"
         android:textSize="24sp"
         android:textStyle="bold" />
 
@@ -64,7 +65,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Pokédex 0 / 1025"
-            android:textColor="#D4AF6A"
+            android:textColor="#FFFFFF"
             android:textSize="11sp"
             android:textStyle="bold" />
 
