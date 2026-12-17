@@ -1,0 +1,58 @@
+# TEMPORAIRE : compilation iOS de la branche claude/gifted-shannon-gx8b6b, fusionnée avec
+# claude/fix-ios-build (sans laquelle l'app ne compile pas sur main). À retirer avant la fusion.
+name: ios-check (temporaire)
+on:
+  push:
+    branches: [claude/gifted-shannon-gx8b6b]
+jobs:
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fusion avec claude/fix-ios-build
+        run: |
+          git config user.name ci && git config user.email ci@localhost
+          git fetch origin claude/fix-ios-build
+          git merge --no-edit FETCH_HEAD
+          git log --oneline -5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+      - name: Bindings et XCFramework simulateur
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        run: |
+          cargo build --release -p pricedex-ffi --lib --target aarch64-apple-ios-sim
+          cargo build -p pricedex-ffi
+          cargo run -p pricedex-ffi --bin uniffi-bindgen -- generate \
+            --library target/debug/libpricedex_ffi.dylib --language swift \
+            --out-dir ios/PriceDexApp/Generated
+          echo "Bindings modifiés par la régénération :"; git status --short ios/PriceDexApp/Generated
+          mkdir -p ios/Frameworks/Headers
+          cp ios/PriceDexApp/Generated/pricedex_ffiFFI.h ios/Frameworks/Headers/
+          cp ios/PriceDexApp/Generated/pricedex_ffiFFI.modulemap ios/Frameworks/Headers/module.modulemap
+          xcodebuild -create-xcframework \
+            -library target/aarch64-apple-ios-sim/release/libpricedex_ffi.a -headers ios/Frameworks/Headers \
+            -output ios/Frameworks/PriceDexCoreFFI.xcframework
+      - name: Vérification de types (toutes les erreurs)
+        continue-on-error: true
+        run: |
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          T=arm64-apple-ios17.0-simulator
+          xcrun swiftc -typecheck -sdk "$SDK" -target $T -swift-version 5 \
+            -I ios/Frameworks/Headers $(find ios/PriceDexApp -name '*.swift') > app.log 2>&1 || true
+          grep -E ' (error|warning): ' app.log | grep -v '/Generated/' | sed "s#$PWD/##" | sort -u
+          echo "=== Fin : $(grep -c ' error: ' app.log) erreurs app"
+      - name: Compilation Xcode (comme la CI)
+        run: |
+          set -o pipefail
+          brew install xcodegen
+          cd ios
+          xcodegen generate
+          xcodebuild -project PriceDex.xcodeproj -scheme PriceDex \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || { grep -E 'error|Undefined|referenced from|BUILD' build.log | grep -v 'required architecture' | sed "s#$PWD/##" | head -150; exit 1; }
+          grep -E 'warning:|BUILD' build.log | grep -v 'required architecture' | grep -v '/Generated/' | sed "s#$PWD/##" | sort -u | head -80
