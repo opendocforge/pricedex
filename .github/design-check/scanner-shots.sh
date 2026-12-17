@@ -38,13 +38,24 @@ for n in root.iter("node"):
 PY
 }
 shot() { adb exec-out screencap -p > "shot-$TAG-$1.png"; echo "capture $1"; }
+# Ferme les fenêtres « … isn't responding » de l'émulateur, qui masquent l'appli.
+dismiss() {
+  for i in 1 2 3; do
+    P=$(find_node exact "Wait" "Attendre")
+    [ -z "$P" ] && return 0
+    echo "fenêtre système fermée"
+    adb shell input tap $P
+    sleep 2
+  done
+}
 
 adb logcat -c || true
 adb shell am start -W -n "$PKG/.MainActivity"
 sleep 35
+dismiss
 POS=$(find_node exact "Scanner")
 echo "Onglet Scanner : $POS"
-[ -n "$POS" ] && adb shell input tap $POS
+adb shell input tap ${POS:-540 2200}
 sleep 4
 shot 1-viseur
 sleep 3
@@ -52,16 +63,19 @@ shot 2-viseur
 sleep 6
 shot 3-viseur
 
+dismiss
 # Si une capture automatique a eu lieu, revenir au viseur.
 for label in "Re-scanner" "Réessayer"; do
   P=$(find_node exact "$label"); [ -n "$P" ] && { echo "retour viseur ($label)"; adb shell input tap $P; sleep 3; }
 done
 
+dismiss
 P=$(find_node exact "Galerie")
 echo "Galerie : $P"
 if [ -n "$P" ]; then
   adb shell input tap $P
   sleep 5
+  dismiss
   shot 4-selecteur
   PH=$(find_node contains "Photo taken" "Photo prise" "carte-test" "Image")
   echo "Photo : $PH"
@@ -69,6 +83,7 @@ if [ -n "$P" ]; then
   sleep 2
   shot 5-analyse
   sleep 12
+  dismiss
   shot 6-resultat
   adb shell input swipe 540 1900 540 1100 400
   sleep 2
