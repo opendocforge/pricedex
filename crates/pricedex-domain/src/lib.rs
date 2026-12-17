@@ -414,6 +414,25 @@ pub struct CollectionEntry {
     pub updated_at: DateTime<Utc>,
 }
 
+/// Élément échangé par la synchronisation cloud : une entrée de collection, ou sa
+/// « pierre tombale » (`deleted = true`) une fois supprimée ou vendue.
+///
+/// Pour une pierre tombale, `updated_at` est la date de suppression : la règle
+/// Last-Write-Wins s'applique alors aux suppressions comme aux modifications, et une
+/// carte supprimée ne revient plus à la synchronisation suivante. Le format JSON reste
+/// celui de [`CollectionEntry`], avec un champ `deleted` présent seulement quand il est vrai.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SyncEntry {
+    #[serde(flatten)]
+    pub entry: CollectionEntry,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub deleted: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BinderMode {
