@@ -1,5 +1,4 @@
-# TEMPORAIRE : compilation iOS de la branche claude/gifted-shannon-gx8b6b, fusionnée avec
-# claude/fix-ios-build (sans laquelle l'app ne compile pas sur main). À retirer avant la fusion.
+# TEMPORAIRE : compilation iOS de la branche claude/gifted-shannon-gx8b6b. À retirer avant la fusion.
 name: ios-check (temporaire)
 on:
   push:
@@ -9,14 +8,6 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Fusion avec claude/fix-ios-build
-        run: |
-          git config user.name ci && git config user.email ci@localhost
-          git fetch origin claude/fix-ios-build
-          git merge --no-edit FETCH_HEAD
-          git log --oneline -5
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios-sim
