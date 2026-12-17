@@ -32,6 +32,10 @@ pub struct AppState {
     pub db: PriceDexDb,
     pub fx: Arc<FxRates>,
     pub sync_store: SyncStore,
+    /// Clients OAuth Google acceptés comme audience des jetons d'identité (vide = connexion Google désactivée).
+    pub google_client_ids: Arc<Vec<String>>,
+    /// Jeton exigé par les routes d'administration (aucun = routes désactivées).
+    pub admin_token: Option<Arc<str>>,
 }
 
 #[derive(Serialize)]
@@ -234,9 +238,52 @@ async fn export_latest_prices(
 
 async fn trigger_price_refresh(
     State(state): State<AppState>,
-) -> Json<serde_json::Value> {
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    // Route d'administration : désactivée sans PRICEDEX_ADMIN_TOKEN, réservée à son porteur sinon.
+    // Le worker interne rafraîchit déjà les prix toutes les 6 h sans passer par ici.
+    let Some(expected) = state.admin_token.as_deref() else {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "price refresh disabled (PRICEDEX_ADMIN_TOKEN)".into(),
+        ));
+    };
+    let provided = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "));
+    if !admin_token_matches(provided, expected) {
+        return Err((StatusCode::UNAUTHORIZED, "invalid admin token".into()));
+    }
     let refreshed = connectors::run_daily_price_refresh(&state.db).await;
-    Json(serde_json::json!({ "status": "ok", "quotes_updated": refreshed }))
+    Ok(Json(
+        serde_json::json!({ "status": "ok", "quotes_updated": refreshed }),
+    ))
+}
+
+/// Compare le jeton fourni au jeton d'administration en temps constant, pour que la durée
+/// de la réponse ne révèle pas combien de caractères sont justes.
+fn admin_token_matches(provided: Option<&str>, expected: &str) -> bool {
+    let Some(provided) = provided else {
+        return false;
+    };
+    let (provided, expected) = (provided.as_bytes(), expected.as_bytes());
+    !expected.is_empty()
+        && provided.len() == expected.len()
+        && provided
+            .iter()
+            .zip(expected)
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0
+}
+
+/// Lit le jeton d'administration (`PRICEDEX_ADMIN_TOKEN`) ; absent ou vide = routes d'administration désactivées.
+fn admin_token_from_env() -> Option<Arc<str>> {
+    std::env::var("PRICEDEX_ADMIN_TOKEN")
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .map(Arc::from)
 }
 
 async fn register(
@@ -292,6 +339,14 @@ async fn login_google(
     State(state): State<AppState>,
     Json(req): Json<GoogleAuthRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    // Sans identifiant client OAuth déclaré, on ne peut pas vérifier l'audience du jeton :
+    // la connexion Google est refusée plutôt qu'acceptée pour n'importe quelle application.
+    if state.google_client_ids.is_empty() {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "google login not configured (GOOGLE_CLIENT_IDS)".into(),
+        ));
+    }
     let token = req.id_token.trim();
     if token.is_empty() {
         return Err((StatusCode::BAD_REQUEST, "missing id_token".into()));
@@ -313,23 +368,64 @@ async fn login_google(
         .json()
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
-    let email = body
-        .get("email")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| (StatusCode::UNAUTHORIZED, "missing email in token".into()))?;
-    let verified = body
-        .get("email_verified")
-        .and_then(|v| v.as_str().map(|s| s == "true").or_else(|| v.as_bool()))
-        .unwrap_or(false);
-    if !verified {
-        return Err((StatusCode::UNAUTHORIZED, "google email not verified".into()));
-    }
+    let email = verified_google_email(&body, &state.google_client_ids)
+        .map_err(|msg| (StatusCode::UNAUTHORIZED, msg.to_string()))?;
     let res = state
         .sync_store
         .login_with_google_email(email)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Json(serde_json::json!(res)))
+}
+
+/// Contrôle les champs d'un jeton d'identité Google déjà validé par `tokeninfo`
+/// (signature et expiration) et renvoie l'e-mail du compte.
+///
+/// `tokeninfo` accepte tout jeton signé par Google, quelle que soit l'application qui l'a
+/// obtenu : il faut donc vérifier que l'audience (`aud`) est bien un client OAuth de PriceDex,
+/// sinon un jeton émis pour une autre application permettrait d'ouvrir le compte de son titulaire.
+fn verified_google_email<'a>(
+    claims: &'a serde_json::Value,
+    allowed_client_ids: &[String],
+) -> Result<&'a str, &'static str> {
+    let aud = claims
+        .get("aud")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    if !allowed_client_ids.iter().any(|id| id == aud) {
+        return Err("google id_token audience not allowed");
+    }
+    let iss = claims
+        .get("iss")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    if iss != "accounts.google.com" && iss != "https://accounts.google.com" {
+        return Err("google id_token issuer not allowed");
+    }
+    let email = claims
+        .get("email")
+        .and_then(|v| v.as_str())
+        .ok_or("missing email in token")?;
+    let verified = claims
+        .get("email_verified")
+        .and_then(|v| v.as_str().map(|s| s == "true").or_else(|| v.as_bool()))
+        .unwrap_or(false);
+    if !verified {
+        return Err("google email not verified");
+    }
+    Ok(email)
+}
+
+/// Lit les identifiants clients OAuth Google autorisés (Android, iOS, web…),
+/// séparés par des virgules, depuis la variable d'environnement `GOOGLE_CLIENT_IDS`.
+fn google_client_ids_from_env() -> Vec<String> {
+    std::env::var("GOOGLE_CLIENT_IDS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(String::from)
+        .collect()
 }
 
 async fn create_public_share(
@@ -506,10 +602,21 @@ async fn main() {
         }
     });
 
+    let google_client_ids = google_client_ids_from_env();
+    if google_client_ids.is_empty() {
+        tracing::warn!("GOOGLE_CLIENT_IDS absent — connexion Google désactivée");
+    }
+    let admin_token = admin_token_from_env();
+    if admin_token.is_none() {
+        tracing::info!("PRICEDEX_ADMIN_TOKEN absent — rafraîchissement manuel des prix désactivé");
+    }
+
     let state = AppState {
         db,
         fx: Arc::new(FxRates::default()),
         sync_store,
+        google_client_ids: Arc::new(google_client_ids),
+        admin_token,
     };
 
     let app = build_router(state);
@@ -552,5 +659,101 @@ mod tests {
         assert_eq!(res.total_cloud_entries, 0);
         assert!(connectors::is_price_spike(10000, 18000));
         assert!(!connectors::is_price_spike(10000, 10800));
+    }
+
+    #[test]
+    fn google_token_claims_require_pricedex_audience_and_google_issuer() {
+        let allowed = vec!["pricedex-android.apps.googleusercontent.com".to_string()];
+        let claims = |aud: &str, iss: &str, verified: serde_json::Value| {
+            serde_json::json!({
+                "aud": aud,
+                "iss": iss,
+                "email": "sacha@pricedex.fr",
+                "email_verified": verified,
+            })
+        };
+
+        let ok = claims(&allowed[0], "https://accounts.google.com", "true".into());
+        assert_eq!(
+            verified_google_email(&ok, &allowed),
+            Ok("sacha@pricedex.fr")
+        );
+        let ok_bare_iss = claims(&allowed[0], "accounts.google.com", true.into());
+        assert_eq!(
+            verified_google_email(&ok_bare_iss, &allowed),
+            Ok("sacha@pricedex.fr")
+        );
+
+        // Jeton valide mais émis pour une autre application : refusé.
+        let other_app = claims(
+            "autre-app.apps.googleusercontent.com",
+            "accounts.google.com",
+            "true".into(),
+        );
+        assert!(verified_google_email(&other_app, &allowed).is_err());
+        let no_aud = serde_json::json!({ "iss": "accounts.google.com", "email": "a@b.c", "email_verified": "true" });
+        assert!(verified_google_email(&no_aud, &allowed).is_err());
+        // Aucun client configuré : rien n'est accepté.
+        assert!(verified_google_email(&ok, &[]).is_err());
+
+        let bad_iss = claims(&allowed[0], "https://evil.example", "true".into());
+        assert!(verified_google_email(&bad_iss, &allowed).is_err());
+        let unverified = claims(&allowed[0], "accounts.google.com", "false".into());
+        assert!(verified_google_email(&unverified, &allowed).is_err());
+    }
+
+    #[test]
+    fn admin_token_comparison() {
+        let secret = "s3cr3t-admin-token";
+        assert!(admin_token_matches(Some(secret), secret));
+        assert!(!admin_token_matches(None, secret));
+        assert!(!admin_token_matches(Some(""), secret));
+        assert!(!admin_token_matches(Some("s3cr3t-admin-tokem"), secret));
+        assert!(!admin_token_matches(Some("s3cr3t"), secret));
+        assert!(!admin_token_matches(
+            Some("s3cr3t-admin-token-plus"),
+            secret
+        ));
+        // Un jeton attendu vide ne doit jamais ouvrir la route.
+        assert!(!admin_token_matches(Some(""), ""));
+    }
+
+    fn test_state(admin_token: Option<&str>) -> AppState {
+        AppState {
+            db: PriceDexDb::open_in_memory().unwrap(),
+            fx: Arc::new(FxRates::default()),
+            sync_store: SyncStore::default(),
+            google_client_ids: Arc::new(vec![]),
+            admin_token: admin_token.map(Arc::from),
+        }
+    }
+
+    #[tokio::test]
+    async fn price_refresh_requires_admin_token() {
+        let bearer = |token: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                header::AUTHORIZATION,
+                format!("Bearer {token}").parse().unwrap(),
+            );
+            headers
+        };
+
+        // Aucun jeton configuré : route désactivée, même avec un en-tête.
+        let err = trigger_price_refresh(State(test_state(None)), bearer("x"))
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, StatusCode::SERVICE_UNAVAILABLE);
+
+        // Jeton configuré : en-tête absent ou faux refusé.
+        let state = test_state(Some("bon-jeton"));
+        let err = trigger_price_refresh(State(state.clone()), HeaderMap::new())
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+        let err = trigger_price_refresh(State(state), bearer("mauvais-jeton"))
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
     }
 }
