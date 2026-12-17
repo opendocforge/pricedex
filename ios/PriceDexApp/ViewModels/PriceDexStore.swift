@@ -31,6 +31,9 @@ final class PriceDexStore: ObservableObject {
     @Published var isSyncingPrices: Bool = false
     /// Raison du dernier ajout rapide qui a échoué ; affichée dans une alerte par `ContentView`.
     @Published var addCardError: String?
+    /// Fiches des cartes et coffrets possédés, pour les visuels de la galerie d'accueil.
+    @Published var ownedCardIndex: [String: FfiCard] = [:]
+    @Published var sealedIndex: [String: FfiSealedProduct] = [:]
 
     // Cloud sync (Render API)
     @Published var cloudServerUrl: String
@@ -387,6 +390,12 @@ final class PriceDexStore: ObservableObject {
             portfolio = summary
         }
         analytics = try? engine.getPortfolioAnalytics()
+        ownedCardIndex = Dictionary(((try? engine.listOwnedCards()) ?? []).map { ($0.id, $0) },
+                                    uniquingKeysWith: { first, _ in first })
+        if sealedIndex.isEmpty {
+            sealedIndex = Dictionary(((try? engine.listSealedProducts()) ?? []).map { ($0.id, $0) },
+                                     uniquingKeysWith: { first, _ in first })
+        }
         tradeHistory = (try? engine.listTradeHistory()) ?? []
         alerts = (try? engine.checkTriggeredAlerts()) ?? []
         persistWidgetSnapshot()

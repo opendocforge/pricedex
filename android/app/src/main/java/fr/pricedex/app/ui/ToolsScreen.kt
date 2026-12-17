@@ -1,6 +1,8 @@
 package fr.pricedex.app.ui
 
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import fr.pricedex.app.R
@@ -21,6 +23,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -110,7 +114,7 @@ fun ToolsAndSettingsScreen(
                 Text(
                     text = stringResource(R.string.tools_caps),
                     style = MaterialTheme.typography.labelSmall,
-                    color = ObsidianPalette.ChampagneGold,
+                    color = ObsidianPalette.Accent,
                     letterSpacing = 1.2.sp
                 )
                 Text(
@@ -130,7 +134,7 @@ fun ToolsAndSettingsScreen(
                 Column {
                     SettingsRow(
                         icon = Icons.Rounded.SwapHoriz,
-                        iconTint = ObsidianPalette.EmeraldBright,
+                        iconTint = ObsidianPalette.Accent,
                         title = stringResource(R.string.trade_mode_title),
                         subtitle = stringResource(R.string.trade_mode_subtitle),
                         onClick = { onToggleTradeRoom(true) }
@@ -138,7 +142,7 @@ fun ToolsAndSettingsScreen(
                     RowDivider()
                     SettingsRow(
                         icon = Icons.Rounded.Analytics,
-                        iconTint = ObsidianPalette.ChampagneGold,
+                        iconTint = ObsidianPalette.Accent,
                         title = stringResource(R.string.analytics_tool_title),
                         subtitle = stringResource(R.string.analytics_tool_subtitle),
                         onClick = onOpenAnalytics
@@ -154,7 +158,7 @@ fun ToolsAndSettingsScreen(
                     RowDivider()
                     SettingsRow(
                         icon = Icons.Rounded.NotificationsActive,
-                        iconTint = ObsidianPalette.ChampagneGold,
+                        iconTint = ObsidianPalette.Accent,
                         title = stringResource(R.string.price_alerts),
                         subtitle = if (activeAlertCount > 0) pluralStringResource(R.plurals.tools_active_alerts, activeAlertCount, activeAlertCount) else stringResource(R.string.tools_alerts_hint),
                         onClick = onOpenAlerts
@@ -171,7 +175,7 @@ fun ToolsAndSettingsScreen(
                 Column {
                     SettingsRow(
                         icon = if (cloudConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
-                        iconTint = if (cloudConnected) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary,
+                        iconTint = if (cloudConnected) ObsidianPalette.Gain else ObsidianPalette.TextSecondary,
                         title = stringResource(if (cloudConnected) R.string.tools_cloud_active else R.string.tools_cloud_free),
                         subtitle = cloudEmail ?: stringResource(R.string.tools_cloud_hint),
                         onClick = onOpenCloud
@@ -207,16 +211,59 @@ fun ToolsAndSettingsScreen(
                                 Surface(
                                     onClick = { onCurrencyChange(cur) },
                                     shape = RoundedCornerShape(9.dp),
-                                    color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated,
-                                    border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                                    color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
+                                    border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                                 ) {
                                     Text(
                                         text = cur,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
+                                        color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary,
                                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                                     )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(thickness = 1.dp, color = ObsidianPalette.BorderSubtle)
+
+                    // Apparence : clair par défaut, sombre au choix ; le choix est mémorisé.
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.appearance),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ObsidianPalette.TextPrimary
+                        )
+                        val themeContext = LocalContext.current
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(false to R.string.appearance_light, true to R.string.appearance_dark).forEach { (dark, label) ->
+                                val active = ObsidianPalette.isDark == dark
+                                Surface(
+                                    onClick = { ObsidianPalette.setDark(themeContext, dark) },
+                                    shape = RoundedCornerShape(50),
+                                    color = if (active) ObsidianPalette.Accent else ObsidianPalette.SurfaceElevated,
+                                    modifier = Modifier.semantics { selected = active }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (dark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                                            contentDescription = null,
+                                            tint = if (active) ObsidianPalette.OnAccent else ObsidianPalette.TextSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(label),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (active) ObsidianPalette.OnAccent else ObsidianPalette.TextSecondary,
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -237,7 +284,7 @@ fun ToolsAndSettingsScreen(
                             Icon(
                                 imageVector = if (privacyMode) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                 contentDescription = null,
-                                tint = if (privacyMode) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
+                                tint = if (privacyMode) ObsidianPalette.Accent else ObsidianPalette.TextSecondary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Column {
@@ -259,7 +306,7 @@ fun ToolsAndSettingsScreen(
                             onCheckedChange = { onTogglePrivacy() },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = ObsidianPalette.Background,
-                                checkedTrackColor = ObsidianPalette.ChampagneGold
+                                checkedTrackColor = ObsidianPalette.Accent
                             )
                         )
                     }
@@ -426,7 +473,7 @@ private fun TradeRoomDetailScreen(
 
         HairlineCard(
             cornerRadius = 18.dp,
-            borderColor = if (isBalanced) ObsidianPalette.Emerald.copy(alpha = 0.6f) else ObsidianPalette.ChampagneGold.copy(alpha = 0.6f),
+            borderColor = if (isBalanced) ObsidianPalette.Gain.copy(alpha = 0.6f) else ObsidianPalette.Accent.copy(alpha = 0.6f),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -446,8 +493,8 @@ private fun TradeRoomDetailScreen(
                         Spacer(Modifier.height(4.dp))
                         StatusPill(
                             text = balance.verdict,
-                            textColor = if (isBalanced) ObsidianPalette.EmeraldBright else ObsidianPalette.ChampagneGold,
-                            backgroundColor = if (isBalanced) ObsidianPalette.EmeraldTint else ObsidianPalette.ChampagneTint
+                            textColor = if (isBalanced) ObsidianPalette.Gain else ObsidianPalette.Accent,
+                            backgroundColor = if (isBalanced) ObsidianPalette.GainTint else ObsidianPalette.AccentTint
                         )
                     }
                     qrUri?.let { uri ->
@@ -469,7 +516,7 @@ private fun TradeRoomDetailScreen(
                         modifier = Modifier.fillMaxWidth().height(44.dp),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (confirmArmed) ObsidianPalette.Emerald else ObsidianPalette.ChampagneGold,
+                            containerColor = if (confirmArmed) ObsidianPalette.Gain else ObsidianPalette.Accent,
                             contentColor = ObsidianPalette.Background
                         )
                     ) {
@@ -503,7 +550,7 @@ private fun TradeRoomDetailScreen(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = ObsidianPalette.Surface,
                 unfocusedContainerColor = ObsidianPalette.Surface,
-                focusedBorderColor = ObsidianPalette.ChampagneGold,
+                focusedBorderColor = ObsidianPalette.Accent,
                 unfocusedBorderColor = ObsidianPalette.Border,
                 focusedTextColor = ObsidianPalette.TextPrimary,
                 unfocusedTextColor = ObsidianPalette.TextPrimary
@@ -522,8 +569,8 @@ private fun TradeRoomDetailScreen(
                     HairlineCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(stringResource(R.string.trade_room, rec.roomCode), style = MaterialTheme.typography.labelMedium, color = ObsidianPalette.ChampagneGold)
-                                Text("${fmtEur(rec.myTotalCents)} ⇄ ${fmtEur(rec.partnerTotalCents)}", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.EmeraldBright)
+                                Text(stringResource(R.string.trade_room, rec.roomCode), style = MaterialTheme.typography.labelMedium, color = ObsidianPalette.Accent)
+                                Text("${fmtEur(rec.myTotalCents)} ⇄ ${fmtEur(rec.partnerTotalCents)}", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.Gain)
                             }
                             Text(stringResource(R.string.trade_received, rec.partnerSummary), style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -545,15 +592,15 @@ private fun TradeRoomDetailScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("${card.nameFr} · #${card.number}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(formatCompactEuroCents(card.marketPriceEurCents ?: 0L), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = ObsidianPalette.EmeraldBright)
+                            Text(formatCompactEuroCents(card.marketPriceEurCents ?: 0L), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = ObsidianPalette.Gain)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Surface(
                                 onClick = { onAddItem("mine", card) },
                                 shape = RoundedCornerShape(8.dp),
-                                color = ObsidianPalette.Emerald
+                                color = ObsidianPalette.Accent
                             ) {
-                                Text(stringResource(R.string.me), modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = ObsidianPalette.OnEmerald, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.me), modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = ObsidianPalette.OnAccent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                             }
                             Surface(
                                 onClick = { onAddItem("partner", card) },

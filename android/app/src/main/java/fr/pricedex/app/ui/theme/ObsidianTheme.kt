@@ -1,5 +1,6 @@
 package fr.pricedex.app.ui.theme
 
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -12,13 +13,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -29,56 +36,167 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Option 1 — Obsidienne & Or Champagne (Finary / Linear / Trade Republic inspired).
+ * Couleurs d'un mode de la direction « Monochrome » (inspirée de Trade Republic) :
+ * noir et blanc, la couleur étant réservée aux hausses et aux baisses.
+ */
+@Immutable
+data class PriceDexColors(
+    val isDark: Boolean,
+    val background: Color,
+    val surface: Color,
+    val surfaceElevated: Color,
+    val navBackground: Color,
+    val border: Color,
+    val borderSubtle: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textMuted: Color,
+    /** Couleur de marque : boutons, onglet actif, sélection. Noir en clair, blanc en sombre. */
+    val accent: Color,
+    val accentTint: Color,
+    val onAccent: Color,
+    /** Hausses et gains seulement. */
+    val gain: Color,
+    val gainTint: Color,
+    /** Baisses, pertes et suppressions. */
+    val danger: Color,
+    val dangerTint: Color,
+    /** Accent secondaire (Vinted, doublons). */
+    val sky: Color,
+    val skyTint: Color
+)
+
+// Contrastes (WCAG AA, 4,5:1 pour le petit texte) vérifiés sur le fond et les surfaces de chaque mode.
+val LightPriceDexColors = PriceDexColors(
+    isDark = false,
+    background = Color(0xFFFFFFFF),
+    surface = Color(0xFFF6F6F7),
+    surfaceElevated = Color(0xFFEEEEF0),
+    navBackground = Color(0xFFFFFFFF),
+    border = Color(0xFFE4E4E7),
+    borderSubtle = Color(0xFFEEEEF0),
+    textPrimary = Color(0xFF0A0A0A),
+    textSecondary = Color(0xFF52525B),
+    textMuted = Color(0xFF63636B),
+    accent = Color(0xFF0A0A0A),
+    accentTint = Color(0x140A0A0A),
+    onAccent = Color(0xFFFFFFFF),
+    gain = Color(0xFF067A46),
+    gainTint = Color(0x1A067A46),
+    danger = Color(0xFFC62828),
+    dangerTint = Color(0x1AC62828),
+    sky = Color(0xFF0369A1),
+    skyTint = Color(0x1A0369A1)
+)
+
+val DarkPriceDexColors = PriceDexColors(
+    isDark = true,
+    background = Color(0xFF000000),
+    surface = Color(0xFF111113),
+    surfaceElevated = Color(0xFF1C1C1E),
+    navBackground = Color(0xFF000000),
+    border = Color(0xFF2C2C2E),
+    borderSubtle = Color(0xFF1C1C1E),
+    textPrimary = Color(0xFFFFFFFF),
+    textSecondary = Color(0xFFA1A1AA),
+    textMuted = Color(0xFF8E8E93),
+    accent = Color(0xFFFFFFFF),
+    accentTint = Color(0x1FFFFFFF),
+    onAccent = Color(0xFF000000),
+    gain = Color(0xFF34D399),
+    gainTint = Color(0x2434D399),
+    danger = Color(0xFFF87171),
+    dangerTint = Color(0x24F87171),
+    sky = Color(0xFF38BDF8),
+    skyTint = Color(0x3038BDF8)
+)
+
+/**
+ * Palette du mode choisi (clair par défaut). Lire une couleur pendant l'affichage abonne
+ * l'écran au mode : changer de mode redessine toute l'app.
  */
 object ObsidianPalette {
-    val Background = Color(0xFF09090B)
-    val Surface = Color(0xFF111115)
-    val SurfaceElevated = Color(0xFF18181E)
-    val NavBackground = Color(0xFF0D0D11)
-    val Border = Color(0xFF23232C)
-    val BorderSubtle = Color(0xFF1B1B22)
+    private const val PREFS = "pricedex_prefs"
+    private const val KEY_DARK = "theme_dark"
 
-    val TextPrimary = Color(0xFFFAFAFA)
-    val TextSecondary = Color(0xFFA1A1AA)
-    // #85858F : contraste ≥ 4,5:1 (WCAG AA) sur le fond, les surfaces et les cartes.
-    val TextMuted = Color(0xFF85858F)
+    var colors: PriceDexColors by mutableStateOf(LightPriceDexColors)
+        private set
 
-    val Emerald = Color(0xFF10B981)
-    val EmeraldBright = Color(0xFF34D399)
-    val EmeraldTint = Color(0x2410B981)
+    val isDark: Boolean get() = colors.isDark
 
-    // Or champagne (#D4AF6A) plutôt que le jaune vif de Tailwind, qui évoquait une alerte.
-    val ChampagneGold = Color(0xFFD4AF6A)
-    val ChampagneTint = Color(0x24D4AF6A)
+    /** Applique le mode enregistré ; à appeler avant le premier affichage. */
+    fun load(context: Context) {
+        val dark = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DARK, false)
+        colors = if (dark) DarkPriceDexColors else LightPriceDexColors
+    }
 
-    /** Text and icons drawn on an emerald button. */
-    val OnEmerald = Color(0xFF042F1E)
-    /** Secondary accent (Vinted, duplicates). */
-    val Sky = Color(0xFF38BDF8)
-    val SkyTint = Color(0x3038BDF8)
-    /** Full-screen backdrop behind zoomed artwork. */
-    val Backdrop = Color(0xFF050507)
+    fun setDark(context: Context, dark: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DARK, dark).apply()
+        colors = if (dark) DarkPriceDexColors else LightPriceDexColors
+    }
 
-    val Danger = Color(0xFFEF4444)
-    val DangerTint = Color(0x24EF4444)
+    val Background: Color get() = colors.background
+    val Surface: Color get() = colors.surface
+    val SurfaceElevated: Color get() = colors.surfaceElevated
+    val NavBackground: Color get() = colors.navBackground
+    val Border: Color get() = colors.border
+    val BorderSubtle: Color get() = colors.borderSubtle
+
+    val TextPrimary: Color get() = colors.textPrimary
+    val TextSecondary: Color get() = colors.textSecondary
+    val TextMuted: Color get() = colors.textMuted
+
+    val Accent: Color get() = colors.accent
+    val AccentTint: Color get() = colors.accentTint
+    /** Texte et icônes posés sur un bouton de couleur Accent. */
+    val OnAccent: Color get() = colors.onAccent
+
+    val Gain: Color get() = colors.gain
+    val GainTint: Color get() = colors.gainTint
+
+    val Danger: Color get() = colors.danger
+    val DangerTint: Color get() = colors.dangerTint
+
+    val Sky: Color get() = colors.sky
+    val SkyTint: Color get() = colors.skyTint
+
+    /** Fond derrière une illustration agrandie : noir dans les deux modes. */
+    val Backdrop: Color = Color(0xFF050507)
 }
 
-private val ObsidianColorScheme = darkColorScheme(
-    primary = ObsidianPalette.Emerald,
-    onPrimary = Color(0xFF042F1E),
-    secondary = ObsidianPalette.ChampagneGold,
-    onSecondary = Color(0xFF291D00),
-    background = ObsidianPalette.Background,
-    onBackground = ObsidianPalette.TextPrimary,
-    surface = ObsidianPalette.Surface,
-    onSurface = ObsidianPalette.TextPrimary,
-    surfaceVariant = ObsidianPalette.SurfaceElevated,
-    onSurfaceVariant = ObsidianPalette.TextSecondary,
-    outline = ObsidianPalette.Border,
-    error = ObsidianPalette.Danger,
-    onError = Color.White
-)
+private fun materialColors(c: PriceDexColors) = if (c.isDark) {
+    darkColorScheme(
+        primary = c.accent, onPrimary = c.onAccent,
+        primaryContainer = c.surfaceElevated, onPrimaryContainer = c.textPrimary,
+        secondary = c.accent, onSecondary = c.onAccent,
+        secondaryContainer = c.surfaceElevated, onSecondaryContainer = c.textPrimary,
+        tertiary = c.gain, onTertiary = c.onAccent,
+        background = c.background, onBackground = c.textPrimary,
+        surface = c.surface, onSurface = c.textPrimary,
+        surfaceVariant = c.surfaceElevated, onSurfaceVariant = c.textSecondary,
+        surfaceContainerLowest = c.background, surfaceContainerLow = c.surface,
+        surfaceContainer = c.surface, surfaceContainerHigh = c.surfaceElevated,
+        surfaceContainerHighest = c.surfaceElevated,
+        outline = c.border, outlineVariant = c.borderSubtle,
+        error = c.danger, onError = c.onAccent
+    )
+} else {
+    lightColorScheme(
+        primary = c.accent, onPrimary = c.onAccent,
+        primaryContainer = c.surfaceElevated, onPrimaryContainer = c.textPrimary,
+        secondary = c.accent, onSecondary = c.onAccent,
+        secondaryContainer = c.surfaceElevated, onSecondaryContainer = c.textPrimary,
+        tertiary = c.gain, onTertiary = c.onAccent,
+        background = c.background, onBackground = c.textPrimary,
+        surface = c.surface, onSurface = c.textPrimary,
+        surfaceVariant = c.surfaceElevated, onSurfaceVariant = c.textSecondary,
+        surfaceContainerLowest = c.background, surfaceContainerLow = c.background,
+        surfaceContainer = c.surface, surfaceContainerHigh = c.background,
+        surfaceContainerHighest = c.surfaceElevated,
+        outline = c.border, outlineVariant = c.borderSubtle,
+        error = c.danger, onError = c.onAccent
+    )
+}
 
 private val ObsidianTypography = Typography(
     displaySmall = TextStyle(
@@ -131,8 +249,9 @@ private val ObsidianTypography = Typography(
 
 @Composable
 fun PriceDexObsidianTheme(content: @Composable () -> Unit) {
+    val palette = ObsidianPalette.colors
     MaterialTheme(
-        colorScheme = ObsidianColorScheme,
+        colorScheme = remember(palette) { materialColors(palette) },
         typography = ObsidianTypography,
         content = content
     )
@@ -182,14 +301,15 @@ fun StatusPill(
 }
 
 /**
- * Smooth fintech sparkline curve with gradient fill and terminal dot (Finary / Trade Republic style).
+ * Courbe lissée, sans aplat, terminée par un point ; ligne de départ pointillée en option.
  */
 @Composable
 fun PortfolioSparkline(
     points: List<Float>,
-    lineColor: Color = ObsidianPalette.Emerald,
+    lineColor: Color = ObsidianPalette.Accent,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    baselineColor: Color? = null
 ) {
     // Moins de 2 points : rien à tracer (pas de courbe de démonstration inventée).
     if (points.size < 2) return
@@ -225,21 +345,17 @@ fun PortfolioSparkline(
             }
         }
 
-        val fillPath = Path().apply {
-            addPath(strokePath)
-            lineTo(coords.last().x, h)
-            lineTo(coords.first().x, h)
-            close()
-        }
-
-        drawPath(
-            path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(lineColor.copy(alpha = if (compact) 0.20f else 0.28f), Color.Transparent),
-                startY = 0f,
-                endY = h
+        // Ligne pointillée à la valeur de départ de la période : on lit d'un coup d'œil si l'on est au-dessus ou en dessous.
+        if (baselineColor != null) {
+            val y0 = coords.first().y
+            drawLine(
+                color = baselineColor,
+                start = Offset(0f, y0),
+                end = Offset(w, y0),
+                strokeWidth = 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 4.dp.toPx()))
             )
-        )
+        }
 
         drawPath(
             path = strokePath,

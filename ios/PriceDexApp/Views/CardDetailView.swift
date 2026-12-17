@@ -53,7 +53,7 @@ struct CardDetailSheetView: View {
                             CardThumb(url: d.card.imageUrl, width: 185)
                                 .overlay(
                                     LinearGradient(
-                                        colors: [.clear, Obsidian.gold.opacity(0.28), Obsidian.emerald.opacity(0.28), .clear],
+                                        colors: [.clear, Color(hex: 0xD4AF6A).opacity(0.28), Color(hex: 0x10B981).opacity(0.28), .clear],
                                         startPoint: UnitPoint(x: 0.2 + tiltX * 0.4, y: 0.2 + tiltY * 0.4),
                                         endPoint: UnitPoint(x: 0.8 + tiltX * 0.4, y: 0.8 + tiltY * 0.4)
                                     )
@@ -79,7 +79,7 @@ struct CardDetailSheetView: View {
                         let provenance = Self.priceProvenance(source: d.priceSource, recordedAtIso: d.priceRecordedAtIso)
                         Text(provenance.text)
                             .font(.caption)
-                            .foregroundStyle(provenance.stale ? Obsidian.gold : Obsidian.textMuted)
+                            .foregroundStyle(provenance.stale ? Obsidian.danger : Obsidian.textMuted)
                             .frame(maxWidth: .infinity)
 
                         // Liens directs Cardmarket / eBay Vendus / Vinted
@@ -89,7 +89,7 @@ struct CardDetailSheetView: View {
                             if let u = URL(string: "https://www.cardmarket.com/fr/Pokemon/Products/Search?searchString=\(encodedQ)") {
                                 Link("Cardmarket", destination: u)
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Obsidian.emeraldBright)
+                                    .foregroundStyle(Obsidian.accent)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
                                     .background(Obsidian.surfaceElevated)
@@ -98,7 +98,7 @@ struct CardDetailSheetView: View {
                             if let u = URL(string: "https://www.ebay.fr/sch/i.html?_nkw=\(encodedQ)&LH_Sold=1&LH_Complete=1") {
                                 Link("eBay Vendus", destination: u)
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Obsidian.gold)
+                                    .foregroundStyle(Obsidian.accent)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
                                     .background(Obsidian.surfaceElevated)
@@ -107,7 +107,7 @@ struct CardDetailSheetView: View {
                             if let u = URL(string: "https://www.vinted.fr/catalog?search_text=\(encodedQ)") {
                                 Link("Vinted", destination: u)
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color(hex: 0x38BDF8))
+                                    .foregroundStyle(Obsidian.accent)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
                                     .background(Obsidian.surfaceElevated)
@@ -123,11 +123,11 @@ struct CardDetailSheetView: View {
                                     Text(formatEuro(condPrice))
                                         .font(.system(size: 28, weight: .bold, design: .rounded))
                                         .monospacedDigit()
-                                        .foregroundStyle(Obsidian.emeraldBright)
+                                        .foregroundStyle(Obsidian.textPrimary)
                                 }
                                 Spacer()
                                 if let usd = d.usdMarketCents {
-                                    StatusPill(text: String(format: "US $%.2f", Double(usd) / 100.0), color: Obsidian.gold)
+                                    StatusPill(text: String(format: "US $%.2f", Double(usd) / 100.0), color: Obsidian.textSecondary)
                                 }
                             }
                             if d.history.count >= 2 {
@@ -154,8 +154,8 @@ struct CardDetailSheetView: View {
                                             }
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 7)
-                                            .background(selectedFinish == vp.finish ? Obsidian.goldTint : Obsidian.surface)
-                                            .overlay(RoundedRectangle(cornerRadius: 9).stroke(selectedFinish == vp.finish ? Obsidian.gold : Obsidian.border, lineWidth: 1))
+                                            .background(selectedFinish == vp.finish ? Obsidian.accentTint : Obsidian.surface)
+                                            .overlay(RoundedRectangle(cornerRadius: 9).stroke(selectedFinish == vp.finish ? Obsidian.accent : Obsidian.border, lineWidth: 1))
                                             .clipShape(RoundedRectangle(cornerRadius: 9))
                                         }
                                     }
@@ -175,7 +175,7 @@ struct CardDetailSheetView: View {
                                 HStack(spacing: 8) {
                                     ForEach(d.gradedEstimates, id: \.label) { g in
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(g.label).font(.caption2.bold()).foregroundStyle(Obsidian.gold)
+                                            Text(g.label).font(.caption2.bold()).foregroundStyle(Obsidian.accent)
                                             Text(formatEuro(g.estimatedEurCents)).font(.caption.bold()).foregroundStyle(Obsidian.textPrimary)
                                         }
                                         .padding(.horizontal, 10)
@@ -203,9 +203,9 @@ struct CardDetailSheetView: View {
                                     }
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
-                                    .foregroundStyle(active ? Obsidian.gold : Obsidian.textSecondary)
-                                    .background(active ? Obsidian.goldTint : Obsidian.surface)
-                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(active ? Obsidian.gold : Obsidian.border, lineWidth: 1))
+                                    .foregroundStyle(active ? Obsidian.accent : Obsidian.textSecondary)
+                                    .background(active ? Obsidian.accentTint : Obsidian.surface)
+                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(active ? Obsidian.accent : Obsidian.border, lineWidth: 1))
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                                 }
                             }
@@ -255,11 +255,11 @@ struct CardDetailSheetView: View {
                                 reload()
                                 store.refreshPortfolio()
                             }
-                            .buttonStyle(GoldButtonStyle())
+                            .buttonStyle(PrimaryButtonStyle())
                         }
 
                         if let fb = feedback {
-                            Text(fb).font(.caption).foregroundStyle(Obsidian.emeraldBright)
+                            Text(fb).font(.caption).foregroundStyle(Obsidian.gain)
                         }
                         if let err = addError {
                             Text(err).font(.caption).foregroundStyle(Obsidian.danger)
@@ -287,7 +287,7 @@ struct CardDetailSheetView: View {
                                             }
                                         }
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(Obsidian.gold)
+                                        .foregroundStyle(Obsidian.accent)
                                     }
                                 }
                             }

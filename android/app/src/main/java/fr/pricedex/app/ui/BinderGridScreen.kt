@@ -246,7 +246,7 @@ fun BinderGridScreen(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = ObsidianPalette.Surface,
                             unfocusedContainerColor = ObsidianPalette.Surface,
-                            focusedBorderColor = ObsidianPalette.ChampagneGold,
+                            focusedBorderColor = ObsidianPalette.Accent,
                             unfocusedBorderColor = ObsidianPalette.Border,
                             focusedTextColor = ObsidianPalette.TextPrimary,
                             unfocusedTextColor = ObsidianPalette.TextPrimary
@@ -269,14 +269,14 @@ fun BinderGridScreen(
                             Surface(
                                 onClick = { selectedGame = code },
                                 shape = RoundedCornerShape(9.dp),
-                                color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.Surface,
+                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                             ) {
                                 Text(
                                     text = label,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
+                                    color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary,
                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                                 )
                             }
@@ -301,7 +301,7 @@ fun BinderGridScreen(
                                     Text(
                                         text = seriesName.uppercase(),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = ObsidianPalette.ChampagneGold,
+                                        color = ObsidianPalette.Accent,
                                         letterSpacing = 1.1.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -318,7 +318,7 @@ fun BinderGridScreen(
                                 val pct = (ownedInSet.toFloat() / totalInSet.toFloat()).coerceIn(0f, 1f)
                                 HairlineCard(
                                     cornerRadius = 14.dp,
-                                    borderColor = if (ownedInSet > 0) ObsidianPalette.Emerald.copy(alpha = 0.45f) else ObsidianPalette.Border,
+                                    borderColor = if (ownedInSet > 0) ObsidianPalette.Accent.copy(alpha = 0.45f) else ObsidianPalette.Border,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
@@ -342,7 +342,7 @@ fun BinderGridScreen(
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = ObsidianPalette.ChampagneGold
+                                                    color = ObsidianPalette.Accent
                                                 )
                                             }
                                             Column(modifier = Modifier.weight(1f)) {
@@ -363,8 +363,8 @@ fun BinderGridScreen(
                                             if (ownedInSet > 0) {
                                                 StatusPill(
                                                     text = "$ownedInSet/${set.totalCards}",
-                                                    textColor = ObsidianPalette.EmeraldBright,
-                                                    backgroundColor = ObsidianPalette.EmeraldTint
+                                                    textColor = ObsidianPalette.Gain,
+                                                    backgroundColor = ObsidianPalette.GainTint
                                                 )
                                             }
                                             Icon(
@@ -388,7 +388,7 @@ fun BinderGridScreen(
                                                         .fillMaxWidth(pct)
                                                         .fillMaxHeight()
                                                         .clip(RoundedCornerShape(50))
-                                                        .background(ObsidianPalette.Emerald)
+                                                        .background(ObsidianPalette.Accent)
                                                 )
                                             }
                                         }
@@ -409,7 +409,7 @@ fun BinderGridScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     ListTileCard(
                                         icon = Icons.Rounded.CatchingPokemon,
-                                        accent = ObsidianPalette.EmeraldBright,
+                                        accent = ObsidianPalette.Accent,
                                         title = stringResource(R.string.national_pokedex),
                                         subtitle = stringResource(R.string.pokedex_species_count, pokedex.ownedSpecies.toInt(), pokedex.nationalTotal.toInt()),
                                         modifier = Modifier.weight(1f),
@@ -417,7 +417,7 @@ fun BinderGridScreen(
                                     )
                                     ListTileCard(
                                         icon = Icons.Rounded.AutoAwesome,
-                                        accent = ObsidianPalette.ChampagneGold,
+                                        accent = ObsidianPalette.Accent,
                                         title = stringResource(R.string.master_set),
                                         subtitle = stringResource(R.string.master_set_subtitle),
                                         modifier = Modifier.weight(1f),
@@ -446,7 +446,7 @@ fun BinderGridScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     ListTileCard(
                                         icon = Icons.Rounded.SwapHoriz,
-                                        accent = ObsidianPalette.EmeraldBright,
+                                        accent = ObsidianPalette.Accent,
                                         title = stringResource(R.string.trade_tile_title),
                                         subtitle = stringResource(R.string.trade_tile_subtitle),
                                         modifier = Modifier.weight(1f),
@@ -454,7 +454,7 @@ fun BinderGridScreen(
                                     )
                                     ListTileCard(
                                         icon = Icons.Rounded.NotificationsActive,
-                                        accent = ObsidianPalette.ChampagneGold,
+                                        accent = ObsidianPalette.Accent,
                                         title = stringResource(R.string.price_alerts),
                                         subtitle = stringResource(R.string.alerts_tile_subtitle),
                                         modifier = Modifier.weight(1f),
@@ -484,16 +484,16 @@ fun BinderGridScreen(
                                         showCreateBinder = true
                                     },
                                     shape = RoundedCornerShape(9.dp),
-                                    color = ObsidianPalette.ChampagneTint,
-                                    border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.65f))
+                                    color = ObsidianPalette.AccentTint,
+                                    border = BorderStroke(1.dp, ObsidianPalette.Accent.copy(alpha = 0.65f))
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
-                                        Icon(Icons.Rounded.Add, contentDescription = null, tint = ObsidianPalette.ChampagneGold, modifier = Modifier.size(14.dp))
-                                        Text(stringResource(R.string.new_label), fontSize = 11.sp, color = ObsidianPalette.ChampagneGold, fontWeight = FontWeight.SemiBold)
+                                        Icon(Icons.Rounded.Add, contentDescription = null, tint = ObsidianPalette.Accent, modifier = Modifier.size(14.dp))
+                                        Text(stringResource(R.string.new_label), fontSize = 11.sp, color = ObsidianPalette.Accent, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -518,12 +518,12 @@ fun BinderGridScreen(
                                     ) {
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
-                                            color = ObsidianPalette.ChampagneTint
+                                            color = ObsidianPalette.AccentTint
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Folder,
                                                 contentDescription = null,
-                                                tint = ObsidianPalette.ChampagneGold,
+                                                tint = ObsidianPalette.Accent,
                                                 modifier = Modifier.padding(8.dp).size(19.dp)
                                             )
                                         }
@@ -560,7 +560,7 @@ fun BinderGridScreen(
                     modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)).background(ObsidianPalette.SurfaceElevated)
                 ) {
                     Box(
-                        modifier = Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(50)).background(ObsidianPalette.Emerald)
+                        modifier = Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(50)).background(ObsidianPalette.Accent)
                     )
                 }
 
@@ -578,8 +578,8 @@ fun BinderGridScreen(
                     Surface(
                         onClick = { onlyMissing = !onlyMissing },
                         shape = RoundedCornerShape(8.dp),
-                        color = if (onlyMissing) ObsidianPalette.EmeraldTint else ObsidianPalette.Surface,
-                        border = BorderStroke(1.dp, if (onlyMissing) ObsidianPalette.Emerald else ObsidianPalette.Border)
+                        color = if (onlyMissing) ObsidianPalette.AccentTint else ObsidianPalette.Surface,
+                        border = BorderStroke(1.dp, if (onlyMissing) ObsidianPalette.Accent else ObsidianPalette.Border)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
@@ -589,10 +589,10 @@ fun BinderGridScreen(
                             Icon(
                                 imageVector = if (onlyMissing) Icons.Rounded.Check else Icons.Rounded.FilterList,
                                 contentDescription = null,
-                                tint = if (onlyMissing) ObsidianPalette.EmeraldBright else ObsidianPalette.TextMuted,
+                                tint = if (onlyMissing) ObsidianPalette.Accent else ObsidianPalette.TextMuted,
                                 modifier = Modifier.size(14.dp)
                             )
-                            Text(stringResource(R.string.missing_label), fontSize = 11.sp, color = if (onlyMissing) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary)
+                            Text(stringResource(R.string.missing_label), fontSize = 11.sp, color = if (onlyMissing) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
                         }
                     }
                 }
@@ -653,10 +653,10 @@ fun BinderGridScreen(
                                 showRenameDialog = true
                             },
                             shape = RoundedCornerShape(9.dp),
-                            border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.6f)),
+                            border = BorderStroke(1.dp, ObsidianPalette.Accent.copy(alpha = 0.6f)),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                         ) {
-                            Text(stringResource(R.string.rename), fontSize = 12.sp, color = ObsidianPalette.ChampagneGold)
+                            Text(stringResource(R.string.rename), fontSize = 12.sp, color = ObsidianPalette.Accent)
                         }
                         OutlinedButton(
                             onClick = {
@@ -728,10 +728,10 @@ fun BinderGridScreen(
                         Surface(
                             onClick = { masterQuery = name },
                             shape = RoundedCornerShape(9.dp),
-                            color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
-                            border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                            color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.Surface,
+                            border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                         ) {
-                            Text(name, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary)
+                            Text(name, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
                         }
                     }
                 }
@@ -797,7 +797,7 @@ fun BinderGridScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(ObsidianPalette.Surface)
-                                .border(1.dp, if (owned) ObsidianPalette.Emerald.copy(alpha = 0.6f) else ObsidianPalette.Border, RoundedCornerShape(10.dp))
+                                .border(1.dp, if (owned) ObsidianPalette.Accent.copy(alpha = 0.6f) else ObsidianPalette.Border, RoundedCornerShape(10.dp))
                                 .clickable { onOpenCard(slot.representativeCardId) }
                                 .padding(5.dp)
                         ) {
@@ -825,7 +825,7 @@ fun BinderGridScreen(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = ObsidianPalette.Background,
-                                        modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).background(ObsidianPalette.Emerald, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).background(ObsidianPalette.Accent, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
                                     )
                                 }
                             }
@@ -888,7 +888,7 @@ fun BinderGridScreen(
                                 Spacer(Modifier.height(4.dp))
                                 Text(item.card.nameFr, fontSize = 11.sp, color = ObsidianPalette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 item.card.marketPriceEurCents?.let {
-                                    Text(String.format("%.2f €", it / 100.0), fontSize = 11.sp, color = ObsidianPalette.EmeraldBright)
+                                    Text(String.format("%.2f €", it / 100.0), fontSize = 11.sp, color = ObsidianPalette.Gain)
                                 }
                             }
                         }
@@ -952,10 +952,10 @@ fun BinderGridScreen(
                             Surface(
                                 onClick = { newBinderGame = code },
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
+                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
+                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                             ) {
-                                Text(label, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary)
+                                Text(label, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
                             }
                         }
                     }
@@ -965,10 +965,10 @@ fun BinderGridScreen(
                             Surface(
                                 onClick = { newBinderLang = lang },
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
+                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                             ) {
-                                Text(lang, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary)
+                                Text(lang, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
                             }
                         }
                     }
@@ -986,7 +986,7 @@ fun BinderGridScreen(
                             onCollectionUpdated()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Emerald, contentColor = ObsidianPalette.OnEmerald)
+                    colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Accent, contentColor = ObsidianPalette.OnAccent)
                 ) { Text(stringResource(R.string.create)) }
             },
             dismissButton = {
@@ -1023,7 +1023,7 @@ fun BinderGridScreen(
                             onCollectionUpdated()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.ChampagneGold, contentColor = ObsidianPalette.Background)
+                    colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Accent, contentColor = ObsidianPalette.Background)
                 ) { Text(stringResource(R.string.save)) }
             },
             dismissButton = {
@@ -1094,11 +1094,11 @@ private fun DetailTopBar(
                     text = if (gridCols == 3) "3×3" else "4×4",
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                     style = MaterialTheme.typography.labelSmall,
-                    color = ObsidianPalette.ChampagneGold,
+                    color = ObsidianPalette.Accent,
                     fontWeight = FontWeight.SemiBold
                 )
             }
-            StatusPill(text = badge, textColor = ObsidianPalette.EmeraldBright, backgroundColor = ObsidianPalette.EmeraldTint)
+            StatusPill(text = badge, textColor = ObsidianPalette.Gain, backgroundColor = ObsidianPalette.GainTint)
         }
     }
 }
@@ -1152,7 +1152,7 @@ private fun BinderCardTile(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(ObsidianPalette.Surface)
-            .border(1.dp, if (owned) ObsidianPalette.ChampagneGold.copy(alpha = 0.55f) else ObsidianPalette.Border, RoundedCornerShape(10.dp))
+            .border(1.dp, if (owned) ObsidianPalette.Accent.copy(alpha = 0.55f) else ObsidianPalette.Border, RoundedCornerShape(10.dp))
             .clickable(onClick = onOpenDetail)
             .padding(5.dp)
     ) {
@@ -1174,7 +1174,7 @@ private fun BinderCardTile(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = ObsidianPalette.Background,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).background(ObsidianPalette.ChampagneGold, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
+                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).background(ObsidianPalette.Accent, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
                 )
             } else {
                 Surface(
@@ -1183,7 +1183,7 @@ private fun BinderCardTile(
                     color = ObsidianPalette.Background.copy(alpha = 0.78f),
                     modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.quick_add), tint = ObsidianPalette.ChampagneGold, modifier = Modifier.padding(3.dp).size(13.dp))
+                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.quick_add), tint = ObsidianPalette.Accent, modifier = Modifier.padding(3.dp).size(13.dp))
                 }
             }
         }
@@ -1199,7 +1199,7 @@ private fun BinderCardTile(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(slot.number, fontSize = 11.sp, color = ObsidianPalette.TextMuted, maxLines = 1)
             slot.marketPriceEurCents?.let {
-                Text(formatCompactEuroCents(it), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.EmeraldBright, maxLines = 1)
+                Text(formatCompactEuroCents(it), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.Gain, maxLines = 1)
             }
         }
     }

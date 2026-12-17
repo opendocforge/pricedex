@@ -79,7 +79,7 @@
     <string name="add_first_card">Ajouter ma première carte</string>
     <string name="remove_from_collection_q">Retirer de ta collection ?</string>
     <string name="search_card_or_box_hint">Rechercher une carte ou un coffret (151, Pikachu, ETB…)</string>
-    <string name="collection_preview">Aperçu de ma collection</string>
+    <string name="collection_preview">Ma collection</string>
     <string name="empty_portfolio_help">Scanne ta première carte ou recherche-la parmi 57 000+ cartes (FR/EN/JP) et 4 200+ coffrets &amp; scellés.</string>
     <string name="privacy_mode">Mode discret</string>
     <string name="price_alerts">Alertes de prix</string>
@@ -149,6 +149,9 @@
     <string name="tools_caps">OUTILS &amp; PRÉFÉRENCES</string>
     <string name="tab_more">Plus</string>
     <string name="display_currency">Devise d\'affichage</string>
+    <string name="appearance">Apparence</string>
+    <string name="appearance_light">Clair</string>
+    <string name="appearance_dark">Sombre</string>
     <string name="privacy_mode_help">Masque la valeur sur l\'app et le widget</string>
     <string name="trade_mode_title">Mode Échange (P2P · QR)</string>
     <string name="trade_mode_subtitle">Compare un échange en direct avec QR code</string>
@@ -321,6 +324,9 @@
     <string name="prices_last_sync">Dernière synchro · %1$s</string>
     <string name="allocation_graded">Gradées</string>
     <string name="allocation_sealed">Scellé</string>
+    <string name="allocation_raw">Brutes</string>
+    <string name="allocation_realized">Réalisé</string>
+    <string name="since_purchase">depuis l\'achat</string>
     <plurals name="tools_active_alerts">
         <item quantity="one">%d alerte active · vérif. auto toutes les 6 h</item>
         <item quantity="many">%d alertes actives · vérif. auto toutes les 6 h</item>

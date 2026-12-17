@@ -146,7 +146,7 @@ fun ShareCollectionSheet(
             Text(
                 text = stringResource(R.string.share_caps),
                 style = MaterialTheme.typography.labelSmall,
-                color = ObsidianPalette.ChampagneGold,
+                color = ObsidianPalette.Accent,
                 letterSpacing = 1.2.sp
             )
             Text(
@@ -166,15 +166,15 @@ fun ShareCollectionSheet(
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp),
-                        color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated,
-                        border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                        color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
+                        border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                     ) {
                         Box(Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                             Text(
                                 text = stringResource(k.labelRes),
                                 fontSize = 12.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary
+                                color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary
                             )
                         }
                     }
@@ -225,12 +225,12 @@ fun ShareCollectionSheet(
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ObsidianPalette.Emerald,
-                    contentColor = ObsidianPalette.OnEmerald
+                    containerColor = ObsidianPalette.Accent,
+                    contentColor = ObsidianPalette.OnAccent
                 )
             ) {
                 if (isPublishing) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ObsidianPalette.OnEmerald)
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ObsidianPalette.OnAccent)
                 } else {
                     Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
@@ -241,11 +241,11 @@ fun ShareCollectionSheet(
             publicUrl?.let { url ->
                 HairlineCard(
                     backgroundColor = ObsidianPalette.SurfaceElevated,
-                    borderColor = ObsidianPalette.Emerald.copy(alpha = 0.6f),
+                    borderColor = ObsidianPalette.Accent.copy(alpha = 0.6f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(url, fontSize = 12.sp, color = ObsidianPalette.EmeraldBright)
+                        Text(url, fontSize = 12.sp, color = ObsidianPalette.Accent)
                         OutlinedButton(
                             onClick = {
                                 val send = Intent(Intent.ACTION_SEND).apply {
@@ -256,11 +256,11 @@ fun ShareCollectionSheet(
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, ObsidianPalette.Emerald)
+                            border = BorderStroke(1.dp, ObsidianPalette.Accent)
                         ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, tint = ObsidianPalette.EmeraldBright, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Share, contentDescription = null, tint = ObsidianPalette.Accent, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.share_targets), color = ObsidianPalette.EmeraldBright, fontSize = 12.sp)
+                            Text(stringResource(R.string.share_targets), color = ObsidianPalette.Accent, fontSize = 12.sp)
                         }
                     }
                 }
@@ -295,11 +295,11 @@ fun ShareCollectionSheet(
                     },
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.7f))
+                    border = BorderStroke(1.dp, ObsidianPalette.Accent.copy(alpha = 0.7f))
                 ) {
-                    Icon(Icons.Rounded.Image, contentDescription = null, tint = ObsidianPalette.ChampagneGold, modifier = Modifier.size(17.dp))
+                    Icon(Icons.Rounded.Image, contentDescription = null, tint = ObsidianPalette.Accent, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.png_card), color = ObsidianPalette.ChampagneGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.png_card), color = ObsidianPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     enabled = !isPublishing,
@@ -401,7 +401,7 @@ private fun generateObsidianSummaryPng(
     canvas.drawRoundRect(rect, 36f, 36f, borderPaint)
 
     val eyebrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ObsidianPalette.ChampagneGold.toArgb()
+        color = ObsidianPalette.Accent.toArgb()
         textSize = 30f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
@@ -411,7 +411,7 @@ private fun generateObsidianSummaryPng(
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ObsidianPalette.EmeraldBright.toArgb()
+        color = ObsidianPalette.Gain.toArgb()
         textSize = 78f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }

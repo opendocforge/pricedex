@@ -131,7 +131,7 @@ internal fun ObsidianSearchScreen(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = ObsidianPalette.Surface,
                 unfocusedContainerColor = ObsidianPalette.Surface,
-                focusedBorderColor = ObsidianPalette.ChampagneGold,
+                focusedBorderColor = ObsidianPalette.Accent,
                 unfocusedBorderColor = ObsidianPalette.Border,
                 focusedTextColor = ObsidianPalette.TextPrimary,
                 unfocusedTextColor = ObsidianPalette.TextPrimary
@@ -188,14 +188,14 @@ internal fun ObsidianSearchScreen(
                 Surface(
                     onClick = { onGameChange(code) },
                     shape = RoundedCornerShape(9.dp),
-                    color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.Surface,
-                    border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                    color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.Surface,
+                    border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                 ) {
                     Text(
                         text = label,
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
+                        color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                     )
                 }
@@ -223,14 +223,14 @@ internal fun ObsidianSearchScreen(
                     Surface(
                         onClick = { selectedSealedCategory = catCode },
                         shape = RoundedCornerShape(9.dp),
-                        color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.Surface,
-                        border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
+                        color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.Surface,
+                        border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                     ) {
                         Text(
                             text = label,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary,
+                            color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                         )
                     }
@@ -402,11 +402,11 @@ internal fun ObsidianSearchScreen(
                                 onClick = { sealedLang = code },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
+                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
+                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                             ) {
                                 Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                                    Text(code, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary)
+                                    Text(code, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
                                 }
                             }
                         }
@@ -420,11 +420,11 @@ internal fun ObsidianSearchScreen(
                                 onClick = { sealedQty = q },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (active) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
+                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
+                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                             ) {
                                 Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                                    Text("×$q", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (active) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary)
+                                    Text("×$q", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
                                 }
                             }
                         }
@@ -452,7 +452,7 @@ internal fun ObsidianSearchScreen(
                         onAddSealed(prod, sealedLang, sealedQty.toUInt(), cents)
                         pendingAddSealed = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.ChampagneGold, contentColor = ObsidianPalette.Background)
+                    colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Accent, contentColor = ObsidianPalette.Background)
                 ) { Text(stringResource(R.string.add), fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
@@ -478,7 +478,7 @@ private fun UnifiedSectionHeader(
         Text(
             text = title,
             style = MaterialTheme.typography.labelSmall,
-            color = ObsidianPalette.ChampagneGold,
+            color = ObsidianPalette.Accent,
             letterSpacing = 1.0.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -486,7 +486,7 @@ private fun UnifiedSectionHeader(
             Text(
                 text = actionLabel,
                 style = MaterialTheme.typography.labelSmall,
-                color = ObsidianPalette.EmeraldBright,
+                color = ObsidianPalette.Accent,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clickable(onClick = onAction).padding(horizontal = 4.dp, vertical = 2.dp)
             )
@@ -544,7 +544,7 @@ private fun SearchCardRow(
                     Text(
                         text = formatCents(it),
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = ObsidianPalette.EmeraldBright,
+                        color = ObsidianPalette.Gain,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -552,13 +552,13 @@ private fun SearchCardRow(
             Surface(
                 onClick = onQuickAdd,
                 shape = RoundedCornerShape(10.dp),
-                color = ObsidianPalette.ChampagneTint,
-                border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.6f))
+                color = ObsidianPalette.AccentTint,
+                border = BorderStroke(1.dp, ObsidianPalette.Accent.copy(alpha = 0.6f))
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
                     contentDescription = stringResource(R.string.add),
-                    tint = ObsidianPalette.ChampagneGold,
+                    tint = ObsidianPalette.Accent,
                     modifier = Modifier.padding(9.dp).size(18.dp)
                 )
             }
@@ -616,7 +616,7 @@ private fun SearchSealedRow(
                     // Sans cote : valeur relevée à l'import du catalogue, signalée comme estimation.
                     Text(
                         text = if (product.marketPriceIsEstimate) stringResource(R.string.estimated_price, formatCents(priceCents)) else formatCents(priceCents),
-                        color = if (product.marketPriceIsEstimate) ObsidianPalette.TextSecondary else ObsidianPalette.EmeraldBright,
+                        color = if (product.marketPriceIsEstimate) ObsidianPalette.TextSecondary else ObsidianPalette.Gain,
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold
                     )
@@ -631,10 +631,10 @@ private fun SearchSealedRow(
             Surface(
                 onClick = onAdd,
                 shape = RoundedCornerShape(10.dp),
-                color = ObsidianPalette.ChampagneTint,
-                border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.6f))
+                color = ObsidianPalette.AccentTint,
+                border = BorderStroke(1.dp, ObsidianPalette.Accent.copy(alpha = 0.6f))
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.add_sealed), tint = ObsidianPalette.ChampagneGold, modifier = Modifier.padding(9.dp).size(18.dp))
+                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.add_sealed), tint = ObsidianPalette.Accent, modifier = Modifier.padding(9.dp).size(18.dp))
             }
         }
     }

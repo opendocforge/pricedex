@@ -62,7 +62,7 @@ struct ScannerView: View {
                                     statusText = "Vision OCR + Rust en cours..."
                                     captureTrigger += 1
                                 }
-                                .buttonStyle(GoldButtonStyle())
+                                .buttonStyle(PrimaryButtonStyle())
                             }
                         }
                         .padding(14)
@@ -88,7 +88,7 @@ struct ScannerView: View {
                                     statusText = "✓ \(best.nameFr) ajoutée à ta collection !"
                                 }
                             }
-                            .buttonStyle(GoldButtonStyle())
+                            .buttonStyle(PrimaryButtonStyle())
                         }
                     } else if mode == .pregrade, let c = centering {
                         Text("G/D \(Int(c.horizontalLeftPct))/\(Int(c.horizontalRightPct)) · H/B \(Int(c.verticalTopPct))/\(Int(c.verticalBottomPct)) · Note \(String(format: "%.1f", c.centeringSubgrade))/10")
@@ -96,7 +96,7 @@ struct ScannerView: View {
                         if let roi = gradingRoi {
                             Text(roi.verdict)
                                 .font(.caption)
-                                .foregroundStyle(roi.recommended ? Obsidian.emerald : Obsidian.gold)
+                                .foregroundStyle(roi.recommended ? Obsidian.gain : Obsidian.textSecondary)
                         }
                     } else if mode == .barcode {
                         if let p = scannedSealed {
@@ -180,9 +180,9 @@ struct CenteringOverlayView: View {
             let height = width / aspect
             let borderColor: Color = {
                 switch psaEligible {
-                case .some(true): return Obsidian.emerald
-                case .some(false): return Obsidian.danger
-                case .none: return Obsidian.gold
+                case .some(true): return Color(hex: 0x34D399)
+                case .some(false): return Color(hex: 0xF87171)
+                case .none: return .white
                 }
             }()
 
@@ -194,7 +194,7 @@ struct CenteringOverlayView: View {
                 if showCenteringGuides {
                     // Tolérance PSA 10 (55/45)
                     RoundedRectangle(cornerRadius: 10)
-                        .stroke(Obsidian.gold.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                        .stroke(Color.white.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
                         .frame(width: width * 0.85, height: height * 0.87)
 
                     // Croix centrale 50/50

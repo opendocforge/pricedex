@@ -17,7 +17,7 @@ struct CloudSyncSheetView: View {
                     HStack {
                         Image(systemName: store.isCloudLoggedIn ? "checkmark.icloud.fill" : "icloud")
                             .font(.title2)
-                            .foregroundStyle(store.isCloudLoggedIn ? Obsidian.emerald : Obsidian.gold)
+                            .foregroundStyle(store.isCloudLoggedIn ? Obsidian.gain : Obsidian.textSecondary)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("PriceDex Cloud")
                                 .font(.headline)
@@ -29,7 +29,7 @@ struct CloudSyncSheetView: View {
                         Spacer()
                         StatusPill(
                             text: store.isCloudLoggedIn ? "Connecté" : "Hors compte",
-                            color: store.isCloudLoggedIn ? Obsidian.emerald : Obsidian.textSecondary
+                            color: store.isCloudLoggedIn ? Obsidian.gain : Obsidian.textSecondary
                         )
                     }
 
@@ -56,7 +56,7 @@ struct CloudSyncSheetView: View {
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(GoldButtonStyle())
+                        .buttonStyle(PrimaryButtonStyle())
                         .disabled(store.isCloudBusy)
 
                         Button {
@@ -115,14 +115,14 @@ struct CloudSyncSheetView: View {
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(GoldButtonStyle())
+                        .buttonStyle(PrimaryButtonStyle())
                         .disabled(store.isCloudBusy || !email.contains("@") || password.count < 8)
                     }
 
                     if let msg = store.cloudStatusMessage {
                         Text(msg)
                             .font(.caption)
-                            .foregroundStyle(Obsidian.emeraldBright)
+                            .foregroundStyle(Obsidian.textSecondary)
                     }
 
                     DisclosureGroup("URL serveur API", isExpanded: $showServerUrl) {

@@ -114,7 +114,7 @@ fun PriceAlertsSheet(
                     Text(
                         text = stringResource(R.string.price_alerts_caps),
                         style = MaterialTheme.typography.labelSmall,
-                        color = ObsidianPalette.ChampagneGold,
+                        color = ObsidianPalette.Accent,
                         letterSpacing = 1.2.sp
                     )
                     Text(
@@ -128,16 +128,16 @@ fun PriceAlertsSheet(
                     Surface(
                         onClick = { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
                         shape = RoundedCornerShape(10.dp),
-                        color = ObsidianPalette.ChampagneTint,
-                        border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.6f))
+                        color = ObsidianPalette.AccentTint,
+                        border = BorderStroke(1.dp, ObsidianPalette.Accent.copy(alpha = 0.6f))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = ObsidianPalette.ChampagneGold, modifier = Modifier.size(15.dp))
-                            Text(stringResource(R.string.enable_push), fontSize = 11.sp, color = ObsidianPalette.ChampagneGold, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = ObsidianPalette.Accent, modifier = Modifier.size(15.dp))
+                            Text(stringResource(R.string.enable_push), fontSize = 11.sp, color = ObsidianPalette.Accent, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -176,7 +176,7 @@ fun PriceAlertsSheet(
                                 ) {
                                     Text("${card.nameFr} (${card.number})", fontSize = 13.sp, color = ObsidianPalette.TextPrimary)
                                     card.marketPriceEurCents?.let {
-                                        Text(String.format("%.2f €", it / 100.0), fontSize = 12.sp, color = ObsidianPalette.EmeraldBright)
+                                        Text(String.format("%.2f €", it / 100.0), fontSize = 12.sp, color = ObsidianPalette.Gain)
                                     }
                                 }
                             }
@@ -191,11 +191,11 @@ fun PriceAlertsSheet(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("${c.nameFr} · #${c.number}", fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary)
                                 c.marketPriceEurCents?.let {
-                                    Text(stringResource(R.string.current_price, String.format("%.2f €", it / 100.0)), fontSize = 12.sp, color = ObsidianPalette.EmeraldBright)
+                                    Text(stringResource(R.string.current_price, String.format("%.2f €", it / 100.0)), fontSize = 12.sp, color = ObsidianPalette.Gain)
                                 }
                             }
                             TextButton(onClick = { selectedCard = null }) {
-                                Text(stringResource(R.string.change), fontSize = 12.sp, color = ObsidianPalette.ChampagneGold)
+                                Text(stringResource(R.string.change), fontSize = 12.sp, color = ObsidianPalette.Accent)
                             }
                         }
                     }
@@ -207,11 +207,11 @@ fun PriceAlertsSheet(
                                 onClick = { direction = code },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(9.dp),
-                                color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.Surface,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
+                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.Surface,
+                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
                             ) {
                                 Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                    Text(label, fontSize = 11.sp, color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                                    Text(label, fontSize = 11.sp, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                                 }
                             }
                         }
@@ -267,8 +267,8 @@ fun PriceAlertsSheet(
                             modifier = Modifier.height(52.dp),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = ObsidianPalette.Emerald,
-                                contentColor = ObsidianPalette.OnEmerald
+                                containerColor = ObsidianPalette.Accent,
+                                contentColor = ObsidianPalette.OnAccent
                             )
                         ) {
                             Icon(Icons.Rounded.AddAlert, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -280,7 +280,7 @@ fun PriceAlertsSheet(
             }
 
             if (!statusMsg.isNullOrBlank()) {
-                Text(statusMsg!!, style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.EmeraldBright)
+                Text(statusMsg!!, style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.Gain)
             }
 
             Text(
@@ -300,7 +300,7 @@ fun PriceAlertsSheet(
                 alerts.forEach { a: FfiPriceAlert ->
                     HairlineCard(
                         backgroundColor = ObsidianPalette.SurfaceElevated,
-                        borderColor = if (a.triggered) ObsidianPalette.ChampagneGold else ObsidianPalette.Border,
+                        borderColor = if (a.triggered) ObsidianPalette.Accent else ObsidianPalette.Border,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -320,8 +320,8 @@ fun PriceAlertsSheet(
                                 if (a.triggered) {
                                     StatusPill(
                                         text = stringResource(R.string.alert_threshold_reached),
-                                        textColor = ObsidianPalette.ChampagneGold,
-                                        backgroundColor = ObsidianPalette.ChampagneTint
+                                        textColor = ObsidianPalette.Accent,
+                                        backgroundColor = ObsidianPalette.AccentTint
                                     )
                                 }
                             }
