@@ -95,7 +95,7 @@ pub async fn run_daily_price_refresh(db: &PriceDexDb) -> usize {
                             source: PriceSource::CardmarketFloorNm,
                             price_cents: (low * 100.0).round() as i64,
                             currency: Currency::Eur,
-                            sales_30d: row.sales_30d.unwrap_or(15),
+                            sales_30d: row.sales_30d.unwrap_or(0),
                             recorded_at: now,
                         };
                         if db.insert_price_quote(&q).is_ok() {
@@ -112,7 +112,7 @@ pub async fn run_daily_price_refresh(db: &PriceDexDb) -> usize {
                             source: PriceSource::CardmarketTrend,
                             price_cents: (trend * 100.0).round() as i64,
                             currency: Currency::Eur,
-                            sales_30d: row.sales_30d.unwrap_or(15),
+                            sales_30d: row.sales_30d.unwrap_or(0),
                             recorded_at: now,
                         };
                         if db.insert_price_quote(&q).is_ok() {
@@ -189,7 +189,8 @@ pub async fn run_daily_price_refresh(db: &PriceDexDb) -> usize {
                             },
                             price_cents,
                             currency: Currency::Eur,
-                            sales_30d: 25,
+                            // Le guide de prix ne publie pas de volume de ventes.
+                            sales_30d: 0,
                             recorded_at: now,
                         };
                         if db.insert_price_quote(&q).is_ok() {
@@ -215,7 +216,7 @@ pub async fn run_daily_price_refresh(db: &PriceDexDb) -> usize {
                             source: PriceSource::TcgPlayerMarket,
                             price_cents: (usd * 100.0).round() as i64,
                             currency: Currency::Usd,
-                            sales_30d: 40,
+                            sales_30d: 0,
                             recorded_at: now,
                         };
                         if db.insert_price_quote(&q).is_ok() {

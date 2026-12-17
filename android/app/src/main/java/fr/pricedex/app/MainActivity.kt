@@ -1906,9 +1906,10 @@ private fun SearchSealedRow(
                 )
                 val priceCents = product.marketPriceEurCents
                 if (priceCents != null) {
+                    // Sans cote : valeur relevée à l'import du catalogue, signalée comme estimation.
                     Text(
-                        text = formatCents(priceCents),
-                        color = ObsidianPalette.EmeraldBright,
+                        text = if (product.marketPriceIsEstimate) "≈ ${formatCents(priceCents)} · estimé" else formatCents(priceCents),
+                        color = if (product.marketPriceIsEstimate) ObsidianPalette.TextSecondary else ObsidianPalette.EmeraldBright,
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold
                     )

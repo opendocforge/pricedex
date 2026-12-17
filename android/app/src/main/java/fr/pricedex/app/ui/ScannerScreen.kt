@@ -978,8 +978,8 @@ fun ScannerScreen(
                                     Text(p.nameFr, style = MaterialTheme.typography.titleMedium)
                                     p.marketPriceEurCents?.let {
                                         Text(
-                                            "Cote : ${String.format("%.2f €", it / 100.0)}",
-                                            color = ObsidianPalette.EmeraldBright,
+                                            "${if (p.marketPriceIsEstimate) "Valeur estimée" else "Cote"} : ${String.format("%.2f €", it / 100.0)}",
+                                            color = if (p.marketPriceIsEstimate) ObsidianPalette.TextSecondary else ObsidianPalette.EmeraldBright,
                                             style = MaterialTheme.typography.bodySmall
                                         )
                                     }
