@@ -48,7 +48,6 @@ import fr.pricedex.app.ui.ToolsAndSettingsScreen
 import fr.pricedex.app.ui.formatMoney
 import fr.pricedex.app.ui.theme.ObsidianPalette
 import kotlinx.coroutines.launch
-import uniffi.pricedex_ffi.FfiAddCardRequest
 import uniffi.pricedex_ffi.FfiAddSealedRequest
 import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiCatalogStats
@@ -288,6 +287,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     initialQuickJump = collectionJump,
                     onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
                     onCollectionUpdated = { refreshAll() },
+                    onQuickAddCard = vm::quickAddCard,
                     onOpenTrade = {
                         goToTab(4)
                         showTradeRoom = true
@@ -343,22 +343,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                             marketPriceEurCents = card.marketPriceEurCents,
                             onDismiss = { pendingAddCard = null },
                             onConfirm = { lang, cond, qty, paidCents ->
-                                vm.addCard(
-                                    FfiAddCardRequest(
-                                        catalogId = card.id,
-                                        binderId = null,
-                                        language = lang,
-                                        finish = "normal",
-                                        condition = cond,
-                                        gradedCompany = null,
-                                        gradedScore = null,
-                                        gradedCert = null,
-                                        quantity = qty,
-                                        purchasePriceCents = paidCents,
-                                        purchaseCurrency = "EUR",
-                                        notes = null
-                                    )
-                                )
+                                vm.quickAddCard(card.id, lang, cond, qty, paidCents, notes = null)
                                 pendingAddCard = null
                             }
                         )

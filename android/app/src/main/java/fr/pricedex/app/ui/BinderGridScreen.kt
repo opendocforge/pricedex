@@ -49,7 +49,6 @@ import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
 import fr.pricedex.app.ui.theme.StatusPill
 import kotlinx.coroutines.launch
-import uniffi.pricedex_ffi.FfiAddCardRequest
 import uniffi.pricedex_ffi.FfiBinder
 import uniffi.pricedex_ffi.FfiBinderSlot
 import uniffi.pricedex_ffi.FfiCardSet
@@ -79,6 +78,15 @@ fun BinderGridScreen(
     initialQuickJump: CollectionQuickJump? = null,
     onOpenCard: (String) -> Unit,
     onCollectionUpdated: () -> Unit,
+    /** One-tap add of a card (catalogue finish, no binder); the caller reloads and reports failures. */
+    onQuickAddCard: (
+        cardId: String,
+        language: String,
+        condition: String,
+        quantity: UInt,
+        purchasePriceCents: Long?,
+        notes: String?
+    ) -> Unit,
     onOpenTrade: () -> Unit = {},
     onOpenAlerts: () -> Unit = {}
 ) {
@@ -618,28 +626,7 @@ fun BinderGridScreen(
                         onDismiss = { pendingQuickAddSlot = null },
                         onConfirm = { lang, cond, qty, paidCents ->
                             pendingQuickAddSlot = null
-                            scope.launch {
-                                onEngine {
-                                    engine.addCardToCollection(
-                                        FfiAddCardRequest(
-                                            catalogId = slot.cardId,
-                                            binderId = null,
-                                            language = lang,
-                                            finish = "normal",
-                                            condition = cond,
-                                            gradedCompany = null,
-                                            gradedScore = null,
-                                            gradedCert = null,
-                                            quantity = qty,
-                                            purchasePriceCents = paidCents,
-                                            purchaseCurrency = "EUR",
-                                            notes = null
-                                        )
-                                    )
-                                }
-                                loadDestination(dest)
-                                onCollectionUpdated()
-                            }
+                            onQuickAddCard(slot.cardId, lang, cond, qty, paidCents, null)
                         }
                     )
                 }
@@ -780,28 +767,7 @@ fun BinderGridScreen(
                         onDismiss = { pendingMasterSlot = null },
                         onConfirm = { lang, cond, qty, paidCents ->
                             pendingMasterSlot = null
-                            scope.launch {
-                                onEngine {
-                                    engine.addCardToCollection(
-                                        FfiAddCardRequest(
-                                            catalogId = slot.cardId,
-                                            binderId = null,
-                                            language = lang,
-                                            finish = "normal",
-                                            condition = cond,
-                                            gradedCompany = null,
-                                            gradedScore = null,
-                                            gradedCert = null,
-                                            quantity = qty,
-                                            purchasePriceCents = paidCents,
-                                            purchaseCurrency = "EUR",
-                                            notes = "Master Set $masterQuery"
-                                        )
-                                    )
-                                }
-                                loadDestination(dest)
-                                onCollectionUpdated()
-                            }
+                            onQuickAddCard(slot.cardId, lang, cond, qty, paidCents, "Master Set $masterQuery")
                         }
                     )
                 }
