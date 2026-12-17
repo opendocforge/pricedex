@@ -2111,6 +2111,10 @@ public struct FfiCardDetail {
      * When that quote was recorded (RFC 3339), so the UI can show how fresh the price is.
      */
     public var priceRecordedAtIso: String?
+    /**
+     * Finition du catalogue (`normal`, `holo`, `alt_art`…), proposée par défaut à l'ajout.
+     */
+    public var defaultFinish: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -2120,7 +2124,10 @@ public struct FfiCardDetail {
          */priceSource: String?, 
         /**
          * When that quote was recorded (RFC 3339), so the UI can show how fresh the price is.
-         */priceRecordedAtIso: String?) {
+         */priceRecordedAtIso: String?, 
+        /**
+         * Finition du catalogue (`normal`, `holo`, `alt_art`…), proposée par défaut à l'ajout.
+         */defaultFinish: String) {
         self.card = card
         self.inWishlist = inWishlist
         self.floorEurCents = floorEurCents
@@ -2133,6 +2140,7 @@ public struct FfiCardDetail {
         self.ownedCopies = ownedCopies
         self.priceSource = priceSource
         self.priceRecordedAtIso = priceRecordedAtIso
+        self.defaultFinish = defaultFinish
     }
 }
 
@@ -2176,6 +2184,9 @@ extension FfiCardDetail: Equatable, Hashable {
         if lhs.priceRecordedAtIso != rhs.priceRecordedAtIso {
             return false
         }
+        if lhs.defaultFinish != rhs.defaultFinish {
+            return false
+        }
         return true
     }
 
@@ -2192,6 +2203,7 @@ extension FfiCardDetail: Equatable, Hashable {
         hasher.combine(ownedCopies)
         hasher.combine(priceSource)
         hasher.combine(priceRecordedAtIso)
+        hasher.combine(defaultFinish)
     }
 }
 
@@ -2214,7 +2226,8 @@ public struct FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer {
                 history: FfiConverterSequenceTypeFfiCardPricePoint.read(from: &buf), 
                 ownedCopies: FfiConverterSequenceTypeFfiOwnedCopy.read(from: &buf), 
                 priceSource: FfiConverterOptionString.read(from: &buf), 
-                priceRecordedAtIso: FfiConverterOptionString.read(from: &buf)
+                priceRecordedAtIso: FfiConverterOptionString.read(from: &buf), 
+                defaultFinish: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -2231,6 +2244,7 @@ public struct FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer {
         FfiConverterSequenceTypeFfiOwnedCopy.write(value.ownedCopies, into: &buf)
         FfiConverterOptionString.write(value.priceSource, into: &buf)
         FfiConverterOptionString.write(value.priceRecordedAtIso, into: &buf)
+        FfiConverterString.write(value.defaultFinish, into: &buf)
     }
 }
 
@@ -4726,13 +4740,21 @@ public struct FfiVariantPrice {
     public var finish: String
     public var label: String
     public var priceCents: Int64
+    /**
+     * Vrai quand le prix est déduit d'un coefficient, faux pour une cote relevée.
+     */
+    public var isEstimate: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(finish: String, label: String, priceCents: Int64) {
+    public init(finish: String, label: String, priceCents: Int64, 
+        /**
+         * Vrai quand le prix est déduit d'un coefficient, faux pour une cote relevée.
+         */isEstimate: Bool) {
         self.finish = finish
         self.label = label
         self.priceCents = priceCents
+        self.isEstimate = isEstimate
     }
 }
 
@@ -4749,6 +4771,9 @@ extension FfiVariantPrice: Equatable, Hashable {
         if lhs.priceCents != rhs.priceCents {
             return false
         }
+        if lhs.isEstimate != rhs.isEstimate {
+            return false
+        }
         return true
     }
 
@@ -4756,6 +4781,7 @@ extension FfiVariantPrice: Equatable, Hashable {
         hasher.combine(finish)
         hasher.combine(label)
         hasher.combine(priceCents)
+        hasher.combine(isEstimate)
     }
 }
 
@@ -4769,7 +4795,8 @@ public struct FfiConverterTypeFfiVariantPrice: FfiConverterRustBuffer {
             try FfiVariantPrice(
                 finish: FfiConverterString.read(from: &buf), 
                 label: FfiConverterString.read(from: &buf), 
-                priceCents: FfiConverterInt64.read(from: &buf)
+                priceCents: FfiConverterInt64.read(from: &buf), 
+                isEstimate: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -4777,6 +4804,7 @@ public struct FfiConverterTypeFfiVariantPrice: FfiConverterRustBuffer {
         FfiConverterString.write(value.finish, into: &buf)
         FfiConverterString.write(value.label, into: &buf)
         FfiConverterInt64.write(value.priceCents, into: &buf)
+        FfiConverterBool.write(value.isEstimate, into: &buf)
     }
 }
 

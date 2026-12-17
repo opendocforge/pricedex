@@ -42,7 +42,8 @@
     <string name="market_price_caps">MARKET PRICE (NM)</string>
     <string name="cardmarket_history">Cardmarket history</string>
     <string name="by_condition_caps">BY CONDITION (ESTIMATE)</string>
-    <string name="by_variant_caps">BY VARIANT (ESTIMATE)</string>
+    <string name="by_variant_caps">BY VARIANT</string>
+    <string name="variant_estimate_legend">≈ estimated from the catalogue finish; other prices are market quotes.</string>
     <string name="graded_estimates_caps">GRADED ESTIMATES</string>
     <string name="no_copy_saved">No copy saved yet</string>
     <string name="add_card_help">Tap “Add to my collection” below to save your card (condition, FR/EN/JP language, grading, purchase price).</string>

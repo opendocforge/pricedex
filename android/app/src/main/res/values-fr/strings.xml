@@ -42,7 +42,8 @@
     <string name="market_price_caps">COTE MARCHÉ (NM)</string>
     <string name="cardmarket_history">Historique Cardmarket</string>
     <string name="by_condition_caps">PAR ÉTAT (ESTIMATION)</string>
-    <string name="by_variant_caps">PAR VARIANTE (ESTIMATION)</string>
+    <string name="by_variant_caps">PAR VARIANTE</string>
+    <string name="variant_estimate_legend">≈ estimation à partir de la finition du catalogue ; les autres prix sont des cotes relevées.</string>
     <string name="graded_estimates_caps">ESTIMATIONS GRADÉES</string>
     <string name="no_copy_saved">Aucun exemplaire enregistré</string>
     <string name="add_card_help">Touche « Ajouter à ma collection » ci-dessous pour enregistrer ta carte (état, langue FR/EN/JP, gradation, prix d\'achat).</string>

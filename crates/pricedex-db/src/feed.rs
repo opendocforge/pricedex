@@ -5,7 +5,7 @@
 //! puis appliqué hors-ligne dans la base SQLite de l'app via [`PriceDexDb::apply_price_feed`].
 
 use chrono::{DateTime, Duration, Utc};
-use pricedex_domain::{CardLanguage, Currency, ItemKind, PriceSource};
+use pricedex_domain::{CardFinish, CardLanguage, Currency, ItemKind, PriceSource};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +41,9 @@ pub struct PriceFeedEntry {
     pub cm_avg30: Option<i64>,
     #[serde(rename = "u", default, skip_serializing_if = "Option::is_none")]
     pub tp_market_usd: Option<i64>,
+    /// Cote Cardmarket (trend) de la version reverse, pour une carte qui existe aussi en normale.
+    #[serde(rename = "rt", default, skip_serializing_if = "Option::is_none")]
+    pub cm_reverse_trend: Option<i64>,
 }
 
 impl PriceFeedEntry {
@@ -114,6 +117,15 @@ impl PriceDexDb {
                  source, price_cents, currency, sales_30d, recorded_at) \
                  VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7, ?8, ?9)",
             )?;
+            let mut upsert_finish = tx.prepare(
+                "INSERT INTO finish_quotes (item_kind, catalog_id, language, finish, graded_key, \
+                 source, price_cents, currency, sales_30d, recorded_at) \
+                 VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7, 0, ?8) \
+                 ON CONFLICT (item_kind, catalog_id, language, finish, source) DO UPDATE SET \
+                 price_cents = excluded.price_cents, currency = excluded.currency, \
+                 recorded_at = excluded.recorded_at",
+            )?;
+            let reverse = CardFinish::ReverseHolo.as_str();
 
             for e in &feed.entries {
                 let finish: Option<String> = finish_stmt
@@ -155,6 +167,22 @@ impl PriceDexDb {
                     stats.quotes_inserted += 1;
                     touched = true;
                 }
+                if let Some(rev) = e.cm_reverse_trend.filter(|c| *c > 0) {
+                    if finish != reverse {
+                        upsert_finish.execute(params![
+                            card,
+                            e.catalog_id,
+                            fr,
+                            reverse,
+                            trend_src,
+                            rev,
+                            eur,
+                            now.to_rfc3339()
+                        ])?;
+                        stats.quotes_inserted += 1;
+                        touched = true;
+                    }
+                }
                 if touched {
                     stats.cards_updated += 1;
                 }
@@ -188,7 +216,6 @@ impl PriceDexDb {
 mod tests {
     use super::*;
     use crate::seed::seed_pokemon_starter_catalog;
-    use pricedex_domain::CardFinish;
 
     #[test]
     fn applies_feed_once_and_builds_history() {
@@ -223,5 +250,55 @@ mod tests {
         let again = db.apply_price_feed_json(&json).unwrap();
         assert!(again.skipped_already_applied);
         assert!(db.price_feed_generated_at().unwrap().is_some());
+    }
+
+    #[test]
+    fn reverse_price_is_kept_apart_from_the_card_history() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        let card = db.list_all_cards(1).unwrap()[0].clone();
+        assert_ne!(card.default_finish, CardFinish::ReverseHolo);
+        let feed = |at: DateTime<Utc>, reverse: i64| PriceFeed {
+            version: 1,
+            generated_at: at,
+            source: "test".into(),
+            entries: vec![PriceFeedEntry {
+                catalog_id: card.id.clone(),
+                cm_trend: Some(19),
+                cm_reverse_trend: Some(reverse),
+                ..Default::default()
+            }],
+        };
+        db.apply_price_feed(&feed(Utc::now() - Duration::days(1), 38))
+            .unwrap();
+        db.apply_price_feed(&feed(Utc::now(), 41)).unwrap();
+
+        // La reverse a sa propre cote, mise à jour sur place.
+        let quote = |finish| {
+            db.latest_price_quote(ItemKind::Card, &card.id, CardLanguage::Fr, finish, None)
+                .unwrap()
+                .unwrap()
+        };
+        let reverse = quote(CardFinish::ReverseHolo);
+        assert_eq!(
+            (reverse.finish, reverse.price_cents),
+            (CardFinish::ReverseHolo, 41)
+        );
+        assert_eq!(quote(card.default_finish).price_cents, 19);
+        let finishes = db
+            .finish_quotes(ItemKind::Card, &card.id, CardLanguage::Fr)
+            .unwrap();
+        assert_eq!(finishes.len(), 1);
+
+        // L'historique de la carte ne mélange pas les deux finitions.
+        let history = db
+            .price_history(ItemKind::Card, &card.id, CardLanguage::Fr, None)
+            .unwrap();
+        assert!(history
+            .iter()
+            .all(|q| q.price_cents != 38 && q.price_cents != 41));
+
+        // Une finition sans cote propre retombe sur la cote de la carte.
+        assert_eq!(quote(CardFinish::Holo).price_cents, 19);
     }
 }

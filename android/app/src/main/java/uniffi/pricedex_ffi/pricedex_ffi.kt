@@ -3283,7 +3283,11 @@ data class FfiCardDetail (
     /**
      * When that quote was recorded (RFC 3339), so the UI can show how fresh the price is.
      */
-    var `priceRecordedAtIso`: kotlin.String?
+    var `priceRecordedAtIso`: kotlin.String?, 
+    /**
+     * Finition du catalogue (`normal`, `holo`, `alt_art`…), proposée par défaut à l'ajout.
+     */
+    var `defaultFinish`: kotlin.String
 ) {
     
     companion object
@@ -3307,6 +3311,7 @@ public object FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer<FfiCardDetai
             FfiConverterSequenceTypeFfiOwnedCopy.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -3322,7 +3327,8 @@ public object FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer<FfiCardDetai
             FfiConverterSequenceTypeFfiCardPricePoint.allocationSize(value.`history`) +
             FfiConverterSequenceTypeFfiOwnedCopy.allocationSize(value.`ownedCopies`) +
             FfiConverterOptionalString.allocationSize(value.`priceSource`) +
-            FfiConverterOptionalString.allocationSize(value.`priceRecordedAtIso`)
+            FfiConverterOptionalString.allocationSize(value.`priceRecordedAtIso`) +
+            FfiConverterString.allocationSize(value.`defaultFinish`)
     )
 
     override fun write(value: FfiCardDetail, buf: ByteBuffer) {
@@ -3338,6 +3344,7 @@ public object FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer<FfiCardDetai
             FfiConverterSequenceTypeFfiOwnedCopy.write(value.`ownedCopies`, buf)
             FfiConverterOptionalString.write(value.`priceSource`, buf)
             FfiConverterOptionalString.write(value.`priceRecordedAtIso`, buf)
+            FfiConverterString.write(value.`defaultFinish`, buf)
     }
 }
 
@@ -4558,7 +4565,11 @@ public object FfiConverterTypeFfiTriggeredAlert: FfiConverterRustBuffer<FfiTrigg
 data class FfiVariantPrice (
     var `finish`: kotlin.String, 
     var `label`: kotlin.String, 
-    var `priceCents`: kotlin.Long
+    var `priceCents`: kotlin.Long, 
+    /**
+     * Vrai quand le prix est déduit d'un coefficient, faux pour une cote relevée.
+     */
+    var `isEstimate`: kotlin.Boolean
 ) {
     
     companion object
@@ -4573,19 +4584,22 @@ public object FfiConverterTypeFfiVariantPrice: FfiConverterRustBuffer<FfiVariant
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
     override fun allocationSize(value: FfiVariantPrice) = (
             FfiConverterString.allocationSize(value.`finish`) +
             FfiConverterString.allocationSize(value.`label`) +
-            FfiConverterLong.allocationSize(value.`priceCents`)
+            FfiConverterLong.allocationSize(value.`priceCents`) +
+            FfiConverterBoolean.allocationSize(value.`isEstimate`)
     )
 
     override fun write(value: FfiVariantPrice, buf: ByteBuffer) {
             FfiConverterString.write(value.`finish`, buf)
             FfiConverterString.write(value.`label`, buf)
             FfiConverterLong.write(value.`priceCents`, buf)
+            FfiConverterBoolean.write(value.`isEstimate`, buf)
     }
 }
 

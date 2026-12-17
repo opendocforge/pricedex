@@ -137,7 +137,7 @@ struct CardDetailSheetView: View {
 
                         // Variantes & Estimations Gradées
                         if !d.variantPrices.isEmpty {
-                            SectionLabel(text: "Cotes par variante (estimation)")
+                            SectionLabel(text: "Cotes par variante")
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 8) {
                                     ForEach(d.variantPrices, id: \.finish) { vp in
@@ -147,7 +147,9 @@ struct CardDetailSheetView: View {
                                         } label: {
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text(vp.label).font(.caption2).foregroundStyle(Obsidian.textSecondary)
-                                                Text(formatEuro(vp.priceCents)).font(.caption.bold()).foregroundStyle(Obsidian.textPrimary)
+                                                Text(vp.isEstimate ? "≈ \(formatEuro(vp.priceCents))" : formatEuro(vp.priceCents))
+                                                    .font(.caption.bold())
+                                                    .foregroundStyle(vp.isEstimate ? Obsidian.textSecondary : Obsidian.textPrimary)
                                             }
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 7)
@@ -158,6 +160,12 @@ struct CardDetailSheetView: View {
                                     }
                                 }
                             }
+                        }
+
+                        if d.variantPrices.contains(where: { $0.isEstimate }) {
+                            Text("≈ estimation à partir de la finition du catalogue ; les autres prix sont des cotes relevées.")
+                                .font(.caption)
+                                .foregroundStyle(Obsidian.textMuted)
                         }
 
                         if !d.gradedEstimates.isEmpty {
@@ -285,7 +293,11 @@ struct CardDetailSheetView: View {
                     Button("Fermer") { dismiss() }
                 }
             }
-            .onAppear { reload() }
+            .onAppear {
+                reload()
+                // Finition du catalogue proposée par défaut à l'ajout.
+                if let finish = detail?.defaultFinish { selectedFinish = finish }
+            }
         }
         .preferredColorScheme(.dark)
     }

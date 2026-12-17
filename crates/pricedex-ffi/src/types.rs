@@ -257,6 +257,8 @@ pub struct FfiVariantPrice {
     pub finish: String,
     pub label: String,
     pub price_cents: i64,
+    /// Vrai quand le prix est déduit d'un coefficient, faux pour une cote relevée.
+    pub is_estimate: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -304,6 +306,8 @@ pub struct FfiCardDetail {
     pub price_source: Option<String>,
     /// When that quote was recorded (RFC 3339), so the UI can show how fresh the price is.
     pub price_recorded_at_iso: Option<String>,
+    /// Finition du catalogue (`normal`, `holo`, `alt_art`…), proposée par défaut à l'ajout.
+    pub default_finish: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

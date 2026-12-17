@@ -1046,22 +1046,76 @@ impl PriceDexEngine {
             })
             .collect();
 
-        let variant_defs = [
-            ("normal", "Normal", 1.00f64),
-            ("reverse_holo", "Reverse Holo", 1.25),
-            ("holo", "Holo", 1.15),
-            ("pokeball_reverse", "Poké Ball Rev.", 1.85),
-            ("masterball_reverse", "Master Ball Rev.", 3.60),
-            ("first_edition", "1ère Édition", 2.40),
-        ];
-        let variant_prices: Vec<FfiVariantPrice> = variant_defs
-            .iter()
-            .map(|(finish, label, mult)| FfiVariantPrice {
-                finish: (*finish).to_string(),
-                label: (*label).to_string(),
-                price_cents: (base_nm as f64 * mult).round() as i64,
+        // Par variante : la finition du catalogue porte la cote de la carte ; une autre finition
+        // aussi quand le flux en donne une (la reverse, via Cardmarket). Les autres lignes sont
+        // estimées par coefficient, relativement à la finition du catalogue.
+        let finish_eur: Vec<(CardFinish, i64)> = self
+            .db
+            .finish_quotes(ItemKind::Card, &card.id, CardLanguage::Fr)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?
+            .into_iter()
+            .filter(|q| q.finish != card.default_finish)
+            .map(|q| {
+                let eur = self
+                    .fx
+                    .convert_minor(q.price_cents, q.currency, Currency::Eur);
+                (q.finish, eur)
             })
             .collect();
+        let real_price = |finish: CardFinish| {
+            if finish == card.default_finish {
+                reference_eur
+            } else {
+                finish_eur
+                    .iter()
+                    .find(|(f, _)| *f == finish)
+                    .map(|(_, eur)| *eur)
+            }
+        };
+        let variant_defs = {
+            use CardFinish::{FirstEdition, Holo, Normal, ReverseHolo};
+            [
+                (Some(Normal), "normal", "Normal", 1.00f64),
+                (Some(ReverseHolo), "reverse_holo", "Reverse Holo", 1.25),
+                (Some(Holo), "holo", "Holo", 1.15),
+                (None, "pokeball_reverse", "Poké Ball Rev.", 1.85),
+                (None, "masterball_reverse", "Master Ball Rev.", 3.60),
+                (Some(FirstEdition), "first_edition", "1ère Édition", 2.40),
+            ]
+        };
+        let default_mult = variant_defs
+            .iter()
+            .find(|(finish, ..)| *finish == Some(card.default_finish))
+            .map(|(.., mult)| *mult);
+        let variant_prices: Vec<FfiVariantPrice> = match default_mult {
+            Some(default_mult) => variant_defs
+                .iter()
+                .map(|(finish, code, label, mult)| {
+                    let real = finish.and_then(real_price);
+                    FfiVariantPrice {
+                        finish: (*code).to_string(),
+                        label: (*label).to_string(),
+                        price_cents: real.unwrap_or_else(|| {
+                            (base_nm as f64 * mult / default_mult).round() as i64
+                        }),
+                        is_estimate: real.is_none(),
+                    }
+                })
+                .collect(),
+            // Full art, illustration alternative, secrète, promo : pas de version normale ou
+            // reverse à estimer. Seules les cotes relevées sont montrées.
+            None => std::iter::once((card.default_finish, reference_eur))
+                .chain(finish_eur.iter().map(|(f, eur)| (*f, Some(*eur))))
+                .filter_map(|(finish, eur)| {
+                    eur.map(|price_cents| FfiVariantPrice {
+                        finish: finish.as_str().to_string(),
+                        label: finish_label(finish).to_string(),
+                        price_cents,
+                        is_estimate: false,
+                    })
+                })
+                .collect(),
+        };
 
         let graded_defs = [
             ("PSA 9", "PSA", 9.0f32, 1.75f64),
@@ -1152,6 +1206,7 @@ impl PriceDexEngine {
             owned_copies,
             price_source: reference_quote.map(|q| q.source.as_str().to_string()),
             price_recorded_at_iso: reference_quote.map(|q| q.recorded_at.to_rfc3339()),
+            default_finish: card.default_finish.as_str().to_string(),
         })
     }
 
@@ -1632,6 +1687,20 @@ fn session_to_ffi_balance(session: &TradeSession) -> FfiTradeBalance {
     }
 }
 
+/// Libellé d'une finition pour la fiche carte.
+fn finish_label(finish: CardFinish) -> &'static str {
+    match finish {
+        CardFinish::Normal => "Normal",
+        CardFinish::ReverseHolo => "Reverse Holo",
+        CardFinish::Holo => "Holo",
+        CardFinish::FullArt => "Full Art",
+        CardFinish::AltArt => "Illustration alt.",
+        CardFinish::SecretRare => "Secrète",
+        CardFinish::FirstEdition => "1ère Édition",
+        CardFinish::StampedPromo => "Promo tamponnée",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1837,5 +1906,48 @@ mod tests {
         let empty = engine.scan_card_hybrid(vec![], Some("".into()), 3).unwrap();
         assert!(empty.is_empty());
         println!("Full catalog ScanIndex build={build_ms}ms, all 6 real-world cases PASSED!");
+    }
+
+    #[test]
+    fn variant_prices_use_real_quotes_and_mark_estimates() {
+        let engine = PriceDexEngine::open_in_memory().unwrap();
+        let feed = serde_json::json!({
+            "version": 1,
+            "generated_at": chrono::Utc::now().to_rfc3339(),
+            "source": "test",
+            "entries": [{ "i": "pkmn-base1-4", "t": 30000, "rt": 41000 }]
+        });
+        engine.apply_price_feed_json(feed.to_string()).unwrap();
+
+        // Carte holo : la ligne Holo porte la cote, la reverse vient du flux, le reste est estimé
+        // relativement à la holo.
+        let detail = engine.get_card_detail("pkmn-base1-4".into()).unwrap();
+        assert_eq!(detail.default_finish, "holo");
+        let row = |finish: &str| {
+            detail
+                .variant_prices
+                .iter()
+                .find(|v| v.finish == finish)
+                .cloned()
+                .unwrap()
+        };
+        let holo = row("holo");
+        assert_eq!((holo.price_cents, holo.is_estimate), (30000, false));
+        let reverse = row("reverse_holo");
+        assert_eq!((reverse.price_cents, reverse.is_estimate), (41000, false));
+        let normal = row("normal");
+        assert!(normal.is_estimate);
+        assert_eq!(normal.price_cents, (30000.0f64 / 1.15).round() as i64);
+
+        // Illustration alternative : aucune version normale ou reverse inventée.
+        let alt = engine.get_card_detail("pkmn-sv3pt5-199".into()).unwrap();
+        assert_eq!(alt.default_finish, "alt_art");
+        assert_eq!(alt.variant_prices.len(), 1);
+        assert_eq!(alt.variant_prices[0].finish, "alt_art");
+        assert!(!alt.variant_prices[0].is_estimate);
+        assert_eq!(
+            alt.variant_prices[0].price_cents,
+            alt.card.market_price_eur_cents.unwrap()
+        );
     }
 }

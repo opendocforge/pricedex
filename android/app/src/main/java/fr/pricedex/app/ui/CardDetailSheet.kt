@@ -100,6 +100,7 @@ fun CardDetailSheet(
             loadFailed = true
         } else {
             selectedLang = if (loaded.card.setId.startsWith("pkmn-jp-")) "JP" else "FR"
+            selectedFinish = loaded.defaultFinish
             purchaseEurText = loaded.card.marketPriceEurCents?.let { String.format("%.2f", it / 100.0) } ?: ""
             detail = loaded
         }
@@ -355,10 +356,18 @@ fun CardDetailSheet(
                                 HairlineCard(cornerRadius = 10.dp, backgroundColor = ObsidianPalette.SurfaceElevated) {
                                     Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
                                         Text(vp.label, fontSize = 11.sp, color = ObsidianPalette.TextSecondary)
-                                        Text(formatEuroCents(vp.priceCents), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ObsidianPalette.TextPrimary)
+                                        Text(
+                                            if (vp.isEstimate) "≈ ${formatEuroCents(vp.priceCents)}" else formatEuroCents(vp.priceCents),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (vp.isEstimate) ObsidianPalette.TextSecondary else ObsidianPalette.TextPrimary
+                                        )
                                     }
                                 }
                             }
+                        }
+                        if (current.variantPrices.any { it.isEstimate }) {
+                            Text(stringResource(R.string.variant_estimate_legend), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                         }
                     }
 

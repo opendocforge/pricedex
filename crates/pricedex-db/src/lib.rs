@@ -751,6 +751,32 @@ impl PriceDexDb {
             return Ok(exact);
         }
 
+        // Cote propre à cette finition (ex. la reverse d'une carte normale), venue du flux.
+        if graded_key.is_none() {
+            let by_finish: Option<PriceQuote> = conn
+                .query_row(
+                    r#"
+                    SELECT item_kind, catalog_id, language, finish, graded_key,
+                           source, price_cents, currency, sales_30d, recorded_at
+                    FROM finish_quotes
+                    WHERE item_kind = ?1 AND catalog_id = ?2 AND language = ?3 AND finish = ?4
+                    ORDER BY recorded_at DESC
+                    LIMIT 1
+                    "#,
+                    params![
+                        item_kind.as_str(),
+                        catalog_id,
+                        language.as_str(),
+                        finish.as_str()
+                    ],
+                    row_to_price_quote,
+                )
+                .optional()?;
+            if by_finish.is_some() {
+                return Ok(by_finish);
+            }
+        }
+
         // Fallback: same language and graded_key, any finish.
         conn.query_row(
             r#"
@@ -774,6 +800,30 @@ impl PriceDexDb {
         )
         .optional()
         .map_err(DbError::from)
+    }
+
+    /// Cotes des finitions autres que celle du catalogue (une par finition et par source).
+    pub fn finish_quotes(
+        &self,
+        item_kind: ItemKind,
+        catalog_id: &str,
+        language: CardLanguage,
+    ) -> Result<Vec<PriceQuote>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT item_kind, catalog_id, language, finish, graded_key,
+                   source, price_cents, currency, sales_30d, recorded_at
+            FROM finish_quotes
+            WHERE item_kind = ?1 AND catalog_id = ?2 AND language = ?3
+            ORDER BY finish, recorded_at DESC
+            "#,
+        )?;
+        let rows = stmt.query_map(
+            params![item_kind.as_str(), catalog_id, language.as_str()],
+            row_to_price_quote,
+        )?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
     }
 
     pub fn price_history(

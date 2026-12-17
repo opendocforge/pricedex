@@ -114,6 +114,23 @@ CREATE TABLE IF NOT EXISTS price_quotes (
 CREATE INDEX IF NOT EXISTS idx_prices_lookup
     ON price_quotes(item_kind, catalog_id, language, finish, graded_key, recorded_at DESC);
 
+-- Dernière cote d'une finition autre que celle du catalogue (ex. la reverse d'une carte
+-- normale). À part de price_quotes, pour ne pas mêler deux finitions dans l'historique,
+-- les tendances et le tri. Mêmes colonnes, pour réutiliser la lecture des cotations.
+CREATE TABLE IF NOT EXISTS finish_quotes (
+    item_kind TEXT NOT NULL,
+    catalog_id TEXT NOT NULL,
+    language TEXT NOT NULL,
+    finish TEXT NOT NULL,
+    graded_key TEXT,
+    source TEXT NOT NULL,
+    price_cents INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    sales_30d INTEGER NOT NULL DEFAULT 0,
+    recorded_at TEXT NOT NULL,
+    PRIMARY KEY (item_kind, catalog_id, language, finish, source)
+);
+
 CREATE TABLE IF NOT EXISTS price_alerts (
     id TEXT PRIMARY KEY,
     item_kind TEXT NOT NULL,
