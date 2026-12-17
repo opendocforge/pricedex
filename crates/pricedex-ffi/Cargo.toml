@@ -18,6 +18,7 @@ pricedex-db = { path = "../pricedex-db" }
 pricedex-pricing = { path = "../pricedex-pricing" }
 pricedex-vision = { path = "../pricedex-vision" }
 pricedex-trade = { path = "../pricedex-trade" }
+image = { workspace = true }
 uniffi = { version = "0.28", features = ["cli"] }
 chrono = { workspace = true }
 uuid = { workspace = true }

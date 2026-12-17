@@ -156,6 +156,16 @@ impl ScanIndex {
         self.cards.is_empty()
     }
 
+    /// Plus petite distance de Hamming entre `hash` et une empreinte du catalogue.
+    pub fn nearest_visual_distance(&self, hash: u64) -> u32 {
+        self.cards
+            .iter()
+            .filter_map(|c| c.visual_hash)
+            .map(|h| hamming_distance(hash, h))
+            .min()
+            .unwrap_or(64)
+    }
+
     /// Multi-zone OCR-first matcher with visual `dHash` strictly demoted to tie-breaker.
     /// Accepts either structured tagged text (`[HEADER]`, `[FOOTER]`, `[BODY]`) or raw OCR text.
     pub fn match_hybrid(
@@ -164,6 +174,13 @@ impl ScanIndex {
         ocr_text: Option<&str>,
         top_k: usize,
     ) -> Vec<ScanCandidate> {
+        let hashes: Vec<u64> = query_hashes.map(|(a, b)| vec![a, b]).unwrap_or_default();
+        self.match_hybrid_multi(&hashes, ocr_text, top_k)
+    }
+
+    /// Comme [`Self::match_hybrid`], avec autant d'empreintes de la photo que voulu (carte
+    /// redressée et recadrages voisins) : chaque carte du catalogue garde la meilleure distance.
+    pub fn match_hybrid_multi(&self, query_hashes: &[u64], ocr_text: Option<&str>, top_k: usize) -> Vec<ScanCandidate> {
         let zones = parse_ocr_zones(ocr_text.unwrap_or(""));
         let header_folded = fold_ascii_lower(&zones.header_raw);
         let footer_folded = fold_ascii_lower(&zones.footer_raw);
@@ -270,10 +287,11 @@ impl ScanIndex {
         let mut scored: Vec<(ScanCandidate, f32, usize)> = Vec::with_capacity(64);
 
         for (idx, card) in self.cards.iter().enumerate() {
-            let (dist, has_visual) = match (query_hashes, card.visual_hash) {
-                (Some((h_direct, h_rect)), Some(ch)) => {
-                    (hamming_distance(h_direct, ch).min(hamming_distance(h_rect, ch)), true)
-                }
+            let (dist, has_visual) = match card.visual_hash {
+                Some(ch) if !query_hashes.is_empty() => (
+                    query_hashes.iter().map(|q| hamming_distance(*q, ch)).min().unwrap_or(64),
+                    true,
+                ),
                 _ => (32, false),
             };
 

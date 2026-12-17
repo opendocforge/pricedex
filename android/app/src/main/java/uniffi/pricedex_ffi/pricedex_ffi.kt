@@ -832,6 +832,12 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -889,6 +895,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_delete_price_alert(`ptr`: Pointer,`alertId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_detect_card_in_frame(`ptr`: Pointer,`width`: Int,`height`: Int,`rowStride`: Int,`luma`: RustBuffer.ByValue,`rotationDegrees`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_estimate_grading_roi(`ptr`: Pointer,`catalogId`: RustBuffer.ByValue,`language`: RustBuffer.ByValue,`company`: RustBuffer.ByValue,`probGrade10`: Float,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_export_csv(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -919,6 +927,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_trade_qr_uri(`ptr`: Pointer,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_identify_card(`ptr`: Pointer,`visualHashes`: RustBuffer.ByValue,`ocrTextHint`: RustBuffer.ByValue,`topK`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_import_csv(`ptr`: Pointer,`csvContent`: RustBuffer.ByValue,`binderId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_import_trade_qr_uri(`ptr`: Pointer,`qrUri`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -940,6 +950,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_trade_history(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_wishlist(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_locate_card_in_photo(`ptr`: Pointer,`imageBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_mark_entry_sold(`ptr`: Pointer,`entryId`: RustBuffer.ByValue,`soldPriceCents`: Long,`currency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1115,6 +1127,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_delete_price_alert(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_detect_card_in_frame(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_estimate_grading_roi(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_export_csv(
@@ -1145,6 +1159,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_trade_qr_uri(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_identify_card(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_import_csv(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_import_trade_qr_uri(
@@ -1166,6 +1182,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_trade_history(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_wishlist(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_locate_card_in_photo(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_mark_entry_sold(
     ): Short
@@ -1265,6 +1283,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_delete_price_alert() != 6308.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_detect_card_in_frame() != 55148.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_estimate_grading_roi() != 39231.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1310,6 +1331,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_trade_qr_uri() != 34705.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_identify_card() != 7699.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_import_csv() != 28122.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1341,6 +1365,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_wishlist() != 2298.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_locate_card_in_photo() != 51408.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_mark_entry_sold() != 60780.toShort()) {
@@ -1487,6 +1514,29 @@ public object FfiConverterUInt: FfiConverter<UInt, Int> {
 
     override fun write(value: UInt, buf: ByteBuffer) {
         buf.putInt(value.toInt())
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterULong: FfiConverter<ULong, Long> {
+    override fun lift(value: Long): ULong {
+        return value.toULong()
+    }
+
+    override fun read(buf: ByteBuffer): ULong {
+        return lift(buf.getLong())
+    }
+
+    override fun lower(value: ULong): Long {
+        return value.toLong()
+    }
+
+    override fun allocationSize(value: ULong) = 8UL
+
+    override fun write(value: ULong, buf: ByteBuffer) {
+        buf.putLong(value.toLong())
     }
 }
 
@@ -1848,6 +1898,13 @@ public interface PriceDexEngineInterface {
     
     fun `deletePriceAlert`(`alertId`: kotlin.String): kotlin.Boolean
     
+    /**
+     * Repère une carte sur une image de l'aperçu (plan Y d'une image YUV), pour dessiner son
+     * contour à l'écran et déclencher la photo quand elle ne bouge plus. Rapide (≈ 20 ms) :
+     * à appeler sur une image réduite (≈ 960 px de côté long).
+     */
+    fun `detectCardInFrame`(`width`: kotlin.UInt, `height`: kotlin.UInt, `rowStride`: kotlin.UInt, `luma`: kotlin.ByteArray, `rotationDegrees`: kotlin.UInt): FfiFrameDetection?
+    
     fun `estimateGradingRoi`(`catalogId`: kotlin.String, `language`: kotlin.String, `company`: kotlin.String, `probGrade10`: kotlin.Float): FfiGradingRoi
     
     fun `exportCsv`(): kotlin.String
@@ -1896,6 +1953,12 @@ public interface PriceDexEngineInterface {
     
     fun `getTradeQrUri`(`sessionId`: kotlin.String): kotlin.String
     
+    /**
+     * Identifie une carte à partir des empreintes de `locate_card_in_photo` et du texte lu
+     * sur la carte redressée (zones `[HEADER]`, `[FOOTER]`, `[BODY]` acceptées).
+     */
+    fun `identifyCard`(`visualHashes`: List<kotlin.ULong>, `ocrTextHint`: kotlin.String?, `topK`: kotlin.UInt): List<FfiScanCandidate>
+    
     fun `importCsv`(`csvContent`: kotlin.String, `binderId`: kotlin.String?): kotlin.UInt
     
     fun `importTradeQrUri`(`qrUri`: kotlin.String): FfiTradeBalance
@@ -1924,6 +1987,13 @@ public interface PriceDexEngineInterface {
     fun `listTradeHistory`(): List<FfiTradeRecord>
     
     fun `listWishlist`(): List<FfiWishlistItem>
+    
+    /**
+     * Analyse une photo (JPEG/PNG, déjà à l'endroit, ≈ 1600 px de côté long) : repère la
+     * carte, la redresse et choisit, entre les contours possibles (bord, bordure imprimée,
+     * pochette, toploader, tête en bas), celui qui ressemble le plus à une carte connue.
+     */
+    fun `locateCardInPhoto`(`imageBytes`: kotlin.ByteArray): FfiLocatedCard
     
     fun `markEntrySold`(`entryId`: kotlin.String, `soldPriceCents`: kotlin.Long, `currency`: kotlin.String): FfiSoldEntry
     
@@ -2280,6 +2350,23 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     
 
     
+    /**
+     * Repère une carte sur une image de l'aperçu (plan Y d'une image YUV), pour dessiner son
+     * contour à l'écran et déclencher la photo quand elle ne bouge plus. Rapide (≈ 20 ms) :
+     * à appeler sur une image réduite (≈ 960 px de côté long).
+     */override fun `detectCardInFrame`(`width`: kotlin.UInt, `height`: kotlin.UInt, `rowStride`: kotlin.UInt, `luma`: kotlin.ByteArray, `rotationDegrees`: kotlin.UInt): FfiFrameDetection? {
+            return FfiConverterOptionalTypeFfiFrameDetection.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_detect_card_in_frame(
+        it, FfiConverterUInt.lower(`width`),FfiConverterUInt.lower(`height`),FfiConverterUInt.lower(`rowStride`),FfiConverterByteArray.lower(`luma`),FfiConverterUInt.lower(`rotationDegrees`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(FfiException::class)override fun `estimateGradingRoi`(`catalogId`: kotlin.String, `language`: kotlin.String, `company`: kotlin.String, `probGrade10`: kotlin.Float): FfiGradingRoi {
             return FfiConverterTypeFfiGradingRoi.lift(
     callWithPointer {
@@ -2493,6 +2580,23 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     
 
     
+    /**
+     * Identifie une carte à partir des empreintes de `locate_card_in_photo` et du texte lu
+     * sur la carte redressée (zones `[HEADER]`, `[FOOTER]`, `[BODY]` acceptées).
+     */
+    @Throws(FfiException::class)override fun `identifyCard`(`visualHashes`: List<kotlin.ULong>, `ocrTextHint`: kotlin.String?, `topK`: kotlin.UInt): List<FfiScanCandidate> {
+            return FfiConverterSequenceTypeFfiScanCandidate.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_identify_card(
+        it, FfiConverterSequenceULong.lower(`visualHashes`),FfiConverterOptionalString.lower(`ocrTextHint`),FfiConverterUInt.lower(`topK`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(FfiException::class)override fun `importCsv`(`csvContent`: kotlin.String, `binderId`: kotlin.String?): kotlin.UInt {
             return FfiConverterUInt.lift(
     callWithPointer {
@@ -2636,6 +2740,24 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_list_wishlist(
         it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Analyse une photo (JPEG/PNG, déjà à l'endroit, ≈ 1600 px de côté long) : repère la
+     * carte, la redresse et choisit, entre les contours possibles (bord, bordure imprimée,
+     * pochette, toploader, tête en bas), celui qui ressemble le plus à une carte connue.
+     */
+    @Throws(FfiException::class)override fun `locateCardInPhoto`(`imageBytes`: kotlin.ByteArray): FfiLocatedCard {
+            return FfiConverterTypeFfiLocatedCard.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_locate_card_in_photo(
+        it, FfiConverterByteArray.lower(`imageBytes`),_status)
 }
     }
     )
@@ -3438,6 +3560,66 @@ public object FfiConverterTypeFfiCardPricePoint: FfiConverterRustBuffer<FfiCardP
 
 
 
+/**
+ * Coins d'une carte dans une image : haut-gauche, haut-droit, bas-droit, bas-gauche
+ * (carte vue en portrait).
+ */
+data class FfiCardQuad (
+    var `tlX`: kotlin.Float, 
+    var `tlY`: kotlin.Float, 
+    var `trX`: kotlin.Float, 
+    var `trY`: kotlin.Float, 
+    var `brX`: kotlin.Float, 
+    var `brY`: kotlin.Float, 
+    var `blX`: kotlin.Float, 
+    var `blY`: kotlin.Float
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiCardQuad: FfiConverterRustBuffer<FfiCardQuad> {
+    override fun read(buf: ByteBuffer): FfiCardQuad {
+        return FfiCardQuad(
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiCardQuad) = (
+            FfiConverterFloat.allocationSize(value.`tlX`) +
+            FfiConverterFloat.allocationSize(value.`tlY`) +
+            FfiConverterFloat.allocationSize(value.`trX`) +
+            FfiConverterFloat.allocationSize(value.`trY`) +
+            FfiConverterFloat.allocationSize(value.`brX`) +
+            FfiConverterFloat.allocationSize(value.`brY`) +
+            FfiConverterFloat.allocationSize(value.`blX`) +
+            FfiConverterFloat.allocationSize(value.`blY`)
+    )
+
+    override fun write(value: FfiCardQuad, buf: ByteBuffer) {
+            FfiConverterFloat.write(value.`tlX`, buf)
+            FfiConverterFloat.write(value.`tlY`, buf)
+            FfiConverterFloat.write(value.`trX`, buf)
+            FfiConverterFloat.write(value.`trY`, buf)
+            FfiConverterFloat.write(value.`brX`, buf)
+            FfiConverterFloat.write(value.`brY`, buf)
+            FfiConverterFloat.write(value.`blX`, buf)
+            FfiConverterFloat.write(value.`blY`, buf)
+    }
+}
+
+
+
 data class FfiCardSet (
     var `id`: kotlin.String, 
     var `game`: kotlin.String, 
@@ -3630,6 +3812,55 @@ public object FfiConverterTypeFfiConditionPrice: FfiConverterRustBuffer<FfiCondi
 
 
 
+/**
+ * Carte repérée sur une image de l'aperçu caméra.
+ */
+data class FfiFrameDetection (
+    /**
+     * Coins dans le repère de l'image remise à l'endroit.
+     */
+    var `quad`: FfiCardQuad, 
+    /**
+     * Dimensions de l'image remise à l'endroit (pour projeter les coins sur l'écran).
+     */
+    var `frameWidth`: kotlin.UInt, 
+    var `frameHeight`: kotlin.UInt, 
+    var `confidence`: kotlin.Float
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiFrameDetection: FfiConverterRustBuffer<FfiFrameDetection> {
+    override fun read(buf: ByteBuffer): FfiFrameDetection {
+        return FfiFrameDetection(
+            FfiConverterTypeFfiCardQuad.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterFloat.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiFrameDetection) = (
+            FfiConverterTypeFfiCardQuad.allocationSize(value.`quad`) +
+            FfiConverterUInt.allocationSize(value.`frameWidth`) +
+            FfiConverterUInt.allocationSize(value.`frameHeight`) +
+            FfiConverterFloat.allocationSize(value.`confidence`)
+    )
+
+    override fun write(value: FfiFrameDetection, buf: ByteBuffer) {
+            FfiConverterTypeFfiCardQuad.write(value.`quad`, buf)
+            FfiConverterUInt.write(value.`frameWidth`, buf)
+            FfiConverterUInt.write(value.`frameHeight`, buf)
+            FfiConverterFloat.write(value.`confidence`, buf)
+    }
+}
+
+
+
 data class FfiGradedEstimate (
     var `label`: kotlin.String, 
     var `company`: kotlin.String, 
@@ -3721,6 +3952,65 @@ public object FfiConverterTypeFfiGradingRoi: FfiConverterRustBuffer<FfiGradingRo
             FfiConverterLong.write(value.`expectedValueCents`, buf)
             FfiConverterBoolean.write(value.`recommended`, buf)
             FfiConverterString.write(value.`verdict`, buf)
+    }
+}
+
+
+
+/**
+ * Photo analysée : carte localisée, redressée et prête pour l'OCR et l'identification.
+ */
+data class FfiLocatedCard (
+    /**
+     * Carte vue de face en JPEG (630 × 880), à l'endroit.
+     */
+    var `cardJpeg`: kotlin.ByteArray, 
+    /**
+     * Coins de la carte dans la photo envoyée.
+     */
+    var `quad`: FfiCardQuad, 
+    /**
+     * Faux si aucun contour n'a été trouvé (le cadre central a servi de repli).
+     */
+    var `detected`: kotlin.Boolean, 
+    var `confidence`: kotlin.Float, 
+    /**
+     * Empreintes visuelles à passer à `identify_card`.
+     */
+    var `visualHashes`: List<kotlin.ULong>
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiLocatedCard: FfiConverterRustBuffer<FfiLocatedCard> {
+    override fun read(buf: ByteBuffer): FfiLocatedCard {
+        return FfiLocatedCard(
+            FfiConverterByteArray.read(buf),
+            FfiConverterTypeFfiCardQuad.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterSequenceULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiLocatedCard) = (
+            FfiConverterByteArray.allocationSize(value.`cardJpeg`) +
+            FfiConverterTypeFfiCardQuad.allocationSize(value.`quad`) +
+            FfiConverterBoolean.allocationSize(value.`detected`) +
+            FfiConverterFloat.allocationSize(value.`confidence`) +
+            FfiConverterSequenceULong.allocationSize(value.`visualHashes`)
+    )
+
+    override fun write(value: FfiLocatedCard, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`cardJpeg`, buf)
+            FfiConverterTypeFfiCardQuad.write(value.`quad`, buf)
+            FfiConverterBoolean.write(value.`detected`, buf)
+            FfiConverterFloat.write(value.`confidence`, buf)
+            FfiConverterSequenceULong.write(value.`visualHashes`, buf)
     }
 }
 
@@ -4895,6 +5185,38 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeFfiFrameDetection: FfiConverterRustBuffer<FfiFrameDetection?> {
+    override fun read(buf: ByteBuffer): FfiFrameDetection? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiFrameDetection.read(buf)
+    }
+
+    override fun allocationSize(value: FfiFrameDetection?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiFrameDetection.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiFrameDetection?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiFrameDetection.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeFfiParsedSlab: FfiConverterRustBuffer<FfiParsedSlab?> {
     override fun read(buf: ByteBuffer): FfiParsedSlab? {
         if (buf.get().toInt() == 0) {
@@ -4949,6 +5271,34 @@ public object FfiConverterOptionalTypeFfiSealedProduct: FfiConverterRustBuffer<F
         } else {
             buf.put(1)
             FfiConverterTypeFfiSealedProduct.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceULong: FfiConverterRustBuffer<List<kotlin.ULong>> {
+    override fun read(buf: ByteBuffer): List<kotlin.ULong> {
+        val len = buf.getInt()
+        return List<kotlin.ULong>(len) {
+            FfiConverterULong.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.ULong>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterULong.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.ULong>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterULong.write(it, buf)
         }
     }
 }

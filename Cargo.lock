@@ -1611,6 +1611,7 @@ name = "pricedex-ffi"
 version = "0.12.0"
 dependencies = [
  "chrono",
+ "image",
  "pricedex-db",
  "pricedex-domain",
  "pricedex-pricing",
@@ -1693,6 +1694,7 @@ version = "0.12.0"
 dependencies = [
  "image",
  "pricedex-domain",
+ "rusqlite",
  "serde",
  "thiserror 2.0.21",
 ]

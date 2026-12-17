@@ -244,13 +244,14 @@ fn compute_homography(from: &[Point2f; 4], to: &[Point2f; 4]) -> Option<[f64; 8]
         for val in &mut a[col][col..9] {
             *val /= diag;
         }
-        for row in 0..8 {
+        let pivot_row = a[col];
+        for (row, vals) in a.iter_mut().enumerate() {
             if row == col {
                 continue;
             }
-            let factor = a[row][col];
-            for k in col..9 {
-                a[row][k] -= factor * a[col][k];
+            let factor = vals[col];
+            for (v, p) in vals.iter_mut().zip(pivot_row.iter()).skip(col) {
+                *v -= factor * p;
             }
         }
     }

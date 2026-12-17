@@ -1,3 +1,4 @@
+pub mod card_detect;
 pub mod ocr_index;
 pub mod rectify;
 
@@ -6,6 +7,10 @@ use pricedex_domain::{Card, GradingCompany};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use card_detect::{
+    detect_card, detect_card_gray, detect_card_hypotheses, detect_card_hypotheses_gray, detect_card_luma, CardDetection,
+    CARD_ASPECT,
+};
 pub use ocr_index::{ScanIndex, SetScanMeta};
 pub use rectify::{detect_and_rectify_card, detect_card_quad, rectify_card_perspective, CardQuad, Point2f};
 
@@ -154,6 +159,124 @@ pub fn compute_dual_dhash_from_bytes(image_bytes: &[u8]) -> Result<(u64, u64), V
     let (rectified, _) = detect_and_rectify_card(&img);
     let rect = compute_dhash(&rectified);
     Ok((direct, rect))
+}
+
+/// Carte localisée et redressée, prête pour l'OCR et la comparaison visuelle.
+#[derive(Debug, Clone)]
+pub struct LocatedCard {
+    /// Carte vue de face, en portrait, au format 63:88.
+    pub image: DynamicImage,
+    /// Coins de la carte dans la photo d'origine.
+    pub quad: CardQuad,
+    pub dhash: u64,
+    /// Distance de Hamming de `dhash` à la carte la plus proche du catalogue.
+    pub catalog_distance: u32,
+    /// `dhash` et ceux de recadrages légèrement agrandis ou réduits : la comparaison au
+    /// catalogue garde la meilleure distance, ce qui rattrape un contour imprécis de 4 à 8 %.
+    pub match_hashes: Vec<u64>,
+    /// Faux si aucun contour n'a été trouvé (repli sur le cadre central).
+    pub detected: bool,
+    /// La carte était tête en bas dans la photo (l'image a été retournée).
+    pub rotated_180: bool,
+    pub confidence: f32,
+}
+
+/// Localise la carte dans une photo et la redresse.
+///
+/// Toutes les hypothèses de contour (bord de la carte, intérieur de la bordure imprimée,
+/// pochette, toploader), à l'endroit et tête en bas, sont redressées puis comparées au
+/// catalogue via `nearest` (distance de Hamming minimale d'un dHash au catalogue) : on garde
+/// celle qui ressemble le plus à une vraie carte. Sans contour, on se replie sur le cadre
+/// central que vise l'utilisateur.
+pub fn locate_card(img: &DynamicImage, out_w: u32, out_h: u32, nearest: impl Fn(u64) -> u32) -> LocatedCard {
+    let hyps = detect_card_hypotheses(img, 4);
+    let mut best: Option<LocatedCard> = None;
+    for h in &hyps {
+        let small = rectify_card_perspective(img, &h.quad, 252, 352);
+        for rotated in [false, true] {
+            let view = if rotated { small.rotate180() } else { small.clone() };
+            let dhash = compute_dhash(&view);
+            let d = nearest(dhash);
+            // À distance égale on garde l'ordre du détecteur (meilleur contour d'abord) et
+            // l'orientation à l'endroit.
+            if best.as_ref().is_none_or(|b| d < b.catalog_distance) {
+                best = Some(LocatedCard {
+                    image: DynamicImage::new_rgb8(1, 1),
+                    quad: h.quad,
+                    dhash,
+                    catalog_distance: d,
+                    match_hashes: Vec::new(),
+                    detected: true,
+                    rotated_180: rotated,
+                    confidence: h.confidence,
+                });
+            }
+        }
+    }
+    match best {
+        Some(mut b) => {
+            let full = rectify_card_perspective(img, &b.quad, out_w, out_h);
+            b.image = if b.rotated_180 { full.rotate180() } else { full };
+            b.match_hashes = jittered_hashes(img, &b.quad, b.dhash, b.rotated_180);
+            b
+        }
+        None => {
+            let (w, h) = img.dimensions();
+            let quad = guide_frame_quad(w, h);
+            let image = rectify_card_perspective(img, &quad, out_w, out_h);
+            let dhash = compute_dhash(&image);
+            LocatedCard {
+                catalog_distance: nearest(dhash),
+                match_hashes: jittered_hashes(img, &quad, dhash, false),
+                image,
+                quad,
+                dhash,
+                detected: false,
+                rotated_180: false,
+                confidence: 0.0,
+            }
+        }
+    }
+}
+
+fn jittered_hashes(img: &DynamicImage, quad: &CardQuad, dhash: u64, rotated_180: bool) -> Vec<u64> {
+    let pts = [quad.top_left, quad.top_right, quad.bottom_right, quad.bottom_left];
+    let cx = pts.iter().map(|p| p.x).sum::<f32>() / 4.0;
+    let cy = pts.iter().map(|p| p.y).sum::<f32>() / 4.0;
+    let mut out = vec![dhash];
+    for f in [1.04f32, 1.08, 0.96] {
+        let s = |p: Point2f| Point2f { x: cx + (p.x - cx) * f, y: cy + (p.y - cy) * f };
+        let q = CardQuad {
+            top_left: s(quad.top_left),
+            top_right: s(quad.top_right),
+            bottom_right: s(quad.bottom_right),
+            bottom_left: s(quad.bottom_left),
+        };
+        let r = rectify_card_perspective(img, &q, 252, 352);
+        let h = compute_dhash(&if rotated_180 { r.rotate180() } else { r });
+        if !out.contains(&h) {
+            out.push(h);
+        }
+    }
+    out
+}
+
+/// Cadre de visée par défaut : rectangle 63:88 centré, 62 % de la largeur de la photo.
+pub fn guide_frame_quad(w: u32, h: u32) -> CardQuad {
+    let (wf, hf) = (w as f32, h as f32);
+    let mut cw = wf * 0.62;
+    let mut ch = cw / CARD_ASPECT;
+    if ch > hf * 0.9 {
+        ch = hf * 0.9;
+        cw = ch * CARD_ASPECT;
+    }
+    let (x0, y0) = ((wf - cw) / 2.0, (hf - ch) / 2.0);
+    CardQuad {
+        top_left: Point2f { x: x0, y: y0 },
+        top_right: Point2f { x: x0 + cw, y: y0 },
+        bottom_right: Point2f { x: x0 + cw, y: y0 + ch },
+        bottom_left: Point2f { x: x0, y: y0 + ch },
+    }
 }
 
 /// Computes dHash directly on already-cropped official card art (e.g., TCGdex `low.webp`).
