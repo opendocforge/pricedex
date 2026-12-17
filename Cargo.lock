@@ -1585,7 +1585,7 @@ dependencies = [
 
 [[package]]
 name = "pricedex-db"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "chrono",
  "csv",
@@ -1599,7 +1599,7 @@ dependencies = [
 
 [[package]]
 name = "pricedex-domain"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "chrono",
  "serde",
@@ -1608,7 +1608,7 @@ dependencies = [
 
 [[package]]
 name = "pricedex-ffi"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "chrono",
  "pricedex-db",
@@ -1624,7 +1624,7 @@ dependencies = [
 
 [[package]]
 name = "pricedex-importer"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "chrono",
  "clap",
@@ -1642,7 +1642,7 @@ dependencies = [
 
 [[package]]
 name = "pricedex-pricing"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "chrono",
  "pricedex-db",
@@ -1653,7 +1653,7 @@ dependencies = [
 
 [[package]]
 name = "pricedex-server"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "argon2",
  "axum",
@@ -1676,7 +1676,7 @@ dependencies = [
 
 [[package]]
 name = "pricedex-trade"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1689,7 +1689,7 @@ dependencies = [
 
 [[package]]
 name = "pricedex-vision"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "image",
  "pricedex-domain",

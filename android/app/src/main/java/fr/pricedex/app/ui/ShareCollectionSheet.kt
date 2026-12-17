@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import fr.pricedex.app.CloudSyncClient
+import fr.pricedex.app.PRICEDEX_USER_AGENT
 import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
 import kotlinx.coroutines.Dispatchers
@@ -358,7 +359,7 @@ private suspend fun publishPublicShare(
             readTimeout = 60_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("User-Agent", "PriceDex-Android/0.6.0")
+            setRequestProperty("User-Agent", PRICEDEX_USER_AGENT)
         }
         val body = JSONObject().apply {
             put("title", title)
