@@ -48,6 +48,14 @@ struct ContentView: View {
             TradeView()
                 .tabItem { Label("Plus", systemImage: "slider.horizontal.3") }
         }
+        .alert("Ajout impossible", isPresented: Binding(
+            get: { store.addCardError != nil },
+            set: { if !$0 { store.addCardError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.addCardError ?? "")
+        }
     }
 }
 
