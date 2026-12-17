@@ -6,6 +6,8 @@ use argon2::password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, Pass
 use argon2::Argon2;
 use chrono::{DateTime, Utc};
 use pricedex_domain::SyncEntry;
+
+use crate::auth::{new_token, token_digest, MIN_PASSWORD_LEN, TOKEN_TTL_DAYS};
 use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
@@ -29,10 +31,14 @@ pub enum SyncStore {
     Memory(MemorySyncStore),
 }
 
+/// E-mail du compte et date d'émission d'un jeton gardé en mémoire.
+type IssuedToken = (String, DateTime<Utc>);
+
 #[derive(Clone, Default)]
 pub struct MemorySyncStore {
     users_by_email: Arc<Mutex<HashMap<String, UserRecord>>>,
-    tokens_to_email: Arc<Mutex<HashMap<String, String>>>,
+    /// Empreinte du jeton → (e-mail, date d'émission).
+    tokens_to_email: Arc<Mutex<HashMap<String, IssuedToken>>>,
     shares_by_id: Arc<Mutex<HashMap<String, PublicShareRecord>>>,
 }
 
@@ -171,6 +177,19 @@ impl SyncStore {
         .execute(pool)
         .await?;
 
+        // La colonne `token` ne contient plus que des empreintes SHA-256. Les jetons émis
+        // avant ce changement étaient stockés en clair : on les remplace par leur empreinte,
+        // ce qui garde les sessions ouvertes.
+        sqlx::query(
+            r#"
+            UPDATE auth_tokens
+            SET token = encode(sha256(convert_to(token, 'UTF8')), 'hex')
+            WHERE token LIKE 'pdx\_%'
+            "#,
+        )
+        .execute(pool)
+        .await?;
+
         sqlx::query(
             r#"
             CREATE TABLE IF NOT EXISTS cloud_collection_entries (
@@ -216,12 +235,14 @@ impl SyncStore {
 
     pub async fn register(&self, email: &str, password: &str) -> Result<AuthResponse, String> {
         let normalized = email.trim().to_ascii_lowercase();
-        if !normalized.contains('@') || password.len() < 6 {
-            return Err("invalid email or password (min 6 chars)".into());
+        if !normalized.contains('@') || password.chars().count() < MIN_PASSWORD_LEN {
+            return Err(format!(
+                "invalid email or password (min {MIN_PASSWORD_LEN} chars)"
+            ));
         }
         let password_hash = hash_password(password)?;
         let user_id = Uuid::new_v4().to_string();
-        let token = format!("pdx_{}", Uuid::new_v4().simple());
+        let token = new_token();
 
         match self {
             Self::Postgres(pool) => {
@@ -240,7 +261,7 @@ impl SyncStore {
                 }
 
                 sqlx::query("INSERT INTO auth_tokens (token, user_id) VALUES ($1, $2)")
-                    .bind(&token)
+                    .bind(token_digest(&token))
                     .bind(&user_id)
                     .execute(pool)
                     .await
@@ -269,7 +290,7 @@ impl SyncStore {
                 mem.tokens_to_email
                     .lock()
                     .map_err(|_| "lock poisoned")?
-                    .insert(token.clone(), normalized.clone());
+                    .insert(token_digest(&token), (normalized.clone(), Utc::now()));
 
                 Ok(AuthResponse {
                     user_id,
@@ -282,7 +303,8 @@ impl SyncStore {
 
     pub async fn login(&self, email: &str, password: &str) -> Result<AuthResponse, String> {
         let normalized = email.trim().to_ascii_lowercase();
-        let token = format!("pdx_{}", Uuid::new_v4().simple());
+        let token = new_token();
+        self.purge_expired_tokens().await?;
 
         match self {
             Self::Postgres(pool) => {
@@ -302,7 +324,7 @@ impl SyncStore {
                 }
 
                 sqlx::query("INSERT INTO auth_tokens (token, user_id) VALUES ($1, $2)")
-                    .bind(&token)
+                    .bind(token_digest(&token))
                     .bind(&user_id)
                     .execute(pool)
                     .await
@@ -323,7 +345,7 @@ impl SyncStore {
                 mem.tokens_to_email
                     .lock()
                     .map_err(|_| "lock poisoned")?
-                    .insert(token.clone(), normalized.clone());
+                    .insert(token_digest(&token), (normalized.clone(), Utc::now()));
 
                 Ok(AuthResponse {
                     user_id: user.user_id.clone(),
@@ -334,6 +356,87 @@ impl SyncStore {
         }
     }
 
+    /// Révoque un jeton (déconnexion). Sans effet si le jeton est inconnu ou expiré.
+    pub async fn revoke_token(&self, bearer_token: &str) -> Result<(), String> {
+        let digest = token_digest(bearer_token);
+        match self {
+            Self::Postgres(pool) => {
+                sqlx::query("DELETE FROM auth_tokens WHERE token = $1")
+                    .bind(digest)
+                    .execute(pool)
+                    .await
+                    .map_err(|e| format!("database error: {e}"))?;
+            }
+            Self::Memory(mem) => {
+                mem.tokens_to_email
+                    .lock()
+                    .map_err(|_| "lock poisoned")?
+                    .remove(&digest);
+            }
+        }
+        Ok(())
+    }
+
+    /// Supprime le compte lié au jeton, avec sa collection et toutes ses sessions.
+    /// Les partages publics, anonymes, ne sont pas rattachés au compte.
+    pub async fn delete_account(&self, bearer_token: &str) -> Result<(), String> {
+        let digest = token_digest(bearer_token);
+        match self {
+            Self::Postgres(pool) => {
+                // Les jetons et les entrées de collection suivent par ON DELETE CASCADE.
+                let deleted = sqlx::query(
+                    "DELETE FROM users WHERE id = (\
+                         SELECT user_id FROM auth_tokens \
+                         WHERE token = $1 AND created_at > NOW() - make_interval(days => $2))",
+                )
+                .bind(digest)
+                .bind(TOKEN_TTL_DAYS as i32)
+                .execute(pool)
+                .await
+                .map_err(|e| format!("database error: {e}"))?;
+                if deleted.rows_affected() == 0 {
+                    return Err("unauthorized".into());
+                }
+            }
+            Self::Memory(mem) => {
+                let mut tokens = mem.tokens_to_email.lock().map_err(|_| "lock poisoned")?;
+                let (email, issued_at) = tokens.get(&digest).cloned().ok_or("unauthorized")?;
+                if Utc::now() - issued_at > chrono::Duration::days(TOKEN_TTL_DAYS) {
+                    return Err("unauthorized".into());
+                }
+                tokens.retain(|_, (owner, _)| *owner != email);
+                mem.users_by_email
+                    .lock()
+                    .map_err(|_| "lock poisoned")?
+                    .remove(&email);
+            }
+        }
+        Ok(())
+    }
+
+    /// Supprime les jetons expirés (appelé à chaque connexion).
+    async fn purge_expired_tokens(&self) -> Result<(), String> {
+        match self {
+            Self::Postgres(pool) => {
+                sqlx::query(
+                    "DELETE FROM auth_tokens WHERE created_at <= NOW() - make_interval(days => $1)",
+                )
+                .bind(TOKEN_TTL_DAYS as i32)
+                .execute(pool)
+                .await
+                .map_err(|e| format!("database error: {e}"))?;
+            }
+            Self::Memory(mem) => {
+                let cutoff = Utc::now() - chrono::Duration::days(TOKEN_TTL_DAYS);
+                mem.tokens_to_email
+                    .lock()
+                    .map_err(|_| "lock poisoned")?
+                    .retain(|_, (_, issued_at)| *issued_at > cutoff);
+            }
+        }
+        Ok(())
+    }
+
     pub async fn sync_collection(
         &self,
         bearer_token: &str,
@@ -341,12 +444,16 @@ impl SyncStore {
     ) -> Result<SyncCollectionResult, String> {
         match self {
             Self::Postgres(pool) => {
-                let row = sqlx::query("SELECT user_id FROM auth_tokens WHERE token = $1")
-                    .bind(bearer_token)
-                    .fetch_optional(pool)
-                    .await
-                    .map_err(|e| format!("database error: {e}"))?
-                    .ok_or_else(|| "unauthorized".to_string())?;
+                let row = sqlx::query(
+                    "SELECT user_id FROM auth_tokens \
+                     WHERE token = $1 AND created_at > NOW() - make_interval(days => $2)",
+                )
+                .bind(token_digest(bearer_token))
+                .bind(TOKEN_TTL_DAYS as i32)
+                .fetch_optional(pool)
+                .await
+                .map_err(|e| format!("database error: {e}"))?
+                .ok_or_else(|| "unauthorized".to_string())?;
                 let user_id: String = row.get("user_id");
 
                 let mut tx = pool
@@ -413,13 +520,16 @@ impl SyncStore {
                 })
             }
             Self::Memory(mem) => {
-                let email = mem
+                let (email, issued_at) = mem
                     .tokens_to_email
                     .lock()
                     .map_err(|_| "lock poisoned")?
-                    .get(bearer_token)
+                    .get(&token_digest(bearer_token))
                     .cloned()
                     .ok_or("unauthorized")?;
+                if Utc::now() - issued_at > chrono::Duration::days(TOKEN_TTL_DAYS) {
+                    return Err("unauthorized".into());
+                }
 
                 let mut users = mem.users_by_email.lock().map_err(|_| "lock poisoned")?;
                 let user = users.get_mut(&email).ok_or("unauthorized")?;
@@ -460,7 +570,7 @@ impl SyncStore {
         if !normalized.contains('@') {
             return Err("invalid google email".into());
         }
-        let token = format!("pdx_{}", Uuid::new_v4().simple());
+        let token = new_token();
         let random_hash = hash_password(&Uuid::new_v4().to_string())?;
 
         match self {
@@ -487,7 +597,7 @@ impl SyncStore {
                     }
                 };
                 sqlx::query("INSERT INTO auth_tokens (token, user_id) VALUES ($1, $2)")
-                    .bind(&token)
+                    .bind(token_digest(&token))
                     .bind(&user_id)
                     .execute(pool)
                     .await
@@ -518,7 +628,7 @@ impl SyncStore {
                 mem.tokens_to_email
                     .lock()
                     .map_err(|_| "lock poisoned")?
-                    .insert(token.clone(), normalized.clone());
+                    .insert(token_digest(&token), (normalized.clone(), Utc::now()));
                 Ok(AuthResponse {
                     user_id,
                     email: normalized,
@@ -711,5 +821,71 @@ mod tests {
             .unwrap();
         assert_eq!(third.merged_count, 0);
         assert_eq!(third.total_cloud_entries, 1);
+    }
+
+    #[tokio::test]
+    async fn expired_tokens_are_refused_and_tokens_are_not_stored_in_clear() {
+        let store = SyncStore::default();
+        let token = store
+            .register("ondine@example.com", "staross-staross")
+            .await
+            .unwrap()
+            .bearer_token;
+        let SyncStore::Memory(mem) = &store else {
+            unreachable!()
+        };
+        {
+            let tokens = mem.tokens_to_email.lock().unwrap();
+            assert!(!tokens.contains_key(&token));
+            assert!(tokens.contains_key(&token_digest(&token)));
+        }
+        store.sync_collection(&token, vec![]).await.unwrap();
+
+        // Jeton émis il y a plus de TOKEN_TTL_DAYS jours : refusé.
+        mem.tokens_to_email
+            .lock()
+            .unwrap()
+            .get_mut(&token_digest(&token))
+            .unwrap()
+            .1 = Utc::now() - Duration::days(TOKEN_TTL_DAYS + 1);
+        assert_eq!(
+            store.sync_collection(&token, vec![]).await.unwrap_err(),
+            "unauthorized"
+        );
+    }
+
+    #[tokio::test]
+    async fn deleting_an_account_removes_its_data_and_every_session() {
+        let store = SyncStore::default();
+        let email = "pierre@example.com";
+        let phone = store.register(email, "onix-onix-onix").await.unwrap();
+        let tablet = store.login(email, "onix-onix-onix").await.unwrap();
+        store
+            .sync_collection(&phone.bearer_token, vec![item("e1", Utc::now(), false)])
+            .await
+            .unwrap();
+
+        store.delete_account(&phone.bearer_token).await.unwrap();
+
+        // Toutes les sessions sont fermées, y compris celle de l'autre appareil.
+        for token in [&phone.bearer_token, &tablet.bearer_token] {
+            assert_eq!(
+                store.sync_collection(token, vec![]).await.unwrap_err(),
+                "unauthorized"
+            );
+        }
+        assert!(store.login(email, "onix-onix-onix").await.is_err());
+        assert_eq!(
+            store.delete_account(&phone.bearer_token).await.unwrap_err(),
+            "unauthorized"
+        );
+
+        // L'adresse peut servir à un nouveau compte, qui repart d'une collection vide.
+        let fresh = store.register(email, "onix-onix-onix").await.unwrap();
+        let synced = store
+            .sync_collection(&fresh.bearer_token, vec![])
+            .await
+            .unwrap();
+        assert_eq!(synced.total_cloud_entries, 0);
     }
 }

@@ -36,12 +36,15 @@ class PriceAlertWorker(
             val triggered = engine.checkTriggeredAlerts()
             if (triggered.isNotEmpty()) {
                 val top = triggered.first()
-                val title = if (triggered.size == 1) {
-                    "Alerte de cote PriceDex"
-                } else {
-                    "${triggered.size} alertes de cote déclenchées"
-                }
-                val body = "${top.catalogId} : ${String.format("%.2f", top.currentPriceCents / 100.0)} ${top.currency} (seuil ${String.format("%.2f", top.thresholdCents / 100.0)} ${top.currency})"
+                val ctx = applicationContext
+                val title = ctx.resources.getQuantityString(R.plurals.alerts_triggered_title, triggered.size, triggered.size)
+                val name = runCatching { engine.getCardDetail(top.catalogId).card.nameFr }.getOrDefault(top.catalogId)
+                val body = ctx.getString(
+                    R.string.alert_notification_body,
+                    name,
+                    String.format("%.2f %s", top.currentPriceCents / 100.0, top.currency),
+                    String.format("%.2f %s", top.thresholdCents / 100.0, top.currency)
+                )
                 sendAlertNotification(applicationContext, title, body)
             }
             Result.success()
@@ -74,10 +77,10 @@ class PriceAlertWorker(
                 val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 val channel = NotificationChannel(
                     CHANNEL_ID,
-                    "Alertes de prix TCG",
+                    context.getString(R.string.alerts_channel_name),
                     NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
-                    description = "Notifications quand une carte atteint ton seuil cible."
+                    description = context.getString(R.string.alerts_channel_description)
                 }
                 mgr.createNotificationChannel(channel)
             }

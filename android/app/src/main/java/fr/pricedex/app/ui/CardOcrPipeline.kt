@@ -137,7 +137,8 @@ class ScanConsensusAccumulator {
 fun runMultiZoneCardOcr(
     cardBitmap: Bitmap,
     recognizer: TextRecognizer,
-    isHighPrecisionCapture: Boolean
+    isHighPrecisionCapture: Boolean,
+    japaneseRecognizer: TextRecognizer? = null
 ): MultiZoneOcrResult {
     val w = cardBitmap.width
     val h = cardBitmap.height
@@ -150,7 +151,19 @@ fun runMultiZoneCardOcr(
     val rawHeader = Bitmap.createBitmap(cardBitmap, 0, 0, w, headerH)
     val prepHeader = prepareZoneBitmap(rawHeader, targetWidth = if (isHighPrecisionCapture) 960 else 760, contrast = 1.42f, invert = false)
     rawHeader.recycle()
-    val headerText = runMlKitSync(recognizer, prepHeader)
+    val latinHeaderText = runMlKitSync(recognizer, prepHeader)
+    // Les noms japonais (kana/kanji) sont illisibles pour le modèle latin : seconde passe avec
+    // le modèle japonais en capture HD, ou en direct quand l'en-tête ne contient aucun nom latin.
+    val headerText = if (japaneseRecognizer != null && (isHighPrecisionCapture || !hasLatinName(latinHeaderText))) {
+        val japaneseHeader = runMlKitSync(japaneseRecognizer, prepHeader)
+        if (japaneseHeader.any(::isJapaneseChar)) {
+            listOf(japaneseHeader, latinHeaderText).filter { it.isNotBlank() }.joinToString("\n")
+        } else {
+            latinHeaderText
+        }
+    } else {
+        latinHeaderText
+    }
     prepHeader.recycle()
 
     // --- ZONE 2A : BANDE BAS NORMALE (Numéro + Code Série + ©Année + Illus., y: 69%..100%) ---
@@ -204,6 +217,13 @@ fun runMultiZoneCardOcr(
         signals = signals
     )
 }
+
+private fun isJapaneseChar(ch: Char): Boolean =
+    ch in '\u3040'..'\u309F' || ch in '\u30A0'..'\u30FF' || ch in '\u4E00'..'\u9FFF'
+
+/** Vrai si l'en-tête contient un mot latin d'au moins 3 lettres (nom FR/EN plausible). */
+private fun hasLatinName(header: String): Boolean =
+    Regex("""[A-Za-zÀ-ÿ]{3,}""").containsMatchIn(header)
 
 private fun runMlKitSync(recognizer: TextRecognizer, bmp: Bitmap): String {
     return runCatching {
@@ -329,7 +349,7 @@ fun extractLiveSignals(header: String, footer: String, body: String): OcrLiveSig
 }
 
 fun detectCardLanguageV2(raw: String, detectedSetCode: String?): String {
-    if (raw.any { ch -> ch in '\u3040'..'\u309F' || ch in '\u30A0'..'\u30FF' || ch in '\u4E00'..'\u9FFF' }) {
+    if (raw.any(::isJapaneseChar)) {
         return "JP"
     }
     if (detectedSetCode != null && (detectedSetCode.startsWith("SV") && detectedSetCode.length >= 4 || detectedSetCode in setOf("S8B", "S12A", "M1L", "M1S", "M2A", "M6A", "SM12A"))) {
@@ -382,7 +402,7 @@ fun cropHighResCaptureForCardV2(image: ImageProxy): Pair<Bitmap, ByteArray> {
     val bytes = ByteArray(buffer.remaining())
     buffer.get(bytes)
     val rawBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-        ?: throw IllegalStateException("Impossible de décoder la photo HD")
+        ?: throw IllegalStateException("Could not decode the HD capture")
     val matrix = Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()) }
     val rotated = Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
 

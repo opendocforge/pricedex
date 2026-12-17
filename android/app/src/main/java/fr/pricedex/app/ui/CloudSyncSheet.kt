@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.stringResource
+import fr.pricedex.app.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -48,6 +50,48 @@ fun CloudSyncSheet(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
     var showAdvancedUrl by remember { mutableStateOf(false) }
+    var confirmAccountDeletion by remember { mutableStateOf(false) }
+
+    if (confirmAccountDeletion) {
+        AlertDialog(
+            onDismissRequest = { confirmAccountDeletion = false },
+            containerColor = ObsidianPalette.Surface,
+            titleContentColor = ObsidianPalette.TextPrimary,
+            textContentColor = ObsidianPalette.TextSecondary,
+            title = { Text(stringResource(R.string.delete_account_title)) },
+            text = { Text(stringResource(R.string.delete_account_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmAccountDeletion = false
+                    scope.launch {
+                        isBusy = true
+                        statusIsError = false
+                        statusMessage = context.getString(R.string.delete_account_progress)
+                        val code = CloudSyncClient.deleteRemoteAccount(session)
+                        // 401 : compte déjà supprimé ou session expirée ; dans les deux cas,
+                        // il ne reste rien à effacer avec ce jeton.
+                        if (code == 204 || code == 401) {
+                            onSessionChange(CloudSyncClient.logout(context, session))
+                            statusMessage = context.getString(R.string.delete_account_done)
+                        } else {
+                            statusIsError = true
+                            statusMessage = if (code == null) {
+                                context.getString(R.string.delete_account_unreachable)
+                            } else {
+                                context.getString(R.string.delete_account_failed, code)
+                            }
+                        }
+                        isBusy = false
+                    }
+                }) { Text(stringResource(R.string.delete), color = ObsidianPalette.Danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmAccountDeletion = false }) {
+                    Text(stringResource(R.string.cancel), color = ObsidianPalette.TextSecondary)
+                }
+            }
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -79,19 +123,19 @@ fun CloudSyncSheet(
                     )
                     Column {
                         Text(
-                            text = "PriceDex Cloud",
+                            text = stringResource(R.string.cloud_title),
                             style = MaterialTheme.typography.titleMedium,
                             color = ObsidianPalette.TextPrimary
                         )
                         Text(
-                            text = "Synchro multi-appareils (Render)",
+                            text = stringResource(R.string.cloud_subtitle),
                             style = MaterialTheme.typography.labelSmall,
                             color = ObsidianPalette.TextMuted
                         )
                     }
                 }
                 StatusPill(
-                    text = if (session.isLoggedIn) "Connecté" else "Hors compte",
+                    text = stringResource(if (session.isLoggedIn) R.string.cloud_state_signed_in else R.string.cloud_state_signed_out),
                     textColor = if (session.isLoggedIn) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary,
                     backgroundColor = if (session.isLoggedIn) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated
                 )
@@ -113,8 +157,8 @@ fun CloudSyncSheet(
                             color = ObsidianPalette.TextPrimary
                         )
                         Text(
-                            text = session.lastSyncLabel?.let { "Dernière synchro : $it" }
-                                ?: "Pas encore synchronisé",
+                            text = session.lastSyncLabel?.let { stringResource(R.string.cloud_last_sync, it) }
+                                ?: stringResource(R.string.cloud_never_synced),
                             style = MaterialTheme.typography.bodySmall,
                             color = ObsidianPalette.TextSecondary
                         )
@@ -126,7 +170,7 @@ fun CloudSyncSheet(
                         scope.launch {
                             isBusy = true
                             statusIsError = false
-                            statusMessage = "Synchronisation (réveil Render si en veille)…"
+                            statusMessage = context.getString(R.string.cloud_syncing)
                             val out = CloudSyncClient.syncCollection(context, engine, session)
                             onSessionChange(out.session)
                             statusIsError = !out.ok
@@ -154,14 +198,16 @@ fun CloudSyncSheet(
                         Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text("Synchroniser ma collection", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.sync_collection), fontWeight = FontWeight.SemiBold)
                 }
 
                 OutlinedButton(
                     onClick = {
+                        // Révoque aussi le jeton côté serveur (sans bloquer si le serveur dort).
+                        scope.launch { CloudSyncClient.revokeRemote(session) }
                         val cleared = CloudSyncClient.logout(context, session)
                         onSessionChange(cleared)
-                        statusMessage = "Déconnecté."
+                        statusMessage = context.getString(R.string.cloud_signed_out_msg)
                         statusIsError = false
                     },
                     enabled = !isBusy,
@@ -169,7 +215,15 @@ fun CloudSyncSheet(
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, ObsidianPalette.Border)
                 ) {
-                    Text("Se déconnecter", color = ObsidianPalette.TextSecondary)
+                    Text(stringResource(R.string.sign_out), color = ObsidianPalette.TextSecondary)
+                }
+
+                TextButton(
+                    onClick = { confirmAccountDeletion = true },
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.delete_account), color = ObsidianPalette.Danger)
                 }
             } else {
                 // Sélecteur Connexion / Créer un compte
@@ -180,7 +234,7 @@ fun CloudSyncSheet(
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    listOf(false to "Connexion", true to "Créer un compte").forEach { (reg, label) ->
+                    listOf(false to stringResource(R.string.cloud_tab_sign_in), true to stringResource(R.string.cloud_tab_register)).forEach { (reg, label) ->
                         val active = isRegisterMode == reg
                         Surface(
                             onClick = { isRegisterMode = reg },
@@ -206,7 +260,7 @@ fun CloudSyncSheet(
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
-                    label = { Text("Email") },
+                    label = { Text(stringResource(R.string.email)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth(),
@@ -222,7 +276,7 @@ fun CloudSyncSheet(
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("Mot de passe (6 car. min)") },
+                    label = { Text(stringResource(R.string.password_min)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -241,7 +295,7 @@ fun CloudSyncSheet(
                         scope.launch {
                             isBusy = true
                             statusIsError = false
-                            statusMessage = "Connexion au serveur Render…"
+                            statusMessage = context.getString(R.string.cloud_connecting)
                             val auth = CloudSyncClient.authenticate(
                                 context = context,
                                 serverUrl = serverUrl,
@@ -251,7 +305,7 @@ fun CloudSyncSheet(
                             )
                             onSessionChange(auth.session)
                             if (auth.ok) {
-                                statusMessage = "${auth.message} · Synchronisation…"
+                                statusMessage = context.getString(R.string.cloud_signed_in_syncing, auth.message)
                                 val synced = CloudSyncClient.syncCollection(context, engine, auth.session)
                                 onSessionChange(synced.session)
                                 statusIsError = !synced.ok
@@ -264,7 +318,7 @@ fun CloudSyncSheet(
                             isBusy = false
                         }
                     },
-                    enabled = !isBusy && email.contains("@") && password.length >= 6,
+                    enabled = !isBusy && email.contains("@") && password.length >= 8,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -281,7 +335,7 @@ fun CloudSyncSheet(
                         Spacer(Modifier.width(10.dp))
                     }
                     Text(
-                        text = if (isRegisterMode) "Créer le compte & synchroniser" else "Se connecter & synchroniser",
+                        text = stringResource(if (isRegisterMode) R.string.cloud_register_and_sync else R.string.cloud_sign_in_and_sync),
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -302,7 +356,7 @@ fun CloudSyncSheet(
             ) {
                 TextButton(onClick = { showAdvancedUrl = !showAdvancedUrl }) {
                     Text(
-                        text = if (showAdvancedUrl) "Masquer l'URL serveur" else "URL serveur",
+                        text = stringResource(if (showAdvancedUrl) R.string.cloud_hide_server_url else R.string.cloud_server_url),
                         style = MaterialTheme.typography.labelSmall,
                         color = ObsidianPalette.TextMuted
                     )
@@ -313,8 +367,8 @@ fun CloudSyncSheet(
                         scope.launch {
                             isBusy = true
                             statusIsError = false
-                            statusMessage = "Test du serveur Render…"
-                            val (ok, msg) = CloudSyncClient.checkHealth(serverUrl)
+                            statusMessage = context.getString(R.string.cloud_testing_server)
+                            val (ok, msg) = CloudSyncClient.checkHealth(context, serverUrl)
                             statusIsError = !ok
                             statusMessage = msg
                             isBusy = false
@@ -322,7 +376,7 @@ fun CloudSyncSheet(
                     }
                 ) {
                     Text(
-                        text = "Tester le serveur",
+                        text = stringResource(R.string.test_server),
                         style = MaterialTheme.typography.labelSmall,
                         color = ObsidianPalette.ChampagneGold
                     )
@@ -333,7 +387,7 @@ fun CloudSyncSheet(
                 OutlinedTextField(
                     value = serverUrl,
                     onValueChange = { serverUrl = it },
-                    label = { Text("URL API PriceDex") },
+                    label = { Text(stringResource(R.string.api_url)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),

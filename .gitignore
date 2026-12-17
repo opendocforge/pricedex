@@ -27,5 +27,10 @@ android/app/src/main/jniLibs/
 ios/.build/
 ios/DerivedData/
 ios/Frameworks/
+ios/*.xcodeproj/
 *.xcuserstate
 node_modules/
+
+# Clés de signature Android : jamais dans le dépôt
+*.jks
+*.keystore

@@ -13,9 +13,29 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 21
-        versionName = "0.11.1"
+        versionName = "0.11.1" // keep equal to [workspace.package] version in Cargo.toml
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    // Clé de production lue hors du dépôt (variables d'environnement ou ~/.gradle/gradle.properties).
+    // Sans elle, l'APK release est signé avec la clé de debug : installable pour les tests,
+    // mais refusé par le Play Store.
+    val releaseKeystore = providers.gradleProperty("PRICEDEX_KEYSTORE_PATH")
+        .orElse(providers.environmentVariable("PRICEDEX_KEYSTORE_PATH"))
+        .orNull
+    fun signingSecret(name: String): String? =
+        providers.gradleProperty(name).orElse(providers.environmentVariable(name)).orNull
+
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = signingSecret("PRICEDEX_KEYSTORE_PASSWORD")
+                keyAlias = signingSecret("PRICEDEX_KEY_ALIAS")
+                keyPassword = signingSecret("PRICEDEX_KEY_PASSWORD")
+            }
         }
     }
 
@@ -23,7 +43,12 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseKeystore != null) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn("PRICEDEX_KEYSTORE_PATH absent : APK release signé avec la clé de debug (non publiable).")
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -55,6 +80,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.core:core-ktx:1.13.1")
 
     // WorkManager for periodic background price sync & native local price-alert notifications
@@ -74,6 +100,8 @@ dependencies {
     // ML Kit on-device live Barcode/QR + Latin Text OCR (100% offline)
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Modèle japonais embarqué (hors ligne) : lit les noms en kana/kanji des cartes JP.
+    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
 
     // ZXing Core for generating scannable QR codes in Trade Mode
     implementation("com.google.zxing:core:3.5.3")

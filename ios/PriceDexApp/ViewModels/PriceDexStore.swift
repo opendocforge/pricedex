@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import WidgetKit
 
 @MainActor
 final class PriceDexStore: ObservableObject {
@@ -52,9 +53,13 @@ final class PriceDexStore: ObservableObject {
         let dbPath = docs.appendingPathComponent("pricedex.db").path
         self.engine = try! PriceDexEngine(dbPath: dbPath)
 
-        // Merge bundled TCGdex FR/EN/JP snapshot once
-        if let bundleSnapshot = Bundle.main.path(forResource: "pricedex-catalog", ofType: "db") {
-            _ = try? engine.mergeCatalogSnapshot(snapshotPath: bundleSnapshot)
+        // Fusion du catalogue embarqué, une fois par version du catalogue (et non à chaque
+        // lancement). Changer la clé à chaque nouveau catalogue, comme CATALOG_MARKER sur Android.
+        let catalogMarker = "pricedex_catalog_v0111_dhash_merged"
+        if !defaults.bool(forKey: catalogMarker),
+           let bundleSnapshot = Bundle.main.path(forResource: "pricedex-catalog", ofType: "db"),
+           (try? engine.mergeCatalogSnapshot(snapshotPath: bundleSnapshot)) != nil {
+            defaults.set(true, forKey: catalogMarker)
         }
 
         // Apply bundled prices.json once so all cards have real quotes even offline
@@ -87,11 +92,58 @@ final class PriceDexStore: ObservableObject {
     }
 
     func cloudLogout() {
+        // Révoque aussi le jeton côté serveur, sans attendre la réponse.
+        if let token = cloudToken {
+            let base = cloudServerUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if let url = URL(string: "\(base)/api/v1/auth/logout") {
+                var req = URLRequest(url: url)
+                req.httpMethod = "POST"
+                req.timeoutInterval = 20
+                req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                Task { _ = try? await URLSession.shared.data(for: req) }
+            }
+        }
         cloudEmail = nil
         cloudToken = nil
         cloudLastSync = nil
         cloudStatusMessage = "Déconnecté."
         persistCloudSession()
+    }
+
+    /// Supprime le compte, sa collection en ligne et toutes ses sessions sur le serveur,
+    /// puis déconnecte l'appareil. La collection locale est conservée.
+    func cloudDeleteAccount() async {
+        guard !isCloudBusy, let token = cloudToken else { return }
+        isCloudBusy = true
+        cloudStatusMessage = "Suppression du compte…"
+        defer { isCloudBusy = false }
+
+        let base = cloudServerUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/v1/auth/account") else {
+            cloudStatusMessage = "URL du serveur invalide"
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "DELETE"
+        req.timeoutInterval = 65
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("PriceDex-iOS/0.3.2", forHTTPHeaderField: "User-Agent")
+
+        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse else {
+            cloudStatusMessage = "Serveur injoignable. Le compte n'a pas été supprimé ; réessaie plus tard."
+            return
+        }
+        // 401 : compte déjà supprimé ou session expirée ; il ne reste rien à effacer avec ce jeton.
+        guard http.statusCode == 204 || http.statusCode == 401 else {
+            cloudStatusMessage = "Le serveur a refusé la suppression (HTTP \(http.statusCode)). Réessaie plus tard."
+            return
+        }
+        cloudEmail = nil
+        cloudToken = nil
+        cloudLastSync = nil
+        persistCloudSession()
+        cloudStatusMessage = "Compte supprimé. La collection de ce téléphone est conservée."
     }
 
     func cloudAuthenticate(email: String, password: String, isRegister: Bool) async {
@@ -124,7 +176,7 @@ final class PriceDexStore: ObservableObject {
               let token = obj["bearer_token"] as? String,
               let normalizedEmail = obj["email"] as? String else {
             let errText = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
-            cloudStatusMessage = errText
+            cloudStatusMessage = Self.translateServerError(errText)
             return
         }
         cloudEmail = normalizedEmail
@@ -132,6 +184,19 @@ final class PriceDexStore: ObservableObject {
         persistCloudSession()
         isCloudBusy = false
         await syncCloudCollection()
+    }
+
+    /// Messages du serveur traduits pour l'utilisateur.
+    static func translateServerError(_ raw: String) -> String {
+        let lower = raw.lowercased()
+        if lower.contains("already exists") { return "Ce compte existe déjà. Essaie de te connecter." }
+        if lower.contains("invalid credentials") { return "Email ou mot de passe incorrect." }
+        if lower.contains("min 8") { return "Email invalide ou mot de passe trop court (8 car. min)." }
+        if lower.contains("too many attempts") { return "Trop d'essais. Réessaie dans 15 minutes." }
+        if lower.contains("cloud accounts disabled") {
+            return "Ce serveur n'a pas de stockage durable : la synchronisation y est désactivée."
+        }
+        return raw
     }
 
     func syncCloudCollection() async {
@@ -234,10 +299,11 @@ final class PriceDexStore: ObservableObject {
     }
 
     private func persistWidgetSnapshot() {
-        let d = UserDefaults.standard
-        d.set(formatMoney(portfolio.totalMarketValueCents, currency: selectedCurrency, hidden: privacyMode), forKey: "pricedex_widget_value")
-        d.set(portfolio.roiPercent, forKey: "pricedex_widget_roi")
-        d.set(privacyMode, forKey: "pricedex_widget_privacy")
+        let d = WidgetSnapshot.defaults
+        d.set(formatMoney(portfolio.totalMarketValueCents, currency: selectedCurrency, hidden: privacyMode), forKey: WidgetSnapshot.valueKey)
+        d.set(portfolio.roiPercent, forKey: WidgetSnapshot.roiKey)
+        d.set(privacyMode, forKey: WidgetSnapshot.privacyKey)
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetSnapshot.widgetKind)
     }
 
     func addCard(_ card: FfiCard) {

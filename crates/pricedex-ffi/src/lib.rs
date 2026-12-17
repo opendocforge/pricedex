@@ -18,381 +18,12 @@ use pricedex_vision::{
     analyze_card_centering_from_bytes, compute_dhash_from_bytes, compute_dual_dhash_from_bytes,
     match_card_by_dhash, normalize_barcode, parse_slab_qr_or_cert, ScanIndex, SetScanMeta,
 };
-use thiserror::Error;
 use uuid::Uuid;
 
 uniffi::setup_scaffolding!();
 
-#[derive(Debug, Error, uniffi::Error)]
-pub enum FfiError {
-    #[error("database error: {msg}")]
-    Database { msg: String },
-    #[error("vision error: {msg}")]
-    Vision { msg: String },
-    #[error("trade error: {msg}")]
-    Trade { msg: String },
-    #[error("invalid argument: {msg}")]
-    InvalidArgument { msg: String },
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiCardSet {
-    pub id: String,
-    pub game: String,
-    pub code: String,
-    pub name_fr: String,
-    pub name_en: String,
-    pub series: String,
-    pub total_cards: u32,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiCard {
-    pub id: String,
-    pub game: String,
-    pub set_id: String,
-    pub number: String,
-    pub name_fr: String,
-    pub name_en: String,
-    pub name_jp: Option<String>,
-    pub rarity: String,
-    pub illustrator: Option<String>,
-    pub pokedex_number: Option<u32>,
-    pub image_url: Option<String>,
-    pub market_price_eur_cents: Option<i64>,
-    pub sales_30d: u32,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiBinderSlot {
-    pub card_id: String,
-    pub number: String,
-    pub name_fr: String,
-    pub rarity: String,
-    pub image_url: Option<String>,
-    pub owned_quantity: u32,
-    pub market_price_eur_cents: Option<i64>,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiSealedProduct {
-    pub id: String,
-    pub name_fr: String,
-    pub name_en: String,
-    pub category: String,
-    pub ean_barcode: Option<String>,
-    pub language: String,
-    pub market_price_eur_cents: Option<i64>,
-    /// `true` quand aucune cote n'existe pour ce produit : `market_price_eur_cents` est alors
-    /// la valeur relevée à l'import du catalogue, pas un prix de marché à jour.
-    pub market_price_is_estimate: bool,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiBinder {
-    pub id: String,
-    pub name: String,
-    pub game: String,
-    pub language: String,
-    pub mode: String,
-    pub owned_unique: u32,
-    pub total_target: u32,
-    pub completion_percent: f32,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiAddCardRequest {
-    pub catalog_id: String,
-    pub binder_id: Option<String>,
-    pub language: String,
-    pub finish: String,
-    pub condition: String,
-    pub graded_company: Option<String>,
-    pub graded_score: Option<f32>,
-    pub graded_cert: Option<String>,
-    pub quantity: u32,
-    pub purchase_price_cents: Option<i64>,
-    pub purchase_currency: String,
-    pub notes: Option<String>,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiAddSealedRequest {
-    pub catalog_id: String,
-    pub language: String,
-    pub quantity: u32,
-    pub purchase_price_cents: Option<i64>,
-    pub purchase_currency: String,
-    pub notes: Option<String>,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiPortfolioEntry {
-    pub entry_id: String,
-    pub catalog_id: String,
-    pub item_kind: String,
-    pub quantity: u32,
-    pub unit_market_value_cents: i64,
-    pub total_market_value_cents: i64,
-    pub unrealized_pnl_cents: Option<i64>,
-    pub liquidity_label: String,
-    pub liquidity_score: u8,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiPortfolioSummary {
-    pub currency: String,
-    pub total_items: u32,
-    pub unique_entries: u32,
-    pub total_market_value_cents: i64,
-    pub total_cost_basis_cents: i64,
-    pub unrealized_pnl_cents: i64,
-    pub roi_percent: f32,
-    pub singles_value_cents: i64,
-    pub graded_value_cents: i64,
-    pub sealed_value_cents: i64,
-    pub average_liquidity_score: u8,
-    pub entries: Vec<FfiPortfolioEntry>,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiScanCandidate {
-    pub card_id: String,
-    pub name_fr: String,
-    pub number: String,
-    pub confidence: f32,
-    pub matched_by_ocr: bool,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiCenteringReport {
-    pub horizontal_left_pct: f32,
-    pub horizontal_right_pct: f32,
-    pub vertical_top_pct: f32,
-    pub vertical_bottom_pct: f32,
-    pub centering_subgrade: f32,
-    pub psa_10_eligible: bool,
-    pub bgs_black_label_eligible: bool,
-    pub estimated_grade_10_prob: f32,
-    pub summary: String,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiGradingRoi {
-    pub company: String,
-    pub raw_value_cents: i64,
-    pub grading_fee_cents: i64,
-    pub estimated_grade_10_value_cents: i64,
-    pub estimated_grade_9_value_cents: i64,
-    pub expected_value_cents: i64,
-    pub recommended: bool,
-    pub verdict: String,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiParsedSlab {
-    pub company: String,
-    pub cert_number: String,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiPricePoint {
-    pub recorded_at_iso: String,
-    pub price_cents: i64,
-    pub currency: String,
-    pub source: String,
-    pub sales_30d: u32,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiTriggeredAlert {
-    pub alert_id: String,
-    pub catalog_id: String,
-    pub direction: String,
-    pub threshold_cents: i64,
-    pub current_price_cents: i64,
-    pub currency: String,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiTradeBalance {
-    pub session_id: String,
-    pub room_code: String,
-    pub currency: String,
-    pub my_total_cents: i64,
-    pub partner_total_cents: i64,
-    pub delta_for_me_cents: i64,
-    pub imbalance_percent: f32,
-    pub verdict: String,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiPortfolioPoint {
-    pub date_label: String,
-    pub market_value_cents: i64,
-    pub invested_cents: i64,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiCardMover {
-    pub card_id: String,
-    pub name_fr: String,
-    pub number: String,
-    pub image_url: Option<String>,
-    pub previous_cents: i64,
-    pub current_cents: i64,
-    pub delta_percent: f32,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiConditionPrice {
-    pub condition: String,
-    pub label: String,
-    pub multiplier_percent: u32,
-    pub price_cents: i64,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiCardPricePoint {
-    pub date_label: String,
-    pub price_cents: i64,
-    pub source: String,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiOwnedCopy {
-    pub entry_id: String,
-    pub binder_id: Option<String>,
-    pub language: String,
-    pub finish: String,
-    pub condition: String,
-    pub graded_label: Option<String>,
-    pub quantity: u32,
-    pub purchase_price_cents: Option<i64>,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiVariantPrice {
-    pub finish: String,
-    pub label: String,
-    pub price_cents: i64,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiGradedEstimate {
-    pub label: String,
-    pub company: String,
-    pub grade: f32,
-    pub estimated_eur_cents: i64,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiPriceAlert {
-    pub alert_id: String,
-    pub catalog_id: String,
-    pub card_name: String,
-    pub language: String,
-    pub direction: String,
-    pub threshold_cents: i64,
-    pub current_price_cents: Option<i64>,
-    pub currency: String,
-    pub triggered: bool,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiCatalogStats {
-    pub total_sets: u32,
-    pub total_cards: u32,
-    pub hashed_cards: u32,
-    pub total_sealed: u32,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiCardDetail {
-    pub card: FfiCard,
-    pub in_wishlist: bool,
-    pub floor_eur_cents: Option<i64>,
-    pub trend_eur_cents: Option<i64>,
-    pub usd_market_cents: Option<i64>,
-    pub condition_prices: Vec<FfiConditionPrice>,
-    pub variant_prices: Vec<FfiVariantPrice>,
-    pub graded_estimates: Vec<FfiGradedEstimate>,
-    pub history: Vec<FfiCardPricePoint>,
-    pub owned_copies: Vec<FfiOwnedCopy>,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiWishlistItem {
-    pub card: FfiCard,
-    pub language: String,
-    pub target_price_cents: Option<i64>,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiSoldEntry {
-    pub id: String,
-    pub catalog_id: String,
-    pub display_name: String,
-    pub language: String,
-    pub finish: String,
-    pub condition: String,
-    pub quantity: u32,
-    pub purchase_price_cents: Option<i64>,
-    pub sold_price_cents: i64,
-    pub fees_cents: i64,
-    pub realized_profit_cents: i64,
-    pub sold_at: String,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiPokedexSlot {
-    pub pokedex_number: u32,
-    pub name_fr: String,
-    pub name_en: String,
-    pub representative_card_id: String,
-    pub image_url: Option<String>,
-    pub owned_quantity: u32,
-    pub total_prints: u32,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiPokedexSummary {
-    pub owned_species: u32,
-    pub catalog_species: u32,
-    pub national_total: u32,
-    pub slots: Vec<FfiPokedexSlot>,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiTradeRecord {
-    pub id: String,
-    pub room_code: String,
-    pub my_total_cents: i64,
-    pub partner_total_cents: i64,
-    pub my_summary: String,
-    pub partner_summary: String,
-    pub completed_at: String,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiBinderPageMatch {
-    pub slot_index: u32,
-    pub card_id: String,
-    pub name_fr: String,
-    pub number: String,
-    pub confidence: f32,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiPortfolioAnalytics {
-    pub realized_profit_cents: i64,
-    pub pokedex_owned: u32,
-    pub pokedex_total: u32,
-    pub wishlist_count: u32,
-    pub duplicates_count: u32,
-    pub top_movers: Vec<FfiCardMover>,
-    pub sold_entries: Vec<FfiSoldEntry>,
-}
+mod types;
+pub use types::*;
 
 /// Main mobile engine object shared across Android (Kotlin) and iOS (Swift) via UniFFI.
 #[derive(uniffi::Object)]
@@ -474,6 +105,63 @@ impl PriceDexEngine {
     /// Date (RFC 3339) du dernier flux de prix appliqué, pour afficher « Prix du … ».
     pub fn price_feed_updated_at(&self) -> Option<String> {
         self.db.price_feed_generated_at().ok().flatten()
+    }
+
+    /// Every card present in the collection with its current market price, so that lists of
+    /// owned items do not need one `get_card_detail` call per row.
+    pub fn list_owned_cards(&self) -> Result<Vec<FfiCard>, FfiError> {
+        let cards = self
+            .db
+            .list_owned_cards()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let mut out = Vec::with_capacity(cards.len());
+        for c in cards {
+            let quote = self
+                .db
+                .latest_price_quote(
+                    ItemKind::Card,
+                    &c.id,
+                    CardLanguage::Fr,
+                    c.default_finish,
+                    None,
+                )
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+            let (price_eur, sales_30d) = match quote {
+                Some(q) => (
+                    Some(
+                        self.fx
+                            .convert_minor(q.price_cents, q.currency, Currency::Eur),
+                    ),
+                    q.sales_30d,
+                ),
+                None => (None, 0),
+            };
+            out.push(FfiCard {
+                id: c.id,
+                game: c.game.as_str().to_string(),
+                set_id: c.set_id,
+                number: c.number,
+                name_fr: c.name_fr,
+                name_en: c.name_en,
+                name_jp: c.name_jp,
+                rarity: c.rarity,
+                illustrator: c.illustrator,
+                pokedex_number: c.pokedex_number,
+                image_url: c.image_url,
+                market_price_eur_cents: price_eur,
+                sales_30d,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Distinct cards owned per set id, computed in one query (sets with none are absent).
+    pub fn owned_card_count_by_set(&self) -> Result<HashMap<String, u32>, FfiError> {
+        let counts = self
+            .db
+            .owned_card_count_by_set()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(counts.into_iter().collect())
     }
 
     pub fn list_sets(&self) -> Result<Vec<FfiCardSet>, FfiError> {
@@ -1317,16 +1005,23 @@ impl PriceDexEngine {
             .latest_price_quote(ItemKind::Card, &card.id, CardLanguage::En, card.default_finish, None)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
 
-        let floor_eur = fr_history
+        let floor_quote = fr_history
             .iter()
             .rev()
-            .find(|q| q.source == PriceSource::CardmarketFloorNm)
-            .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
-        let trend_eur = fr_history
+            .find(|q| q.source == PriceSource::CardmarketFloorNm);
+        let trend_quote = fr_history
             .iter()
             .rev()
-            .find(|q| q.source == PriceSource::CardmarketTrend)
-            .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
+            .find(|q| q.source == PriceSource::CardmarketTrend);
+        let floor_eur = floor_quote.map(|q| {
+            self.fx
+                .convert_minor(q.price_cents, q.currency, Currency::Eur)
+        });
+        let trend_eur = trend_quote.map(|q| {
+            self.fx
+                .convert_minor(q.price_cents, q.currency, Currency::Eur)
+        });
+        let reference_quote = trend_quote.or(floor_quote);
         let reference_eur = trend_eur.or(floor_eur);
         let usd_market = en_latest.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Usd));
 
@@ -1351,22 +1046,76 @@ impl PriceDexEngine {
             })
             .collect();
 
-        let variant_defs = [
-            ("normal", "Normal", 1.00f64),
-            ("reverse_holo", "Reverse Holo", 1.25),
-            ("holo", "Holo", 1.15),
-            ("pokeball_reverse", "Poké Ball Rev.", 1.85),
-            ("masterball_reverse", "Master Ball Rev.", 3.60),
-            ("first_edition", "1ère Édition", 2.40),
-        ];
-        let variant_prices: Vec<FfiVariantPrice> = variant_defs
-            .iter()
-            .map(|(finish, label, mult)| FfiVariantPrice {
-                finish: (*finish).to_string(),
-                label: (*label).to_string(),
-                price_cents: (base_nm as f64 * mult).round() as i64,
+        // Par variante : la finition du catalogue porte la cote de la carte ; une autre finition
+        // aussi quand le flux en donne une (la reverse, via Cardmarket). Les autres lignes sont
+        // estimées par coefficient, relativement à la finition du catalogue.
+        let finish_eur: Vec<(CardFinish, i64)> = self
+            .db
+            .finish_quotes(ItemKind::Card, &card.id, CardLanguage::Fr)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?
+            .into_iter()
+            .filter(|q| q.finish != card.default_finish)
+            .map(|q| {
+                let eur = self
+                    .fx
+                    .convert_minor(q.price_cents, q.currency, Currency::Eur);
+                (q.finish, eur)
             })
             .collect();
+        let real_price = |finish: CardFinish| {
+            if finish == card.default_finish {
+                reference_eur
+            } else {
+                finish_eur
+                    .iter()
+                    .find(|(f, _)| *f == finish)
+                    .map(|(_, eur)| *eur)
+            }
+        };
+        let variant_defs = {
+            use CardFinish::{FirstEdition, Holo, Normal, ReverseHolo};
+            [
+                (Some(Normal), "normal", "Normal", 1.00f64),
+                (Some(ReverseHolo), "reverse_holo", "Reverse Holo", 1.25),
+                (Some(Holo), "holo", "Holo", 1.15),
+                (None, "pokeball_reverse", "Poké Ball Rev.", 1.85),
+                (None, "masterball_reverse", "Master Ball Rev.", 3.60),
+                (Some(FirstEdition), "first_edition", "1ère Édition", 2.40),
+            ]
+        };
+        let default_mult = variant_defs
+            .iter()
+            .find(|(finish, ..)| *finish == Some(card.default_finish))
+            .map(|(.., mult)| *mult);
+        let variant_prices: Vec<FfiVariantPrice> = match default_mult {
+            Some(default_mult) => variant_defs
+                .iter()
+                .map(|(finish, code, label, mult)| {
+                    let real = finish.and_then(real_price);
+                    FfiVariantPrice {
+                        finish: (*code).to_string(),
+                        label: (*label).to_string(),
+                        price_cents: real.unwrap_or_else(|| {
+                            (base_nm as f64 * mult / default_mult).round() as i64
+                        }),
+                        is_estimate: real.is_none(),
+                    }
+                })
+                .collect(),
+            // Full art, illustration alternative, secrète, promo : pas de version normale ou
+            // reverse à estimer. Seules les cotes relevées sont montrées.
+            None => std::iter::once((card.default_finish, reference_eur))
+                .chain(finish_eur.iter().map(|(f, eur)| (*f, Some(*eur))))
+                .filter_map(|(finish, eur)| {
+                    eur.map(|price_cents| FfiVariantPrice {
+                        finish: finish.as_str().to_string(),
+                        label: finish_label(finish).to_string(),
+                        price_cents,
+                        is_estimate: false,
+                    })
+                })
+                .collect(),
+        };
 
         let graded_defs = [
             ("PSA 9", "PSA", 9.0f32, 1.75f64),
@@ -1455,6 +1204,9 @@ impl PriceDexEngine {
             graded_estimates,
             history,
             owned_copies,
+            price_source: reference_quote.map(|q| q.source.as_str().to_string()),
+            price_recorded_at_iso: reference_quote.map(|q| q.recorded_at.to_rfc3339()),
+            default_finish: card.default_finish.as_str().to_string(),
         })
     }
 
@@ -1935,6 +1687,20 @@ fn session_to_ffi_balance(session: &TradeSession) -> FfiTradeBalance {
     }
 }
 
+/// Libellé d'une finition pour la fiche carte.
+fn finish_label(finish: CardFinish) -> &'static str {
+    match finish {
+        CardFinish::Normal => "Normal",
+        CardFinish::ReverseHolo => "Reverse Holo",
+        CardFinish::Holo => "Holo",
+        CardFinish::FullArt => "Full Art",
+        CardFinish::AltArt => "Illustration alt.",
+        CardFinish::SecretRare => "Secrète",
+        CardFinish::FirstEdition => "1ère Édition",
+        CardFinish::StampedPromo => "Promo tamponnée",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2140,5 +1906,48 @@ mod tests {
         let empty = engine.scan_card_hybrid(vec![], Some("".into()), 3).unwrap();
         assert!(empty.is_empty());
         println!("Full catalog ScanIndex build={build_ms}ms, all 6 real-world cases PASSED!");
+    }
+
+    #[test]
+    fn variant_prices_use_real_quotes_and_mark_estimates() {
+        let engine = PriceDexEngine::open_in_memory().unwrap();
+        let feed = serde_json::json!({
+            "version": 1,
+            "generated_at": chrono::Utc::now().to_rfc3339(),
+            "source": "test",
+            "entries": [{ "i": "pkmn-base1-4", "t": 30000, "rt": 41000 }]
+        });
+        engine.apply_price_feed_json(feed.to_string()).unwrap();
+
+        // Carte holo : la ligne Holo porte la cote, la reverse vient du flux, le reste est estimé
+        // relativement à la holo.
+        let detail = engine.get_card_detail("pkmn-base1-4".into()).unwrap();
+        assert_eq!(detail.default_finish, "holo");
+        let row = |finish: &str| {
+            detail
+                .variant_prices
+                .iter()
+                .find(|v| v.finish == finish)
+                .cloned()
+                .unwrap()
+        };
+        let holo = row("holo");
+        assert_eq!((holo.price_cents, holo.is_estimate), (30000, false));
+        let reverse = row("reverse_holo");
+        assert_eq!((reverse.price_cents, reverse.is_estimate), (41000, false));
+        let normal = row("normal");
+        assert!(normal.is_estimate);
+        assert_eq!(normal.price_cents, (30000.0f64 / 1.15).round() as i64);
+
+        // Illustration alternative : aucune version normale ou reverse inventée.
+        let alt = engine.get_card_detail("pkmn-sv3pt5-199".into()).unwrap();
+        assert_eq!(alt.default_finish, "alt_art");
+        assert_eq!(alt.variant_prices.len(), 1);
+        assert_eq!(alt.variant_prices[0].finish, "alt_art");
+        assert!(!alt.variant_prices[0].is_estimate);
+        assert_eq!(
+            alt.variant_prices[0].price_cents,
+            alt.card.market_price_eur_cents.unwrap()
+        );
     }
 }

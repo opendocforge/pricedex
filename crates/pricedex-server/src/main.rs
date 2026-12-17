@@ -1,3 +1,4 @@
+mod auth;
 mod connectors;
 mod sync;
 
@@ -5,11 +6,12 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use auth::{bearer_token, client_ip, AuthLimits};
 use axum::{
     extract::{Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse},
-    routing::{get, post},
+    routing::{delete, get, post},
     Json, Router,
 };
 use pricedex_db::{seed::seed_pokemon_starter_catalog, PriceDexDb};
@@ -20,12 +22,13 @@ use sync::{
     AuthRequest, GoogleAuthRequest, PublicShareRecord, PublicShareRequest, SyncCollectionPayload,
     SyncStore,
 };
-use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 
 const LOGO_V4_PNG: &[u8] = include_bytes!("../assets/logo-128.png");
 const FAVICON_V4_PNG: &[u8] = include_bytes!("../assets/favicon-48.png");
+/// Politique de confidentialité, servie sur `/privacy` (source unique : `PRIVACY.md`).
+const PRIVACY_MD: &str = include_str!("../../../PRIVACY.md");
 
 #[derive(Clone)]
 pub struct AppState {
@@ -36,6 +39,11 @@ pub struct AppState {
     pub google_client_ids: Arc<Vec<String>>,
     /// Jeton exigé par les routes d'administration (aucun = routes désactivées).
     pub admin_token: Option<Arc<str>>,
+    /// Limites des tentatives de connexion et d'inscription.
+    pub auth_limits: Arc<AuthLimits>,
+    /// Comptes et synchronisation ouverts. Faux quand les comptes ne seraient gardés qu'en
+    /// mémoire (sans `DATABASE_URL`) : ils disparaîtraient au premier redémarrage.
+    pub accounts_enabled: bool,
 }
 
 #[derive(Serialize)]
@@ -65,6 +73,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/logo.png", get(serve_logo_png))
         .route("/favicon.ico", get(serve_favicon_png))
         .route("/health", get(health))
+        .route("/privacy", get(render_privacy_html))
         .route("/share/{share_id}", get(render_public_share_html))
         .route("/api/v1/sets", get(list_sets))
         .route("/api/v1/cards", get(search_cards))
@@ -77,10 +86,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/google", post(login_google))
+        .route("/api/v1/auth/logout", post(logout))
+        .route("/api/v1/auth/account", delete(delete_account))
         .route("/api/v1/sync/collection", post(sync_collection))
         .route("/api/v1/share", post(create_public_share))
         .route("/api/v1/share/{share_id}", get(get_public_share_json))
-        .layer(CorsLayer::permissive())
+        .layer(auth::cors_layer(auth::cors_origins_from_env()))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
@@ -120,7 +131,7 @@ p{{color:#A1A1AA;font-size:14px;line-height:1.6;margin:0 0 22px}}
 .pill{{background:#18181E;border:1px solid #27272A;border-radius:10px;padding:6px 12px;font-size:12px;color:#E4E4E7}}
 .meta{{font-size:12px;color:#71717A}}
 .meta a{{color:#60A5FA;text-decoration:none}}
-</style></head><body><main class="card"><img class="logo" src="/logo.png" alt="Logo PriceDex"><h1>PriceDex</h1><div class="tag">API en ligne · v{version}</div><p>Suivi de patrimoine TCG (Pokémon FR/EN/JP, scellés, scanner caméra hors-ligne et cotes marché en temps réel).</p><div class="pills"><span class="pill">57 757+ cartes Pokémon</span><span class="pill">4 210+ produits scellés</span><span class="pill">Stockage : {storage}</span></div><div class="meta"><a href="/health">/health</a> · <a href="/api/v1/sets">/api/v1/sets</a> · <a href="/api/v1/sync/prices">/api/v1/sync/prices</a></div></main></body></html>"#
+</style></head><body><main class="card"><img class="logo" src="/logo.png" alt="Logo PriceDex"><h1>PriceDex</h1><div class="tag">API en ligne · v{version}</div><p>Suivi de patrimoine TCG (Pokémon FR/EN/JP, scellés, scanner caméra hors-ligne et cotes marché en temps réel).</p><div class="pills"><span class="pill">57 757+ cartes Pokémon</span><span class="pill">4 210+ produits scellés</span><span class="pill">Stockage : {storage}</span></div><div class="meta"><a href="/health">/health</a> · <a href="/api/v1/sets">/api/v1/sets</a> · <a href="/api/v1/sync/prices">/api/v1/sync/prices</a> · <a href="/privacy">Confidentialité</a></div></main></body></html>"#
     ))
 }
 
@@ -248,11 +259,7 @@ async fn trigger_price_refresh(
             "price refresh disabled (PRICEDEX_ADMIN_TOKEN)".into(),
         ));
     };
-    let provided = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.strip_prefix("Bearer "));
-    if !admin_token_matches(provided, expected) {
+    if !admin_token_matches(bearer_token(&headers), expected) {
         return Err((StatusCode::UNAUTHORIZED, "invalid admin token".into()));
     }
     let refreshed = connectors::run_daily_price_refresh(&state.db).await;
@@ -286,10 +293,44 @@ fn admin_token_from_env() -> Option<Arc<str>> {
         .map(Arc::from)
 }
 
+type ApiError = (StatusCode, String);
+
+/// Refuse les routes de compte quand elles ne garderaient rien (voir `accounts_enabled`).
+fn require_accounts(state: &AppState) -> Result<(), ApiError> {
+    if state.accounts_enabled {
+        Ok(())
+    } else {
+        Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "cloud accounts disabled: no persistent database (DATABASE_URL)".into(),
+        ))
+    }
+}
+
+fn too_many_attempts() -> ApiError {
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        "too many attempts, retry in 15 minutes".into(),
+    )
+}
+
+/// Compte une tentative pour l'adresse du client ; refuse au-delà de la limite.
+fn check_ip_limit(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    let key = client_ip(headers);
+    if !state.auth_limits.attempts_per_ip.allows(&key) {
+        return Err(too_many_attempts());
+    }
+    state.auth_limits.attempts_per_ip.record(&key);
+    Ok(())
+}
+
 async fn register(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(req): Json<AuthRequest>,
-) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_accounts(&state)?;
+    check_ip_limit(&state, &headers)?;
     let res = state
         .sync_store
         .register(&req.email, &req.password)
@@ -300,14 +341,54 @@ async fn register(
 
 async fn login(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(req): Json<AuthRequest>,
-) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let res = state
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_accounts(&state)?;
+    check_ip_limit(&state, &headers)?;
+    // Au plus 10 mots de passe faux par compte et par quart d'heure.
+    let account_key = req.email.trim().to_ascii_lowercase();
+    let failures = &state.auth_limits.failures_per_account;
+    if !failures.allows(&account_key) {
+        return Err(too_many_attempts());
+    }
+    match state.sync_store.login(&req.email, &req.password).await {
+        Ok(res) => {
+            failures.reset(&account_key);
+            Ok(Json(serde_json::json!(res)))
+        }
+        Err(e) if e == "invalid credentials" => {
+            failures.record(&account_key);
+            Err((StatusCode::UNAUTHORIZED, e))
+        }
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e)),
+    }
+}
+
+/// Déconnexion : révoque le jeton de session présenté.
+async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
+    let token = bearer_token(&headers)
+        .ok_or_else(|| (StatusCode::UNAUTHORIZED, "missing Bearer token".into()))?;
+    state
         .sync_store
-        .login(&req.email, &req.password)
+        .revoke_token(token)
         .await
-        .map_err(|e| (StatusCode::UNAUTHORIZED, e))?;
-    Ok(Json(serde_json::json!(res)))
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Suppression du compte lié au jeton : compte, collection en ligne et toutes ses sessions.
+async fn delete_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let token = bearer_token(&headers)
+        .ok_or_else(|| (StatusCode::UNAUTHORIZED, "missing Bearer token".into()))?;
+    match state.sync_store.delete_account(token).await {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(e) if e == "unauthorized" => Err((StatusCode::UNAUTHORIZED, e)),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e)),
+    }
 }
 
 async fn sync_collection(
@@ -315,10 +396,8 @@ async fn sync_collection(
     headers: HeaderMap,
     Json(payload): Json<SyncCollectionPayload>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let token = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.strip_prefix("Bearer "))
+    require_accounts(&state)?;
+    let token = bearer_token(&headers)
         .ok_or_else(|| (StatusCode::UNAUTHORIZED, "missing Bearer token".into()))?;
     let result = state
         .sync_store
@@ -337,8 +416,11 @@ async fn sync_collection(
 
 async fn login_google(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(req): Json<GoogleAuthRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    require_accounts(&state)?;
+    check_ip_limit(&state, &headers)?;
     // Sans identifiant client OAuth déclaré, on ne peut pas vérifier l'audience du jeton :
     // la connexion Google est refusée plutôt qu'acceptée pour n'importe quelle application.
     if state.google_client_ids.is_empty() {
@@ -544,6 +626,84 @@ footer{{text-align:center;color:#71717A;font-size:12px;margin-top:28px}}
     Ok(Html(html))
 }
 
+async fn render_privacy_html() -> Html<String> {
+    Html(format!(
+        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PriceDex — Confidentialité</title><link rel="icon" type="image/png" href="/favicon.ico"><style>
+body{{margin:0;background:#09090B;color:#E4E4E7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.6;padding:32px 20px}}
+main{{max-width:720px;margin:0 auto}}
+h1{{color:#FAFAFA;font-size:28px;letter-spacing:-.4px}}
+h2{{color:#D4AF6A;font-size:18px;margin-top:32px}}
+p,li{{color:#A1A1AA;font-size:15px}}
+code{{background:#18181E;border-radius:6px;padding:1px 6px;color:#E4E4E7}}
+</style></head><body><main>{body}</main></body></html>"#,
+        body = markdown_to_html(PRIVACY_MD)
+    ))
+}
+
+/// Convertit le sous-ensemble de Markdown de `PRIVACY.md` : titres `#`/`##`, listes `- `
+/// (suite de ligne indentée), paragraphes et `code`. Le texte est échappé.
+fn markdown_to_html(markdown: &str) -> String {
+    fn inline(text: &str) -> String {
+        let escaped = html_escape(text);
+        let mut out = String::new();
+        for (i, part) in escaped.split('`').enumerate() {
+            if i % 2 == 1 {
+                out.push_str(&format!("<code>{part}</code>"));
+            } else {
+                out.push_str(part);
+            }
+        }
+        out
+    }
+
+    let mut html = String::new();
+    let mut paragraph: Vec<&str> = Vec::new();
+    let mut items: Vec<String> = Vec::new();
+    let flush = |html: &mut String, paragraph: &mut Vec<&str>, items: &mut Vec<String>| {
+        if !paragraph.is_empty() {
+            html.push_str(&format!("<p>{}</p>", inline(&paragraph.join(" "))));
+            paragraph.clear();
+        }
+        if !items.is_empty() {
+            html.push_str("<ul>");
+            for item in items.drain(..) {
+                html.push_str(&format!("<li>{}</li>", inline(&item)));
+            }
+            html.push_str("</ul>");
+        }
+    };
+
+    for line in markdown.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            flush(&mut html, &mut paragraph, &mut items);
+        } else if let Some(title) = trimmed.strip_prefix("## ") {
+            flush(&mut html, &mut paragraph, &mut items);
+            html.push_str(&format!("<h2>{}</h2>", inline(title)));
+        } else if let Some(title) = trimmed.strip_prefix("# ") {
+            flush(&mut html, &mut paragraph, &mut items);
+            html.push_str(&format!("<h1>{}</h1>", inline(title)));
+        } else if let Some(item) = trimmed.strip_prefix("- ") {
+            if !paragraph.is_empty() {
+                flush(&mut html, &mut paragraph, &mut Vec::new());
+            }
+            items.push(item.to_string());
+        } else if line.starts_with("  ") && !items.is_empty() {
+            if let Some(last) = items.last_mut() {
+                last.push(' ');
+                last.push_str(trimmed);
+            }
+        } else {
+            if !items.is_empty() {
+                flush(&mut html, &mut Vec::new(), &mut items);
+            }
+            paragraph.push(trimmed);
+        }
+    }
+    flush(&mut html, &mut paragraph, &mut items);
+    html
+}
+
 fn html_escape(input: &str) -> String {
     input
         .replace('&', "&amp;")
@@ -573,6 +733,11 @@ async fn main() {
     }
 
     // Stockage persistant Neon Postgres si DATABASE_URL est défini, sinon secours mémoire.
+    // En mémoire, les comptes sont fermés sauf demande explicite (développement local) :
+    // sinon un utilisateur croirait sa collection sauvegardée alors qu'elle disparaît
+    // au prochain redémarrage.
+    let allow_memory_accounts =
+        std::env::var("PRICEDEX_ALLOW_MEMORY_ACCOUNTS").as_deref() == Ok("1");
     let sync_store = match std::env::var("DATABASE_URL") {
         Ok(url) if !url.trim().is_empty() => match SyncStore::connect_postgres(url.trim()).await {
             Ok(store) => {
@@ -589,6 +754,13 @@ async fn main() {
             SyncStore::default()
         }
     };
+    let accounts_enabled = sync_store.storage_kind() == "postgres" || allow_memory_accounts;
+    if !accounts_enabled {
+        tracing::warn!(
+            "comptes cloud désactivés : pas de base persistante (DATABASE_URL) ; \
+             PRICEDEX_ALLOW_MEMORY_ACCOUNTS=1 les ouvre en mémoire pour le développement"
+        );
+    }
 
     // Worker de prix : rafraîchit immédiatement au démarrage (le serveur peut sortir de veille),
     // puis toutes les 6 h (le flux étant idempotent, les doublons sont ignorés).
@@ -617,6 +789,8 @@ async fn main() {
         sync_store,
         google_client_ids: Arc::new(google_client_ids),
         admin_token,
+        auth_limits: Arc::new(AuthLimits::default()),
+        accounts_enabled,
     };
 
     let app = build_router(state);
@@ -725,6 +899,8 @@ mod tests {
             sync_store: SyncStore::default(),
             google_client_ids: Arc::new(vec![]),
             admin_token: admin_token.map(Arc::from),
+            auth_limits: Arc::new(AuthLimits::default()),
+            accounts_enabled: true,
         }
     }
 
@@ -755,5 +931,183 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+    }
+
+    fn auth_body(email: &str, password: &str) -> Json<AuthRequest> {
+        Json(AuthRequest {
+            email: email.into(),
+            password: password.into(),
+        })
+    }
+
+    fn with_bearer(token: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+        headers
+    }
+
+    fn token_of(res: &Json<serde_json::Value>) -> String {
+        res.0["bearer_token"].as_str().unwrap().to_string()
+    }
+
+    #[tokio::test]
+    async fn short_passwords_are_refused() {
+        let state = test_state(None);
+        let err = register(
+            State(state.clone()),
+            HeaderMap::new(),
+            auth_body("ondine@pricedex.fr", "7chars!"),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+        let ok = register(
+            State(state),
+            HeaderMap::new(),
+            auth_body("ondine@pricedex.fr", "8chars!!"),
+        )
+        .await;
+        assert!(ok.is_ok());
+    }
+
+    #[tokio::test]
+    async fn repeated_wrong_passwords_are_throttled() {
+        let state = test_state(None);
+        let ok = register(
+            State(state.clone()),
+            HeaderMap::new(),
+            auth_body("pierre@pricedex.fr", "onix-onix-onix"),
+        )
+        .await;
+        assert!(ok.is_ok());
+        for _ in 0..10 {
+            let err = login(
+                State(state.clone()),
+                HeaderMap::new(),
+                auth_body("pierre@pricedex.fr", "mauvais"),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+        }
+        // Même le bon mot de passe attend la fin de la fenêtre.
+        let err = login(
+            State(state.clone()),
+            HeaderMap::new(),
+            auth_body("Pierre@PriceDex.fr", "onix-onix-onix"),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::TOO_MANY_REQUESTS);
+        // Un autre compte n'est pas touché.
+        let err = login(
+            State(state),
+            HeaderMap::new(),
+            auth_body("autre@pricedex.fr", "mauvais"),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn privacy_policy_is_served_as_html() {
+        let Html(page) = render_privacy_html().await;
+        assert!(page.contains("<h1>Politique de confidentialité de PriceDex</h1>"));
+        assert!(page.contains("<h2>Caméra</h2>"));
+        // Les éléments de liste sur deux lignes sont recollés, et le texte est échappé.
+        assert!(page.contains("<li>votre collection : références des cartes et produits, langue,"));
+        assert!(page.contains("l&#39;application"));
+        assert!(page.contains("<code>/privacy</code>"));
+        assert!(!page.contains("## "));
+    }
+
+    #[test]
+    fn markdown_lists_and_paragraphs_are_separated() {
+        let html = markdown_to_html("Intro\n- un\n  suite\n- deux\nFin <b>\n");
+        assert_eq!(
+            html,
+            "<p>Intro</p><ul><li>un suite</li><li>deux</li></ul><p>Fin &lt;b&gt;</p>"
+        );
+    }
+
+    #[tokio::test]
+    async fn account_deletion_needs_a_valid_session() {
+        let state = test_state(None);
+        let res = register(
+            State(state.clone()),
+            HeaderMap::new(),
+            auth_body("ondine@pricedex.fr", "staross-staross"),
+        )
+        .await
+        .unwrap();
+        let token = token_of(&res);
+
+        let err = delete_account(State(state.clone()), HeaderMap::new())
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            delete_account(State(state.clone()), with_bearer(&token))
+                .await
+                .unwrap(),
+            StatusCode::NO_CONTENT
+        );
+        let err = delete_account(State(state.clone()), with_bearer(&token))
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+        let err = login(
+            State(state),
+            HeaderMap::new(),
+            auth_body("ondine@pricedex.fr", "staross-staross"),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn logout_revokes_the_session_token() {
+        let state = test_state(None);
+        let res = register(
+            State(state.clone()),
+            HeaderMap::new(),
+            auth_body("regis@pricedex.fr", "evoli-evoli"),
+        )
+        .await
+        .unwrap();
+        let token = token_of(&res);
+        let payload = || Json(SyncCollectionPayload { entries: vec![] });
+
+        let synced = sync_collection(State(state.clone()), with_bearer(&token), payload()).await;
+        assert!(synced.is_ok());
+        assert_eq!(
+            logout(State(state.clone()), with_bearer(&token))
+                .await
+                .unwrap(),
+            StatusCode::NO_CONTENT
+        );
+        let err = sync_collection(State(state), with_bearer(&token), payload())
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn accounts_are_closed_without_persistent_storage() {
+        let mut state = test_state(None);
+        state.accounts_enabled = false;
+        let err = register(
+            State(state),
+            HeaderMap::new(),
+            auth_body("sacha@pricedex.fr", "pikachu123"),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::SERVICE_UNAVAILABLE);
     }
 }

@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.stringResource
+import fr.pricedex.app.R
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.Image
@@ -31,7 +33,7 @@ fun QrCodeView(content: String, size: Dp = 180.dp) {
         ) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
-                contentDescription = "QR Code Échange PriceDex",
+                contentDescription = stringResource(R.string.cd_trade_qr),
                 modifier = Modifier.size(size)
             )
         }

@@ -1,12 +1,13 @@
 package fr.pricedex.app
 
+import androidx.compose.ui.graphics.toArgb
+import fr.pricedex.app.ui.theme.ObsidianPalette
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.widget.RemoteViews
 
 class PriceDexWidgetProvider : AppWidgetProvider() {
@@ -59,19 +60,19 @@ class PriceDexWidgetProvider : AppWidgetProvider() {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val privacy = prefs.getBoolean(KEY_PRIVACY, false)
             val valueText = if (privacy) "••••••" else (prefs.getString(KEY_VALUE, "0.00 €") ?: "0.00 €")
-            val roiText = if (privacy) "Mode discret" else (prefs.getString(KEY_ROI, "+0.0 %") ?: "+0.0 %")
+            val roiText = if (privacy) context.getString(R.string.privacy_mode) else (prefs.getString(KEY_ROI, "+0.0 %") ?: "+0.0 %")
             val roiPos = prefs.getBoolean(KEY_ROI_POS, true)
             val pokedex = prefs.getString(KEY_POKEDEX, "Pokédex 0 / 1025") ?: "Pokédex 0 / 1025"
-            val updated = prefs.getString(KEY_UPDATED, "Cotes à jour") ?: "Cotes à jour"
+            val updated = prefs.getString(KEY_UPDATED, null) ?: context.getString(R.string.widget_prices_offline)
 
             val views = RemoteViews(context.packageName, R.layout.widget_pricedex).apply {
                 setTextViewText(R.id.widget_value, valueText)
                 setTextViewText(R.id.widget_roi, roiText)
                 setTextColor(
                     R.id.widget_roi,
-                    if (privacy) Color.parseColor("#A1A1AA")
-                    else if (roiPos) Color.parseColor("#34D399")
-                    else Color.parseColor("#F43F5E")
+                    if (privacy) ObsidianPalette.TextSecondary.toArgb()
+                    else if (roiPos) ObsidianPalette.EmeraldBright.toArgb()
+                    else ObsidianPalette.Danger.toArgb()
                 )
                 setTextViewText(R.id.widget_pokedex, pokedex)
                 setTextViewText(R.id.widget_updated, updated)

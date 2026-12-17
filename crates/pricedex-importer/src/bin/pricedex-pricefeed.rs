@@ -99,6 +99,11 @@ fn to_entry(catalog_id: String, pricing: Pricing) -> Option<PriceFeedEntry> {
         e.cm_avg1 = cents(cm.avg1);
         e.cm_avg7 = cents(cm.avg7).or(cents(cm.avg7_holo));
         e.cm_avg30 = cents(cm.avg30).or(cents(cm.avg30_holo));
+        // Carte qui existe en normale et en reverse : les champs *-holo sont ceux de la reverse
+        // (colonnes « Reverse Holo » du guide des prix Cardmarket).
+        if cents(cm.trend).is_some() {
+            e.cm_reverse_trend = cents(cm.trend_holo);
+        }
     }
     if let Some(tp) = pricing.tcgplayer {
         e.tp_market_usd = [tp.holofoil, tp.normal, tp.reverse]

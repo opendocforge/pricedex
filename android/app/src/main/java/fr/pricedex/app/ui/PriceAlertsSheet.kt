@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.stringResource
+import fr.pricedex.app.R
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,6 +31,8 @@ import fr.pricedex.app.PriceAlertWorker
 import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
 import fr.pricedex.app.ui.theme.StatusPill
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiPriceAlert
 import uniffi.pricedex_ffi.PriceDexEngine
@@ -43,14 +47,26 @@ fun PriceAlertsSheet(
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var alerts by remember { mutableStateOf(runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList())) }
+    val scope = rememberCoroutineScope()
+    var alerts by remember { mutableStateOf<List<FfiPriceAlert>>(emptyList()) }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<FfiCard>>(emptyList()) }
-    var selectedCard by remember(initialCardId) {
-        val found = initialCardId?.let { id ->
-            runCatching { engine.getCardDetail(id).card }.getOrNull()
+    var selectedCard by remember(initialCardId) { mutableStateOf<FfiCard?>(null) }
+    LaunchedEffect(Unit) {
+        alerts = onEngine { runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList()) }
+    }
+    LaunchedEffect(initialCardId) {
+        val id = initialCardId ?: return@LaunchedEffect
+        selectedCard = onEngine { runCatching { engine.getCardDetail(id).card }.getOrNull() }
+    }
+    LaunchedEffect(searchQuery) {
+        val q = searchQuery
+        if (q.length < 2) {
+            searchResults = emptyList()
+            return@LaunchedEffect
         }
-        mutableStateOf(found)
+        delay(150)
+        searchResults = onEngine { runCatching { engine.searchCards(q, 6u) }.getOrDefault(emptyList()) }
     }
     var direction by remember { mutableStateOf("below") }
     var thresholdEurText by remember(selectedCard?.id) {
@@ -63,14 +79,14 @@ fun PriceAlertsSheet(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         statusMsg = if (granted) {
-            "Notifications activées (vérification auto toutes les 6h)"
+            context.getString(R.string.alerts_notif_granted)
         } else {
-            "Notifications refusées — les alertes resteront visibles dans l'app"
+            context.getString(R.string.alerts_notif_denied)
         }
     }
 
-    fun reload() {
-        alerts = runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList())
+    suspend fun reload() {
+        alerts = onEngine { runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList()) }
         onAlertsChanged()
     }
 
@@ -96,13 +112,13 @@ fun PriceAlertsSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "ALERTES DE PRIX · WORKMANAGER",
+                        text = stringResource(R.string.price_alerts_caps),
                         style = MaterialTheme.typography.labelSmall,
                         color = ObsidianPalette.ChampagneGold,
                         letterSpacing = 1.2.sp
                     )
                     Text(
-                        text = "Surveillance automatique",
+                        text = stringResource(R.string.auto_monitoring),
                         style = MaterialTheme.typography.titleLarge,
                         color = ObsidianPalette.TextPrimary,
                         fontWeight = FontWeight.SemiBold
@@ -121,7 +137,7 @@ fun PriceAlertsSheet(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = ObsidianPalette.ChampagneGold, modifier = Modifier.size(15.dp))
-                            Text("Activer Push", fontSize = 11.sp, color = ObsidianPalette.ChampagneGold, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.enable_push), fontSize = 11.sp, color = ObsidianPalette.ChampagneGold, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -130,16 +146,13 @@ fun PriceAlertsSheet(
             // Création d'une alerte personnalisée
             HairlineCard(backgroundColor = ObsidianPalette.SurfaceElevated, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("CRÉER UNE ALERTE", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                    Text(stringResource(R.string.create_alert_caps), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
 
                     if (selectedCard == null) {
                         OutlinedTextField(
                             value = searchQuery,
-                            onValueChange = { q ->
-                                searchQuery = q
-                                searchResults = if (q.length >= 2) engine.searchCards(q, 6u) else emptyList()
-                            },
-                            placeholder = { Text("Rechercher une carte (ex. Noctali, Dracaufeu…)", color = ObsidianPalette.TextMuted) },
+                            onValueChange = { q -> searchQuery = q },
+                            placeholder = { Text(stringResource(R.string.search_card_alert_hint), color = ObsidianPalette.TextMuted) },
                             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted) },
                             singleLine = true,
                             shape = RoundedCornerShape(10.dp),
@@ -178,17 +191,17 @@ fun PriceAlertsSheet(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("${c.nameFr} · #${c.number}", fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary)
                                 c.marketPriceEurCents?.let {
-                                    Text("Cote actuelle : ${String.format("%.2f €", it / 100.0)}", fontSize = 12.sp, color = ObsidianPalette.EmeraldBright)
+                                    Text(stringResource(R.string.current_price, String.format("%.2f €", it / 100.0)), fontSize = 12.sp, color = ObsidianPalette.EmeraldBright)
                                 }
                             }
                             TextButton(onClick = { selectedCard = null }) {
-                                Text("Changer", fontSize = 12.sp, color = ObsidianPalette.ChampagneGold)
+                                Text(stringResource(R.string.change), fontSize = 12.sp, color = ObsidianPalette.ChampagneGold)
                             }
                         }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf("below" to "Passe SOUS (achat)", "above" to "Dépasse (vente)").forEach { (code, label) ->
+                        listOf("below" to stringResource(R.string.alert_dir_below), "above" to stringResource(R.string.alert_dir_above)).forEach { (code, label) ->
                             val active = direction == code
                             Surface(
                                 onClick = { direction = code },
@@ -212,7 +225,7 @@ fun PriceAlertsSheet(
                         OutlinedTextField(
                             value = thresholdEurText,
                             onValueChange = { thresholdEurText = it },
-                            label = { Text("Seuil cible (€)") },
+                            label = { Text(stringResource(R.string.target_threshold_eur)) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             shape = RoundedCornerShape(10.dp),
@@ -223,30 +236,44 @@ fun PriceAlertsSheet(
                             onClick = {
                                 val card = selectedCard ?: return@Button
                                 val cents = thresholdEurText.replace(',', '.').toDoubleOrNull()?.let { (it * 100.0).toLong() } ?: return@Button
-                                engine.createPriceAlert(card.id, "FR", direction, cents, "EUR")
-                                PriceAlertWorker.schedulePeriodicCheck(context)
-                                reload()
-                                val dirLabel = if (direction == "below") "sous" else "au-dessus de"
-                                statusMsg = "Alerte active : ${card.nameFr} $dirLabel ${String.format("%.2f €", cents / 100.0)}"
-                                val triggeredNow = engine.checkTriggeredAlerts()
-                                if (triggeredNow.any { it.catalogId == card.id }) {
-                                    PriceAlertWorker.sendAlertNotification(
-                                        context,
-                                        "Alerte atteinte : ${card.nameFr}",
-                                        "La cote actuelle franchit ton seuil de ${String.format("%.2f €", cents / 100.0)}."
+                                val dir = direction
+                                scope.launch {
+                                    val triggeredNow = runCatching {
+                                        onEngine {
+                                            engine.createPriceAlert(card.id, "FR", dir, cents, "EUR")
+                                            engine.checkTriggeredAlerts()
+                                        }
+                                    }.getOrElse {
+                                        statusMsg = context.getString(R.string.alert_not_created, it.message ?: it.javaClass.simpleName)
+                                        return@launch
+                                    }
+                                    PriceAlertWorker.schedulePeriodicCheck(context)
+                                    reload()
+                                    val amount = String.format("%.2f €", cents / 100.0)
+                                    statusMsg = context.getString(
+                                        if (dir == "below") R.string.alert_active_below else R.string.alert_active_above,
+                                        card.nameFr,
+                                        amount
                                     )
+                                    if (triggeredNow.any { it.catalogId == card.id }) {
+                                        PriceAlertWorker.sendAlertNotification(
+                                            context,
+                                            context.getString(R.string.alert_reached_title, card.nameFr),
+                                            context.getString(R.string.alert_reached_body, amount)
+                                        )
+                                    }
                                 }
                             },
                             modifier = Modifier.height(52.dp),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ObsidianPalette.Emerald,
-                                contentColor = Color(0xFF042F1E)
+                                contentColor = ObsidianPalette.OnEmerald
                             )
                         ) {
                             Icon(Icons.Rounded.AddAlert, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Créer", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.create), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -265,7 +292,7 @@ fun PriceAlertsSheet(
 
             if (alerts.isEmpty()) {
                 Text(
-                    text = "Aucune alerte configurée. Crée une alerte ci-dessus pour être notifié automatiquement.",
+                    text = stringResource(R.string.no_alerts),
                     style = MaterialTheme.typography.bodySmall,
                     color = ObsidianPalette.TextSecondary
                 )
@@ -286,13 +313,13 @@ fun PriceAlertsSheet(
                                 val op = if (a.direction == "above") "≥" else "≤"
                                 val cur = a.currentPriceCents?.let { String.format("%.2f €", it / 100.0) } ?: "—"
                                 Text(
-                                    text = "Seuil $op ${String.format("%.2f €", a.thresholdCents / 100.0)} · Actuel $cur",
+                                    text = stringResource(R.string.alert_threshold_current, op, String.format("%.2f €", a.thresholdCents / 100.0), cur),
                                     fontSize = 11.sp,
                                     color = ObsidianPalette.TextSecondary
                                 )
                                 if (a.triggered) {
                                     StatusPill(
-                                        text = "Seuil atteint !",
+                                        text = stringResource(R.string.alert_threshold_reached),
                                         textColor = ObsidianPalette.ChampagneGold,
                                         backgroundColor = ObsidianPalette.ChampagneTint
                                     )
@@ -300,11 +327,14 @@ fun PriceAlertsSheet(
                             }
                             IconButton(
                                 onClick = {
-                                    engine.deletePriceAlert(a.alertId)
-                                    reload()
+                                    scope.launch {
+                                        runCatching { onEngine { engine.deletePriceAlert(a.alertId) } }
+                                            .onFailure { statusMsg = context.getString(R.string.alert_delete_failed, it.message ?: it.javaClass.simpleName) }
+                                        reload()
+                                    }
                                 }
                             ) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Supprimer", tint = ObsidianPalette.TextMuted)
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.delete), tint = ObsidianPalette.TextMuted)
                             }
                         }
                     }

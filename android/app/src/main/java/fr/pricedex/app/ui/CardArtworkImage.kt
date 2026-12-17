@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.stringResource
+import fr.pricedex.app.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,7 +64,7 @@ fun CardArtworkImage(
             if (compactPlaceholder) {
                 Text(
                     text = cardNumber.substringBefore("/").take(6),
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = ObsidianPalette.ChampagneGold.copy(alpha = 0.7f),
                     maxLines = 1
@@ -76,7 +78,7 @@ fun CardArtworkImage(
                     if (cardNumber.isNotBlank()) {
                         Text(
                             text = cardNumber,
-                            fontSize = if (thumbnail) 10.sp else 12.sp,
+                            fontSize = if (thumbnail) 11.sp else 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = ObsidianPalette.ChampagneGold.copy(alpha = 0.72f),
                             maxLines = 1
@@ -84,7 +86,7 @@ fun CardArtworkImage(
                     }
                     Text(
                         text = cardName,
-                        fontSize = if (thumbnail) 9.sp else 13.sp,
+                        fontSize = if (thumbnail) 11.sp else 13.sp,
                         color = ObsidianPalette.TextSecondary,
                         maxLines = if (thumbnail) 2 else 3,
                         overflow = TextOverflow.Ellipsis,
@@ -92,7 +94,7 @@ fun CardArtworkImage(
                     )
                     if (!thumbnail && allFailed) {
                         Text(
-                            text = "Visuel non archivé",
+                            text = stringResource(R.string.artwork_missing),
                             style = MaterialTheme.typography.labelSmall,
                             color = ObsidianPalette.TextMuted
                         )

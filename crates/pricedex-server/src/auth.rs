@@ -1,0 +1,178 @@
+//! Jetons de session, limitation des tentatives de connexion et origines CORS.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use axum::http::{header, HeaderMap, HeaderValue, Method};
+use sha2::{Digest, Sha256};
+use tower_http::cors::{AllowOrigin, CorsLayer};
+use uuid::Uuid;
+
+/// Durée de vie d'un jeton de session : au-delà, l'app demande une nouvelle connexion.
+pub const TOKEN_TTL_DAYS: i64 = 90;
+
+/// Longueur minimale d'un mot de passe (recommandation NIST SP 800-63B).
+pub const MIN_PASSWORD_LEN: usize = 8;
+
+/// Nouveau jeton de session (244 bits aléatoires). Seule son empreinte est stockée.
+pub fn new_token() -> String {
+    format!("pdx_{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+}
+
+/// Empreinte SHA-256 (hexadécimal) d'un jeton : c'est elle, et jamais le jeton, qui est
+/// gardée en base. Une fuite de la base ne donne donc pas accès aux comptes.
+pub fn token_digest(token: &str) -> String {
+    let digest = Sha256::digest(token.as_bytes());
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Jeton `Bearer` de l'en-tête `Authorization`, s'il est présent et non vide.
+pub fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+}
+
+/// Adresse du client : premier maillon de `X-Forwarded-For` (posé par Render et les autres
+/// hébergeurs derrière un proxy), sinon une clé commune.
+pub fn client_ip(headers: &HeaderMap) -> String {
+    headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(',').next())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".into())
+}
+
+/// Compteur à fenêtre fixe : au plus `max` évènements par clé et par fenêtre.
+pub struct RateLimiter {
+    max: u32,
+    window: Duration,
+    hits: Mutex<HashMap<String, (Instant, u32)>>,
+}
+
+impl RateLimiter {
+    pub fn new(max: u32, window: Duration) -> Self {
+        Self {
+            max,
+            window,
+            hits: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// `true` tant que la clé n'a pas atteint la limite dans la fenêtre en cours.
+    pub fn allows(&self, key: &str) -> bool {
+        let now = Instant::now();
+        let hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        match hits.get(key) {
+            Some((start, count)) if now.duration_since(*start) < self.window => *count < self.max,
+            _ => true,
+        }
+    }
+
+    /// Compte un évènement pour la clé.
+    pub fn record(&self, key: &str) {
+        let now = Instant::now();
+        let mut hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        // Ménage des fenêtres expirées pour que la table ne grossisse pas sans fin.
+        if hits.len() > 10_000 {
+            let window = self.window;
+            hits.retain(|_, (start, _)| now.duration_since(*start) < window);
+        }
+        let slot = hits.entry(key.to_string()).or_insert((now, 0));
+        if now.duration_since(slot.0) >= self.window {
+            *slot = (now, 0);
+        }
+        slot.1 += 1;
+    }
+
+    /// Efface le compteur d'une clé (après une connexion réussie).
+    pub fn reset(&self, key: &str) {
+        let mut hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        hits.remove(key);
+    }
+}
+
+/// Limites appliquées aux routes de connexion et d'inscription.
+pub struct AuthLimits {
+    /// Échecs de mot de passe par compte : 10 par quart d'heure.
+    pub failures_per_account: RateLimiter,
+    /// Tentatives (réussies ou non) par adresse : 60 par quart d'heure.
+    pub attempts_per_ip: RateLimiter,
+}
+
+impl Default for AuthLimits {
+    fn default() -> Self {
+        let window = Duration::from_secs(15 * 60);
+        Self {
+            failures_per_account: RateLimiter::new(10, window),
+            attempts_per_ip: RateLimiter::new(60, window),
+        }
+    }
+}
+
+/// Origines web autorisées par `PRICEDEX_CORS_ORIGINS` (séparées par des virgules).
+/// Les apps mobiles n'ont pas besoin de CORS : sans variable, aucun site tiers ne peut
+/// appeler l'API depuis un navigateur.
+pub fn cors_origins_from_env() -> Vec<HeaderValue> {
+    std::env::var("PRICEDEX_CORS_ORIGINS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| HeaderValue::from_str(s).ok())
+        .collect()
+}
+
+pub fn cors_layer(origins: Vec<HeaderValue>) -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::list(origins))
+        .allow_methods([Method::GET, Method::POST])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokens_are_long_and_stored_as_digests() {
+        let a = new_token();
+        let b = new_token();
+        assert_ne!(a, b);
+        assert!(a.starts_with("pdx_") && a.len() == 4 + 64);
+        let digest = token_digest(&a);
+        assert_eq!(digest.len(), 64);
+        assert_ne!(digest, a);
+        assert_eq!(digest, token_digest(&a));
+    }
+
+    #[test]
+    fn rate_limiter_blocks_after_the_limit_and_resets() {
+        let limiter = RateLimiter::new(3, Duration::from_secs(60));
+        for _ in 0..3 {
+            assert!(limiter.allows("k"));
+            limiter.record("k");
+        }
+        assert!(!limiter.allows("k"));
+        assert!(limiter.allows("other"));
+        limiter.reset("k");
+        assert!(limiter.allows("k"));
+    }
+
+    #[test]
+    fn client_ip_uses_the_first_forwarded_address() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(client_ip(&headers), "unknown");
+        headers.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("203.0.113.7, 10.0.0.1"),
+        );
+        assert_eq!(client_ip(&headers), "203.0.113.7");
+    }
+}

@@ -41,14 +41,24 @@ object ObsidianPalette {
 
     val TextPrimary = Color(0xFFFAFAFA)
     val TextSecondary = Color(0xFFA1A1AA)
-    val TextMuted = Color(0xFF71717A)
+    // #85858F : contraste ≥ 4,5:1 (WCAG AA) sur le fond, les surfaces et les cartes.
+    val TextMuted = Color(0xFF85858F)
 
     val Emerald = Color(0xFF10B981)
     val EmeraldBright = Color(0xFF34D399)
     val EmeraldTint = Color(0x2410B981)
 
-    val ChampagneGold = Color(0xFFEAB308)
-    val ChampagneTint = Color(0x24EAB308)
+    // Or champagne (#D4AF6A) plutôt que le jaune vif de Tailwind, qui évoquait une alerte.
+    val ChampagneGold = Color(0xFFD4AF6A)
+    val ChampagneTint = Color(0x24D4AF6A)
+
+    /** Text and icons drawn on an emerald button. */
+    val OnEmerald = Color(0xFF042F1E)
+    /** Secondary accent (Vinted, duplicates). */
+    val Sky = Color(0xFF38BDF8)
+    val SkyTint = Color(0x3038BDF8)
+    /** Full-screen backdrop behind zoomed artwork. */
+    val Backdrop = Color(0xFF050507)
 
     val Danger = Color(0xFFEF4444)
     val DangerTint = Color(0x24EF4444)

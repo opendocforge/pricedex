@@ -36,4 +36,47 @@ make android-libs
 
 # Compiler le XCFramework iOS (nécessite macOS + Xcode)
 make ios-xcframework
+
+# Générer le projet Xcode (app + widget) depuis ios/project.yml (nécessite XcodeGen)
+make ios-project
 ```
+
+## Configuration du serveur
+
+Le serveur lit ces variables d'environnement :
+
+| Variable | Rôle | Sans elle |
+| --- | --- | --- |
+| `DATABASE_URL` | Postgres (Neon…) pour les comptes et la synchronisation | comptes cloud désactivés (503) |
+| `PRICEDEX_ALLOW_MEMORY_ACCOUNTS=1` | ouvre les comptes en mémoire, pour le développement local | — |
+| `GOOGLE_CLIENT_IDS` | identifiants clients OAuth acceptés comme audience, séparés par des virgules | connexion Google désactivée |
+| `PRICEDEX_ADMIN_TOKEN` | jeton exigé par `POST /api/v1/sync/prices/refresh` | route désactivée |
+| `PRICEDEX_CORS_ORIGINS` | sites web autorisés à appeler l'API depuis un navigateur | aucun (les apps mobiles n'en ont pas besoin) |
+
+Les jetons de session expirent après 90 jours et ne sont stockés que sous forme d'empreinte SHA-256. Une adresse est limitée à 60 tentatives de connexion ou d'inscription par quart d'heure, et un compte à 10 mots de passe faux. `POST /api/v1/auth/logout` révoque le jeton présenté.
+
+`DELETE /api/v1/auth/account` supprime le compte du jeton présenté, sa collection en ligne et toutes ses sessions ; les apps l'appellent depuis « Supprimer mon compte ». La politique de confidentialité ([`PRIVACY.md`](PRIVACY.md)) est servie sur `/privacy` : c'est l'adresse à donner aux fiches Google Play et App Store, après avoir complété le responsable et le contact.
+
+## Application iOS
+
+`ios/project.yml` décrit le projet Xcode : l'app `fr.pricedex.app` et son widget `fr.pricedex.app.widget`. Les deux partagent l'App Group `group.fr.pricedex.app`, par lequel l'app transmet la valeur de la collection au widget. Avant la première compilation sur un appareil :
+
+1. renseigner `DEVELOPMENT_TEAM` dans `ios/project.yml` (ou dans Xcode, Signing & Capabilities) ;
+2. déclarer les deux identifiants et l'App Group dans le compte Apple Developer ;
+3. `make ios-project`, puis ouvrir `ios/PriceDex.xcodeproj`.
+
+La CI macOS génère ce projet et compile l'app pour le simulateur, sans signature.
+
+## Signature de l'APK de publication
+
+Sans clé, `assembleRelease` signe avec la clé de débogage : l'APK s'installe mais ne peut pas mettre à jour une version signée autrement, ni être publié. Pour signer avec la clé de publication, la CI lit quatre secrets GitHub (Settings → Secrets and variables → Actions) :
+
+| Secret | Contenu |
+| --- | --- |
+| `PRICEDEX_KEYSTORE_BASE64` | le fichier `.jks` encodé : `base64 -w0 release.jks` |
+| `PRICEDEX_KEYSTORE_PASSWORD` | mot de passe du keystore |
+| `PRICEDEX_KEY_ALIAS` | alias de la clé |
+| `PRICEDEX_KEY_PASSWORD` | mot de passe de la clé |
+
+En local, les mêmes noms se passent en variables d'environnement, avec `PRICEDEX_KEYSTORE_PATH` à la place du base64. Le keystore ne doit jamais être versionné (`*.jks` est ignoré par git) ; gardez-en une sauvegarde hors ligne, sa perte empêche toute mise à jour de l'app.
+
