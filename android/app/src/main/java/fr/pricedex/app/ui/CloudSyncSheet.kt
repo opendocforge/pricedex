@@ -135,7 +135,7 @@ fun CloudSyncSheet(
                     }
                 }
                 StatusPill(
-                    text = if (session.isLoggedIn) "Connecté" else "Hors compte",
+                    text = stringResource(if (session.isLoggedIn) R.string.cloud_state_signed_in else R.string.cloud_state_signed_out),
                     textColor = if (session.isLoggedIn) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary,
                     backgroundColor = if (session.isLoggedIn) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated
                 )
@@ -157,8 +157,8 @@ fun CloudSyncSheet(
                             color = ObsidianPalette.TextPrimary
                         )
                         Text(
-                            text = session.lastSyncLabel?.let { "Dernière synchro : $it" }
-                                ?: "Pas encore synchronisé",
+                            text = session.lastSyncLabel?.let { stringResource(R.string.cloud_last_sync, it) }
+                                ?: stringResource(R.string.cloud_never_synced),
                             style = MaterialTheme.typography.bodySmall,
                             color = ObsidianPalette.TextSecondary
                         )
@@ -170,7 +170,7 @@ fun CloudSyncSheet(
                         scope.launch {
                             isBusy = true
                             statusIsError = false
-                            statusMessage = "Synchronisation (réveil Render si en veille)…"
+                            statusMessage = context.getString(R.string.cloud_syncing)
                             val out = CloudSyncClient.syncCollection(context, engine, session)
                             onSessionChange(out.session)
                             statusIsError = !out.ok
@@ -207,7 +207,7 @@ fun CloudSyncSheet(
                         scope.launch { CloudSyncClient.revokeRemote(session) }
                         val cleared = CloudSyncClient.logout(context, session)
                         onSessionChange(cleared)
-                        statusMessage = "Déconnecté."
+                        statusMessage = context.getString(R.string.cloud_signed_out_msg)
                         statusIsError = false
                     },
                     enabled = !isBusy,
@@ -234,7 +234,7 @@ fun CloudSyncSheet(
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    listOf(false to "Connexion", true to "Créer un compte").forEach { (reg, label) ->
+                    listOf(false to stringResource(R.string.cloud_tab_sign_in), true to stringResource(R.string.cloud_tab_register)).forEach { (reg, label) ->
                         val active = isRegisterMode == reg
                         Surface(
                             onClick = { isRegisterMode = reg },
@@ -295,7 +295,7 @@ fun CloudSyncSheet(
                         scope.launch {
                             isBusy = true
                             statusIsError = false
-                            statusMessage = "Connexion au serveur Render…"
+                            statusMessage = context.getString(R.string.cloud_connecting)
                             val auth = CloudSyncClient.authenticate(
                                 context = context,
                                 serverUrl = serverUrl,
@@ -305,7 +305,7 @@ fun CloudSyncSheet(
                             )
                             onSessionChange(auth.session)
                             if (auth.ok) {
-                                statusMessage = "${auth.message} · Synchronisation…"
+                                statusMessage = context.getString(R.string.cloud_signed_in_syncing, auth.message)
                                 val synced = CloudSyncClient.syncCollection(context, engine, auth.session)
                                 onSessionChange(synced.session)
                                 statusIsError = !synced.ok
@@ -335,7 +335,7 @@ fun CloudSyncSheet(
                         Spacer(Modifier.width(10.dp))
                     }
                     Text(
-                        text = if (isRegisterMode) "Créer le compte & synchroniser" else "Se connecter & synchroniser",
+                        text = stringResource(if (isRegisterMode) R.string.cloud_register_and_sync else R.string.cloud_sign_in_and_sync),
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -356,7 +356,7 @@ fun CloudSyncSheet(
             ) {
                 TextButton(onClick = { showAdvancedUrl = !showAdvancedUrl }) {
                     Text(
-                        text = if (showAdvancedUrl) "Masquer l'URL serveur" else "URL serveur",
+                        text = stringResource(if (showAdvancedUrl) R.string.cloud_hide_server_url else R.string.cloud_server_url),
                         style = MaterialTheme.typography.labelSmall,
                         color = ObsidianPalette.TextMuted
                     )
@@ -367,8 +367,8 @@ fun CloudSyncSheet(
                         scope.launch {
                             isBusy = true
                             statusIsError = false
-                            statusMessage = "Test du serveur Render…"
-                            val (ok, msg) = CloudSyncClient.checkHealth(serverUrl)
+                            statusMessage = context.getString(R.string.cloud_testing_server)
+                            val (ok, msg) = CloudSyncClient.checkHealth(context, serverUrl)
                             statusIsError = !ok
                             statusMessage = msg
                             isBusy = false

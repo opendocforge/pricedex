@@ -137,14 +137,14 @@ fun AnalyticsCsvSheet(
                                 )
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/csv"
-                                    putExtra(Intent.EXTRA_SUBJECT, "Collection PriceDex (CSV)")
+                                    putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.csv_export_subject))
                                     putExtra(Intent.EXTRA_STREAM, uri)
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
-                                context.startActivity(Intent.createChooser(sendIntent, "Exporter ma collection CSV"))
-                                statusMsg = "Fichier pricedex-collection.csv prêt au partage."
+                                context.startActivity(Intent.createChooser(sendIntent, context.getString(R.string.csv_export_chooser)))
+                                statusMsg = context.getString(R.string.csv_export_ready)
                             }.onFailure {
-                                statusMsg = "Erreur export CSV : ${it.message}"
+                                statusMsg = context.getString(R.string.csv_export_error, it.message ?: it.javaClass.simpleName)
                             }
                         }
                     },
@@ -279,7 +279,7 @@ fun AnalyticsCsvSheet(
             // Ventes réalisées
             if (analytics.soldEntries.isNotEmpty()) {
                 Text(
-                    text = "VENTES RÉALISÉES (${analytics.soldEntries.size})",
+                    text = stringResource(R.string.sold_entries_caps, analytics.soldEntries.size),
                     style = MaterialTheme.typography.labelSmall,
                     color = ObsidianPalette.TextMuted,
                     letterSpacing = 1.sp

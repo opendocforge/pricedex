@@ -53,9 +53,13 @@ final class PriceDexStore: ObservableObject {
         let dbPath = docs.appendingPathComponent("pricedex.db").path
         self.engine = try! PriceDexEngine(dbPath: dbPath)
 
-        // Merge bundled TCGdex FR/EN/JP snapshot once
-        if let bundleSnapshot = Bundle.main.path(forResource: "pricedex-catalog", ofType: "db") {
-            _ = try? engine.mergeCatalogSnapshot(snapshotPath: bundleSnapshot)
+        // Fusion du catalogue embarqué, une fois par version du catalogue (et non à chaque
+        // lancement). Changer la clé à chaque nouveau catalogue, comme CATALOG_MARKER sur Android.
+        let catalogMarker = "pricedex_catalog_v0111_dhash_merged"
+        if !defaults.bool(forKey: catalogMarker),
+           let bundleSnapshot = Bundle.main.path(forResource: "pricedex-catalog", ofType: "db"),
+           (try? engine.mergeCatalogSnapshot(snapshotPath: bundleSnapshot)) != nil {
+            defaults.set(true, forKey: catalogMarker)
         }
 
         // Apply bundled prices.json once so all cards have real quotes even offline

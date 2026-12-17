@@ -186,7 +186,7 @@ fun CardDetailSheet(
                     Surface(
                         onClick = {
                             val lang = selectedLang
-                            change("Wishlist non modifiée") {
+                            change(context.getString(R.string.err_wishlist_unchanged)) {
                                 engine.toggleWishlist(cardId, lang, nmPrice.takeIf { it > 0 })
                                 null
                             }
@@ -214,7 +214,7 @@ fun CardDetailSheet(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth().padding(3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(0 to "Marché & Cotes", 1 to "Ma Collection ($ownedTotal)").forEach { (idx, label) ->
+                    listOf(0 to stringResource(R.string.detail_tab_market), 1 to stringResource(R.string.detail_tab_collection, ownedTotal)).forEach { (idx, label) ->
                         val active = activeTab == idx
                         Surface(
                             onClick = { activeTab = idx },
@@ -282,7 +282,7 @@ fun CardDetailSheet(
                                         color = ObsidianPalette.EmeraldBright,
                                         fontWeight = FontWeight.Bold
                                     )
-                                    val provenance = priceProvenance(current.priceSource, current.priceRecordedAtIso)
+                                    val provenance = priceProvenance(context, current.priceSource, current.priceRecordedAtIso)
                                     Text(
                                         text = provenance.text,
                                         style = MaterialTheme.typography.labelSmall,
@@ -291,7 +291,7 @@ fun CardDetailSheet(
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     current.floorEurCents?.let {
-                                        StatusPill(text = "Bas ${formatEuroCents(it)}", textColor = ObsidianPalette.TextSecondary, backgroundColor = ObsidianPalette.Surface)
+                                        StatusPill(text = stringResource(R.string.price_low_pill, formatEuroCents(it)), textColor = ObsidianPalette.TextSecondary, backgroundColor = ObsidianPalette.Surface)
                                     }
                                     current.usdMarketCents?.let {
                                         StatusPill(text = String.format("US $%.2f", it / 100.0), textColor = ObsidianPalette.ChampagneGold, backgroundColor = ObsidianPalette.ChampagneTint)
@@ -418,7 +418,7 @@ fun CardDetailSheet(
                                         )
                                         val sub = buildList {
                                             add(copy.finish)
-                                            copy.purchasePriceCents?.let { add("Achat ${formatEuroCents(it)}") }
+                                            copy.purchasePriceCents?.let { add(context.getString(R.string.purchase_price_label, formatEuroCents(it))) }
                                         }.joinToString(" · ")
                                         Text(sub, style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
                                     }
@@ -437,9 +437,9 @@ fun CardDetailSheet(
                                         }
                                         IconButton(
                                             onClick = {
-                                                change("Suppression impossible") {
+                                                change(context.getString(R.string.err_delete_failed)) {
                                                     engine.removeCollectionEntry(copy.entryId)
-                                                    "Exemplaire retiré de la collection"
+                                                    context.getString(R.string.copy_removed)
                                                 }
                                             }
                                         ) {
@@ -481,7 +481,7 @@ fun CardDetailSheet(
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(19.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (ownedTotal > 0) "Ajouter un autre exemplaire" else "Ajouter à ma collection",
+                        text = stringResource(if (ownedTotal > 0) R.string.add_another_copy else R.string.add_to_my_collection),
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     )
@@ -672,9 +672,9 @@ fun CardDetailSheet(
                         )
                         showAddDialog = false
                         activeTab = 1
-                        change("Ajout impossible") {
+                        change(context.getString(R.string.err_add_failed)) {
                             engine.addCardToCollection(request)
-                            "✓ Ajoutée (${request.language} · ${request.condition})"
+                            context.getString(R.string.card_added_detail, request.language, request.condition)
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.ChampagneGold, contentColor = ObsidianPalette.Background)
@@ -719,9 +719,9 @@ fun CardDetailSheet(
                         val soldCents = soldPriceText.replace(',', '.').toDoubleOrNull()?.let { (it * 100.0).toLong() } ?: nmPrice
                         val feesCents = soldFeesText.replace(',', '.').toDoubleOrNull()?.let { (it * 100.0).toLong() } ?: 0L
                         soldDialogCopy = null
-                        change("Vente non enregistrée") {
+                        change(context.getString(R.string.err_sale_not_saved)) {
                             val rec = engine.markEntrySoldWithFees(copy.entryId, soldCents, feesCents, "EUR")
-                            "Vendue · Profit net : ${formatEuroCents(rec.realizedProfitCents)}"
+                            context.getString(R.string.sold_net_profit, formatEuroCents(rec.realizedProfitCents))
                         }
                     }
                 ) { Text(stringResource(R.string.confirm), color = ObsidianPalette.ChampagneGold) }
@@ -878,14 +878,14 @@ private fun formatEuroCents(cents: Long): String {
 internal data class PriceProvenance(val text: String, val stale: Boolean)
 
 /** « Cardmarket · tendance · relevé le 12/12/2026 » ; signale un prix de plus de 7 jours. */
-internal fun priceProvenance(source: String?, recordedAtIso: String?): PriceProvenance {
+internal fun priceProvenance(context: android.content.Context, source: String?, recordedAtIso: String?): PriceProvenance {
     val sourceLabel = when (source) {
-        "cardmarket_trend" -> "Cardmarket · tendance"
-        "cardmarket_floor_nm" -> "Cardmarket · prix bas NM"
-        "ebay_sold_avg" -> "eBay · ventes conclues"
+        "cardmarket_trend" -> context.getString(R.string.source_cardmarket_trend)
+        "cardmarket_floor_nm" -> context.getString(R.string.source_cardmarket_floor)
+        "ebay_sold_avg" -> context.getString(R.string.source_ebay_sold)
         "tcgplayer_market" -> "TCGplayer · market"
         "mercari_jp" -> "Mercari JP"
-        null -> return PriceProvenance("Aucune cote relevée pour cette carte", stale = false)
+        null -> return PriceProvenance(context.getString(R.string.no_price_recorded), stale = false)
         else -> source
     }
     val recordedAt = recordedAtIso?.let { runCatching { java.time.OffsetDateTime.parse(it) }.getOrNull() }
@@ -893,8 +893,8 @@ internal fun priceProvenance(source: String?, recordedAtIso: String?): PriceProv
     val ageDays = java.time.Duration.between(recordedAt.toInstant(), java.time.Instant.now()).toDays()
     val date = recordedAt.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
     return if (ageDays > 7) {
-        PriceProvenance("$sourceLabel · relevé le $date (il y a $ageDays j)", stale = true)
+        PriceProvenance(context.getString(R.string.price_recorded_on_stale, sourceLabel, date, ageDays), stale = true)
     } else {
-        PriceProvenance("$sourceLabel · relevé le $date", stale = false)
+        PriceProvenance(context.getString(R.string.price_recorded_on, sourceLabel, date), stale = false)
     }
 }

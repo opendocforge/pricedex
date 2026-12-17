@@ -79,9 +79,9 @@ fun PriceAlertsSheet(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         statusMsg = if (granted) {
-            "Notifications activées (vérification auto toutes les 6h)"
+            context.getString(R.string.alerts_notif_granted)
         } else {
-            "Notifications refusées — les alertes resteront visibles dans l'app"
+            context.getString(R.string.alerts_notif_denied)
         }
     }
 
@@ -201,7 +201,7 @@ fun PriceAlertsSheet(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf("below" to "Passe SOUS (achat)", "above" to "Dépasse (vente)").forEach { (code, label) ->
+                        listOf("below" to stringResource(R.string.alert_dir_below), "above" to stringResource(R.string.alert_dir_above)).forEach { (code, label) ->
                             val active = direction == code
                             Surface(
                                 onClick = { direction = code },
@@ -244,18 +244,22 @@ fun PriceAlertsSheet(
                                             engine.checkTriggeredAlerts()
                                         }
                                     }.getOrElse {
-                                        statusMsg = "Alerte non créée : ${it.message ?: it.javaClass.simpleName}"
+                                        statusMsg = context.getString(R.string.alert_not_created, it.message ?: it.javaClass.simpleName)
                                         return@launch
                                     }
                                     PriceAlertWorker.schedulePeriodicCheck(context)
                                     reload()
-                                    val dirLabel = if (dir == "below") "sous" else "au-dessus de"
-                                    statusMsg = "Alerte active : ${card.nameFr} $dirLabel ${String.format("%.2f €", cents / 100.0)}"
+                                    val amount = String.format("%.2f €", cents / 100.0)
+                                    statusMsg = context.getString(
+                                        if (dir == "below") R.string.alert_active_below else R.string.alert_active_above,
+                                        card.nameFr,
+                                        amount
+                                    )
                                     if (triggeredNow.any { it.catalogId == card.id }) {
                                         PriceAlertWorker.sendAlertNotification(
                                             context,
-                                            "Alerte atteinte : ${card.nameFr}",
-                                            "La cote actuelle franchit ton seuil de ${String.format("%.2f €", cents / 100.0)}."
+                                            context.getString(R.string.alert_reached_title, card.nameFr),
+                                            context.getString(R.string.alert_reached_body, amount)
                                         )
                                     }
                                 }
@@ -309,13 +313,13 @@ fun PriceAlertsSheet(
                                 val op = if (a.direction == "above") "≥" else "≤"
                                 val cur = a.currentPriceCents?.let { String.format("%.2f €", it / 100.0) } ?: "—"
                                 Text(
-                                    text = "Seuil $op ${String.format("%.2f €", a.thresholdCents / 100.0)} · Actuel $cur",
+                                    text = stringResource(R.string.alert_threshold_current, op, String.format("%.2f €", a.thresholdCents / 100.0), cur),
                                     fontSize = 11.sp,
                                     color = ObsidianPalette.TextSecondary
                                 )
                                 if (a.triggered) {
                                     StatusPill(
-                                        text = "Seuil atteint !",
+                                        text = stringResource(R.string.alert_threshold_reached),
                                         textColor = ObsidianPalette.ChampagneGold,
                                         backgroundColor = ObsidianPalette.ChampagneTint
                                     )
@@ -325,7 +329,7 @@ fun PriceAlertsSheet(
                                 onClick = {
                                     scope.launch {
                                         runCatching { onEngine { engine.deletePriceAlert(a.alertId) } }
-                                            .onFailure { statusMsg = "Suppression impossible : ${it.message ?: it.javaClass.simpleName}" }
+                                            .onFailure { statusMsg = context.getString(R.string.alert_delete_failed, it.message ?: it.javaClass.simpleName) }
                                         reload()
                                     }
                                 }

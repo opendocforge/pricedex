@@ -68,7 +68,7 @@ fun SealedDetailSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val imageUrl = remember(product.id) { buildSealedArtworkUrl(product.id) }
-    val categoryLabel = remember(product.category) { buildSealedCategoryLabel(product.category) }
+    val categoryLabel = remember(product.category) { sealedCategoryLabel(context, product.category) }
     var priceHistory by remember(product.id, product.language) { mutableStateOf<List<FfiPricePoint>>(emptyList()) }
     LaunchedEffect(product.id, product.language) {
         priceHistory = onEngine {
@@ -181,7 +181,7 @@ fun SealedDetailSheet(
                     modifier = Modifier.fillMaxWidth().padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    listOf(0 to "Marché & Cotes", 1 to "Ma Collection ($ownedTotal)").forEach { (idx, label) ->
+                    listOf(0 to stringResource(R.string.detail_tab_market), 1 to stringResource(R.string.detail_tab_collection, ownedTotal)).forEach { (idx, label) ->
                         val active = activeTab == idx
                         Surface(
                             onClick = { activeTab = idx },
@@ -270,13 +270,13 @@ fun SealedDetailSheet(
                             ) {
                                 Column {
                                     Text(
-                                        text = if (isEstimate) "VALEUR ESTIMÉE (SCELLÉ NEUF)" else "COTE MARCHÉ (SCELLÉ NEUF)",
+                                        text = stringResource(if (isEstimate) R.string.sealed_estimated_value_caps else R.string.sealed_market_price_caps),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ObsidianPalette.TextMuted,
                                         letterSpacing = 1.sp
                                     )
                                     Text(
-                                        text = if (marketCents > 0L) formatSealedEuroCents(marketCents) else "Cote non dispo",
+                                        text = if (marketCents > 0L) formatSealedEuroCents(marketCents) else stringResource(R.string.price_unavailable),
                                         style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
                                         color = when {
                                             marketCents <= 0L -> ObsidianPalette.TextSecondary
@@ -358,10 +358,10 @@ fun SealedDetailSheet(
                                 color = ObsidianPalette.TextMuted,
                                 letterSpacing = 1.sp
                             )
-                            SealedInfoRow("Catégorie", categoryLabel)
+                            SealedInfoRow(stringResource(R.string.sealed_info_category), categoryLabel)
                             SealedInfoRow("Langue catalogue", product.language.ifBlank { "FR" })
                             if (product.nameEn.isNotBlank() && product.nameEn != product.nameFr) {
-                                SealedInfoRow("Nom EN", product.nameEn)
+                                SealedInfoRow(stringResource(R.string.sealed_info_name_en), product.nameEn)
                             }
                             product.eanBarcode?.takeIf { it.isNotBlank() }?.let { ean ->
                                 SealedInfoRow("Code-barres EAN", ean)
@@ -399,7 +399,7 @@ fun SealedDetailSheet(
                                 ) {
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
-                                            text = "×${entry.quantity} · Scellé Neuf · ${formatSealedEuroCents(entry.totalMarketValueCents)}",
+                                            text = stringResource(R.string.sealed_copy_line, entry.quantity.toInt(), formatSealedEuroCents(entry.totalMarketValueCents)),
                                             style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                                             color = ObsidianPalette.TextPrimary,
                                             fontWeight = FontWeight.SemiBold
@@ -407,7 +407,7 @@ fun SealedDetailSheet(
                                         val pnl = entry.unrealizedPnlCents
                                         val purchaseEst = pnl?.let { entry.totalMarketValueCents - it }
                                         val subParts = buildList {
-                                            purchaseEst?.takeIf { it >= 0L }?.let { add("Payé ${formatSealedEuroCents(it)}") }
+                                            purchaseEst?.takeIf { it >= 0L }?.let { add(context.getString(R.string.paid_label, formatSealedEuroCents(it))) }
                                             pnl?.let {
                                                 val sign = if (it >= 0L) "+" else ""
                                                 add("P&L $sign${formatSealedEuroCents(it)}")
@@ -475,7 +475,7 @@ fun SealedDetailSheet(
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(19.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (ownedTotal > 0) "Ajouter un autre exemplaire" else "Ajouter à ma collection",
+                        text = stringResource(if (ownedTotal > 0) R.string.add_another_copy else R.string.add_to_my_collection),
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     )
@@ -592,10 +592,10 @@ fun SealedDetailSheet(
                             runCatching { onEngine { engine.addSealedToCollection(request) } }
                                 .onSuccess {
                                     activeTab = 1
-                                    feedback = "✓ Ajouté (×${request.quantity} · ${request.language})"
+                                    feedback = context.getString(R.string.sealed_added, request.quantity.toInt(), request.language)
                                     onCollectionChanged()
                                 }
-                                .onFailure { feedback = "Ajout impossible : ${it.message ?: it.javaClass.simpleName}" }
+                                .onFailure { feedback = context.getString(R.string.err_add_failed_detail, it.message ?: it.javaClass.simpleName) }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -628,10 +628,10 @@ fun SealedDetailSheet(
                         scope.launch {
                             runCatching { onEngine { engine.removeCollectionEntry(entry.entryId) } }
                                 .onSuccess {
-                                    feedback = "Exemplaire retiré de la collection"
+                                    feedback = context.getString(R.string.copy_removed)
                                     onCollectionChanged()
                                 }
-                                .onFailure { feedback = "Suppression impossible : ${it.message ?: it.javaClass.simpleName}" }
+                                .onFailure { feedback = context.getString(R.string.alert_delete_failed, it.message ?: it.javaClass.simpleName) }
                         }
                     }
                 ) { Text(stringResource(R.string.delete), color = ObsidianPalette.Danger, fontWeight = FontWeight.Bold) }
@@ -687,10 +687,10 @@ fun SealedDetailSheet(
                             runCatching { onEngine { engine.markEntrySoldWithFees(entry.entryId, soldCents, feesCents, "EUR") } }
                                 .onSuccess {
                                     val sign = if (it.realizedProfitCents >= 0) "+" else ""
-                                    feedback = "✓ Vendu ! Profit net : $sign${formatSealedEuroCents(it.realizedProfitCents)}"
+                                    feedback = context.getString(R.string.sealed_sold, "$sign${formatSealedEuroCents(it.realizedProfitCents)}")
                                     onCollectionChanged()
                                 }
-                                .onFailure { feedback = "Vente non enregistrée : ${it.message ?: it.javaClass.simpleName}" }
+                                .onFailure { feedback = context.getString(R.string.err_sale_not_saved_detail, it.message ?: it.javaClass.simpleName) }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -801,17 +801,6 @@ private fun buildSealedArtworkUrl(sealedId: String): String? {
     return if (tail.length >= 4 && tail.all { it.isDigit() }) {
         "https://tcgplayer-cdn.tcgplayer.com/product/${tail}_in_400x400.jpg"
     } else null
-}
-
-private fun buildSealedCategoryLabel(code: String): String = when (code) {
-    "booster_box" -> "Display Boosters"
-    "elite_trainer_box" -> "Coffret Dresseur d'Élite (ETB)"
-    "booster_bundle" -> "Bundle 6 Boosters"
-    "collection_box" -> "Coffret Collection"
-    "tin" -> "Pokébox / Tin"
-    "blister" -> "Booster / Blister / Deck"
-    "case" -> "Case Scellée"
-    else -> "Produit Scellé"
 }
 
 private fun formatSealedEuroCents(cents: Long): String = String.format("%.2f €", cents / 100.0)

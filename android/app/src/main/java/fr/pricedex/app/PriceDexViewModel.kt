@@ -305,7 +305,7 @@ class PriceDexViewModel(
             valueText = formatMoney(summary.totalMarketValueCents, selectedCurrency, false),
             roiText = "${if (positive) "+" else ""}${String.format("%.1f", summary.roiPercent)} %",
             roiPositive = positive,
-            pokedexText = "Pokédex ${analytics.pokedexOwned} / ${analytics.pokedexTotal}",
+            pokedexText = text(R.string.widget_pokedex, analytics.pokedexOwned.toInt(), analytics.pokedexTotal.toInt()),
             updatedText = text(R.string.widget_prices_date, PriceFeedClient.formatShortDate(priceFeedUpdatedAt)),
             privacyMode = privacyMode
         )

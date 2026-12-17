@@ -97,7 +97,7 @@ object CloudSyncClient {
         }.getOrNull()
     }
 
-    suspend fun checkHealth(serverUrl: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+    suspend fun checkHealth(context: Context, serverUrl: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         val base = serverUrl.trim().trimEnd('/')
         try {
             val conn = (URL("$base/health").openConnection() as HttpURLConnection).apply {
@@ -109,15 +109,15 @@ object CloudSyncClient {
             try {
                 val code = conn.responseCode
                 if (code in 200..299) {
-                    true to "Serveur en ligne ($code)"
+                    true to context.getString(R.string.cloud_health_ok, code)
                 } else {
-                    false to "Réponse serveur HTTP $code"
+                    false to context.getString(R.string.cloud_health_http, code)
                 }
             } finally {
                 conn.disconnect()
             }
         } catch (e: Exception) {
-            false to (e.message ?: "Serveur injoignable")
+            false to (e.message ?: context.getString(R.string.cloud_unreachable))
         }
     }
 
@@ -141,7 +141,7 @@ object CloudSyncClient {
                 val errMsg = respText.ifBlank { "HTTP $code" }
                 return@withContext CloudSyncOutcome(
                     ok = false,
-                    message = translateServerError(errMsg),
+                    message = translateServerError(context, errMsg),
                     session = loadSession(context).copy(serverUrl = base)
                 )
             }
@@ -157,13 +157,13 @@ object CloudSyncClient {
             saveSession(context, session)
             CloudSyncOutcome(
                 ok = true,
-                message = if (isRegister) "Compte créé et connecté" else "Connecté à PriceDex Cloud",
+                message = context.getString(if (isRegister) R.string.cloud_registered else R.string.cloud_signed_in),
                 session = session
             )
         } catch (e: Exception) {
             CloudSyncOutcome(
                 ok = false,
-                message = e.message ?: "Erreur réseau",
+                message = e.message ?: context.getString(R.string.cloud_network_error),
                 session = loadSession(context).copy(serverUrl = base)
             )
         }
@@ -178,7 +178,7 @@ object CloudSyncClient {
         if (token.isNullOrBlank()) {
             return@withContext CloudSyncOutcome(
                 ok = false,
-                message = "Connecte-toi d'abord pour synchroniser",
+                message = context.getString(R.string.cloud_sign_in_first),
                 session = session
             )
         }
@@ -191,17 +191,17 @@ object CloudSyncClient {
 
             val (code, respText) = postJson("$base/api/v1/sync/collection", payload, bearerToken = token)
             if (code == 401) {
-                // Render Free peut avoir redémarré : prévenir clairement.
+                // Jeton expiré (90 jours), révoqué ou compte supprimé.
                 return@withContext CloudSyncOutcome(
                     ok = false,
-                    message = "Session expirée (le serveur Render a peut-être redémarré). Reconnecte-toi.",
+                    message = context.getString(R.string.cloud_session_expired),
                     session = session
                 )
             }
             if (code !in 200..299) {
                 return@withContext CloudSyncOutcome(
                     ok = false,
-                    message = "Échec synchro (${respText.ifBlank { "HTTP $code" }})",
+                    message = context.getString(R.string.cloud_sync_failed, respText.ifBlank { "HTTP $code" }),
                     session = session
                 )
             }
@@ -209,13 +209,13 @@ object CloudSyncClient {
             val remoteEntries = parsed.getJSONArray("entries").toString()
             val totalCloud = parsed.optInt("total_cloud_entries", 0)
             val mergedLocal = engine.mergeSyncJson(remoteEntries).toInt()
-            val stamp = SimpleDateFormat("dd/MM à HH:mm", Locale.FRANCE).format(Date())
+            val stamp = SimpleDateFormat(context.getString(R.string.cloud_sync_stamp_format), Locale.getDefault()).format(Date())
             val updated = session.copy(lastSyncLabel = stamp)
             saveSession(context, updated)
 
             CloudSyncOutcome(
                 ok = true,
-                message = "Synchronisé · $totalCloud élément(s) cloud ($mergedLocal reçu(s))",
+                message = context.getString(R.string.cloud_synced, totalCloud, mergedLocal),
                 session = updated,
                 mergedLocal = mergedLocal,
                 totalCloud = totalCloud
@@ -223,7 +223,7 @@ object CloudSyncClient {
         } catch (e: Exception) {
             CloudSyncOutcome(
                 ok = false,
-                message = e.message ?: "Erreur de synchronisation",
+                message = e.message ?: context.getString(R.string.cloud_sync_error),
                 session = session
             )
         }
@@ -253,13 +253,12 @@ object CloudSyncClient {
         }
     }
 
-    private fun translateServerError(raw: String): String = when {
-        raw.contains("already exists", ignoreCase = true) -> "Ce compte existe déjà. Essaie de te connecter."
-        raw.contains("invalid credentials", ignoreCase = true) -> "Email ou mot de passe incorrect."
-        raw.contains("min 8", ignoreCase = true) -> "Email invalide ou mot de passe trop court (8 car. min)."
-        raw.contains("too many attempts", ignoreCase = true) -> "Trop d'essais. Réessaie dans 15 minutes."
-        raw.contains("cloud accounts disabled", ignoreCase = true) ->
-            "Ce serveur n'a pas de stockage durable : la synchronisation y est désactivée."
+    private fun translateServerError(context: Context, raw: String): String = when {
+        raw.contains("already exists", ignoreCase = true) -> context.getString(R.string.cloud_err_exists)
+        raw.contains("invalid credentials", ignoreCase = true) -> context.getString(R.string.cloud_err_credentials)
+        raw.contains("min 8", ignoreCase = true) -> context.getString(R.string.cloud_err_password)
+        raw.contains("too many attempts", ignoreCase = true) -> context.getString(R.string.cloud_err_throttled)
+        raw.contains("cloud accounts disabled", ignoreCase = true) -> context.getString(R.string.cloud_err_disabled)
         else -> raw
     }
 }

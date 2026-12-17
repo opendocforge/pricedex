@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import fr.pricedex.app.R
 import androidx.activity.compose.BackHandler
@@ -122,7 +124,7 @@ fun ToolsAndSettingsScreen(
 
         // Section Outils Collectionneur
         item {
-            SectionTitle("Outils collectionneur")
+            SectionTitle(stringResource(R.string.tools_section_collector))
             Spacer(Modifier.height(8.dp))
             HairlineCard(cornerRadius = 16.dp, modifier = Modifier.fillMaxWidth()) {
                 Column {
@@ -154,7 +156,7 @@ fun ToolsAndSettingsScreen(
                         icon = Icons.Rounded.NotificationsActive,
                         iconTint = ObsidianPalette.ChampagneGold,
                         title = stringResource(R.string.price_alerts),
-                        subtitle = if (activeAlertCount > 0) "$activeAlertCount alerte(s) active(s) · Vérif. auto 6h" else "Être prévenu quand une carte atteint ton seuil",
+                        subtitle = if (activeAlertCount > 0) pluralStringResource(R.plurals.tools_active_alerts, activeAlertCount, activeAlertCount) else stringResource(R.string.tools_alerts_hint),
                         onClick = onOpenAlerts
                     )
                 }
@@ -163,23 +165,23 @@ fun ToolsAndSettingsScreen(
 
         // Section Compte & Données
         item {
-            SectionTitle("Compte & Marché")
+            SectionTitle(stringResource(R.string.tools_section_account))
             Spacer(Modifier.height(8.dp))
             HairlineCard(cornerRadius = 16.dp, modifier = Modifier.fillMaxWidth()) {
                 Column {
                     SettingsRow(
                         icon = if (cloudConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
                         iconTint = if (cloudConnected) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary,
-                        title = if (cloudConnected) "Synchro Cloud active" else "Sauvegarde Cloud gratuite",
-                        subtitle = cloudEmail ?: "Connecte un compte pour synchroniser tes appareils",
+                        title = stringResource(if (cloudConnected) R.string.tools_cloud_active else R.string.tools_cloud_free),
+                        subtitle = cloudEmail ?: stringResource(R.string.tools_cloud_hint),
                         onClick = onOpenCloud
                     )
                     RowDivider()
                     SettingsRow(
                         icon = Icons.Rounded.Refresh,
                         iconTint = ObsidianPalette.TextPrimary,
-                        title = if (isSyncingPrices) "Actualisation des cotes…" else "Actualiser les cotes du marché",
-                        subtitle = "Dernière mise à jour : $priceFeedDate · ${catalogStats.totalCards} cartes (${catalogStats.totalSets} sets)",
+                        title = stringResource(if (isSyncingPrices) R.string.prices_refreshing else R.string.tools_refresh_prices),
+                        subtitle = stringResource(R.string.tools_prices_updated, priceFeedDate, catalogStats.totalCards.toInt(), catalogStats.totalSets.toInt()),
                         onClick = onSyncPrices
                     )
                 }
@@ -267,7 +269,7 @@ fun ToolsAndSettingsScreen(
 
         item {
             Text(
-                text = "PriceDex v0.11.1 · 100 % gratuit & hors-ligne · ${catalogStats.hashedCards} empreintes visuelles",
+                text = stringResource(R.string.tools_footer, appVersion(), catalogStats.hashedCards.toInt()),
                 style = MaterialTheme.typography.labelSmall,
                 color = ObsidianPalette.TextMuted,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -437,7 +439,7 @@ private fun TradeRoomDetailScreen(
                         Text(stringResource(R.string.trade_my_side, fmtEur(balance.myTotalCents)), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
                         Text(stringResource(R.string.trade_partner_side, fmtEur(balance.partnerTotalCents)), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
                         Text(
-                            "Écart : ${fmtEur(balance.deltaForMeCents)} (${String.format("%.1f", balance.imbalancePercent)} %)",
+                            stringResource(R.string.trade_gap, fmtEur(balance.deltaForMeCents), String.format("%.1f", balance.imbalancePercent)),
                             style = MaterialTheme.typography.bodySmall,
                             color = ObsidianPalette.TextMuted
                         )
@@ -474,7 +476,7 @@ private fun TradeRoomDetailScreen(
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (confirmArmed) "Confirmer & transférer les cartes" else "Finaliser l'échange",
+                            text = stringResource(if (confirmArmed) R.string.trade_confirm_transfer else R.string.trade_finalize),
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -514,7 +516,7 @@ private fun TradeRoomDetailScreen(
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
             if (history.isNotEmpty() && tradeQuery.isBlank()) {
                 item {
-                    SectionTitle("Journal des échanges (${history.size})")
+                    SectionTitle(stringResource(R.string.trade_history_title, history.size))
                 }
                 items(history.take(3), key = { it.id }) { rec ->
                     HairlineCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
@@ -570,3 +572,11 @@ private fun TradeRoomDetailScreen(
 }
 
 private fun fmtEur(cents: Long): String = String.format("%.2f €", cents / 100.0)
+
+@Composable
+private fun appVersion(): String {
+    val context = LocalContext.current
+    return remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+    }
+}

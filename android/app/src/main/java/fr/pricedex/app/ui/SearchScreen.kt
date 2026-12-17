@@ -1,5 +1,6 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import fr.pricedex.app.R
 import android.os.Bundle
@@ -46,6 +47,7 @@ internal fun ObsidianSearchScreen(
     onQuickAddCard: (FfiCard) -> Unit,
     onAddSealed: (FfiSealedProduct, String, UInt, Long?) -> Unit
 ) {
+    val context = LocalContext.current
     var searchScope by remember { mutableIntStateOf(0) } // 0 = Tout (Cartes + Scellés), 1 = Cartes, 2 = Scellés
     var selectedSealedCategory by remember { mutableStateOf<String?>(null) }
     var pendingAddSealed by remember { mutableStateOf<FfiSealedProduct?>(null) }
@@ -62,7 +64,7 @@ internal fun ObsidianSearchScreen(
             .filter { p ->
                 if (terms.isEmpty()) true
                 else {
-                    val hay = "${p.nameFr} ${p.nameEn} ${sealedCategoryLabel(p.category)} ${p.eanBarcode.orEmpty()}".lowercase()
+                    val hay = "${p.nameFr} ${p.nameEn} ${sealedCategoryLabel(context, p.category)} ${p.eanBarcode.orEmpty()}".lowercase()
                     terms.all { hay.contains(it) }
                 }
             }
@@ -569,6 +571,7 @@ private fun SearchSealedRow(
     onOpen: () -> Unit,
     onAdd: () -> Unit
 ) {
+    val context = LocalContext.current
     HairlineCard(
         cornerRadius = 14.dp,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)
@@ -600,7 +603,7 @@ private fun SearchSealedRow(
                 )
                 Text(
                     text = buildString {
-                        append(sealedCategoryLabel(product.category))
+                        append(sealedCategoryLabel(context, product.category))
                         if (product.id.startsWith("pkmn-jp-sealed-")) append(" · JP")
                     },
                     style = MaterialTheme.typography.labelSmall,

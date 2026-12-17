@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -72,10 +74,11 @@ internal fun ObsidianPortfolioScreen(
     onRemoveEntry: (String) -> Unit,
     onGoToSearch: () -> Unit
 ) {
+    val context = LocalContext.current
     var pendingDeleteEntry by remember { mutableStateOf<Pair<String, String>?>(null) }
     var gridMode by remember { mutableStateOf(true) } // Grande grille visuelle 3 colonnes par défaut
     var selectedRange by remember { mutableIntStateOf(1) }
-    val ranges = listOf("7J" to 7u, "30J" to 30u, "90J" to 90u, "1A" to 365u)
+    val ranges = listOf(R.string.range_7d to 7u, R.string.range_30d to 30u, R.string.range_90d to 90u, R.string.range_1y to 365u)
     val historyPoints: List<FfiPortfolioPoint> by produceState(
         initialValue = emptyList(),
         selectedRange, selectedCurrency, historyRevision, summary.totalMarketValueCents
@@ -138,9 +141,9 @@ internal fun ObsidianPortfolioScreen(
                         )
                         Text(
                             text = when {
-                                isSyncingPrices -> "Actualisation des cotes…"
-                                syncErrorMsg != null -> "Hors-ligne · cotes du $priceFeedDate"
-                                else -> "Dernière synchro · $priceFeedDate"
+                                isSyncingPrices -> stringResource(R.string.prices_refreshing)
+                                syncErrorMsg != null -> stringResource(R.string.prices_offline_since, priceFeedDate)
+                                else -> stringResource(R.string.prices_last_sync, priceFeedDate)
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (syncErrorMsg != null && !isSyncingPrices) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted
@@ -273,7 +276,7 @@ internal fun ObsidianPortfolioScreen(
                                     border = if (active) BorderStroke(1.dp, ObsidianPalette.Border) else null
                                 ) {
                                     Text(
-                                        text = label,
+                                        text = stringResource(label),
                                         fontSize = 11.sp,
                                         color = if (active) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
                                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
@@ -292,8 +295,8 @@ internal fun ObsidianPortfolioScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AllocationColumn("Brutes", formatMoney(summary.singlesValueCents, selectedCurrency, privacyMode), ObsidianPalette.TextPrimary)
-                        AllocationColumn("Gradées", formatMoney(summary.gradedValueCents, selectedCurrency, privacyMode), ObsidianPalette.ChampagneGold)
-                        AllocationColumn("Scellé", formatMoney(summary.sealedValueCents, selectedCurrency, privacyMode), ObsidianPalette.TextPrimary)
+                        AllocationColumn(stringResource(R.string.allocation_graded), formatMoney(summary.gradedValueCents, selectedCurrency, privacyMode), ObsidianPalette.ChampagneGold)
+                        AllocationColumn(stringResource(R.string.allocation_sealed), formatMoney(summary.sealedValueCents, selectedCurrency, privacyMode), ObsidianPalette.TextPrimary)
                         val rpPos = realizedInCurrency >= 0L
                         AllocationColumn(
                             "P&L",
@@ -316,7 +319,7 @@ internal fun ObsidianPortfolioScreen(
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            text = "${triggeredAlerts.size} alerte(s) de cote atteinte(s)",
+                            text = pluralStringResource(R.plurals.alerts_reached, triggeredAlerts.size, triggeredAlerts.size),
                             style = MaterialTheme.typography.labelMedium,
                             color = ObsidianPalette.ChampagneGold,
                             fontWeight = FontWeight.SemiBold
@@ -351,7 +354,7 @@ internal fun ObsidianPortfolioScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "${summary.totalItems} objet(s) · trié par valeur",
+                        text = pluralStringResource(R.plurals.items_sorted_by_value, summary.totalItems.toInt(), summary.totalItems.toInt()),
                         style = MaterialTheme.typography.labelSmall,
                         color = ObsidianPalette.TextMuted
                     )
@@ -570,7 +573,7 @@ internal fun ObsidianPortfolioScreen(
                                 text = buildString {
                                     when {
                                         cardMeta != null -> append("#${cardMeta.number} · ")
-                                        sealedMeta != null -> append("${sealedCategoryLabel(sealedMeta.category)} · ")
+                                        sealedMeta != null -> append("${sealedCategoryLabel(context, sealedMeta.category)} · ")
                                     }
                                     append("×${entry.quantity}")
                                 },

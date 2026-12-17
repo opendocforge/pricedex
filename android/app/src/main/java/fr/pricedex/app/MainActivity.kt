@@ -69,7 +69,9 @@ object EngineHolder {
     }
 
     private val installLock = Any()
-    private const val CATALOG_MARKER = ".catalog_v0111_merged"
+    // À changer à chaque nouveau catalogue embarqué : les installations existantes le refusionnent
+    // (ici : empreintes visuelles des 57 757 cartes).
+    private const val CATALOG_MARKER = ".catalog_v0111_dhash_merged"
     private const val PRICES_MARKER = ".prices_v0111_applied"
 
     private fun mergeBundledCatalogOnce(ctx: Context, engine: PriceDexEngine) {

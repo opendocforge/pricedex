@@ -1,5 +1,6 @@
 package fr.pricedex.app.ui
 
+import fr.pricedex.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -17,16 +18,19 @@ internal fun sealedImageUrl(sealedId: String): String? {
     } else null
 }
 
-internal fun sealedCategoryLabel(code: String): String = when (code) {
-    "booster_box" -> "Display Boosters"
-    "elite_trainer_box" -> "Coffret Dresseur d'Élite (ETB)"
-    "booster_bundle" -> "Bundle 6 Boosters"
-    "collection_box" -> "Coffret Collection"
-    "tin" -> "Pokébox / Tin"
-    "blister" -> "Booster / Blister / Deck"
-    "case" -> "Case Scellée"
-    else -> "Produit Scellé"
-}
+internal fun sealedCategoryLabel(context: android.content.Context, code: String): String =
+    context.getString(
+        when (code) {
+            "booster_box" -> R.string.sealed_booster_box
+            "elite_trainer_box" -> R.string.sealed_etb
+            "booster_bundle" -> R.string.sealed_bundle
+            "collection_box" -> R.string.sealed_collection_box
+            "tin" -> R.string.sealed_tin
+            "blister" -> R.string.sealed_blister
+            "case" -> R.string.sealed_case
+            else -> R.string.sealed_other
+        }
+    )
 
 internal fun formatCents(cents: Long): String = String.format("%.2f €", cents / 100.0)
 
