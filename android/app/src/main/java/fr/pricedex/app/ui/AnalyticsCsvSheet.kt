@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
 import fr.pricedex.app.ui.theme.StatusPill
+import kotlinx.coroutines.launch
 import uniffi.pricedex_ffi.FfiPortfolioAnalytics
 import uniffi.pricedex_ffi.PriceDexEngine
 
@@ -36,6 +37,7 @@ fun AnalyticsCsvSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showImportBox by remember { mutableStateOf(false) }
     var csvInput by remember { mutableStateOf("") }
@@ -102,26 +104,29 @@ fun AnalyticsCsvSheet(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
                     onClick = {
-                        runCatching {
-                            val csv = engine.exportCsv()
-                            val dir = java.io.File(context.cacheDir, "exports").apply { mkdirs() }
-                            val outFile = java.io.File(dir, "pricedex-collection.csv")
-                            outFile.writeText(csv, Charsets.UTF_8)
-                            val uri = androidx.core.content.FileProvider.getUriForFile(
-                                context,
-                                "${context.packageName}.fileprovider",
-                                outFile
-                            )
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/csv"
-                                putExtra(Intent.EXTRA_SUBJECT, "Collection PriceDex (CSV)")
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        scope.launch {
+                            runCatching {
+                                val outFile = onEngine {
+                                    val csv = engine.exportCsv()
+                                    val dir = java.io.File(context.cacheDir, "exports").apply { mkdirs() }
+                                    java.io.File(dir, "pricedex-collection.csv").apply { writeText(csv, Charsets.UTF_8) }
+                                }
+                                val uri = androidx.core.content.FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    outFile
+                                )
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/csv"
+                                    putExtra(Intent.EXTRA_SUBJECT, "Collection PriceDex (CSV)")
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, "Exporter ma collection CSV"))
+                                statusMsg = "Fichier pricedex-collection.csv prêt au partage."
+                            }.onFailure {
+                                statusMsg = "Erreur export CSV : ${it.message}"
                             }
-                            context.startActivity(Intent.createChooser(sendIntent, "Exporter ma collection CSV"))
-                            statusMsg = "Fichier pricedex-collection.csv prêt au partage."
-                        }.onFailure {
-                            statusMsg = "Erreur export CSV : ${it.message}"
                         }
                     },
                     modifier = Modifier.weight(1f).height(46.dp),
@@ -160,14 +165,17 @@ fun AnalyticsCsvSheet(
                 )
                 Button(
                     onClick = {
-                        runCatching { engine.importCsv(csvInput, null) }
-                            .onSuccess { n ->
-                                statusMsg = "✓ $n entrée(s) importée(s) !"
-                                showImportBox = false
-                                csvInput = ""
-                                onCollectionImported()
-                            }
-                            .onFailure { statusMsg = "Erreur CSV : ${it.message}" }
+                        val input = csvInput
+                        scope.launch {
+                            runCatching { onEngine { engine.importCsv(input, null) } }
+                                .onSuccess { n ->
+                                    statusMsg = "✓ $n entrée(s) importée(s) !"
+                                    showImportBox = false
+                                    csvInput = ""
+                                    onCollectionImported()
+                                }
+                                .onFailure { statusMsg = "Erreur CSV : ${it.message}" }
+                        }
                     },
                     enabled = csvInput.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(),

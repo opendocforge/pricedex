@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
 import fr.pricedex.app.ui.theme.StatusPill
+import kotlinx.coroutines.delay
 import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiCatalogStats
 import uniffi.pricedex_ffi.FfiTradeBalance
@@ -362,10 +363,14 @@ private fun TradeRoomDetailScreen(
     val hasItems = balance.myTotalCents > 0L || balance.partnerTotalCents > 0L
     var confirmArmed by remember(balance.sessionId) { mutableStateOf(false) }
     var tradeQuery by remember { mutableStateOf("") }
-    val visibleCards = remember(tradeQuery, defaultCards) {
+    val visibleCards by produceState(initialValue = defaultCards.take(30), tradeQuery, defaultCards) {
         val q = tradeQuery.trim()
-        if (q.isEmpty()) defaultCards.take(30)
-        else runCatching { engine.searchCards(q, 25u) }.getOrDefault(emptyList())
+        value = if (q.isEmpty()) {
+            defaultCards.take(30)
+        } else {
+            delay(150)
+            onEngine { runCatching { engine.searchCards(q, 25u) }.getOrDefault(emptyList()) }
+        }
     }
 
     Column(

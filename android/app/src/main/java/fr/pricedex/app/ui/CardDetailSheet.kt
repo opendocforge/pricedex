@@ -54,6 +54,9 @@ import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
 import fr.pricedex.app.ui.theme.PortfolioSparkline
 import fr.pricedex.app.ui.theme.StatusPill
+import kotlinx.coroutines.launch
+import uniffi.pricedex_ffi.FfiBinder
+import uniffi.pricedex_ffi.FfiCardDetail
 import uniffi.pricedex_ffi.FfiAddCardRequest
 import uniffi.pricedex_ffi.FfiOwnedCopy
 import uniffi.pricedex_ffi.PriceDexEngine
@@ -68,32 +71,55 @@ fun CardDetailSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var detail by remember(cardId) { mutableStateOf(runCatching { engine.getCardDetail(cardId) }.getOrNull()) }
-    val binders = remember(cardId) { runCatching { engine.listBinders() }.getOrDefault(emptyList()) }
+    var detail by remember(cardId) { mutableStateOf<FfiCardDetail?>(null) }
+    var loadFailed by remember(cardId) { mutableStateOf(false) }
+    var binders by remember(cardId) { mutableStateOf<List<FfiBinder>>(emptyList()) }
+    val scope = rememberCoroutineScope()
     var activeTab by remember(cardId) { mutableIntStateOf(0) } // 0 = Marché, 1 = Ma Collection
     var showAddDialog by remember { mutableStateOf(false) }
     var showFullscreenCard by remember { mutableStateOf(false) }
 
     var selectedBinderId by remember(cardId) { mutableStateOf<String?>(null) }
-    var selectedLang by remember(cardId) {
-        mutableStateOf(if (detail?.card?.setId?.startsWith("pkmn-jp-") == true) "JP" else "FR")
-    }
+    var selectedLang by remember(cardId) { mutableStateOf("FR") }
     var selectedFinish by remember(cardId) { mutableStateOf("normal") }
     var selectedCondition by remember(cardId) { mutableStateOf("NM") }
     var selectedGrade by remember(cardId) { mutableStateOf("Brute") }
-    var purchaseEurText by remember(cardId) {
-        val base = detail?.card?.marketPriceEurCents
-        mutableStateOf(base?.let { String.format("%.2f", it / 100.0) } ?: "")
-    }
+    var purchaseEurText by remember(cardId) { mutableStateOf("") }
     var soldDialogCopy by remember { mutableStateOf<FfiOwnedCopy?>(null) }
     var soldPriceText by remember { mutableStateOf("") }
     var soldFeesText by remember { mutableStateOf("0.00") }
     var feedback by remember { mutableStateOf<String?>(null) }
 
+    // La fiche est lue hors du thread principal ; la feuille s'ouvre une fois les données prêtes.
+    LaunchedEffect(cardId) {
+        val loaded = onEngine { runCatching { engine.getCardDetail(cardId) }.getOrNull() }
+        binders = onEngine { runCatching { engine.listBinders() }.getOrDefault(emptyList()) }
+        if (loaded == null) {
+            loadFailed = true
+        } else {
+            selectedLang = if (loaded.card.setId.startsWith("pkmn-jp-")) "JP" else "FR"
+            purchaseEurText = loaded.card.marketPriceEurCents?.let { String.format("%.2f", it / 100.0) } ?: ""
+            detail = loaded
+        }
+    }
+
+    /** Applies a collection change off the main thread, then reloads the card. */
+    fun change(failure: String, action: () -> String?) {
+        scope.launch {
+            runCatching { onEngine(action) }
+                .onSuccess { message ->
+                    onEngine { runCatching { engine.getCardDetail(cardId) }.getOrNull() }?.let { detail = it }
+                    message?.let { feedback = it }
+                    onCollectionChanged()
+                }
+                .onFailure { feedback = "$failure : ${it.message ?: it.javaClass.simpleName}" }
+        }
+    }
+
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val current = detail
     if (current == null) {
-        LaunchedEffect(Unit) { onDismiss() }
+        if (loadFailed) LaunchedEffect(Unit) { onDismiss() }
         return
     }
 
@@ -156,9 +182,11 @@ fun CardDetailSheet(
                     }
                     Surface(
                         onClick = {
-                            engine.toggleWishlist(cardId, selectedLang, nmPrice.takeIf { it > 0 })
-                            detail = runCatching { engine.getCardDetail(cardId) }.getOrNull()
-                            onCollectionChanged()
+                            val lang = selectedLang
+                            change("Wishlist non modifiée") {
+                                engine.toggleWishlist(cardId, lang, nmPrice.takeIf { it > 0 })
+                                null
+                            }
                         },
                         shape = RoundedCornerShape(10.dp),
                         color = if (current.inWishlist) ObsidianPalette.DangerTint else ObsidianPalette.SurfaceElevated,
@@ -398,10 +426,10 @@ fun CardDetailSheet(
                                         }
                                         IconButton(
                                             onClick = {
-                                                engine.removeCollectionEntry(copy.entryId)
-                                                detail = runCatching { engine.getCardDetail(cardId) }.getOrNull()
-                                                feedback = "Exemplaire retiré de la collection"
-                                                onCollectionChanged()
+                                                change("Suppression impossible") {
+                                                    engine.removeCollectionEntry(copy.entryId)
+                                                    "Exemplaire retiré de la collection"
+                                                }
                                             }
                                         ) {
                                             Icon(
@@ -617,27 +645,26 @@ fun CardDetailSheet(
                             ?.replace(',', '.')
                             ?.toDoubleOrNull()
                             ?.let { kotlin.math.round(it * 100.0).toLong().coerceAtLeast(0L) }
-                        engine.addCardToCollection(
-                            FfiAddCardRequest(
-                                catalogId = cardId,
-                                binderId = selectedBinderId,
-                                language = selectedLang,
-                                finish = selectedFinish,
-                                condition = selectedCondition,
-                                gradedCompany = matchedGrade?.company,
-                                gradedScore = matchedGrade?.grade,
-                                gradedCert = null,
-                                quantity = 1u,
-                                purchasePriceCents = cents,
-                                purchaseCurrency = "EUR",
-                                notes = null
-                            )
+                        val request = FfiAddCardRequest(
+                            catalogId = cardId,
+                            binderId = selectedBinderId,
+                            language = selectedLang,
+                            finish = selectedFinish,
+                            condition = selectedCondition,
+                            gradedCompany = matchedGrade?.company,
+                            gradedScore = matchedGrade?.grade,
+                            gradedCert = null,
+                            quantity = 1u,
+                            purchasePriceCents = cents,
+                            purchaseCurrency = "EUR",
+                            notes = null
                         )
                         showAddDialog = false
-                        detail = runCatching { engine.getCardDetail(cardId) }.getOrNull()
                         activeTab = 1
-                        feedback = "✓ Ajoutée ($selectedLang · $selectedCondition)"
-                        onCollectionChanged()
+                        change("Ajout impossible") {
+                            engine.addCardToCollection(request)
+                            "✓ Ajoutée (${request.language} · ${request.condition})"
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.ChampagneGold, contentColor = ObsidianPalette.Background)
                 ) { Text("Ajouter", fontWeight = FontWeight.Bold) }
@@ -680,11 +707,11 @@ fun CardDetailSheet(
                     onClick = {
                         val soldCents = soldPriceText.replace(',', '.').toDoubleOrNull()?.let { (it * 100.0).toLong() } ?: nmPrice
                         val feesCents = soldFeesText.replace(',', '.').toDoubleOrNull()?.let { (it * 100.0).toLong() } ?: 0L
-                        val rec = engine.markEntrySoldWithFees(copy.entryId, soldCents, feesCents, "EUR")
                         soldDialogCopy = null
-                        detail = runCatching { engine.getCardDetail(cardId) }.getOrNull()
-                        feedback = "Vendue · Profit net : ${formatEuroCents(rec.realizedProfitCents)}"
-                        onCollectionChanged()
+                        change("Vente non enregistrée") {
+                            val rec = engine.markEntrySoldWithFees(copy.entryId, soldCents, feesCents, "EUR")
+                            "Vendue · Profit net : ${formatEuroCents(rec.realizedProfitCents)}"
+                        }
                     }
                 ) { Text("Valider", color = ObsidianPalette.ChampagneGold) }
             },

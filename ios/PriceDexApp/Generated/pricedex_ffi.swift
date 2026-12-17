@@ -653,6 +653,12 @@ public protocol PriceDexEngineProtocol : AnyObject {
     
     func listDuplicates() throws  -> [FfiBinderSlot]
     
+    /**
+     * Every card present in the collection with its current market price, so that lists of
+     * owned items do not need one `get_card_detail` call per row.
+     */
+    func listOwnedCards() throws  -> [FfiCard]
+    
     func listPriceAlerts() throws  -> [FfiPriceAlert]
     
     func listSealedProducts() throws  -> [FfiSealedProduct]
@@ -678,6 +684,11 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func mergeCatalogSnapshot(snapshotPath: String) throws  -> UInt32
     
     func mergeSyncJson(payloadJson: String) throws  -> UInt32
+    
+    /**
+     * Distinct cards owned per set id, computed in one query (sets with none are absent).
+     */
+    func ownedCardCountBySet() throws  -> [String: UInt32]
     
     func parseSlabQr(rawQr: String)  -> FfiParsedSlab?
     
@@ -1102,6 +1113,17 @@ open func listDuplicates()throws  -> [FfiBinderSlot] {
 })
 }
     
+    /**
+     * Every card present in the collection with its current market price, so that lists of
+     * owned items do not need one `get_card_detail` call per row.
+     */
+open func listOwnedCards()throws  -> [FfiCard] {
+    return try  FfiConverterSequenceTypeFfiCard.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_list_owned_cards(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
 open func listPriceAlerts()throws  -> [FfiPriceAlert] {
     return try  FfiConverterSequenceTypeFfiPriceAlert.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_list_price_alerts(self.uniffiClonePointer(),$0
@@ -1184,6 +1206,16 @@ open func mergeSyncJson(payloadJson: String)throws  -> UInt32 {
     return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_merge_sync_json(self.uniffiClonePointer(),
         FfiConverterString.lower(payloadJson),$0
+    )
+})
+}
+    
+    /**
+     * Distinct cards owned per set id, computed in one query (sets with none are absent).
+     */
+open func ownedCardCountBySet()throws  -> [String: UInt32] {
+    return try  FfiConverterDictionaryStringUInt32.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_owned_card_count_by_set(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -5616,6 +5648,32 @@ fileprivate struct FfiConverterSequenceTypeFfiWishlistItem: FfiConverterRustBuff
     }
 }
 
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryStringUInt32: FfiConverterRustBuffer {
+    public static func write(_ value: [String: UInt32], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterUInt32.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: UInt32] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [String: UInt32]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterString.read(from: &buf)
+            let value = try FfiConverterUInt32.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
+
 private enum InitializationResult {
     case ok
     case contractVersionMismatch
@@ -5733,6 +5791,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_duplicates() != 18807) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_owned_cards() != 14132) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_price_alerts() != 57548) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5761,6 +5822,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_merge_sync_json() != 52641) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_owned_card_count_by_set() != 8471) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_parse_slab_qr() != 2974) {

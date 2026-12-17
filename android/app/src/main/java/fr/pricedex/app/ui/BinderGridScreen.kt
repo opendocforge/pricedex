@@ -43,9 +43,13 @@ import coil.compose.AsyncImage
 import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
 import fr.pricedex.app.ui.theme.StatusPill
+import kotlinx.coroutines.launch
 import uniffi.pricedex_ffi.FfiAddCardRequest
+import uniffi.pricedex_ffi.FfiBinder
 import uniffi.pricedex_ffi.FfiBinderSlot
 import uniffi.pricedex_ffi.FfiCardSet
+import uniffi.pricedex_ffi.FfiPokedexSummary
+import uniffi.pricedex_ffi.FfiWishlistItem
 import uniffi.pricedex_ffi.PriceDexEngine
 
 enum class CollectionQuickJump { POKEDEX, WISHLIST, DUPLICATES, MASTER }
@@ -89,14 +93,15 @@ fun BinderGridScreen(
     var setSearch by remember { mutableStateOf("") }
     var onlyMissing by remember { mutableStateOf(false) }
 
-    var customBinders by remember { mutableStateOf(runCatching { engine.listBinders() }.getOrDefault(emptyList())) }
+    var customBinders by remember { mutableStateOf<List<FfiBinder>>(emptyList()) }
     var setSlots by remember { mutableStateOf<List<FfiBinderSlot>>(emptyList()) }
     var customSlots by remember { mutableStateOf<List<FfiBinderSlot>>(emptyList()) }
     var masterQuery by remember { mutableStateOf("Dracaufeu") }
-    var masterSlots by remember { mutableStateOf(runCatching { engine.getPokemonMasterSet("Dracaufeu") }.getOrDefault(emptyList())) }
-    var pokedex by remember { mutableStateOf(engine.getPokedexSummary()) }
-    var wishlist by remember { mutableStateOf(engine.listWishlist()) }
-    var duplicates by remember { mutableStateOf(engine.listDuplicates()) }
+    var masterSlots by remember { mutableStateOf<List<FfiBinderSlot>>(emptyList()) }
+    var pokedex by remember { mutableStateOf(FfiPokedexSummary(0u, 0u, 1025u, emptyList())) }
+    var wishlist by remember { mutableStateOf<List<FfiWishlistItem>>(emptyList()) }
+    var duplicates by remember { mutableStateOf<List<FfiBinderSlot>>(emptyList()) }
+    val scope = rememberCoroutineScope()
 
     var showCreateBinder by remember { mutableStateOf(false) }
     var newBinderName by remember { mutableStateOf("") }
@@ -105,35 +110,41 @@ fun BinderGridScreen(
     var showRenameDialog by remember { mutableStateOf(false) }
     var renameText by remember { mutableStateOf("") }
 
-    fun reloadDestination(current: CollectionDest = dest) {
-        customBinders = runCatching { engine.listBinders() }.getOrDefault(emptyList())
+    // Lectures du moteur sur le dispatcher IO : la grille s'affiche sans bloquer le thread principal.
+    suspend fun loadDestination(current: CollectionDest) {
+        customBinders = onEngine { runCatching { engine.listBinders() }.getOrDefault(emptyList()) }
         when (current) {
             is CollectionDest.Hub -> {
-                pokedex = engine.getPokedexSummary()
-                wishlist = engine.listWishlist()
-                duplicates = engine.listDuplicates()
+                pokedex = onEngine { engine.getPokedexSummary() }
+                wishlist = onEngine { engine.listWishlist() }
+                duplicates = onEngine { engine.listDuplicates() }
             }
             is CollectionDest.SetDetail -> {
-                setSlots = engine.getBinderGrid(current.set.id)
+                setSlots = onEngine { engine.getBinderGrid(current.set.id) }
             }
             is CollectionDest.CustomBinderDetail -> {
-                customSlots = runCatching { engine.getCustomBinderGrid(current.binderId) }.getOrDefault(emptyList())
+                customSlots = onEngine { runCatching { engine.getCustomBinderGrid(current.binderId) }.getOrDefault(emptyList()) }
             }
             is CollectionDest.MasterSet -> {
-                masterSlots = if (masterQuery.isBlank()) emptyList() else engine.getPokemonMasterSet(masterQuery.trim())
+                val q = masterQuery.trim()
+                masterSlots = if (q.isEmpty()) emptyList() else onEngine { engine.getPokemonMasterSet(q) }
             }
-            is CollectionDest.Pokedex -> pokedex = engine.getPokedexSummary()
-            is CollectionDest.Wishlist -> wishlist = engine.listWishlist()
-            is CollectionDest.Duplicates -> duplicates = engine.listDuplicates()
+            is CollectionDest.Pokedex -> pokedex = onEngine { engine.getPokedexSummary() }
+            is CollectionDest.Wishlist -> wishlist = onEngine { engine.listWishlist() }
+            is CollectionDest.Duplicates -> duplicates = onEngine { engine.listDuplicates() }
         }
     }
 
     LaunchedEffect(dest, masterQuery, refreshTrigger) {
-        reloadDestination(dest)
+        runCatching { loadDestination(dest) }
     }
 
-    val filteredSets = remember(sets, selectedGame, setSearch) {
-        val byGame = if (selectedGame == null) sets else runCatching { engine.listSetsByGame(selectedGame) }.getOrDefault(sets)
+    val setsForGame by produceState(initialValue = sets, sets, selectedGame) {
+        val game = selectedGame
+        value = if (game == null) sets else onEngine { runCatching { engine.listSetsByGame(game) }.getOrDefault(sets) }
+    }
+    val filteredSets = remember(setsForGame, setSearch) {
+        val byGame = setsForGame
         val q = setSearch.trim()
         if (q.isEmpty()) byGame
         else byGame.filter {
@@ -577,25 +588,29 @@ fun BinderGridScreen(
                         marketPriceEurCents = slot.marketPriceEurCents,
                         onDismiss = { pendingQuickAddSlot = null },
                         onConfirm = { lang, cond, qty, paidCents ->
-                            engine.addCardToCollection(
-                                FfiAddCardRequest(
-                                    catalogId = slot.cardId,
-                                    binderId = null,
-                                    language = lang,
-                                    finish = "normal",
-                                    condition = cond,
-                                    gradedCompany = null,
-                                    gradedScore = null,
-                                    gradedCert = null,
-                                    quantity = qty,
-                                    purchasePriceCents = paidCents,
-                                    purchaseCurrency = "EUR",
-                                    notes = null
-                                )
-                            )
                             pendingQuickAddSlot = null
-                            reloadDestination()
-                            onCollectionUpdated()
+                            scope.launch {
+                                onEngine {
+                                    engine.addCardToCollection(
+                                        FfiAddCardRequest(
+                                            catalogId = slot.cardId,
+                                            binderId = null,
+                                            language = lang,
+                                            finish = "normal",
+                                            condition = cond,
+                                            gradedCompany = null,
+                                            gradedScore = null,
+                                            gradedCert = null,
+                                            quantity = qty,
+                                            purchasePriceCents = paidCents,
+                                            purchaseCurrency = "EUR",
+                                            notes = null
+                                        )
+                                    )
+                                }
+                                loadDestination(dest)
+                                onCollectionUpdated()
+                            }
                         }
                     )
                 }
@@ -629,10 +644,12 @@ fun BinderGridScreen(
                         }
                         OutlinedButton(
                             onClick = {
-                                engine.deleteBinder(binderObj.id)
-                                dest = CollectionDest.Hub
-                                reloadDestination(CollectionDest.Hub)
-                                onCollectionUpdated()
+                                scope.launch {
+                                    onEngine { engine.deleteBinder(binderObj.id) }
+                                    dest = CollectionDest.Hub
+                                    loadDestination(CollectionDest.Hub)
+                                    onCollectionUpdated()
+                                }
                             },
                             shape = RoundedCornerShape(9.dp),
                             border = BorderStroke(1.dp, ObsidianPalette.Danger.copy(alpha = 0.5f)),
@@ -733,25 +750,29 @@ fun BinderGridScreen(
                         marketPriceEurCents = slot.marketPriceEurCents,
                         onDismiss = { pendingMasterSlot = null },
                         onConfirm = { lang, cond, qty, paidCents ->
-                            engine.addCardToCollection(
-                                FfiAddCardRequest(
-                                    catalogId = slot.cardId,
-                                    binderId = null,
-                                    language = lang,
-                                    finish = "normal",
-                                    condition = cond,
-                                    gradedCompany = null,
-                                    gradedScore = null,
-                                    gradedCert = null,
-                                    quantity = qty,
-                                    purchasePriceCents = paidCents,
-                                    purchaseCurrency = "EUR",
-                                    notes = "Master Set $masterQuery"
-                                )
-                            )
                             pendingMasterSlot = null
-                            reloadDestination()
-                            onCollectionUpdated()
+                            scope.launch {
+                                onEngine {
+                                    engine.addCardToCollection(
+                                        FfiAddCardRequest(
+                                            catalogId = slot.cardId,
+                                            binderId = null,
+                                            language = lang,
+                                            finish = "normal",
+                                            condition = cond,
+                                            gradedCompany = null,
+                                            gradedScore = null,
+                                            gradedCert = null,
+                                            quantity = qty,
+                                            purchasePriceCents = paidCents,
+                                            purchaseCurrency = "EUR",
+                                            notes = "Master Set $masterQuery"
+                                        )
+                                    )
+                                }
+                                loadDestination(dest)
+                                onCollectionUpdated()
+                            }
                         }
                     )
                 }
@@ -962,11 +983,13 @@ fun BinderGridScreen(
                 Button(
                     enabled = newBinderName.isNotBlank(),
                     onClick = {
-                        val createdId = engine.createCustomBinder(newBinderName.trim(), newBinderGame, newBinderLang, null)
+                        val name = newBinderName.trim()
                         showCreateBinder = false
-                        dest = CollectionDest.CustomBinderDetail(createdId)
-                        reloadDestination(CollectionDest.CustomBinderDetail(createdId))
-                        onCollectionUpdated()
+                        scope.launch {
+                            val createdId = onEngine { engine.createCustomBinder(name, newBinderGame, newBinderLang, null) }
+                            dest = CollectionDest.CustomBinderDetail(createdId)
+                            onCollectionUpdated()
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Emerald, contentColor = Color(0xFF042F1E))
                 ) { Text("Créer") }
@@ -997,10 +1020,13 @@ fun BinderGridScreen(
                 Button(
                     enabled = renameText.isNotBlank(),
                     onClick = {
-                        engine.renameBinder(activeCustom.binderId, renameText.trim())
+                        val newName = renameText.trim()
                         showRenameDialog = false
-                        reloadDestination()
-                        onCollectionUpdated()
+                        scope.launch {
+                            onEngine { engine.renameBinder(activeCustom.binderId, newName) }
+                            loadDestination(dest)
+                            onCollectionUpdated()
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.ChampagneGold, contentColor = ObsidianPalette.Background)
                 ) { Text("Enregistrer") }

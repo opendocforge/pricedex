@@ -36,6 +36,7 @@ import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
 import fr.pricedex.app.ui.theme.PortfolioSparkline
 import fr.pricedex.app.ui.theme.StatusPill
+import kotlinx.coroutines.launch
 import uniffi.pricedex_ffi.FfiAddSealedRequest
 import uniffi.pricedex_ffi.FfiPortfolioEntry
 import uniffi.pricedex_ffi.FfiPricePoint
@@ -66,10 +67,13 @@ fun SealedDetailSheet(
 
     val imageUrl = remember(product.id) { buildSealedArtworkUrl(product.id) }
     val categoryLabel = remember(product.category) { buildSealedCategoryLabel(product.category) }
-    val priceHistory: List<FfiPricePoint> = remember(product.id, product.language) {
-        runCatching { engine.getPriceHistory(product.id, product.language.ifBlank { "FR" }) }
-            .getOrDefault(emptyList())
+    val priceHistory: List<FfiPricePoint> by produceState(initialValue = emptyList(), product.id, product.language) {
+        value = onEngine {
+            runCatching { engine.getPriceHistory(product.id, product.language.ifBlank { "FR" }) }
+                .getOrDefault(emptyList())
+        }
     }
+    val scope = rememberCoroutineScope()
 
     var activeTab by remember { mutableIntStateOf(0) }
     var showFullscreenImage by remember { mutableStateOf(false) }
@@ -572,22 +576,24 @@ fun SealedDetailSheet(
                             ?.replace(',', '.')
                             ?.toDoubleOrNull()
                             ?.let { kotlin.math.round(it * 100.0).toLong().coerceAtLeast(0L) }
-                        runCatching {
-                            engine.addSealedToCollection(
-                                FfiAddSealedRequest(
-                                    catalogId = product.id,
-                                    language = selectedLang,
-                                    quantity = selectedQty.toUInt(),
-                                    purchasePriceCents = cents,
-                                    purchaseCurrency = currency,
-                                    notes = null
-                                )
-                            )
-                        }
+                        val request = FfiAddSealedRequest(
+                            catalogId = product.id,
+                            language = selectedLang,
+                            quantity = selectedQty.toUInt(),
+                            purchasePriceCents = cents,
+                            purchaseCurrency = currency,
+                            notes = null
+                        )
                         showAddDialog = false
-                        activeTab = 1
-                        feedback = "✓ Ajouté (×$selectedQty · $selectedLang)"
-                        onCollectionChanged()
+                        scope.launch {
+                            runCatching { onEngine { engine.addSealedToCollection(request) } }
+                                .onSuccess {
+                                    activeTab = 1
+                                    feedback = "✓ Ajouté (×${request.quantity} · ${request.language})"
+                                    onCollectionChanged()
+                                }
+                                .onFailure { feedback = "Ajout impossible : ${it.message ?: it.javaClass.simpleName}" }
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ObsidianPalette.ChampagneGold,
@@ -615,10 +621,15 @@ fun SealedDetailSheet(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        runCatching { engine.removeCollectionEntry(entry.entryId) }
                         pendingRemoveEntry = null
-                        feedback = "Exemplaire retiré de la collection"
-                        onCollectionChanged()
+                        scope.launch {
+                            runCatching { onEngine { engine.removeCollectionEntry(entry.entryId) } }
+                                .onSuccess {
+                                    feedback = "Exemplaire retiré de la collection"
+                                    onCollectionChanged()
+                                }
+                                .onFailure { feedback = "Suppression impossible : ${it.message ?: it.javaClass.simpleName}" }
+                        }
                     }
                 ) { Text("Supprimer", color = ObsidianPalette.Danger, fontWeight = FontWeight.Bold) }
             },
@@ -668,15 +679,16 @@ fun SealedDetailSheet(
                         val feesCents = soldFeesText.replace(',', '.').toDoubleOrNull()
                             ?.let { kotlin.math.round(it * 100.0).toLong().coerceAtLeast(0L) }
                             ?: 0L
-                        val sold = runCatching {
-                            engine.markEntrySoldWithFees(entry.entryId, soldCents, feesCents, "EUR")
-                        }.getOrNull()
                         soldDialogEntry = null
-                        feedback = sold?.let {
-                            val sign = if (it.realizedProfitCents >= 0) "+" else ""
-                            "✓ Vendu ! Profit net : $sign${formatSealedEuroCents(it.realizedProfitCents)}"
-                        } ?: "✓ Marqué comme vendu"
-                        onCollectionChanged()
+                        scope.launch {
+                            runCatching { onEngine { engine.markEntrySoldWithFees(entry.entryId, soldCents, feesCents, "EUR") } }
+                                .onSuccess {
+                                    val sign = if (it.realizedProfitCents >= 0) "+" else ""
+                                    feedback = "✓ Vendu ! Profit net : $sign${formatSealedEuroCents(it.realizedProfitCents)}"
+                                    onCollectionChanged()
+                                }
+                                .onFailure { feedback = "Vente non enregistrée : ${it.message ?: it.javaClass.simpleName}" }
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ObsidianPalette.Emerald,

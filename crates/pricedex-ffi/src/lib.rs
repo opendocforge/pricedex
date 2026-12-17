@@ -480,6 +480,63 @@ impl PriceDexEngine {
         self.db.price_feed_generated_at().ok().flatten()
     }
 
+    /// Every card present in the collection with its current market price, so that lists of
+    /// owned items do not need one `get_card_detail` call per row.
+    pub fn list_owned_cards(&self) -> Result<Vec<FfiCard>, FfiError> {
+        let cards = self
+            .db
+            .list_owned_cards()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let mut out = Vec::with_capacity(cards.len());
+        for c in cards {
+            let quote = self
+                .db
+                .latest_price_quote(
+                    ItemKind::Card,
+                    &c.id,
+                    CardLanguage::Fr,
+                    c.default_finish,
+                    None,
+                )
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+            let (price_eur, sales_30d) = match quote {
+                Some(q) => (
+                    Some(
+                        self.fx
+                            .convert_minor(q.price_cents, q.currency, Currency::Eur),
+                    ),
+                    q.sales_30d,
+                ),
+                None => (None, 0),
+            };
+            out.push(FfiCard {
+                id: c.id,
+                game: c.game.as_str().to_string(),
+                set_id: c.set_id,
+                number: c.number,
+                name_fr: c.name_fr,
+                name_en: c.name_en,
+                name_jp: c.name_jp,
+                rarity: c.rarity,
+                illustrator: c.illustrator,
+                pokedex_number: c.pokedex_number,
+                image_url: c.image_url,
+                market_price_eur_cents: price_eur,
+                sales_30d,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Distinct cards owned per set id, computed in one query (sets with none are absent).
+    pub fn owned_card_count_by_set(&self) -> Result<HashMap<String, u32>, FfiError> {
+        let counts = self
+            .db
+            .owned_card_count_by_set()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(counts.into_iter().collect())
+    }
+
     pub fn list_sets(&self) -> Result<Vec<FfiCardSet>, FfiError> {
         let sets = self
             .db

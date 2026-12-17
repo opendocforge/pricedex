@@ -111,6 +111,40 @@ impl PriceDexDb {
         rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
     }
 
+    /// Catalogue rows of every card present in the collection, in one query.
+    pub fn list_owned_cards(&self) -> Result<Vec<Card>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, game, set_id, number, name_fr, name_en, name_jp, rarity,
+                   illustrator, pokedex_number, default_finish, image_url, visual_hash
+            FROM cards
+            WHERE id IN (SELECT catalog_id FROM collection_entries WHERE item_kind = 'card')
+            "#,
+        )?;
+        let rows = stmt.query_map([], row_to_card)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    /// Number of distinct cards owned in each set, in one query (set id → count).
+    /// Sets with no owned card are absent.
+    pub fn owned_card_count_by_set(&self) -> Result<Vec<(String, u32)>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT c.set_id, COUNT(DISTINCT e.catalog_id)
+            FROM collection_entries e
+            JOIN cards c ON c.id = e.catalog_id
+            WHERE e.item_kind = 'card'
+            GROUP BY c.set_id
+            "#,
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
     /// Ajoute ou retire une carte de la Wishlist. Retourne `true` si présente après l'opération.
     pub fn toggle_wishlist(
         &self,
@@ -739,5 +773,61 @@ mod tests {
         assert_eq!(export.len(), 1);
         assert!(export[0].deleted);
         assert_eq!(export[0].entry.id, "e-dup");
+    }
+
+    #[test]
+    fn owned_cards_are_counted_once_per_set() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        let now = Utc::now();
+        let entry = |id: &str, catalog_id: &str, finish: CardFinish| CollectionEntry {
+            id: id.into(),
+            binder_id: None,
+            item_kind: ItemKind::Card,
+            catalog_id: catalog_id.into(),
+            language: CardLanguage::Fr,
+            finish,
+            condition: CardCondition::NM,
+            graded: None,
+            quantity: 1,
+            purchase_price_cents: None,
+            purchase_currency: Currency::Eur,
+            acquired_at: None,
+            notes: None,
+            created_at: now,
+            updated_at: now,
+        };
+        assert!(db.owned_card_count_by_set().unwrap().is_empty());
+        // Two copies of the same card count once; another card of the set counts too.
+        db.upsert_collection_entry(&entry("a", "pkmn-sv3pt5-199", CardFinish::AltArt))
+            .unwrap();
+        db.upsert_collection_entry(&entry("b", "pkmn-sv3pt5-199", CardFinish::Normal))
+            .unwrap();
+        db.upsert_collection_entry(&entry("c", "pkmn-sv3pt5-198", CardFinish::AltArt))
+            .unwrap();
+        db.upsert_collection_entry(&entry("d", "pkmn-sv8pt5-161", CardFinish::Normal))
+            .unwrap();
+
+        let mut owned: Vec<String> = db
+            .list_owned_cards()
+            .unwrap()
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        owned.sort();
+        assert_eq!(
+            owned,
+            vec!["pkmn-sv3pt5-198", "pkmn-sv3pt5-199", "pkmn-sv8pt5-161"]
+        );
+
+        let mut counts = db.owned_card_count_by_set().unwrap();
+        counts.sort();
+        let set_of = |card: &str| db.get_card_by_id(card).unwrap().unwrap().set_id;
+        let mut expected = vec![
+            (set_of("pkmn-sv3pt5-199"), 2),
+            (set_of("pkmn-sv8pt5-161"), 1),
+        ];
+        expected.sort();
+        assert_eq!(counts, expected);
     }
 }

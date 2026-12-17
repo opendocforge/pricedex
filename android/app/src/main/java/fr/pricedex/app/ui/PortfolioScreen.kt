@@ -75,9 +75,14 @@ internal fun ObsidianPortfolioScreen(
     var gridMode by remember { mutableStateOf(true) } // Grande grille visuelle 3 colonnes par défaut
     var selectedRange by remember { mutableIntStateOf(1) }
     val ranges = listOf("7J" to 7u, "30J" to 30u, "90J" to 90u, "1A" to 365u)
-    val historyPoints: List<FfiPortfolioPoint> = remember(selectedRange, selectedCurrency, historyRevision, summary.totalMarketValueCents) {
-        runCatching { engine.getPortfolioHistoryInCurrency(ranges[selectedRange].second, selectedCurrency) }
-            .getOrDefault(emptyList())
+    val historyPoints: List<FfiPortfolioPoint> by produceState(
+        initialValue = emptyList(),
+        selectedRange, selectedCurrency, historyRevision, summary.totalMarketValueCents
+    ) {
+        value = onEngine {
+            runCatching { engine.getPortfolioHistoryInCurrency(ranges[selectedRange].second, selectedCurrency) }
+                .getOrDefault(emptyList())
+        }
     }
     val curveByRange = remember(historyPoints, summary.totalMarketValueCents, selectedCurrency) {
         val divisor = if (selectedCurrency == "JPY") 1f else 100f
@@ -415,10 +420,7 @@ internal fun ObsidianPortfolioScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     rowEntries.forEach { entry ->
-                        val cardMeta = remember(entry.catalogId, cardLookup) {
-                            cardLookup[entry.catalogId]
-                                ?: if (entry.itemKind == "card") runCatching { engine.getCardDetail(entry.catalogId).card }.getOrNull() else null
-                        }
+                        val cardMeta = cardLookup[entry.catalogId]
                         val sealedMeta = if (entry.itemKind != "card") sealedLookup[entry.catalogId] else null
                         val displayName = cardMeta?.nameFr ?: sealedMeta?.nameFr ?: entry.catalogId
                         val imageUrl = cardMeta?.imageUrl ?: sealedMeta?.let { sealedImageUrl(it.id) }
@@ -520,10 +522,7 @@ internal fun ObsidianPortfolioScreen(
         } else {
             // 5B. VUE LISTE DÉTAILLÉE (accessible en 1 tap)
             items(sortedEntries, key = { it.entryId }) { entry ->
-                val cardMeta = remember(entry.catalogId, cardLookup) {
-                    cardLookup[entry.catalogId]
-                        ?: if (entry.itemKind == "card") runCatching { engine.getCardDetail(entry.catalogId).card }.getOrNull() else null
-                }
+                val cardMeta = cardLookup[entry.catalogId]
                 val sealedMeta = if (entry.itemKind != "card") sealedLookup[entry.catalogId] else null
                 val displayName = cardMeta?.nameFr ?: sealedMeta?.nameFr ?: entry.catalogId
                 HairlineCard(

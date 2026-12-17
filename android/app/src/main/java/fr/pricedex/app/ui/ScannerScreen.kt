@@ -68,6 +68,8 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
 import fr.pricedex.app.ui.theme.StatusPill
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import uniffi.pricedex_ffi.FfiAddCardRequest
 import uniffi.pricedex_ffi.FfiAddSealedRequest
 import uniffi.pricedex_ffi.FfiBinderPageMatch
@@ -146,8 +148,36 @@ fun ScannerScreen(
     var slabGrade by remember { mutableStateOf(10.0f) }
     var slabQuery by remember { mutableStateOf("") }
     var slabResults by remember { mutableStateOf<List<FfiCard>>(emptyList()) }
-    var lastBarcode by remember { mutableStateOf<String?>(null) }
     var statusMessage by remember { mutableStateOf("Aligne le Nom en haut et le N° en bas · Touche pour focus") }
+    val scope = rememberCoroutineScope()
+
+    // Recherches de correction et de slab : lancées hors du thread principal, avec un court délai
+    // pour ne pas interroger la base à chaque frappe.
+    LaunchedEffect(correctionQuery, showWrongCardSearch) {
+        if (!showWrongCardSearch) return@LaunchedEffect
+        val q = correctionQuery
+        delay(150)
+        correctionResults = onEngine { runCatching { engine.searchCards(q, 12u) }.getOrDefault(emptyList()) }
+    }
+    LaunchedEffect(slabQuery, showSlabSaveDialog) {
+        if (!showSlabSaveDialog) return@LaunchedEffect
+        val q = slabQuery
+        delay(150)
+        slabResults = onEngine { runCatching { engine.searchCards(q, 6u) }.getOrDefault(emptyList()) }
+    }
+
+    /** Adds to the collection off the main thread; reports the outcome in the status line. */
+    fun addToCollection(success: String, add: () -> Unit) {
+        scope.launch {
+            runCatching { onEngine(add) }
+                .onSuccess {
+                    onCollectionUpdated()
+                    statusMessage = success
+                }
+                .onFailure { statusMessage = "Ajout impossible : ${it.message ?: it.javaClass.simpleName}" }
+        }
+    }
+    var lastBarcode by remember { mutableStateOf<String?>(null) }
 
     val imageCapture = remember {
         ImageCapture.Builder()
@@ -778,8 +808,8 @@ fun ScannerScreen(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (mode == ScannerMode.CARD && candidates.isNotEmpty()) {
                         val top = candidates.first()
-                        val topDetail = remember(top.cardId) {
-                            runCatching { engine.getCardDetail(top.cardId).card }.getOrNull()
+                        val topDetail by produceState<FfiCard?>(initialValue = null, top.cardId) {
+                            value = onEngine { runCatching { engine.getCardDetail(top.cardId).card }.getOrNull() }
                         }
                         OcrSignalsRow(signals = liveSignals)
                         Row(
@@ -887,7 +917,6 @@ fun ScannerScreen(
                                     correctionQuery = liveSignals.detectedNumber
                                         ?: liveSignals.detectedName
                                         ?: top.nameFr.substringBefore(" ")
-                                    correctionResults = engine.searchCards(correctionQuery, 12u)
                                     showWrongCardSearch = true
                                 },
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
@@ -910,7 +939,10 @@ fun ScannerScreen(
                             )
                             Button(
                                 onClick = {
-                                    pageMatches.forEach { m ->
+                                    val matches = pageMatches
+                                    pageMatches = emptyList()
+                                    addToCollection("✓ ${matches.size} carte(s) ajoutée(s) !") {
+                                    matches.forEach { m ->
                                         engine.addCardToCollection(
                                             FfiAddCardRequest(
                                                 catalogId = m.cardId,
@@ -928,9 +960,7 @@ fun ScannerScreen(
                                             )
                                         )
                                     }
-                                    onCollectionUpdated()
-                                    statusMessage = "✓ ${pageMatches.size} carte(s) ajoutée(s) !"
-                                    pageMatches = emptyList()
+                                    }
                                 },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = ObsidianPalette.ChampagneGold,
@@ -1000,6 +1030,7 @@ fun ScannerScreen(
                                     }
                                     Button(
                                         onClick = {
+                                            addToCollection("${p.nameFr} ajouté") {
                                             engine.addSealedToCollection(
                                                 FfiAddSealedRequest(
                                                     catalogId = p.id,
@@ -1010,8 +1041,7 @@ fun ScannerScreen(
                                                     notes = "Scanné par EAN"
                                                 )
                                             )
-                                            onCollectionUpdated()
-                                            statusMessage = "${p.nameFr} ajouté"
+                                            }
                                         },
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = ObsidianPalette.Emerald,
@@ -1044,7 +1074,6 @@ fun ScannerScreen(
                                 Button(
                                     onClick = {
                                         slabQuery = ""
-                                        slabResults = engine.searchCards("", 6u)
                                         showSlabSaveDialog = true
                                     },
                                     colors = ButtonDefaults.buttonColors(
@@ -1071,7 +1100,6 @@ fun ScannerScreen(
                             TextButton(
                                 onClick = {
                                     correctionQuery = liveSignals.detectedNumber ?: liveSignals.detectedName ?: ""
-                                    correctionResults = engine.searchCards(correctionQuery, 12u)
                                     showWrongCardSearch = true
                                 },
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
@@ -1127,10 +1155,7 @@ fun ScannerScreen(
                     }
                     OutlinedTextField(
                         value = slabQuery,
-                        onValueChange = {
-                            slabQuery = it
-                            slabResults = engine.searchCards(it, 6u)
-                        },
+                        onValueChange = { slabQuery = it },
                         label = { Text("Choisis la carte du slab") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -1138,6 +1163,8 @@ fun ScannerScreen(
                     slabResults.take(4).forEach { card ->
                         Surface(
                             onClick = {
+                                showSlabSaveDialog = false
+                                addToCollection("✓ ${card.nameFr} (${slab.company} $slabGrade) ajouté !") {
                                 engine.addCardToCollection(
                                     FfiAddCardRequest(
                                         catalogId = card.id,
@@ -1154,9 +1181,7 @@ fun ScannerScreen(
                                         notes = "Slab scanné #${slab.certNumber}"
                                     )
                                 )
-                                showSlabSaveDialog = false
-                                onCollectionUpdated()
-                                statusMessage = "✓ ${card.nameFr} (${slab.company} $slabGrade) ajouté !"
+                                }
                             },
                             shape = RoundedCornerShape(8.dp),
                             color = ObsidianPalette.SurfaceElevated,
@@ -1191,10 +1216,7 @@ fun ScannerScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = correctionQuery,
-                        onValueChange = {
-                            correctionQuery = it
-                            correctionResults = engine.searchCards(it, 10u)
-                        },
+                        onValueChange = { correctionQuery = it },
                         label = { Text("Nom ou n° (ex. 199/165)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -1239,7 +1261,8 @@ fun ScannerScreen(
             marketPriceEurCents = detail?.marketPriceEurCents,
             onDismiss = { pendingAddCandidate = null },
             onConfirm = { lang, cond, qty, paidCents ->
-                runCatching {
+                val priceLabel = paidCents?.let { String.format("%.2f €", it / 100.0) } ?: "sans prix"
+                addToCollection("✓ ${candidate.nameFr} ($lang · $priceLabel) ajoutée au patrimoine") {
                     engine.addCardToCollection(
                         FfiAddCardRequest(
                             catalogId = candidate.cardId,
@@ -1258,13 +1281,10 @@ fun ScannerScreen(
                     )
                 }
                 pendingAddCandidate = null
-                onCollectionUpdated()
                 scanLocked = false
                 consensus.reset()
                 liveSignals = OcrLiveSignals()
                 candidates = emptyList()
-                val priceLabel = paidCents?.let { String.format("%.2f €", it / 100.0) } ?: "sans prix"
-                statusMessage = "✓ ${candidate.nameFr} ($lang · $priceLabel) ajoutée au patrimoine"
             }
         )
     }

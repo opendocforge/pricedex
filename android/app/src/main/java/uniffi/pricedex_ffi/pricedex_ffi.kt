@@ -828,6 +828,10 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -923,6 +927,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_duplicates(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_owned_cards(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_price_alerts(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_sealed_products(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -943,6 +949,8 @@ internal interface UniffiLib : Library {
     ): Int
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_merge_sync_json(`ptr`: Pointer,`payloadJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_owned_card_count_by_set(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_parse_slab_qr(`ptr`: Pointer,`rawQr`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_price_feed_updated_at(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -1145,6 +1153,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_duplicates(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_owned_cards(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_price_alerts(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_sealed_products(
@@ -1164,6 +1174,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_merge_catalog_snapshot(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_merge_sync_json(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_owned_card_count_by_set(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_parse_slab_qr(
     ): Short
@@ -1310,6 +1322,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_duplicates() != 18807.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_owned_cards() != 14132.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_price_alerts() != 57548.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1338,6 +1353,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_merge_sync_json() != 52641.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_owned_card_count_by_set() != 8471.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_parse_slab_qr() != 2974.toShort()) {
@@ -1886,6 +1904,12 @@ public interface PriceDexEngineInterface {
     
     fun `listDuplicates`(): List<FfiBinderSlot>
     
+    /**
+     * Every card present in the collection with its current market price, so that lists of
+     * owned items do not need one `get_card_detail` call per row.
+     */
+    fun `listOwnedCards`(): List<FfiCard>
+    
     fun `listPriceAlerts`(): List<FfiPriceAlert>
     
     fun `listSealedProducts`(): List<FfiSealedProduct>
@@ -1911,6 +1935,11 @@ public interface PriceDexEngineInterface {
     fun `mergeCatalogSnapshot`(`snapshotPath`: kotlin.String): kotlin.UInt
     
     fun `mergeSyncJson`(`payloadJson`: kotlin.String): kotlin.UInt
+    
+    /**
+     * Distinct cards owned per set id, computed in one query (sets with none are absent).
+     */
+    fun `ownedCardCountBySet`(): Map<kotlin.String, kotlin.UInt>
     
     fun `parseSlabQr`(`rawQr`: kotlin.String): FfiParsedSlab?
     
@@ -2516,6 +2545,23 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     
 
     
+    /**
+     * Every card present in the collection with its current market price, so that lists of
+     * owned items do not need one `get_card_detail` call per row.
+     */
+    @Throws(FfiException::class)override fun `listOwnedCards`(): List<FfiCard> {
+            return FfiConverterSequenceTypeFfiCard.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_list_owned_cards(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(FfiException::class)override fun `listPriceAlerts`(): List<FfiPriceAlert> {
             return FfiConverterSequenceTypeFfiPriceAlert.lift(
     callWithPointer {
@@ -2645,6 +2691,22 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_merge_sync_json(
         it, FfiConverterString.lower(`payloadJson`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Distinct cards owned per set id, computed in one query (sets with none are absent).
+     */
+    @Throws(FfiException::class)override fun `ownedCardCountBySet`(): Map<kotlin.String, kotlin.UInt> {
+            return FfiConverterMapStringUInt.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_owned_card_count_by_set(
+        it, _status)
 }
     }
     )
@@ -5489,6 +5551,45 @@ public object FfiConverterSequenceTypeFfiWishlistItem: FfiConverterRustBuffer<Li
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiWishlistItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterMapStringUInt: FfiConverterRustBuffer<Map<kotlin.String, kotlin.UInt>> {
+    override fun read(buf: ByteBuffer): Map<kotlin.String, kotlin.UInt> {
+        val len = buf.getInt()
+        return buildMap<kotlin.String, kotlin.UInt>(len) {
+            repeat(len) {
+                val k = FfiConverterString.read(buf)
+                val v = FfiConverterUInt.read(buf)
+                this[k] = v
+            }
+        }
+    }
+
+    override fun allocationSize(value: Map<kotlin.String, kotlin.UInt>): ULong {
+        val spaceForMapSize = 4UL
+        val spaceForChildren = value.map { (k, v) ->
+            FfiConverterString.allocationSize(k) +
+            FfiConverterUInt.allocationSize(v)
+        }.sum()
+        return spaceForMapSize + spaceForChildren
+    }
+
+    override fun write(value: Map<kotlin.String, kotlin.UInt>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        // The parens on `(k, v)` here ensure we're calling the right method,
+        // which is important for compatibility with older android devices.
+        // Ref https://blog.danlew.net/2017/03/16/kotlin-puzzler-whose-line-is-it-anyways/
+        value.forEach { (k, v) ->
+            FfiConverterString.write(k, buf)
+            FfiConverterUInt.write(v, buf)
         }
     }
 }

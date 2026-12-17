@@ -1,5 +1,8 @@
 package fr.pricedex.app
 
+import androidx.compose.ui.Alignment
+import androidx.lifecycle.viewmodel.compose.viewModel
+import android.app.Application
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -52,46 +55,11 @@ private data class NavDestination(val label: String, val icon: ImageVector)
 @Composable
 fun PriceDexRoot(engine: PriceDexEngine) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val prefs = remember { context.getSharedPreferences("pricedex_prefs", Context.MODE_PRIVATE) }
+    val vm: PriceDexViewModel = viewModel(
+        factory = PriceDexViewModel.factory(context.applicationContext as Application, engine)
+    )
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var selectedCurrency by remember { mutableStateOf(prefs.getString("currency", "EUR") ?: "EUR") }
-    var privacyMode by remember { mutableStateOf(prefs.getBoolean("privacy_mode", false)) }
-    var selectedCatalogGame by rememberSaveable { mutableStateOf<String?>(null) }
-
-    var portfolio by remember {
-        mutableStateOf(
-            runCatching { engine.getPortfolioSummary(selectedCurrency, null) }.getOrElse {
-                FfiPortfolioSummary(selectedCurrency, 0u, 0u, 0L, 0L, 0L, 0f, 0L, 0L, 0L, 0u, emptyList())
-            }
-        )
-    }
-    var analytics by remember {
-        mutableStateOf(
-            runCatching { engine.getPortfolioAnalytics() }.getOrElse {
-                FfiPortfolioAnalytics(0L, 0u, 1025u, 0u, 0u, emptyList(), emptyList())
-            }
-        )
-    }
-    var sets by remember { mutableStateOf(runCatching { engine.listSets() }.getOrDefault(emptyList())) }
-    var allAlerts by remember { mutableStateOf(runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList())) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var cards by remember { mutableStateOf(runCatching { engine.searchCardsByGame(query, selectedCatalogGame, 300u) }.getOrDefault(emptyList())) }
-    var sealedProducts by remember { mutableStateOf(runCatching { engine.listSealedProducts() }.getOrDefault(emptyList())) }
-    var trade by remember { mutableStateOf(engine.createTradeSession("EUR")) }
-    var tradeQrUri by remember { mutableStateOf<String?>(null) }
-    var tradeHistory by remember { mutableStateOf(runCatching { engine.listTradeHistory() }.getOrDefault(emptyList())) }
     var showTradeRoom by rememberSaveable { mutableStateOf(false) }
-    var priceFeedUpdatedAt by remember { mutableStateOf(runCatching { engine.priceFeedUpdatedAt() }.getOrNull()) }
-    var isSyncingPrices by remember { mutableStateOf(false) }
-    var syncErrorMsg by remember { mutableStateOf<String?>(null) }
-    var cloudSession by remember { mutableStateOf(CloudSyncClient.loadSession(context)) }
-    var catalogStats by remember {
-        mutableStateOf(
-            runCatching { engine.getCatalogStats() }.getOrElse { FfiCatalogStats(0u, 0u, 0u, 0u) }
-        )
-    }
-
     var showCloudSheet by remember { mutableStateOf(false) }
     var showAnalyticsSheet by remember { mutableStateOf(false) }
     var showAlertsSheet by remember { mutableStateOf(false) }
@@ -100,89 +68,38 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     var collectionJump by remember { mutableStateOf<CollectionQuickJump?>(null) }
     var selectedCardIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSealedIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
-    var historyRevision by remember { mutableIntStateOf(0) }
 
-    val cardIndex = remember(cards) { cards.associateBy { it.id } }
+    // Données : lues dans le ViewModel, qui interroge le moteur hors du thread principal.
+    val portfolio = vm.portfolio
+    val analytics = vm.analytics
+    val selectedCurrency = vm.selectedCurrency
+    val privacyMode = vm.privacyMode
+    val cards = vm.cards
+    val sealedProducts = vm.sealedProducts
+    val allAlerts = vm.allAlerts
+    val priceFeedUpdatedAt = vm.priceFeedUpdatedAt
+    val historyRevision = vm.historyRevision
+    val trade = vm.trade
+
+    val ownedCards = vm.ownedCards
+    val cardIndex = remember(cards, ownedCards) { ownedCards + cards.associateBy { it.id } }
     val sealedIndex = remember(sealedProducts) { sealedProducts.associateBy { it.id } }
-    val ownedBySet = remember(portfolio.entries, historyRevision) {
-        val uniquePerSet = HashMap<String, MutableSet<String>>()
-        portfolio.entries.forEach { e ->
-            if (e.itemKind == "card") {
-                val sid = runCatching { engine.getCardDetail(e.catalogId).card.setId }.getOrNull()
-                if (sid != null) {
-                    uniquePerSet.getOrPut(sid) { HashSet() }.add(e.catalogId)
-                }
-            }
-        }
-        uniquePerSet.mapValues { it.value.size }
-    }
 
-    fun pushWidgetSnapshot(
-        summary: FfiPortfolioSummary,
-        ana: FfiPortfolioAnalytics,
-        cur: String,
-        priv: Boolean,
-        updatedIso: String?
-    ) {
-        val pos = summary.unrealizedPnlCents >= 0L
-        PriceDexWidgetProvider.updateSnapshot(
-            context = context,
-            valueText = formatMoney(summary.totalMarketValueCents, cur, false),
-            roiText = "${if (pos) "+" else ""}${String.format("%.1f", summary.roiPercent)} %",
-            roiPositive = pos,
-            pokedexText = "Pokédex ${ana.pokedexOwned} / ${ana.pokedexTotal}",
-            updatedText = "Cotes ${PriceFeedClient.formatShortDate(updatedIso)}",
-            privacyMode = priv
+    fun refreshAll() = vm.refreshAll()
+
+    // Erreurs du moteur : un message avec « Réessayer » plutôt qu'un échec silencieux.
+    val snackbarHostState = remember { SnackbarHostState() }
+    val currentError = vm.error
+    LaunchedEffect(currentError) {
+        val err = currentError ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = err.message,
+            actionLabel = if (err.retry != null) "Réessayer" else null,
+            withDismissAction = err.retry == null,
+            duration = SnackbarDuration.Long
         )
-    }
-
-    fun refreshAll(
-        cur: String = selectedCurrency,
-        priv: Boolean = privacyMode,
-        game: String? = selectedCatalogGame
-    ) {
-        runCatching {
-            val nextPortfolio = engine.getPortfolioSummary(cur, null)
-            val nextAnalytics = engine.getPortfolioAnalytics()
-            val nextUpdated = engine.priceFeedUpdatedAt()
-            portfolio = nextPortfolio
-            analytics = nextAnalytics
-            catalogStats = engine.getCatalogStats()
-            sets = engine.listSets()
-            allAlerts = runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList())
-            cards = engine.searchCardsByGame(query, game, 300u)
-            sealedProducts = engine.listSealedProducts()
-            tradeHistory = engine.listTradeHistory()
-            priceFeedUpdatedAt = nextUpdated
-            historyRevision++
-            pushWidgetSnapshot(nextPortfolio, nextAnalytics, cur, priv, nextUpdated)
-        }
-    }
-
-    fun syncPricesNow() {
-        if (isSyncingPrices) return
-        scope.launch {
-            isSyncingPrices = true
-            syncErrorMsg = null
-            try {
-                val res = PriceFeedClient.syncFromNetwork(engine)
-                priceFeedUpdatedAt = res.updatedAt
-                syncErrorMsg = res.error
-                if (res.updatedCards > 0) refreshAll()
-            } finally {
-                isSyncingPrices = false
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        pushWidgetSnapshot(portfolio, analytics, selectedCurrency, privacyMode, priceFeedUpdatedAt)
-        syncPricesNow()
-        if (cloudSession.isLoggedIn) {
-            val out = CloudSyncClient.syncCollection(context, engine, cloudSession)
-            cloudSession = out.session
-            if (out.ok && out.mergedLocal > 0) refreshAll()
-        }
+        vm.clearError()
+        if (result == SnackbarResult.ActionPerformed) err.retry?.invoke()
     }
 
     val destinations = remember {
@@ -217,6 +134,10 @@ fun PriceDexRoot(engine: PriceDexEngine) {
 
     Scaffold(
         containerColor = ObsidianPalette.Background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            if (vm.isInstallingCatalog) CatalogInstallBanner()
+        },
         bottomBar = {
             Column {
                 HorizontalDivider(thickness = 1.dp, color = ObsidianPalette.BorderSubtle)
@@ -294,15 +215,10 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     cardLookup = cardIndex,
                     sealedLookup = sealedIndex,
                     priceFeedDate = PriceFeedClient.formatShortDate(priceFeedUpdatedAt),
-                    isSyncingPrices = isSyncingPrices,
-                    syncErrorMsg = syncErrorMsg,
-                    onTogglePrivacy = {
-                        val nextPriv = !privacyMode
-                        privacyMode = nextPriv
-                        prefs.edit().putBoolean("privacy_mode", nextPriv).apply()
-                        pushWidgetSnapshot(portfolio, analytics, selectedCurrency, nextPriv, priceFeedUpdatedAt)
-                    },
-                    onSyncPrices = { syncPricesNow() },
+                    isSyncingPrices = vm.isSyncingPrices,
+                    syncErrorMsg = vm.syncErrorMsg,
+                    onTogglePrivacy = { vm.togglePrivacy() },
+                    onSyncPrices = { vm.syncPricesNow() },
                     onOpenAlerts = {
                         alertCardId = null
                         showAlertsSheet = true
@@ -314,16 +230,13 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     },
                     onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
                     onOpenSealed = { sealedId -> selectedSealedIdForDetail = sealedId },
-                    onRemoveEntry = { entryId ->
-                        engine.removeCollectionEntry(entryId)
-                        refreshAll()
-                    },
+                    onRemoveEntry = { entryId -> vm.removeEntry(entryId) },
                     onGoToSearch = { goToTab(3) }
                 )
                 1 -> BinderGridScreen(
                     engine = engine,
-                    sets = sets,
-                    ownedBySet = ownedBySet,
+                    sets = vm.sets,
+                    ownedBySet = vm.ownedBySet,
                     refreshTrigger = historyRevision,
                     initialQuickJump = collectionJump,
                     onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
@@ -335,33 +248,27 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     onOpenSealed = { sealedId -> selectedSealedIdForDetail = sealedId },
                     onCollectionUpdated = { refreshAll() },
                     onTradeQrScanned = { uri ->
-                        trade = engine.importTradeQrUri(uri)
-                        tradeQrUri = uri
-                        goToTab(4)
-                        showTradeRoom = true
+                        vm.importTradeQr(uri) {
+                            goToTab(4)
+                            showTradeRoom = true
+                        }
                     }
                 )
                 3 -> {
                     var pendingAddCard by remember { mutableStateOf<FfiCard?>(null) }
                     ObsidianSearchScreen(
-                        query = query,
-                        selectedGame = selectedCatalogGame,
-                        catalogStats = catalogStats,
+                        query = vm.query,
+                        selectedGame = vm.selectedCatalogGame,
+                        catalogStats = vm.catalogStats,
                         cards = cards,
                         sealedProducts = sealedProducts,
-                        onGameChange = { nextGame ->
-                            selectedCatalogGame = nextGame
-                            cards = runCatching { engine.searchCardsByGame(query, nextGame, 300u) }.getOrDefault(emptyList())
-                        },
-                        onQueryChange = {
-                            query = it
-                            cards = runCatching { engine.searchCardsByGame(it, selectedCatalogGame, 300u) }.getOrDefault(emptyList())
-                        },
+                        onGameChange = { nextGame -> vm.selectCatalogGame(nextGame) },
+                        onQueryChange = { vm.updateQuery(it) },
                         onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
                         onOpenSealed = { sealedId -> selectedSealedIdForDetail = sealedId },
                         onQuickAddCard = { card -> pendingAddCard = card },
                         onAddSealed = { product, lang, qty, purchasePriceCents ->
-                            engine.addSealedToCollection(
+                            vm.addSealed(
                                 FfiAddSealedRequest(
                                     catalogId = product.id,
                                     language = lang,
@@ -371,7 +278,6 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                                     notes = null
                                 )
                             )
-                            refreshAll()
                         }
                     )
                     pendingAddCard?.let { card ->
@@ -382,7 +288,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                             marketPriceEurCents = card.marketPriceEurCents,
                             onDismiss = { pendingAddCard = null },
                             onConfirm = { lang, cond, qty, paidCents ->
-                                engine.addCardToCollection(
+                                vm.addCard(
                                     FfiAddCardRequest(
                                         catalogId = card.id,
                                         binderId = null,
@@ -399,7 +305,6 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                                     )
                                 )
                                 pendingAddCard = null
-                                refreshAll()
                             }
                         )
                     }
@@ -408,51 +313,24 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     engine = engine,
                     selectedCurrency = selectedCurrency,
                     privacyMode = privacyMode,
-                    cloudConnected = cloudSession.isLoggedIn,
-                    cloudEmail = cloudSession.email,
+                    cloudConnected = vm.cloudSession.isLoggedIn,
+                    cloudEmail = vm.cloudSession.email,
                     priceFeedDate = PriceFeedClient.formatShortDate(priceFeedUpdatedAt),
-                    isSyncingPrices = isSyncingPrices,
+                    isSyncingPrices = vm.isSyncingPrices,
                     activeAlertCount = allAlerts.size,
-                    catalogStats = catalogStats,
+                    catalogStats = vm.catalogStats,
                     showTradeRoom = showTradeRoom,
                     tradeBalance = trade,
-                    tradeQrUri = tradeQrUri,
+                    tradeQrUri = vm.tradeQrUri,
                     tradeCards = cards,
-                    tradeHistory = tradeHistory,
+                    tradeHistory = vm.tradeHistory,
                     onToggleTradeRoom = { showTradeRoom = it },
-                    onAddTradeItem = { side, card ->
-                        trade = engine.addTradeItem(
-                            sessionId = trade.sessionId,
-                            side = side,
-                            catalogId = card.id,
-                            displayName = "${card.nameFr} (${card.number})",
-                            unitValueCents = card.marketPriceEurCents ?: 1000L,
-                            quantity = 1u
-                        )
-                        tradeQrUri = engine.getTradeQrUri(trade.sessionId)
-                    },
-                    onCompleteTrade = {
-                        engine.completeTradeSession(trade.sessionId)
-                        trade = engine.createTradeSession("EUR")
-                        tradeQrUri = null
-                        refreshAll()
-                    },
-                    onResetTrade = {
-                        trade = engine.createTradeSession("EUR")
-                        tradeQrUri = null
-                    },
-                    onCurrencyChange = { nextCur ->
-                        selectedCurrency = nextCur
-                        prefs.edit().putString("currency", nextCur).apply()
-                        refreshAll(cur = nextCur)
-                    },
-                    onTogglePrivacy = {
-                        val nextPriv = !privacyMode
-                        privacyMode = nextPriv
-                        prefs.edit().putBoolean("privacy_mode", nextPriv).apply()
-                        pushWidgetSnapshot(portfolio, analytics, selectedCurrency, nextPriv, priceFeedUpdatedAt)
-                    },
-                    onSyncPrices = { syncPricesNow() },
+                    onAddTradeItem = { side, card -> vm.addTradeItem(side, card) },
+                    onCompleteTrade = { vm.completeTrade() },
+                    onResetTrade = { vm.resetTrade() },
+                    onCurrencyChange = { nextCur -> vm.changeCurrency(nextCur) },
+                    onTogglePrivacy = { vm.togglePrivacy() },
+                    onSyncPrices = { vm.syncPricesNow() },
                     onOpenCloud = { showCloudSheet = true },
                     onOpenAnalytics = { showAnalyticsSheet = true },
                     onOpenAlerts = {
@@ -466,8 +344,8 @@ fun PriceDexRoot(engine: PriceDexEngine) {
             if (showCloudSheet) {
                 CloudSyncSheet(
                     engine = engine,
-                    session = cloudSession,
-                    onSessionChange = { cloudSession = it },
+                    session = vm.cloudSession,
+                    onSessionChange = { vm.cloudSession = it },
                     onCollectionSynced = { refreshAll() },
                     onDismiss = { showCloudSheet = false }
                 )
@@ -540,6 +418,31 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     selectedSealedIdForDetail = null
                 }
             }
+        }
+    }
+}
+
+/** Shown on first launch while the full catalogue installs in the background. */
+@Composable
+private fun CatalogInstallBanner() {
+    Surface(color = ObsidianPalette.ChampagneTint, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CircularProgressIndicator(
+                color = ObsidianPalette.ChampagneGold,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = "Installation du catalogue complet (57 757 cartes)… La recherche s'enrichit dans quelques secondes.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ObsidianPalette.TextPrimary
+            )
         }
     }
 }

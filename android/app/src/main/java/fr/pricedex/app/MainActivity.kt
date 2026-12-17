@@ -46,15 +46,33 @@ object EngineHolder {
             val ctx = appContext.applicationContext
             val dbFile = File(ctx.filesDir, "pricedex.db")
             val eng = PriceDexEngine(dbFile.absolutePath)
-            mergeBundledCatalogOnce(ctx, eng)
-            applyBundledPricesIfNewer(ctx, eng)
             instance = eng
             return eng
         }
     }
 
+    /** True until the bundled catalogue and prices have been installed once. */
+    fun needsBundledData(ctx: Context): Boolean =
+        !File(ctx.filesDir, CATALOG_MARKER).exists() || !File(ctx.filesDir, PRICES_MARKER).exists()
+
+    /**
+     * Installs the bundled catalogue (57 757 cards) then its prices. Slow on first launch
+     * (a few seconds on a phone): call it off the main thread while the app is already usable.
+     */
+    fun installBundledData(appContext: Context, engine: PriceDexEngine) {
+        val ctx = appContext.applicationContext
+        synchronized(installLock) {
+            mergeBundledCatalogOnce(ctx, engine)
+            applyBundledPricesIfNewer(ctx, engine)
+        }
+    }
+
+    private val installLock = Any()
+    private const val CATALOG_MARKER = ".catalog_v0111_merged"
+    private const val PRICES_MARKER = ".prices_v0111_applied"
+
     private fun mergeBundledCatalogOnce(ctx: Context, engine: PriceDexEngine) {
-        val marker = File(ctx.filesDir, ".catalog_v0111_merged")
+        val marker = File(ctx.filesDir, CATALOG_MARKER)
         if (marker.exists()) return
         try {
             val tmpSnapshot = File(ctx.cacheDir, "pricedex-catalog.db")
@@ -70,7 +88,7 @@ object EngineHolder {
     }
 
     private fun applyBundledPricesIfNewer(ctx: Context, engine: PriceDexEngine) {
-        val marker = File(ctx.filesDir, ".prices_v0111_applied")
+        val marker = File(ctx.filesDir, PRICES_MARKER)
         if (marker.exists()) return
         try {
             val json = ctx.assets.open("prices.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -90,8 +108,6 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#09090B")),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#0D0D11"))
         )
-
-        val needsCatalogMerge = !File(filesDir, ".catalog_v0111_merged").exists()
 
         setContent {
             PriceDexObsidianTheme {
@@ -160,7 +176,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.size(30.dp)
                             )
                             Text(
-                                text = if (needsCatalogMerge) "Installation du catalogue Pokémon (57 757 cartes)…" else "Chargement de ta collection…",
+                                text = "Chargement de ta collection…",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ObsidianPalette.TextMuted
                             )

@@ -29,6 +29,8 @@ import fr.pricedex.app.PriceAlertWorker
 import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
 import fr.pricedex.app.ui.theme.StatusPill
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiPriceAlert
 import uniffi.pricedex_ffi.PriceDexEngine
@@ -43,14 +45,26 @@ fun PriceAlertsSheet(
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var alerts by remember { mutableStateOf(runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList())) }
+    val scope = rememberCoroutineScope()
+    var alerts by remember { mutableStateOf<List<FfiPriceAlert>>(emptyList()) }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<FfiCard>>(emptyList()) }
-    var selectedCard by remember(initialCardId) {
-        val found = initialCardId?.let { id ->
-            runCatching { engine.getCardDetail(id).card }.getOrNull()
+    var selectedCard by remember(initialCardId) { mutableStateOf<FfiCard?>(null) }
+    LaunchedEffect(Unit) {
+        alerts = onEngine { runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList()) }
+    }
+    LaunchedEffect(initialCardId) {
+        val id = initialCardId ?: return@LaunchedEffect
+        selectedCard = onEngine { runCatching { engine.getCardDetail(id).card }.getOrNull() }
+    }
+    LaunchedEffect(searchQuery) {
+        val q = searchQuery
+        if (q.length < 2) {
+            searchResults = emptyList()
+            return@LaunchedEffect
         }
-        mutableStateOf(found)
+        delay(150)
+        searchResults = onEngine { runCatching { engine.searchCards(q, 6u) }.getOrDefault(emptyList()) }
     }
     var direction by remember { mutableStateOf("below") }
     var thresholdEurText by remember(selectedCard?.id) {
@@ -69,8 +83,8 @@ fun PriceAlertsSheet(
         }
     }
 
-    fun reload() {
-        alerts = runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList())
+    suspend fun reload() {
+        alerts = onEngine { runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList()) }
         onAlertsChanged()
     }
 
@@ -135,10 +149,7 @@ fun PriceAlertsSheet(
                     if (selectedCard == null) {
                         OutlinedTextField(
                             value = searchQuery,
-                            onValueChange = { q ->
-                                searchQuery = q
-                                searchResults = if (q.length >= 2) engine.searchCards(q, 6u) else emptyList()
-                            },
+                            onValueChange = { q -> searchQuery = q },
                             placeholder = { Text("Rechercher une carte (ex. Noctali, Dracaufeu…)", color = ObsidianPalette.TextMuted) },
                             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted) },
                             singleLine = true,
@@ -223,18 +234,28 @@ fun PriceAlertsSheet(
                             onClick = {
                                 val card = selectedCard ?: return@Button
                                 val cents = thresholdEurText.replace(',', '.').toDoubleOrNull()?.let { (it * 100.0).toLong() } ?: return@Button
-                                engine.createPriceAlert(card.id, "FR", direction, cents, "EUR")
-                                PriceAlertWorker.schedulePeriodicCheck(context)
-                                reload()
-                                val dirLabel = if (direction == "below") "sous" else "au-dessus de"
-                                statusMsg = "Alerte active : ${card.nameFr} $dirLabel ${String.format("%.2f €", cents / 100.0)}"
-                                val triggeredNow = engine.checkTriggeredAlerts()
-                                if (triggeredNow.any { it.catalogId == card.id }) {
-                                    PriceAlertWorker.sendAlertNotification(
-                                        context,
-                                        "Alerte atteinte : ${card.nameFr}",
-                                        "La cote actuelle franchit ton seuil de ${String.format("%.2f €", cents / 100.0)}."
-                                    )
+                                val dir = direction
+                                scope.launch {
+                                    val triggeredNow = runCatching {
+                                        onEngine {
+                                            engine.createPriceAlert(card.id, "FR", dir, cents, "EUR")
+                                            engine.checkTriggeredAlerts()
+                                        }
+                                    }.getOrElse {
+                                        statusMsg = "Alerte non créée : ${it.message ?: it.javaClass.simpleName}"
+                                        return@launch
+                                    }
+                                    PriceAlertWorker.schedulePeriodicCheck(context)
+                                    reload()
+                                    val dirLabel = if (dir == "below") "sous" else "au-dessus de"
+                                    statusMsg = "Alerte active : ${card.nameFr} $dirLabel ${String.format("%.2f €", cents / 100.0)}"
+                                    if (triggeredNow.any { it.catalogId == card.id }) {
+                                        PriceAlertWorker.sendAlertNotification(
+                                            context,
+                                            "Alerte atteinte : ${card.nameFr}",
+                                            "La cote actuelle franchit ton seuil de ${String.format("%.2f €", cents / 100.0)}."
+                                        )
+                                    }
                                 }
                             },
                             modifier = Modifier.height(52.dp),
@@ -300,8 +321,11 @@ fun PriceAlertsSheet(
                             }
                             IconButton(
                                 onClick = {
-                                    engine.deletePriceAlert(a.alertId)
-                                    reload()
+                                    scope.launch {
+                                        runCatching { onEngine { engine.deletePriceAlert(a.alertId) } }
+                                            .onFailure { statusMsg = "Suppression impossible : ${it.message ?: it.javaClass.simpleName}" }
+                                        reload()
+                                    }
                                 }
                             ) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "Supprimer", tint = ObsidianPalette.TextMuted)

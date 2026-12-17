@@ -1,5 +1,14 @@
 package fr.pricedex.app.ui
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Runs a call to the Rust engine (blocking SQLite) on the IO dispatcher, so that screens
+ * never query the database from the main thread.
+ */
+internal suspend fun <T> onEngine(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+
 /** Formatage des prix et des produits scellés, partagé par les écrans. */
 internal fun sealedImageUrl(sealedId: String): String? {
     val tail = sealedId.substringAfterLast('-', "")

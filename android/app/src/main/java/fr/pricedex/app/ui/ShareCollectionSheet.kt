@@ -193,7 +193,7 @@ fun ShareCollectionSheet(
                     scope.launch {
                         isPublishing = true
                         statusMsg = "Création du lien web public…"
-                        val (total, items) = collectItemsFor(kind)
+                        val (total, items) = withContext(Dispatchers.IO) { collectItemsFor(kind) }
                         val title = when (kind) {
                             ShareKind.PORTFOLIO -> "Collection de $ownerLabel"
                             ShareKind.WISHLIST -> "Wishlist de $ownerLabel"
