@@ -214,4 +214,16 @@
         <item quantity="many">✓ %d entrées importées</item>
         <item quantity="other">✓ %d entrées importées</item>
     </plurals>
+    <string name="crash_title">PriceDex s\'est fermée de façon inattendue</string>
+    <string name="crash_body">Un rapport de plantage a été enregistré sur cet appareil. Il contient le détail de l\'erreur, la version de l\'app et le modèle du téléphone — aucune donnée de collection. L\'envoyer pour aider à corriger le problème ?</string>
+    <string name="crash_send">Envoyer le rapport</string>
+    <string name="crash_discard">Supprimer</string>
+    <string name="crash_share_title">Envoyer le rapport de plantage</string>
+    <string name="delete_account">Supprimer mon compte</string>
+    <string name="delete_account_title">Supprimer le compte cloud ?</string>
+    <string name="delete_account_body">Le compte, la collection en ligne et toutes les sessions ouvertes seront effacés du serveur. La collection de ce téléphone est conservée.</string>
+    <string name="delete_account_progress">Suppression du compte…</string>
+    <string name="delete_account_done">Compte supprimé. La collection de ce téléphone est conservée.</string>
+    <string name="delete_account_unreachable">Serveur injoignable. Le compte n\'a pas été supprimé ; réessaie plus tard.</string>
+    <string name="delete_account_failed">Le serveur a refusé la suppression (HTTP %1$d). Réessaie plus tard.</string>
 </resources>

@@ -36,6 +36,9 @@ make android-libs
 
 # Compiler le XCFramework iOS (nécessite macOS + Xcode)
 make ios-xcframework
+
+# Générer le projet Xcode (app + widget) depuis ios/project.yml (nécessite XcodeGen)
+make ios-project
 ```
 
 ## Configuration du serveur
@@ -51,6 +54,18 @@ Le serveur lit ces variables d'environnement :
 | `PRICEDEX_CORS_ORIGINS` | sites web autorisés à appeler l'API depuis un navigateur | aucun (les apps mobiles n'en ont pas besoin) |
 
 Les jetons de session expirent après 90 jours et ne sont stockés que sous forme d'empreinte SHA-256. Une adresse est limitée à 60 tentatives de connexion ou d'inscription par quart d'heure, et un compte à 10 mots de passe faux. `POST /api/v1/auth/logout` révoque le jeton présenté.
+
+`DELETE /api/v1/auth/account` supprime le compte du jeton présenté, sa collection en ligne et toutes ses sessions ; les apps l'appellent depuis « Supprimer mon compte ». La politique de confidentialité ([`PRIVACY.md`](PRIVACY.md)) est servie sur `/privacy` : c'est l'adresse à donner aux fiches Google Play et App Store, après avoir complété le responsable et le contact.
+
+## Application iOS
+
+`ios/project.yml` décrit le projet Xcode : l'app `fr.pricedex.app` et son widget `fr.pricedex.app.widget`. Les deux partagent l'App Group `group.fr.pricedex.app`, par lequel l'app transmet la valeur de la collection au widget. Avant la première compilation sur un appareil :
+
+1. renseigner `DEVELOPMENT_TEAM` dans `ios/project.yml` (ou dans Xcode, Signing & Capabilities) ;
+2. déclarer les deux identifiants et l'App Group dans le compte Apple Developer ;
+3. `make ios-project`, puis ouvrir `ios/PriceDex.xcodeproj`.
+
+La CI macOS génère ce projet et compile l'app pour le simulateur, sans signature.
 
 ## Signature de l'APK de publication
 

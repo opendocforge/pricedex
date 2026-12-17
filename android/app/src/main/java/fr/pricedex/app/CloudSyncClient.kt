@@ -75,6 +75,28 @@ object CloudSyncClient {
         }
     }
 
+    /**
+     * Supprime le compte, sa collection en ligne et toutes ses sessions sur le serveur.
+     * Renvoie le code HTTP, ou null si le serveur est injoignable.
+     */
+    suspend fun deleteRemoteAccount(session: CloudSession): Int? = withContext(Dispatchers.IO) {
+        val token = session.bearerToken ?: return@withContext null
+        runCatching {
+            val conn = (URL("${session.serverUrl.trim().trimEnd('/')}/api/v1/auth/account").openConnection() as HttpURLConnection).apply {
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                requestMethod = "DELETE"
+                setRequestProperty("User-Agent", "PriceDex-Android/0.3.2")
+                setRequestProperty("Authorization", "Bearer $token")
+            }
+            try {
+                conn.responseCode
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
+
     suspend fun checkHealth(serverUrl: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         val base = serverUrl.trim().trimEnd('/')
         try {

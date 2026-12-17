@@ -11,7 +11,7 @@ use axum::{
     extract::{Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse},
-    routing::{get, post},
+    routing::{delete, get, post},
     Json, Router,
 };
 use pricedex_db::{seed::seed_pokemon_starter_catalog, PriceDexDb};
@@ -27,6 +27,8 @@ use tracing_subscriber::EnvFilter;
 
 const LOGO_V4_PNG: &[u8] = include_bytes!("../assets/logo-128.png");
 const FAVICON_V4_PNG: &[u8] = include_bytes!("../assets/favicon-48.png");
+/// Politique de confidentialité, servie sur `/privacy` (source unique : `PRIVACY.md`).
+const PRIVACY_MD: &str = include_str!("../../../PRIVACY.md");
 
 #[derive(Clone)]
 pub struct AppState {
@@ -71,6 +73,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/logo.png", get(serve_logo_png))
         .route("/favicon.ico", get(serve_favicon_png))
         .route("/health", get(health))
+        .route("/privacy", get(render_privacy_html))
         .route("/share/{share_id}", get(render_public_share_html))
         .route("/api/v1/sets", get(list_sets))
         .route("/api/v1/cards", get(search_cards))
@@ -84,6 +87,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/google", post(login_google))
         .route("/api/v1/auth/logout", post(logout))
+        .route("/api/v1/auth/account", delete(delete_account))
         .route("/api/v1/sync/collection", post(sync_collection))
         .route("/api/v1/share", post(create_public_share))
         .route("/api/v1/share/{share_id}", get(get_public_share_json))
@@ -127,7 +131,7 @@ p{{color:#A1A1AA;font-size:14px;line-height:1.6;margin:0 0 22px}}
 .pill{{background:#18181E;border:1px solid #27272A;border-radius:10px;padding:6px 12px;font-size:12px;color:#E4E4E7}}
 .meta{{font-size:12px;color:#71717A}}
 .meta a{{color:#60A5FA;text-decoration:none}}
-</style></head><body><main class="card"><img class="logo" src="/logo.png" alt="Logo PriceDex"><h1>PriceDex</h1><div class="tag">API en ligne · v{version}</div><p>Suivi de patrimoine TCG (Pokémon FR/EN/JP, scellés, scanner caméra hors-ligne et cotes marché en temps réel).</p><div class="pills"><span class="pill">57 757+ cartes Pokémon</span><span class="pill">4 210+ produits scellés</span><span class="pill">Stockage : {storage}</span></div><div class="meta"><a href="/health">/health</a> · <a href="/api/v1/sets">/api/v1/sets</a> · <a href="/api/v1/sync/prices">/api/v1/sync/prices</a></div></main></body></html>"#
+</style></head><body><main class="card"><img class="logo" src="/logo.png" alt="Logo PriceDex"><h1>PriceDex</h1><div class="tag">API en ligne · v{version}</div><p>Suivi de patrimoine TCG (Pokémon FR/EN/JP, scellés, scanner caméra hors-ligne et cotes marché en temps réel).</p><div class="pills"><span class="pill">57 757+ cartes Pokémon</span><span class="pill">4 210+ produits scellés</span><span class="pill">Stockage : {storage}</span></div><div class="meta"><a href="/health">/health</a> · <a href="/api/v1/sets">/api/v1/sets</a> · <a href="/api/v1/sync/prices">/api/v1/sync/prices</a> · <a href="/privacy">Confidentialité</a></div></main></body></html>"#
     ))
 }
 
@@ -373,6 +377,20 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Sta
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Suppression du compte lié au jeton : compte, collection en ligne et toutes ses sessions.
+async fn delete_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let token = bearer_token(&headers)
+        .ok_or_else(|| (StatusCode::UNAUTHORIZED, "missing Bearer token".into()))?;
+    match state.sync_store.delete_account(token).await {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(e) if e == "unauthorized" => Err((StatusCode::UNAUTHORIZED, e)),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e)),
+    }
+}
+
 async fn sync_collection(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -606,6 +624,84 @@ footer{{text-align:center;color:#71717A;font-size:12px;margin-top:28px}}
         cards = cards_html,
     );
     Ok(Html(html))
+}
+
+async fn render_privacy_html() -> Html<String> {
+    Html(format!(
+        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PriceDex — Confidentialité</title><link rel="icon" type="image/png" href="/favicon.ico"><style>
+body{{margin:0;background:#09090B;color:#E4E4E7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.6;padding:32px 20px}}
+main{{max-width:720px;margin:0 auto}}
+h1{{color:#FAFAFA;font-size:28px;letter-spacing:-.4px}}
+h2{{color:#D4AF6A;font-size:18px;margin-top:32px}}
+p,li{{color:#A1A1AA;font-size:15px}}
+code{{background:#18181E;border-radius:6px;padding:1px 6px;color:#E4E4E7}}
+</style></head><body><main>{body}</main></body></html>"#,
+        body = markdown_to_html(PRIVACY_MD)
+    ))
+}
+
+/// Convertit le sous-ensemble de Markdown de `PRIVACY.md` : titres `#`/`##`, listes `- `
+/// (suite de ligne indentée), paragraphes et `code`. Le texte est échappé.
+fn markdown_to_html(markdown: &str) -> String {
+    fn inline(text: &str) -> String {
+        let escaped = html_escape(text);
+        let mut out = String::new();
+        for (i, part) in escaped.split('`').enumerate() {
+            if i % 2 == 1 {
+                out.push_str(&format!("<code>{part}</code>"));
+            } else {
+                out.push_str(part);
+            }
+        }
+        out
+    }
+
+    let mut html = String::new();
+    let mut paragraph: Vec<&str> = Vec::new();
+    let mut items: Vec<String> = Vec::new();
+    let flush = |html: &mut String, paragraph: &mut Vec<&str>, items: &mut Vec<String>| {
+        if !paragraph.is_empty() {
+            html.push_str(&format!("<p>{}</p>", inline(&paragraph.join(" "))));
+            paragraph.clear();
+        }
+        if !items.is_empty() {
+            html.push_str("<ul>");
+            for item in items.drain(..) {
+                html.push_str(&format!("<li>{}</li>", inline(&item)));
+            }
+            html.push_str("</ul>");
+        }
+    };
+
+    for line in markdown.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            flush(&mut html, &mut paragraph, &mut items);
+        } else if let Some(title) = trimmed.strip_prefix("## ") {
+            flush(&mut html, &mut paragraph, &mut items);
+            html.push_str(&format!("<h2>{}</h2>", inline(title)));
+        } else if let Some(title) = trimmed.strip_prefix("# ") {
+            flush(&mut html, &mut paragraph, &mut items);
+            html.push_str(&format!("<h1>{}</h1>", inline(title)));
+        } else if let Some(item) = trimmed.strip_prefix("- ") {
+            if !paragraph.is_empty() {
+                flush(&mut html, &mut paragraph, &mut Vec::new());
+            }
+            items.push(item.to_string());
+        } else if line.starts_with("  ") && !items.is_empty() {
+            if let Some(last) = items.last_mut() {
+                last.push(' ');
+                last.push_str(trimmed);
+            }
+        } else {
+            if !items.is_empty() {
+                flush(&mut html, &mut Vec::new(), &mut items);
+            }
+            paragraph.push(trimmed);
+        }
+    }
+    flush(&mut html, &mut paragraph, &mut items);
+    html
 }
 
 fn html_escape(input: &str) -> String {
@@ -911,6 +1007,63 @@ mod tests {
             State(state),
             HeaderMap::new(),
             auth_body("autre@pricedex.fr", "mauvais"),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn privacy_policy_is_served_as_html() {
+        let Html(page) = render_privacy_html().await;
+        assert!(page.contains("<h1>Politique de confidentialité de PriceDex</h1>"));
+        assert!(page.contains("<h2>Caméra</h2>"));
+        // Les éléments de liste sur deux lignes sont recollés, et le texte est échappé.
+        assert!(page.contains("<li>votre collection : références des cartes et produits, langue,"));
+        assert!(page.contains("l&#39;application"));
+        assert!(page.contains("<code>/privacy</code>"));
+        assert!(!page.contains("## "));
+    }
+
+    #[test]
+    fn markdown_lists_and_paragraphs_are_separated() {
+        let html = markdown_to_html("Intro\n- un\n  suite\n- deux\nFin <b>\n");
+        assert_eq!(
+            html,
+            "<p>Intro</p><ul><li>un suite</li><li>deux</li></ul><p>Fin &lt;b&gt;</p>"
+        );
+    }
+
+    #[tokio::test]
+    async fn account_deletion_needs_a_valid_session() {
+        let state = test_state(None);
+        let res = register(
+            State(state.clone()),
+            HeaderMap::new(),
+            auth_body("ondine@pricedex.fr", "staross-staross"),
+        )
+        .await
+        .unwrap();
+        let token = token_of(&res);
+
+        let err = delete_account(State(state.clone()), HeaderMap::new())
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            delete_account(State(state.clone()), with_bearer(&token))
+                .await
+                .unwrap(),
+            StatusCode::NO_CONTENT
+        );
+        let err = delete_account(State(state.clone()), with_bearer(&token))
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+        let err = login(
+            State(state),
+            HeaderMap::new(),
+            auth_body("ondine@pricedex.fr", "staross-staross"),
         )
         .await
         .unwrap_err();

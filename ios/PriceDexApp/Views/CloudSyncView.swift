@@ -8,6 +8,7 @@ struct CloudSyncSheetView: View {
     @State private var email = ""
     @State private var password = ""
     @State private var showServerUrl = false
+    @State private var confirmAccountDeletion = false
 
     var body: some View {
         NavigationStack {
@@ -65,6 +66,24 @@ struct CloudSyncSheetView: View {
                         }
                         .buttonStyle(GhostButtonStyle())
                         .disabled(store.isCloudBusy)
+
+                        Button(role: .destructive) {
+                            confirmAccountDeletion = true
+                        } label: {
+                            Text("Supprimer mon compte")
+                                .font(.subheadline)
+                                .foregroundStyle(Obsidian.danger)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .disabled(store.isCloudBusy)
+                        .alert("Supprimer le compte cloud ?", isPresented: $confirmAccountDeletion) {
+                            Button("Supprimer", role: .destructive) {
+                                Task { await store.cloudDeleteAccount() }
+                            }
+                            Button("Annuler", role: .cancel) {}
+                        } message: {
+                            Text("Le compte, la collection en ligne et toutes les sessions ouvertes seront effacés du serveur. La collection de ce téléphone est conservée.")
+                        }
                     } else {
                         Picker("Mode", selection: $isRegister) {
                             Text("Connexion").tag(false)

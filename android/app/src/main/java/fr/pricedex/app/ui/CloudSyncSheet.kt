@@ -50,6 +50,48 @@ fun CloudSyncSheet(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
     var showAdvancedUrl by remember { mutableStateOf(false) }
+    var confirmAccountDeletion by remember { mutableStateOf(false) }
+
+    if (confirmAccountDeletion) {
+        AlertDialog(
+            onDismissRequest = { confirmAccountDeletion = false },
+            containerColor = ObsidianPalette.Surface,
+            titleContentColor = ObsidianPalette.TextPrimary,
+            textContentColor = ObsidianPalette.TextSecondary,
+            title = { Text(stringResource(R.string.delete_account_title)) },
+            text = { Text(stringResource(R.string.delete_account_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmAccountDeletion = false
+                    scope.launch {
+                        isBusy = true
+                        statusIsError = false
+                        statusMessage = context.getString(R.string.delete_account_progress)
+                        val code = CloudSyncClient.deleteRemoteAccount(session)
+                        // 401 : compte déjà supprimé ou session expirée ; dans les deux cas,
+                        // il ne reste rien à effacer avec ce jeton.
+                        if (code == 204 || code == 401) {
+                            onSessionChange(CloudSyncClient.logout(context, session))
+                            statusMessage = context.getString(R.string.delete_account_done)
+                        } else {
+                            statusIsError = true
+                            statusMessage = if (code == null) {
+                                context.getString(R.string.delete_account_unreachable)
+                            } else {
+                                context.getString(R.string.delete_account_failed, code)
+                            }
+                        }
+                        isBusy = false
+                    }
+                }) { Text(stringResource(R.string.delete), color = ObsidianPalette.Danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmAccountDeletion = false }) {
+                    Text(stringResource(R.string.cancel), color = ObsidianPalette.TextSecondary)
+                }
+            }
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -174,6 +216,14 @@ fun CloudSyncSheet(
                     border = BorderStroke(1.dp, ObsidianPalette.Border)
                 ) {
                     Text(stringResource(R.string.sign_out), color = ObsidianPalette.TextSecondary)
+                }
+
+                TextButton(
+                    onClick = { confirmAccountDeletion = true },
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.delete_account), color = ObsidianPalette.Danger)
                 }
             } else {
                 // Sélecteur Connexion / Créer un compte

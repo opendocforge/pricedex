@@ -1,4 +1,4 @@
-.PHONY: test check build server import-catalog bindgen-kotlin bindgen-swift bindgen android-libs ios-xcframework
+.PHONY: test check build server import-catalog bindgen-kotlin bindgen-swift bindgen android-libs ios-xcframework ios-project
 
 test:
 	cargo test --workspace
@@ -42,7 +42,16 @@ android-libs:
 ios-xcframework:
 	cargo build --release -p pricedex-ffi --target aarch64-apple-ios
 	cargo build --release -p pricedex-ffi --target aarch64-apple-ios-sim
+	# Le XCFramework expose le module C `pricedex_ffiFFI` : en-tête + module.modulemap.
+	rm -rf ios/Frameworks/Headers ios/Frameworks/PriceDexCoreFFI.xcframework
+	mkdir -p ios/Frameworks/Headers
+	cp ios/PriceDexApp/Generated/pricedex_ffiFFI.h ios/Frameworks/Headers/
+	cp ios/PriceDexApp/Generated/pricedex_ffiFFI.modulemap ios/Frameworks/Headers/module.modulemap
 	xcodebuild -create-xcframework \
-		-library target/aarch64-apple-ios/release/libpricedex_ffi.a -headers ios/PriceDexApp/Generated \
-		-library target/aarch64-apple-ios-sim/release/libpricedex_ffi.a -headers ios/PriceDexApp/Generated \
+		-library target/aarch64-apple-ios/release/libpricedex_ffi.a -headers ios/Frameworks/Headers \
+		-library target/aarch64-apple-ios-sim/release/libpricedex_ffi.a -headers ios/Frameworks/Headers \
 		-output ios/Frameworks/PriceDexCoreFFI.xcframework
+
+# Projet Xcode (app + widget) à partir de ios/project.yml ; nécessite `brew install xcodegen`.
+ios-project: ios-xcframework
+	cd ios && xcodegen generate

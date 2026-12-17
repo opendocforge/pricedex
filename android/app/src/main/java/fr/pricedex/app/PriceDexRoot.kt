@@ -153,6 +153,31 @@ fun PriceDexRoot(engine: PriceDexEngine) {
         return
     }
 
+    // Plantage lors de la session précédente : proposer d'envoyer le rapport (aucun service tiers).
+    var crashReport by remember { mutableStateOf(CrashLog.pending(context)) }
+    crashReport?.let { report ->
+        AlertDialog(
+            onDismissRequest = { },
+            containerColor = ObsidianPalette.Surface,
+            titleContentColor = ObsidianPalette.TextPrimary,
+            textContentColor = ObsidianPalette.TextSecondary,
+            title = { Text(stringResource(R.string.crash_title)) },
+            text = { Text(stringResource(R.string.crash_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    crashReport = null
+                    CrashLog.share(context, report)
+                }) { Text(stringResource(R.string.crash_send), color = ObsidianPalette.ChampagneGold) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    crashReport = null
+                    CrashLog.discard(context)
+                }) { Text(stringResource(R.string.crash_discard), color = ObsidianPalette.TextSecondary) }
+            }
+        )
+    }
+
     Scaffold(
         containerColor = ObsidianPalette.Background,
         snackbarHost = { SnackbarHost(snackbarHostState) },

@@ -377,6 +377,43 @@ impl SyncStore {
         Ok(())
     }
 
+    /// Supprime le compte lié au jeton, avec sa collection et toutes ses sessions.
+    /// Les partages publics, anonymes, ne sont pas rattachés au compte.
+    pub async fn delete_account(&self, bearer_token: &str) -> Result<(), String> {
+        let digest = token_digest(bearer_token);
+        match self {
+            Self::Postgres(pool) => {
+                // Les jetons et les entrées de collection suivent par ON DELETE CASCADE.
+                let deleted = sqlx::query(
+                    "DELETE FROM users WHERE id = (\
+                         SELECT user_id FROM auth_tokens \
+                         WHERE token = $1 AND created_at > NOW() - make_interval(days => $2))",
+                )
+                .bind(digest)
+                .bind(TOKEN_TTL_DAYS as i32)
+                .execute(pool)
+                .await
+                .map_err(|e| format!("database error: {e}"))?;
+                if deleted.rows_affected() == 0 {
+                    return Err("unauthorized".into());
+                }
+            }
+            Self::Memory(mem) => {
+                let mut tokens = mem.tokens_to_email.lock().map_err(|_| "lock poisoned")?;
+                let (email, issued_at) = tokens.get(&digest).cloned().ok_or("unauthorized")?;
+                if Utc::now() - issued_at > chrono::Duration::days(TOKEN_TTL_DAYS) {
+                    return Err("unauthorized".into());
+                }
+                tokens.retain(|_, (owner, _)| *owner != email);
+                mem.users_by_email
+                    .lock()
+                    .map_err(|_| "lock poisoned")?
+                    .remove(&email);
+            }
+        }
+        Ok(())
+    }
+
     /// Supprime les jetons expirés (appelé à chaque connexion).
     async fn purge_expired_tokens(&self) -> Result<(), String> {
         match self {
@@ -815,5 +852,40 @@ mod tests {
             store.sync_collection(&token, vec![]).await.unwrap_err(),
             "unauthorized"
         );
+    }
+
+    #[tokio::test]
+    async fn deleting_an_account_removes_its_data_and_every_session() {
+        let store = SyncStore::default();
+        let email = "pierre@example.com";
+        let phone = store.register(email, "onix-onix-onix").await.unwrap();
+        let tablet = store.login(email, "onix-onix-onix").await.unwrap();
+        store
+            .sync_collection(&phone.bearer_token, vec![item("e1", Utc::now(), false)])
+            .await
+            .unwrap();
+
+        store.delete_account(&phone.bearer_token).await.unwrap();
+
+        // Toutes les sessions sont fermées, y compris celle de l'autre appareil.
+        for token in [&phone.bearer_token, &tablet.bearer_token] {
+            assert_eq!(
+                store.sync_collection(token, vec![]).await.unwrap_err(),
+                "unauthorized"
+            );
+        }
+        assert!(store.login(email, "onix-onix-onix").await.is_err());
+        assert_eq!(
+            store.delete_account(&phone.bearer_token).await.unwrap_err(),
+            "unauthorized"
+        );
+
+        // L'adresse peut servir à un nouveau compte, qui repart d'une collection vide.
+        let fresh = store.register(email, "onix-onix-onix").await.unwrap();
+        let synced = store
+            .sync_collection(&fresh.bearer_token, vec![])
+            .await
+            .unwrap();
+        assert_eq!(synced.total_cloud_entries, 0);
     }
 }

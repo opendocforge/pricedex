@@ -24,10 +24,10 @@ struct PriceDexWidgetProvider: TimelineProvider {
     }
 
     private func loadEntry() -> PriceDexWidgetEntry {
-        let d = UserDefaults.standard
-        let privacy = d.bool(forKey: "pricedex_widget_privacy")
-        let value = d.string(forKey: "pricedex_widget_value") ?? "0,00 €"
-        let roi = d.double(forKey: "pricedex_widget_roi")
+        let d = WidgetSnapshot.defaults
+        let privacy = d.bool(forKey: WidgetSnapshot.privacyKey)
+        let value = d.string(forKey: WidgetSnapshot.valueKey) ?? "0,00 €"
+        let roi = d.double(forKey: WidgetSnapshot.roiKey)
         return PriceDexWidgetEntry(
             date: Date(),
             valueText: privacy ? "••••••" : value,
@@ -63,7 +63,7 @@ struct PriceDexWidgetView: View {
 
 @main
 struct PriceDexWidget: Widget {
-    let kind = "PriceDexPortfolioWidget"
+    let kind = WidgetSnapshot.widgetKind
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: PriceDexWidgetProvider()) { entry in

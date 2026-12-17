@@ -155,6 +155,18 @@ jobs:
             -library target/aarch64-apple-ios-sim/release/libpricedex_ffi.a -headers ios/Frameworks/Headers \
             -output ios/Frameworks/PriceDexCoreFFI.xcframework
 
+      # Première compilation des sources Swift en CI : non bloquante tant qu'elle n'a pas
+      # réussi une fois (retirer continue-on-error ensuite).
+      - name: Build the iOS app and widget (simulator, unsigned)
+        continue-on-error: true
+        run: |
+          brew install xcodegen
+          cd ios
+          xcodegen generate
+          xcodebuild -project PriceDex.xcodeproj -scheme PriceDex \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO -quiet build
+
       - name: Upload iOS XCFramework artifact
         uses: actions/upload-artifact@v4
         with:

@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import WidgetKit
 
 @MainActor
 final class PriceDexStore: ObservableObject {
@@ -103,6 +104,42 @@ final class PriceDexStore: ObservableObject {
         cloudLastSync = nil
         cloudStatusMessage = "Déconnecté."
         persistCloudSession()
+    }
+
+    /// Supprime le compte, sa collection en ligne et toutes ses sessions sur le serveur,
+    /// puis déconnecte l'appareil. La collection locale est conservée.
+    func cloudDeleteAccount() async {
+        guard !isCloudBusy, let token = cloudToken else { return }
+        isCloudBusy = true
+        cloudStatusMessage = "Suppression du compte…"
+        defer { isCloudBusy = false }
+
+        let base = cloudServerUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/v1/auth/account") else {
+            cloudStatusMessage = "URL du serveur invalide"
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "DELETE"
+        req.timeoutInterval = 65
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("PriceDex-iOS/0.3.2", forHTTPHeaderField: "User-Agent")
+
+        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse else {
+            cloudStatusMessage = "Serveur injoignable. Le compte n'a pas été supprimé ; réessaie plus tard."
+            return
+        }
+        // 401 : compte déjà supprimé ou session expirée ; il ne reste rien à effacer avec ce jeton.
+        guard http.statusCode == 204 || http.statusCode == 401 else {
+            cloudStatusMessage = "Le serveur a refusé la suppression (HTTP \(http.statusCode)). Réessaie plus tard."
+            return
+        }
+        cloudEmail = nil
+        cloudToken = nil
+        cloudLastSync = nil
+        persistCloudSession()
+        cloudStatusMessage = "Compte supprimé. La collection de ce téléphone est conservée."
     }
 
     func cloudAuthenticate(email: String, password: String, isRegister: Bool) async {
@@ -258,10 +295,11 @@ final class PriceDexStore: ObservableObject {
     }
 
     private func persistWidgetSnapshot() {
-        let d = UserDefaults.standard
-        d.set(formatMoney(portfolio.totalMarketValueCents, currency: selectedCurrency, hidden: privacyMode), forKey: "pricedex_widget_value")
-        d.set(portfolio.roiPercent, forKey: "pricedex_widget_roi")
-        d.set(privacyMode, forKey: "pricedex_widget_privacy")
+        let d = WidgetSnapshot.defaults
+        d.set(formatMoney(portfolio.totalMarketValueCents, currency: selectedCurrency, hidden: privacyMode), forKey: WidgetSnapshot.valueKey)
+        d.set(portfolio.roiPercent, forKey: WidgetSnapshot.roiKey)
+        d.set(privacyMode, forKey: WidgetSnapshot.privacyKey)
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetSnapshot.widgetKind)
     }
 
     func addCard(_ card: FfiCard) {
