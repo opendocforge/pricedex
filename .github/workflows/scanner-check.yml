@@ -1,0 +1,78 @@
+# TEMPORAIRE : compile l'APK et essaie le scanner photo dans l'émulateur. À retirer avant la fusion.
+name: scanner-check (temporaire)
+on:
+  push:
+    branches: [claude/scanner-photo]
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: NDK 27 et bibliothèque Rust x86_64 (émulateur)
+        run: |
+          yes | sdkmanager "ndk;27.2.12479018" > /dev/null
+          NDK_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC_x86_64_linux_android="$NDK_BIN/x86_64-linux-android26-clang" \
+          AR_x86_64_linux_android="$NDK_BIN/llvm-ar" \
+          CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK_BIN/x86_64-linux-android26-clang" \
+          cargo build --release -p pricedex-ffi --lib --target x86_64-linux-android
+          mkdir -p android/app/src/main/jniLibs/x86_64
+          cp target/x86_64-linux-android/release/libpricedex_ffi.so android/app/src/main/jniLibs/x86_64/
+          sed -i 's/abiFilters += listOf("arm64-v8a")/abiFilters += listOf("x86_64")/' android/app/build.gradle.kts
+      - name: Collection de démonstration
+        run: bash .github/design-check/seed.sh android/app/src/main/assets demo.db
+      - name: Photo de test (téléchargée, jamais enregistrée dans le dépôt)
+        run: |
+          pip install --quiet pillow
+          curl -sfL https://assets.tcgdex.net/fr/sv/sv03.5/199/high.webp -o card.webp
+          python3 .github/design-check/make_scene.py card.webp scene.jpg poster.png
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.8
+      - name: APK debug
+        run: gradle -p android :app:assembleDebug --no-daemon
+      - name: Scanner dans l'émulateur (scène virtuelle avec la photo au mur)
+        id: scene
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back virtualscene -virtualscene-poster wall=${{ github.workspace }}/poster.png
+          script: bash .github/design-check/scanner-shots.sh scene
+      - name: Scanner dans l'émulateur (caméra simulée)
+        if: steps.scene.outcome == 'failure'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
+          script: bash .github/design-check/scanner-shots.sh simule
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scanner-screens
+          path: shot-*.png
