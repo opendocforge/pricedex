@@ -78,14 +78,13 @@ struct PortfolioView: View {
     private var trendColor: Color { roi >= 0 ? Obsidian.emerald : Obsidian.danger }
 
     /// Vraie courbe historique calculée depuis `price_quotes` en SQLite dans la devise sélectionnée.
-    private var series: [Double] {
+    /// `nil` sans historique réel (moins de 2 points, ou que des zéros) : on n'invente pas de courbe.
+    private var series: [Double]? {
         let divisor: Double = store.selectedCurrency == "JPY" ? 1.0 : 100.0
         let pts = (try? store.engine.getPortfolioHistoryInCurrency(days: range.days, currency: store.selectedCurrency)) ?? []
         let vals = pts.map { Double($0.marketValueCents) / divisor }
-        if vals.count >= 2 && vals.contains(where: { $0 > 0 }) {
-            return vals
-        }
-        return [0, max(Double(store.portfolio.totalMarketValueCents) / divisor, 1)]
+        guard vals.count >= 2, vals.contains(where: { $0 > 0 }) else { return nil }
+        return vals
     }
 
     var body: some View {
@@ -110,14 +109,21 @@ struct PortfolioView: View {
                         }
                     }
 
-                    // Courbe
+                    // Courbe : seulement sur un historique réel. Sans historique, la période
+                    // ne changerait rien, donc on n'affiche que l'état vide.
                     HairlineCard {
-                        PortfolioSparkline(points: series, color: trendColor)
-                            .frame(height: 140)
-                        Picker("Période", selection: $range) {
-                            ForEach(PortfolioRange.allCases) { Text($0.rawValue).tag($0) }
+                        if let points = series {
+                            PortfolioSparkline(points: points, color: trendColor)
+                                .frame(height: 140)
+                            Picker("Période", selection: $range) {
+                                ForEach(PortfolioRange.allCases) { Text($0.rawValue).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                        } else {
+                            Text("Pas encore d'historique : la courbe apparaît après quelques jours de cotes.")
+                                .font(.footnote)
+                                .foregroundStyle(Obsidian.textSecondary)
                         }
-                        .pickerStyle(.segmented)
                     }
 
                     // Alertes

@@ -5,7 +5,12 @@ on:
     branches: [claude/gifted-shannon-gx8b6b]
 jobs:
   ios:
-    runs-on: macos-15
+    # Matrice : les runners macOS arm64 manquent de capacité (jobs annulés sans runner).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

@@ -191,7 +191,9 @@ fun PortfolioSparkline(
     modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
-    val safePoints = if (points.size >= 2) points else listOf(0.35f, 0.42f, 0.40f, 0.58f, 0.65f, 0.85f)
+    // Moins de 2 points : rien à tracer (pas de courbe de démonstration inventée).
+    if (points.size < 2) return
+    val safePoints = points
 
     Canvas(modifier = modifier) {
         val w = size.width

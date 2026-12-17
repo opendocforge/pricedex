@@ -221,8 +221,35 @@ class PriceDexViewModel(
         engine.removeCollectionEntry(entryId)
     }
 
-    fun addCard(request: FfiAddCardRequest) = mutate(R.string.err_add) {
-        engine.addCardToCollection(request)
+    /**
+     * One-tap add (search results, binders): the card is recorded under its catalogue finish
+     * (`holo`, `alt_art`…), as the card sheet proposes, so that it is valued at its own price
+     * rather than as a `normal` copy. Quick adds go in no binder.
+     */
+    fun quickAddCard(
+        cardId: String,
+        language: String,
+        condition: String,
+        quantity: UInt,
+        purchasePriceCents: Long?,
+        notes: String?
+    ) = mutate(R.string.err_add) {
+        engine.addCardToCollection(
+            FfiAddCardRequest(
+                catalogId = cardId,
+                binderId = null,
+                language = language,
+                finish = engine.getCardDetail(cardId).defaultFinish,
+                condition = condition,
+                gradedCompany = null,
+                gradedScore = null,
+                gradedCert = null,
+                quantity = quantity,
+                purchasePriceCents = purchasePriceCents,
+                purchaseCurrency = "EUR",
+                notes = notes
+            )
+        )
     }
 
     fun addSealed(request: FfiAddSealedRequest) = mutate(R.string.err_add) {

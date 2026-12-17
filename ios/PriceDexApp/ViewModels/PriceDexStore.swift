@@ -339,7 +339,8 @@ final class PriceDexStore: ObservableObject {
     }
 
     /// Ajout en un geste (recherche, classeur, scanner) : la finition est celle du catalogue,
-    /// comme dans la fiche carte, et la carte n'est rangée dans aucun classeur, comme sur Android.
+    /// comme dans la fiche carte, et la carte n'est rangée dans aucun classeur, comme sur Android
+    /// (un classeur imposé, « Master Set 151 », recevait même des cartes d'autres séries).
     /// En cas d'échec, `addCardError` porte le message à afficher et la fonction renvoie `false`.
     private func quickAddCard(cardId: String, name: String, purchasePriceCents: Int64?, notes: String?) -> Bool {
         do {
