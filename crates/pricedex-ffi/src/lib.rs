@@ -83,6 +83,9 @@ pub struct FfiSealedProduct {
     pub ean_barcode: Option<String>,
     pub language: String,
     pub market_price_eur_cents: Option<i64>,
+    /// `true` quand aucune cote n'existe pour ce produit : `market_price_eur_cents` est alors
+    /// la valeur relevée à l'import du catalogue, pas un prix de marché à jour.
+    pub market_price_is_estimate: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -579,7 +582,7 @@ impl PriceDexEngine {
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         let mut out = Vec::with_capacity(products.len());
         for p in products {
-            let price_eur = quote_map.get(&p.id).copied().or(p.msrp_eur_cents);
+            let quoted = quote_map.get(&p.id).copied();
             out.push(FfiSealedProduct {
                 id: p.id,
                 name_fr: p.name_fr,
@@ -587,7 +590,8 @@ impl PriceDexEngine {
                 category: p.category.as_str().to_string(),
                 ean_barcode: p.ean_barcode,
                 language: p.language.as_str().to_string(),
-                market_price_eur_cents: price_eur,
+                market_price_is_estimate: quoted.is_none() && p.msrp_eur_cents.is_some(),
+                market_price_eur_cents: quoted.or(p.msrp_eur_cents),
             });
         }
         Ok(out)
@@ -616,6 +620,10 @@ impl PriceDexEngine {
                         None,
                     )
                     .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+                let quoted = quote.map(|q| {
+                    self.fx
+                        .convert_minor(q.price_cents, q.currency, Currency::Eur)
+                });
                 Ok(Some(FfiSealedProduct {
                     id: p.id,
                     name_fr: p.name_fr,
@@ -623,9 +631,8 @@ impl PriceDexEngine {
                     category: p.category.as_str().to_string(),
                     ean_barcode: p.ean_barcode,
                     language: p.language.as_str().to_string(),
-                    market_price_eur_cents: quote
-                        .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur))
-                        .or(p.msrp_eur_cents),
+                    market_price_is_estimate: quoted.is_none() && p.msrp_eur_cents.is_some(),
+                    market_price_eur_cents: quoted.or(p.msrp_eur_cents),
                 }))
             }
             None => Ok(None),
@@ -1904,6 +1911,8 @@ fn liquidity_label(tier: LiquidityTier) -> &'static str {
         LiquidityTier::Medium => "Liquide",
         LiquidityTier::Low => "Peu liquide",
         LiquidityTier::Illiquid => "Rare / Illiquide",
+        // Volume de ventes inconnu : les apps n'affichent pas de libellé vide.
+        LiquidityTier::Unknown => "",
     }
 }
 
@@ -2005,6 +2014,52 @@ mod tests {
         let qr = engine.get_trade_qr_uri(trade.session_id).unwrap();
         let imported = engine.import_trade_qr_uri(qr).unwrap();
         assert_eq!(imported.my_total_cents, 19800);
+    }
+
+    #[test]
+    fn sealed_products_without_quote_are_flagged_as_estimates() {
+        use pricedex_domain::{SealedCategory, SealedProduct};
+
+        let engine = PriceDexEngine::open_in_memory().unwrap();
+        // Produit du catalogue sans aucune cote : seule la valeur figée à l'import existe.
+        engine
+            .db
+            .upsert_sealed_product(&SealedProduct {
+                id: "sealed-test-no-quote".into(),
+                game: TcgGame::Pokemon,
+                set_id: None,
+                name_fr: "Coffret sans cote".into(),
+                name_en: "Unquoted box".into(),
+                category: SealedCategory::EliteTrainerBox,
+                ean_barcode: Some("0820650999999".into()),
+                language: CardLanguage::Fr,
+                msrp_eur_cents: Some(46_459),
+            })
+            .unwrap();
+
+        let products = engine.list_sealed_products().unwrap();
+        let unquoted = products
+            .iter()
+            .find(|p| p.id == "sealed-test-no-quote")
+            .unwrap();
+        assert!(unquoted.market_price_is_estimate);
+        assert_eq!(unquoted.market_price_eur_cents, Some(46_459));
+        let quoted = products
+            .iter()
+            .find(|p| p.id == "sealed-sv3pt5-etb-fr")
+            .unwrap();
+        assert!(!quoted.market_price_is_estimate);
+
+        let scanned = engine
+            .scan_sealed_barcode("0820650999999".into())
+            .unwrap()
+            .unwrap();
+        assert!(scanned.market_price_is_estimate);
+        let scanned = engine
+            .scan_sealed_barcode("0820650556845".into())
+            .unwrap()
+            .unwrap();
+        assert!(!scanned.market_price_is_estimate);
     }
 
     #[test]

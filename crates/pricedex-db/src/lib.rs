@@ -12,7 +12,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use pricedex_domain::{
     AlertDirection, Binder, BinderMode, BinderProgress, Card, CardCondition, CardFinish,
     CardLanguage, CardSet, CollectionEntry, Currency, GradedInfo, GradingCompany, ItemKind,
-    PriceAlert, PriceQuote, PriceSource, SealedCategory, SealedProduct, TcgGame,
+    PriceAlert, PriceQuote, PriceSource, SealedCategory, SealedProduct, SyncEntry, TcgGame,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use thiserror::Error;
@@ -625,16 +625,29 @@ impl PriceDexDb {
                 entry.updated_at.to_rfc3339(),
             ],
         )?;
+        // Une entrée de nouveau présente n'est plus supprimée.
+        conn.execute(
+            "DELETE FROM collection_tombstones WHERE id = ?1",
+            params![entry.id],
+        )?;
         Ok(())
     }
 
+    /// Supprime une entrée et garde sa pierre tombale, pour que la suppression se propage
+    /// aux autres appareils lors de la synchronisation cloud.
     pub fn delete_collection_entry(&self, entry_id: &str) -> Result<bool, DbError> {
-        let conn = self.lock()?;
-        let affected = conn.execute(
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        let Some(entry) = load_collection_entry(&tx, entry_id)? else {
+            return Ok(false);
+        };
+        tx.execute(
             "DELETE FROM collection_entries WHERE id = ?1",
             params![entry_id],
         )?;
-        Ok(affected > 0)
+        record_tombstone(&tx, &entry, Utc::now())?;
+        tx.commit()?;
+        Ok(true)
     }
 
     pub fn list_collection_entries(
@@ -992,35 +1005,133 @@ impl PriceDexDb {
         merge_result
     }
 
-    /// Exports collection entries as JSON for incremental cloud synchronization.
+    /// Exports collection entries, plus the tombstones of deleted or sold ones, as JSON for
+    /// cloud synchronization (a JSON array of [`SyncEntry`]).
     pub fn export_sync_entries_json(&self) -> Result<String, DbError> {
-        let entries = self.list_collection_entries(None)?;
-        serde_json::to_string(&entries).map_err(|e| DbError::CorruptData(e.to_string()))
+        let mut out: Vec<SyncEntry> = self
+            .list_collection_entries(None)?
+            .into_iter()
+            .map(|entry| SyncEntry {
+                entry,
+                deleted: false,
+            })
+            .collect();
+        out.extend(self.list_tombstones()?.into_values());
+        serde_json::to_string(&out).map_err(|e| DbError::CorruptData(e.to_string()))
     }
 
-    /// Merges remote collection entries using Last-Write-Wins (by `updated_at`).
+    /// Tombstones of deleted or sold entries, by entry id. Each one's `updated_at` is its
+    /// deletion date.
+    fn list_tombstones(&self) -> Result<std::collections::HashMap<String, SyncEntry>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare("SELECT payload FROM collection_tombstones")?;
+        let payloads = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        payloads
+            .into_iter()
+            .map(|p| {
+                let entry: CollectionEntry =
+                    serde_json::from_str(&p).map_err(|e| DbError::CorruptData(e.to_string()))?;
+                Ok((
+                    entry.id.clone(),
+                    SyncEntry {
+                        entry,
+                        deleted: true,
+                    },
+                ))
+            })
+            .collect()
+    }
+
+    /// Merges remote entries and tombstones using Last-Write-Wins (by `updated_at`, which is
+    /// the deletion date for a tombstone). Returns how many local entries were added,
+    /// changed or deleted. Accepts the old format (plain entries, no `deleted` field).
     pub fn merge_sync_entries_json(&self, json: &str) -> Result<usize, DbError> {
-        let incoming: Vec<CollectionEntry> =
+        let incoming: Vec<SyncEntry> =
             serde_json::from_str(json).map_err(|e| DbError::CorruptData(e.to_string()))?;
-        let existing: std::collections::HashMap<String, DateTime<Utc>> = self
+        let mut live: std::collections::HashMap<String, DateTime<Utc>> = self
             .list_collection_entries(None)?
             .into_iter()
             .map(|e| (e.id, e.updated_at))
             .collect();
+        let mut tombstones: std::collections::HashMap<String, DateTime<Utc>> = self
+            .list_tombstones()?
+            .into_iter()
+            .map(|(id, t)| (id, t.entry.updated_at))
+            .collect();
 
         let mut merged = 0usize;
-        for entry in incoming {
-            let should_apply = match existing.get(&entry.id) {
-                Some(&local_ts) => entry.updated_at > local_ts,
-                None => true,
-            };
-            if should_apply {
+        for SyncEntry { entry, deleted } in incoming {
+            let newer_than_live = live.get(&entry.id).is_none_or(|&ts| entry.updated_at > ts);
+            let newer_than_tombstone = tombstones
+                .get(&entry.id)
+                .is_none_or(|&ts| entry.updated_at > ts);
+            if !newer_than_live || !newer_than_tombstone {
+                continue;
+            }
+            if deleted {
+                let was_live = live.remove(&entry.id).is_some();
+                let mut conn = self.lock()?;
+                let tx = conn.transaction()?;
+                tx.execute(
+                    "DELETE FROM collection_entries WHERE id = ?1",
+                    params![entry.id],
+                )?;
+                record_tombstone(&tx, &entry, entry.updated_at)?;
+                tx.commit()?;
+                tombstones.insert(entry.id.clone(), entry.updated_at);
+                if was_live {
+                    merged += 1;
+                }
+            } else {
                 self.upsert_collection_entry(&entry)?;
+                tombstones.remove(&entry.id);
+                live.insert(entry.id.clone(), entry.updated_at);
                 merged += 1;
             }
         }
         Ok(merged)
     }
+}
+
+/// Reads one collection entry by id, on an already locked connection or transaction.
+pub(crate) fn load_collection_entry(
+    conn: &Connection,
+    entry_id: &str,
+) -> Result<Option<CollectionEntry>, DbError> {
+    conn.query_row(
+        r#"
+        SELECT id, binder_id, item_kind, catalog_id, language, finish, condition,
+               graded_company, graded_score, graded_cert, quantity,
+               purchase_price_cents, purchase_currency, acquired_at, notes, created_at, updated_at
+        FROM collection_entries
+        WHERE id = ?1
+        "#,
+        params![entry_id],
+        row_to_collection_entry,
+    )
+    .optional()
+    .map_err(DbError::from)
+}
+
+/// Stores the tombstone of a deleted or sold entry, dated `deleted_at` (which becomes its
+/// `updated_at` for Last-Write-Wins).
+pub(crate) fn record_tombstone(
+    conn: &Connection,
+    entry: &CollectionEntry,
+    deleted_at: DateTime<Utc>,
+) -> Result<(), DbError> {
+    let mut tombstone = entry.clone();
+    tombstone.updated_at = deleted_at;
+    let payload =
+        serde_json::to_string(&tombstone).map_err(|e| DbError::CorruptData(e.to_string()))?;
+    conn.execute(
+        "INSERT INTO collection_tombstones (id, deleted_at, payload) VALUES (?1, ?2, ?3) \
+         ON CONFLICT(id) DO UPDATE SET deleted_at = excluded.deleted_at, payload = excluded.payload",
+        params![entry.id, deleted_at.to_rfc3339(), payload],
+    )?;
+    Ok(())
 }
 
 fn parse_dt(s: String) -> DateTime<Utc> {
@@ -1297,5 +1408,119 @@ mod tests {
             .unwrap();
         assert_eq!(jp_cards.len(), 1);
         assert_eq!(jp_cards[0].id, "pkmn-jp-SV2a-201");
+    }
+
+    fn sync_entry(id: &str, updated_at: DateTime<Utc>) -> CollectionEntry {
+        CollectionEntry {
+            id: id.into(),
+            binder_id: None,
+            item_kind: ItemKind::Card,
+            catalog_id: "pkmn-sv3pt5-199".into(),
+            language: CardLanguage::Fr,
+            finish: CardFinish::AltArt,
+            condition: CardCondition::NM,
+            graded: None,
+            quantity: 1,
+            purchase_price_cents: Some(15000),
+            purchase_currency: Currency::Eur,
+            acquired_at: None,
+            notes: None,
+            created_at: updated_at,
+            updated_at,
+        }
+    }
+
+    fn exported(db: &PriceDexDb) -> Vec<SyncEntry> {
+        serde_json::from_str(&db.export_sync_entries_json().unwrap()).unwrap()
+    }
+
+    fn payload(items: &[SyncEntry]) -> String {
+        serde_json::to_string(items).unwrap()
+    }
+
+    #[test]
+    fn deleted_entry_is_not_resurrected_by_an_older_copy() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed::seed_pokemon_starter_catalog(&db).unwrap();
+        let added = Utc::now() - chrono::Duration::hours(1);
+        db.upsert_collection_entry(&sync_entry("e1", added))
+            .unwrap();
+        // Copie du cloud faite avant la suppression.
+        let cloud_copy = db.export_sync_entries_json().unwrap();
+
+        assert!(db.delete_collection_entry("e1").unwrap());
+        let export = exported(&db);
+        assert_eq!(export.len(), 1);
+        assert!(export[0].deleted);
+        assert_eq!(export[0].entry.id, "e1");
+
+        assert_eq!(db.merge_sync_entries_json(&cloud_copy).unwrap(), 0);
+        assert!(db.list_collection_entries(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn tombstone_from_another_device_removes_the_local_entry() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed::seed_pokemon_starter_catalog(&db).unwrap();
+        let added = Utc::now() - chrono::Duration::hours(2);
+        db.upsert_collection_entry(&sync_entry("e1", added))
+            .unwrap();
+
+        let deleted_at = added + chrono::Duration::hours(1);
+        let remote = payload(&[SyncEntry {
+            entry: sync_entry("e1", deleted_at),
+            deleted: true,
+        }]);
+        assert_eq!(db.merge_sync_entries_json(&remote).unwrap(), 1);
+        assert!(db.list_collection_entries(None).unwrap().is_empty());
+        // La pierre tombale est relayée au prochain envoi.
+        assert!(exported(&db).iter().all(|e| e.deleted));
+        // Rejouer le même envoi ne change rien.
+        assert_eq!(db.merge_sync_entries_json(&remote).unwrap(), 0);
+    }
+
+    #[test]
+    fn newer_local_edit_beats_an_older_tombstone() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed::seed_pokemon_starter_catalog(&db).unwrap();
+        let deleted_at = Utc::now() - chrono::Duration::hours(2);
+        let edited = deleted_at + chrono::Duration::hours(1);
+        db.upsert_collection_entry(&sync_entry("e1", edited))
+            .unwrap();
+
+        let remote = payload(&[SyncEntry {
+            entry: sync_entry("e1", deleted_at),
+            deleted: true,
+        }]);
+        assert_eq!(db.merge_sync_entries_json(&remote).unwrap(), 0);
+        assert_eq!(db.list_collection_entries(None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn adding_an_entry_again_clears_its_tombstone() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed::seed_pokemon_starter_catalog(&db).unwrap();
+        let added = Utc::now() - chrono::Duration::hours(1);
+        db.upsert_collection_entry(&sync_entry("e1", added))
+            .unwrap();
+        db.delete_collection_entry("e1").unwrap();
+        assert!(!db.delete_collection_entry("e1").unwrap());
+
+        db.upsert_collection_entry(&sync_entry("e1", Utc::now()))
+            .unwrap();
+        let export = exported(&db);
+        assert_eq!(export.len(), 1);
+        assert!(!export[0].deleted);
+    }
+
+    #[test]
+    fn merge_accepts_entries_without_the_deleted_field() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed::seed_pokemon_starter_catalog(&db).unwrap();
+        // Ancien format : un tableau de CollectionEntry, sans champ `deleted`.
+        let old_format = serde_json::to_string(&[sync_entry("e1", Utc::now())]).unwrap();
+        assert!(!old_format.contains("deleted"));
+        assert_eq!(db.merge_sync_entries_json(&old_format).unwrap(), 1);
+        assert_eq!(db.list_collection_entries(None).unwrap().len(), 1);
     }
 }

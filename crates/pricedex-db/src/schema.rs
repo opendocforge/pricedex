@@ -150,6 +150,14 @@ CREATE TABLE IF NOT EXISTS sold_entries (
     sold_at TEXT NOT NULL
 );
 
+-- Pierres tombales de la synchronisation cloud : une entrée supprimée ou vendue y reste,
+-- datée, pour que la suppression se propage au lieu d'être annulée par une copie plus ancienne.
+CREATE TABLE IF NOT EXISTS collection_tombstones (
+    id TEXT PRIMARY KEY,
+    deleted_at TEXT NOT NULL,
+    payload TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS trade_history (
     id TEXT PRIMARY KEY,
     room_code TEXT NOT NULL,

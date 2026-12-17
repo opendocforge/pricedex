@@ -5,7 +5,7 @@ use std::time::Duration;
 use argon2::password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
 use chrono::{DateTime, Utc};
-use pricedex_domain::CollectionEntry;
+use pricedex_domain::SyncEntry;
 use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
@@ -16,7 +16,8 @@ pub struct UserRecord {
     pub user_id: String,
     pub email: String,
     pub password_hash: String,
-    pub entries: Vec<CollectionEntry>,
+    /// Entrées et pierres tombales (entrées supprimées), en Last-Write-Wins.
+    pub entries: Vec<SyncEntry>,
 }
 
 /// Stockage des comptes et de la collection LWW :
@@ -61,14 +62,17 @@ pub struct AuthResponse {
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct SyncCollectionPayload {
-    pub entries: Vec<CollectionEntry>,
+    /// Entrées et pierres tombales envoyées par l'appareil (ancien format accepté).
+    pub entries: Vec<SyncEntry>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct SyncCollectionResult {
     pub merged_count: usize,
+    /// Nombre d'entrées vivantes (hors pierres tombales).
     pub total_cloud_entries: usize,
-    pub entries: Vec<CollectionEntry>,
+    /// Entrées et pierres tombales : les appareils appliquent aussi les suppressions.
+    pub entries: Vec<SyncEntry>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -333,7 +337,7 @@ impl SyncStore {
     pub async fn sync_collection(
         &self,
         bearer_token: &str,
-        incoming: Vec<CollectionEntry>,
+        incoming: Vec<SyncEntry>,
     ) -> Result<SyncCollectionResult, String> {
         match self {
             Self::Postgres(pool) => {
@@ -351,8 +355,8 @@ impl SyncStore {
                     .map_err(|e| format!("database error: {e}"))?;
 
                 let mut merged_count = 0usize;
-                for entry in incoming {
-                    let payload = serde_json::to_value(&entry)
+                for item in incoming {
+                    let payload = serde_json::to_value(&item)
                         .map_err(|e| format!("serialization error: {e}"))?;
                     let res = sqlx::query(
                         r#"
@@ -365,8 +369,8 @@ impl SyncStore {
                         "#,
                     )
                     .bind(&user_id)
-                    .bind(&entry.id)
-                    .bind(entry.updated_at)
+                    .bind(&item.entry.id)
+                    .bind(item.entry.updated_at)
                     .bind(payload)
                     .execute(&mut *tx)
                     .await
@@ -397,14 +401,14 @@ impl SyncStore {
                 for r in rows {
                     let val: serde_json::Value = r.get("payload");
                     let _updated: DateTime<Utc> = r.get("updated_at");
-                    if let Ok(entry) = serde_json::from_value::<CollectionEntry>(val) {
+                    if let Ok(entry) = serde_json::from_value::<SyncEntry>(val) {
                         entries.push(entry);
                     }
                 }
 
                 Ok(SyncCollectionResult {
                     merged_count,
-                    total_cloud_entries: entries.len(),
+                    total_cloud_entries: entries.iter().filter(|e| !e.deleted).count(),
                     entries,
                 })
             }
@@ -420,30 +424,30 @@ impl SyncStore {
                 let mut users = mem.users_by_email.lock().map_err(|_| "lock poisoned")?;
                 let user = users.get_mut(&email).ok_or("unauthorized")?;
 
-                let mut by_id: HashMap<String, CollectionEntry> = user
+                let mut by_id: HashMap<String, SyncEntry> = user
                     .entries
                     .drain(..)
-                    .map(|e| (e.id.clone(), e))
+                    .map(|e| (e.entry.id.clone(), e))
                     .collect();
 
                 let mut merged_count = 0usize;
-                for entry in incoming {
-                    match by_id.get(&entry.id) {
-                        Some(existing) if existing.updated_at >= entry.updated_at => {}
+                for item in incoming {
+                    match by_id.get(&item.entry.id) {
+                        Some(existing) if existing.entry.updated_at >= item.entry.updated_at => {}
                         _ => {
-                            by_id.insert(entry.id.clone(), entry);
+                            by_id.insert(item.entry.id.clone(), item);
                             merged_count += 1;
                         }
                     }
                 }
 
-                let mut merged_entries: Vec<CollectionEntry> = by_id.into_values().collect();
-                merged_entries.sort_by_key(|e| std::cmp::Reverse(e.updated_at));
+                let mut merged_entries: Vec<SyncEntry> = by_id.into_values().collect();
+                merged_entries.sort_by_key(|e| std::cmp::Reverse(e.entry.updated_at));
                 user.entries = merged_entries.clone();
 
                 Ok(SyncCollectionResult {
                     merged_count,
-                    total_cloud_entries: merged_entries.len(),
+                    total_cloud_entries: merged_entries.iter().filter(|e| !e.deleted).count(),
                     entries: merged_entries,
                 })
             }
@@ -636,4 +640,76 @@ fn verify_password(password: &str, encoded_hash: &str) -> bool {
     Argon2::default()
         .verify_password(password.as_bytes(), &parsed)
         .is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{Duration, Utc};
+    use pricedex_domain::{
+        CardCondition, CardFinish, CardLanguage, CollectionEntry, Currency, ItemKind,
+    };
+
+    fn item(id: &str, updated_at: chrono::DateTime<Utc>, deleted: bool) -> SyncEntry {
+        SyncEntry {
+            entry: CollectionEntry {
+                id: id.into(),
+                binder_id: None,
+                item_kind: ItemKind::Card,
+                catalog_id: "pkmn-sv3pt5-199".into(),
+                language: CardLanguage::Fr,
+                finish: CardFinish::AltArt,
+                condition: CardCondition::NM,
+                graded: None,
+                quantity: 1,
+                purchase_price_cents: None,
+                purchase_currency: Currency::Eur,
+                acquired_at: None,
+                notes: None,
+                created_at: updated_at,
+                updated_at,
+            },
+            deleted,
+        }
+    }
+
+    #[tokio::test]
+    async fn tombstones_replace_older_entries_and_are_not_counted() {
+        let store = SyncStore::default();
+        let token = store
+            .register("collector@example.com", "un-mot-de-passe-solide")
+            .await
+            .unwrap()
+            .bearer_token;
+        let added = Utc::now() - Duration::hours(2);
+
+        let first = store
+            .sync_collection(
+                &token,
+                vec![item("e1", added, false), item("e2", added, false)],
+            )
+            .await
+            .unwrap();
+        assert_eq!(first.total_cloud_entries, 2);
+
+        // Un appareil a supprimé e1 : sa pierre tombale remplace l'entrée dans le cloud.
+        let deleted_at = added + Duration::hours(1);
+        let second = store
+            .sync_collection(&token, vec![item("e1", deleted_at, true)])
+            .await
+            .unwrap();
+        assert_eq!(second.total_cloud_entries, 1);
+        assert!(second
+            .entries
+            .iter()
+            .any(|e| e.entry.id == "e1" && e.deleted));
+
+        // Un autre appareil renvoie sa vieille copie de e1 : elle ne le ressuscite pas.
+        let third = store
+            .sync_collection(&token, vec![item("e1", added, false)])
+            .await
+            .unwrap();
+        assert_eq!(third.merged_count, 0);
+        assert_eq!(third.total_cloud_entries, 1);
+    }
 }

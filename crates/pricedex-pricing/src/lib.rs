@@ -71,17 +71,23 @@ pub enum LiquidityTier {
     Medium,
     /// Low turnover (3-11 sales / 30d): niche/collector demand.
     Low,
-    /// Illiquid (< 3 sales / 30d): price is indicative only.
+    /// Illiquid (1-2 sales / 30d): price is indicative only.
     Illiquid,
+    /// No sales volume known: the price sources (Cardmarket and TCGplayer price guides)
+    /// do not publish one, so the turnover is not shown rather than guessed.
+    Unknown,
 }
 
 impl LiquidityTier {
+    /// `sales_30d == 0` means "no volume reported", not "no sale": the daily price feed
+    /// always stores 0.
     pub fn from_sales_30d(sales_30d: u32) -> Self {
         match sales_30d {
             40.. => Self::High,
             12..=39 => Self::Medium,
             3..=11 => Self::Low,
-            _ => Self::Illiquid,
+            1..=2 => Self::Illiquid,
+            0 => Self::Unknown,
         }
     }
 
@@ -175,7 +181,11 @@ pub fn value_entry(
                 .and_then(|s| s.msrp_eur_cents)
                 .unwrap_or(0);
             if fallback_eur > 0 {
-                (fx.convert_minor(fallback_eur, Currency::Eur, target_currency), 12)
+                // Valeur figée du catalogue : aucun volume de ventes connu.
+                (
+                    fx.convert_minor(fallback_eur, Currency::Eur, target_currency),
+                    0,
+                )
             } else {
                 (0, 0)
             }
@@ -222,6 +232,7 @@ pub fn compute_portfolio(
     let mut graded_value_cents = 0i64;
     let mut sealed_value_cents = 0i64;
     let mut liquidity_weighted_sum = 0f64;
+    let mut liquidity_weight = 0f64;
 
     for entry in &entries {
         let v = value_entry(db, entry, target_currency, fx)?;
@@ -235,7 +246,12 @@ pub fn compute_portfolio(
             (ItemKind::Card, true) => graded_value_cents += v.total_market_value_cents,
             (ItemKind::Card, false) => singles_value_cents += v.total_market_value_cents,
         }
-        liquidity_weighted_sum += v.liquidity_score as f64 * (v.total_market_value_cents.max(1) as f64);
+        // Seules les lignes dont le volume de ventes est connu entrent dans la moyenne.
+        if v.liquidity_tier != LiquidityTier::Unknown {
+            let weight = v.total_market_value_cents.max(1) as f64;
+            liquidity_weighted_sum += v.liquidity_score as f64 * weight;
+            liquidity_weight += weight;
+        }
         valued.push(v);
     }
 
@@ -246,8 +262,9 @@ pub fn compute_portfolio(
         0.0
     };
 
-    let average_liquidity_score = if total_market_value_cents > 0 {
-        (liquidity_weighted_sum / total_market_value_cents as f64).round() as u8
+    // 0 quand aucune ligne n'a de volume connu : les apps masquent alors l'indicateur.
+    let average_liquidity_score = if liquidity_weight > 0.0 {
+        (liquidity_weighted_sum / liquidity_weight).round() as u8
     } else {
         0
     };
@@ -281,13 +298,14 @@ pub fn estimate_grading_roi(
     let prob_10 = prob_grade_10.clamp(0.0, 1.0);
     let prob_9 = 1.0 - prob_10;
 
-    let raw_quote = db.latest_price_quote(
-        ItemKind::Card,
-        catalog_id,
-        language,
-        pricedex_domain::CardFinish::AltArt,
-        None,
-    )?;
+    // Les cotes sont enregistrées sur la finition par défaut de la carte (normale, holo,
+    // full art…) : chercher une autre finition ne trouverait aucune cote.
+    let finish = db
+        .get_card(catalog_id)?
+        .map(|card| card.default_finish)
+        .unwrap_or(pricedex_domain::CardFinish::Normal);
+
+    let raw_quote = db.latest_price_quote(ItemKind::Card, catalog_id, language, finish, None)?;
     let raw_value_cents = raw_quote
         .as_ref()
         .map(|q| fx.convert_minor(q.price_cents, q.currency, Currency::Eur))
@@ -301,7 +319,7 @@ pub fn estimate_grading_roi(
             ItemKind::Card,
             catalog_id,
             language,
-            pricedex_domain::CardFinish::AltArt,
+            finish,
             Some(&key_10),
         )?
         .map(|q| fx.convert_minor(q.price_cents, q.currency, Currency::Eur))
@@ -312,7 +330,7 @@ pub fn estimate_grading_roi(
             ItemKind::Card,
             catalog_id,
             language,
-            pricedex_domain::CardFinish::AltArt,
+            finish,
             Some(&key_9),
         )?
         .map(|q| fx.convert_minor(q.price_cents, q.currency, Currency::Eur))
@@ -511,5 +529,96 @@ mod tests {
         )
         .unwrap();
         assert!(!risky.recommended);
+    }
+
+    #[test]
+    fn unknown_sales_volume_is_not_shown_as_liquidity() {
+        use pricedex_db::feed::{PriceFeed, PriceFeedEntry};
+
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        // Le flux quotidien ne connaît pas le volume de ventes (sales_30d = 0).
+        db.apply_price_feed(&PriceFeed {
+            version: 1,
+            generated_at: Utc::now(),
+            source: "test".into(),
+            entries: vec![PriceFeedEntry {
+                catalog_id: "pkmn-base1-4".into(),
+                cm_trend: Some(30_000),
+                ..Default::default()
+            }],
+        })
+        .unwrap();
+        let now = Utc::now();
+        db.upsert_collection_entry(&CollectionEntry {
+            id: "feed-only".into(),
+            binder_id: None,
+            item_kind: ItemKind::Card,
+            catalog_id: "pkmn-base1-4".into(),
+            language: CardLanguage::Fr,
+            finish: CardFinish::Holo,
+            condition: CardCondition::NM,
+            graded: None,
+            quantity: 1,
+            purchase_price_cents: None,
+            purchase_currency: Currency::Eur,
+            acquired_at: None,
+            notes: None,
+            created_at: now,
+            updated_at: now,
+        })
+        .unwrap();
+
+        let summary = compute_portfolio(&db, None, Currency::Eur, &FxRates::default()).unwrap();
+        assert!(summary.total_market_value_cents > 0);
+        assert_eq!(summary.entries[0].liquidity_tier, LiquidityTier::Unknown);
+        assert_eq!(summary.average_liquidity_score, 0);
+    }
+
+    #[test]
+    fn grading_roi_uses_the_card_default_finish() {
+        use pricedex_db::feed::{PriceFeed, PriceFeedEntry};
+        use pricedex_domain::{PriceQuote, PriceSource};
+
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        // Une cote isolée sur une autre finition (ici alt art) ne doit pas servir de base
+        // au calcul pour le Dracaufeu de base, dont la finition par défaut est holo.
+        db.insert_price_quote(&PriceQuote {
+            item_kind: ItemKind::Card,
+            catalog_id: "pkmn-base1-4".into(),
+            language: CardLanguage::Fr,
+            finish: CardFinish::AltArt,
+            graded_key: None,
+            source: PriceSource::CardmarketTrend,
+            price_cents: 250_000,
+            currency: Currency::Eur,
+            sales_30d: 0,
+            recorded_at: Utc::now() - chrono::Duration::days(3),
+        })
+        .unwrap();
+        // Le flux quotidien cote la carte sur sa finition par défaut.
+        db.apply_price_feed(&PriceFeed {
+            version: 1,
+            generated_at: Utc::now(),
+            source: "test".into(),
+            entries: vec![PriceFeedEntry {
+                catalog_id: "pkmn-base1-4".into(),
+                cm_trend: Some(30_000),
+                ..Default::default()
+            }],
+        })
+        .unwrap();
+
+        let estimate = estimate_grading_roi(
+            &db,
+            "pkmn-base1-4",
+            CardLanguage::Fr,
+            GradingCompany::Psa,
+            0.5,
+            &FxRates::default(),
+        )
+        .unwrap();
+        assert_eq!(estimate.raw_value_cents, 30_000, "{estimate:?}");
     }
 }

@@ -4084,10 +4084,19 @@ public struct FfiSealedProduct {
     public var eanBarcode: String?
     public var language: String
     public var marketPriceEurCents: Int64?
+    /**
+     * `true` quand aucune cote n'existe pour ce produit : `market_price_eur_cents` est alors
+     * la valeur relevée à l'import du catalogue, pas un prix de marché à jour.
+     */
+    public var marketPriceIsEstimate: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, nameFr: String, nameEn: String, category: String, eanBarcode: String?, language: String, marketPriceEurCents: Int64?) {
+    public init(id: String, nameFr: String, nameEn: String, category: String, eanBarcode: String?, language: String, marketPriceEurCents: Int64?, 
+        /**
+         * `true` quand aucune cote n'existe pour ce produit : `market_price_eur_cents` est alors
+         * la valeur relevée à l'import du catalogue, pas un prix de marché à jour.
+         */marketPriceIsEstimate: Bool) {
         self.id = id
         self.nameFr = nameFr
         self.nameEn = nameEn
@@ -4095,6 +4104,7 @@ public struct FfiSealedProduct {
         self.eanBarcode = eanBarcode
         self.language = language
         self.marketPriceEurCents = marketPriceEurCents
+        self.marketPriceIsEstimate = marketPriceIsEstimate
     }
 }
 
@@ -4123,6 +4133,9 @@ extension FfiSealedProduct: Equatable, Hashable {
         if lhs.marketPriceEurCents != rhs.marketPriceEurCents {
             return false
         }
+        if lhs.marketPriceIsEstimate != rhs.marketPriceIsEstimate {
+            return false
+        }
         return true
     }
 
@@ -4134,6 +4147,7 @@ extension FfiSealedProduct: Equatable, Hashable {
         hasher.combine(eanBarcode)
         hasher.combine(language)
         hasher.combine(marketPriceEurCents)
+        hasher.combine(marketPriceIsEstimate)
     }
 }
 
@@ -4151,7 +4165,8 @@ public struct FfiConverterTypeFfiSealedProduct: FfiConverterRustBuffer {
                 category: FfiConverterString.read(from: &buf), 
                 eanBarcode: FfiConverterOptionString.read(from: &buf), 
                 language: FfiConverterString.read(from: &buf), 
-                marketPriceEurCents: FfiConverterOptionInt64.read(from: &buf)
+                marketPriceEurCents: FfiConverterOptionInt64.read(from: &buf), 
+                marketPriceIsEstimate: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -4163,6 +4178,7 @@ public struct FfiConverterTypeFfiSealedProduct: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.eanBarcode, into: &buf)
         FfiConverterString.write(value.language, into: &buf)
         FfiConverterOptionInt64.write(value.marketPriceEurCents, into: &buf)
+        FfiConverterBool.write(value.marketPriceIsEstimate, into: &buf)
     }
 }
 

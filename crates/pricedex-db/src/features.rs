@@ -8,7 +8,7 @@ use pricedex_domain::{Card, CardLanguage, CollectionEntry, Currency, ItemKind};
 use rusqlite::{params, OptionalExtension};
 use uuid::Uuid;
 
-use crate::{row_to_card, row_to_collection_entry, DbError, PriceDexDb};
+use crate::{record_tombstone, row_to_card, row_to_collection_entry, DbError, PriceDexDb};
 
 #[derive(Debug, Clone)]
 pub struct WishlistRecord {
@@ -227,6 +227,8 @@ impl PriceDexDb {
             )?;
         } else {
             tx.execute("DELETE FROM collection_entries WHERE id = ?1", params![entry_id])?;
+            // Sans pierre tombale, la carte vendue reviendrait à la synchronisation suivante.
+            record_tombstone(&tx, &entry, Utc::now())?;
         }
 
         let sold_id = Uuid::new_v4().to_string();
@@ -713,6 +715,11 @@ mod tests {
         assert_eq!(sold.realized_profit_cents, 7000);
         assert_eq!(db.total_realized_profit_cents().unwrap(), 7000);
         assert!(db.list_duplicate_card_ids().unwrap().is_empty());
+        // Il reste un exemplaire : pas encore de pierre tombale.
+        assert!(!db
+            .export_sync_entries_json()
+            .unwrap()
+            .contains("\"deleted\""));
 
         // Portfolio history & trade log
         let hist = db.compute_portfolio_history(30).unwrap();
@@ -724,5 +731,13 @@ mod tests {
             .unwrap();
         assert_eq!(tr.room_code, "PDX-42");
         assert_eq!(db.list_trade_history().unwrap().len(), 1);
+
+        // Vendre le dernier exemplaire laisse une pierre tombale pour la synchronisation.
+        db.mark_entry_sold("e-dup", 22000, Currency::Eur).unwrap();
+        let export: Vec<pricedex_domain::SyncEntry> =
+            serde_json::from_str(&db.export_sync_entries_json().unwrap()).unwrap();
+        assert_eq!(export.len(), 1);
+        assert!(export[0].deleted);
+        assert_eq!(export[0].entry.id, "e-dup");
     }
 }

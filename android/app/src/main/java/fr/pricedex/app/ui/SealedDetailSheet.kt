@@ -90,17 +90,13 @@ fun SealedDetailSheet(
     val marketCents = product.marketPriceEurCents
         ?: ownedEntries.firstOrNull()?.unitMarketValueCents?.takeIf { it > 0L }
         ?: 0L
+    // Sans cote, le prix affiché est la valeur relevée à l'import du catalogue.
+    val isEstimate = product.marketPriceIsEstimate
     val ownedTotal = ownedEntries.sumOf { it.quantity.toInt() }
 
-    val sparklinePoints = remember(priceHistory, marketCents) {
-        if (priceHistory.size >= 2) {
-            priceHistory.map { it.priceCents / 100f }
-        } else if (marketCents > 0L) {
-            val base = marketCents / 100f
-            listOf(base * 0.94f, base * 0.96f, base * 0.98f, base)
-        } else {
-            emptyList()
-        }
+    // Courbe seulement sur un vrai historique : pas de tendance inventée.
+    val sparklinePoints = remember(priceHistory) {
+        if (priceHistory.size >= 2) priceHistory.map { it.priceCents / 100f } else emptyList()
     }
 
     fun openExternalUrl(url: String) {
@@ -267,7 +263,7 @@ fun SealedDetailSheet(
                             ) {
                                 Column {
                                     Text(
-                                        text = "COTE MARCHÉ (SCELLÉ NEUF)",
+                                        text = if (isEstimate) "VALEUR ESTIMÉE (SCELLÉ NEUF)" else "COTE MARCHÉ (SCELLÉ NEUF)",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ObsidianPalette.TextMuted,
                                         letterSpacing = 1.sp
@@ -275,9 +271,20 @@ fun SealedDetailSheet(
                                     Text(
                                         text = if (marketCents > 0L) formatSealedEuroCents(marketCents) else "Cote non dispo",
                                         style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
-                                        color = if (marketCents > 0L) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary,
+                                        color = when {
+                                            marketCents <= 0L -> ObsidianPalette.TextSecondary
+                                            isEstimate -> ObsidianPalette.TextPrimary
+                                            else -> ObsidianPalette.EmeraldBright
+                                        },
                                         fontWeight = FontWeight.Bold
                                     )
+                                    if (isEstimate && marketCents > 0L) {
+                                        Text(
+                                            text = "Aucune cote récente : valeur relevée à l'ajout au catalogue. Vérifie le prix sur Cardmarket.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianPalette.TextMuted
+                                        )
+                                    }
                                 }
                                 StatusPill(
                                     text = categoryLabel.substringBefore(" ("),
@@ -297,7 +304,7 @@ fun SealedDetailSheet(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = if (priceHistory.size >= 2) formatIsoShortDate(priceHistory.first().recordedAtIso) else "30J",
+                                        text = formatIsoShortDate(priceHistory.first().recordedAtIso),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ObsidianPalette.TextMuted
                                     )
@@ -307,7 +314,7 @@ fun SealedDetailSheet(
                                         color = ObsidianPalette.TextMuted
                                     )
                                     Text(
-                                        text = if (priceHistory.size >= 2) formatIsoShortDate(priceHistory.last().recordedAtIso) else "Aujourd'hui",
+                                        text = formatIsoShortDate(priceHistory.last().recordedAtIso),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ObsidianPalette.TextMuted
                                     )
@@ -510,7 +517,12 @@ fun SealedDetailSheet(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                    Text("Cote (${formatSealedEuroCents(marketCents)})", fontSize = 11.sp, color = ObsidianPalette.TextSecondary, maxLines = 1)
+                                    Text(
+                                        "${if (isEstimate) "Estimation" else "Cote"} (${formatSealedEuroCents(marketCents)})",
+                                        fontSize = 11.sp,
+                                        color = ObsidianPalette.TextSecondary,
+                                        maxLines = 1
+                                    )
                                 }
                             }
                         }

@@ -4198,7 +4198,12 @@ data class FfiSealedProduct (
     var `category`: kotlin.String, 
     var `eanBarcode`: kotlin.String?, 
     var `language`: kotlin.String, 
-    var `marketPriceEurCents`: kotlin.Long?
+    var `marketPriceEurCents`: kotlin.Long?, 
+    /**
+     * `true` quand aucune cote n'existe pour ce produit : `market_price_eur_cents` est alors
+     * la valeur relevée à l'import du catalogue, pas un prix de marché à jour.
+     */
+    var `marketPriceIsEstimate`: kotlin.Boolean
 ) {
     
     companion object
@@ -4217,6 +4222,7 @@ public object FfiConverterTypeFfiSealedProduct: FfiConverterRustBuffer<FfiSealed
             FfiConverterOptionalString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalLong.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -4227,7 +4233,8 @@ public object FfiConverterTypeFfiSealedProduct: FfiConverterRustBuffer<FfiSealed
             FfiConverterString.allocationSize(value.`category`) +
             FfiConverterOptionalString.allocationSize(value.`eanBarcode`) +
             FfiConverterString.allocationSize(value.`language`) +
-            FfiConverterOptionalLong.allocationSize(value.`marketPriceEurCents`)
+            FfiConverterOptionalLong.allocationSize(value.`marketPriceEurCents`) +
+            FfiConverterBoolean.allocationSize(value.`marketPriceIsEstimate`)
     )
 
     override fun write(value: FfiSealedProduct, buf: ByteBuffer) {
@@ -4238,6 +4245,7 @@ public object FfiConverterTypeFfiSealedProduct: FfiConverterRustBuffer<FfiSealed
             FfiConverterOptionalString.write(value.`eanBarcode`, buf)
             FfiConverterString.write(value.`language`, buf)
             FfiConverterOptionalLong.write(value.`marketPriceEurCents`, buf)
+            FfiConverterBoolean.write(value.`marketPriceIsEstimate`, buf)
     }
 }
 

@@ -100,7 +100,8 @@ struct ScannerView: View {
                         if let p = scannedSealed {
                             Text("Scellé : \(p.nameFr)").font(.headline)
                             if let price = p.marketPriceEurCents {
-                                Text("Cote : \(String(format: "%.2f €", Double(price) / 100.0))")
+                                // Sans cote : valeur relevée à l'import du catalogue.
+                                Text("\(p.marketPriceIsEstimate ? "Valeur estimée" : "Cote") : \(String(format: "%.2f €", Double(price) / 100.0))")
                                     .font(.subheadline)
                             }
                         } else if let slab = parsedSlab {

@@ -145,15 +145,18 @@ struct PortfolioView: View {
                                       hidden: store.privacyMode, color: Obsidian.textSecondary)
                     }
 
-                    HairlineCard {
-                        HStack {
-                            Image(systemName: "drop.fill").foregroundStyle(Obsidian.emerald)
-                            Text("Liquidité moyenne").foregroundStyle(Obsidian.textSecondary)
-                            Spacer()
-                            Text("\(store.portfolio.averageLiquidityScore) / 100")
-                                .monospacedDigit().foregroundStyle(Obsidian.textPrimary)
+                    // 0 = aucun volume de ventes connu : on n'affiche pas de score inventé.
+                    if store.portfolio.averageLiquidityScore > 0 {
+                        HairlineCard {
+                            HStack {
+                                Image(systemName: "drop.fill").foregroundStyle(Obsidian.emerald)
+                                Text("Liquidité moyenne").foregroundStyle(Obsidian.textSecondary)
+                                Spacer()
+                                Text("\(store.portfolio.averageLiquidityScore) / 100")
+                                    .monospacedDigit().foregroundStyle(Obsidian.textPrimary)
+                            }
+                            .font(.subheadline)
                         }
-                        .font(.subheadline)
                     }
                 }
                 .padding(16)
