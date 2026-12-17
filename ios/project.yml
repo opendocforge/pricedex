@@ -9,7 +9,7 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "0.11.1" # garder égal à la version du workspace Cargo
+    MARKETING_VERSION: "0.12.0" # garder égal à la version du workspace Cargo
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.9"
     # Équipe Apple Developer : à renseigner (ou dans Xcode > Signing & Capabilities).

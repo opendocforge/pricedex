@@ -2,6 +2,10 @@ import Foundation
 import SwiftUI
 import WidgetKit
 
+/// User-Agent des appels réseau : suit MARKETING_VERSION (ios/project.yml).
+private let pricedexUserAgent =
+    "PriceDex-iOS/\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")"
+
 @MainActor
 final class PriceDexStore: ObservableObject {
     let engine: PriceDexEngine
@@ -129,7 +133,7 @@ final class PriceDexStore: ObservableObject {
         req.httpMethod = "DELETE"
         req.timeoutInterval = 65
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("PriceDex-iOS/0.3.2", forHTTPHeaderField: "User-Agent")
+        req.setValue(pricedexUserAgent, forHTTPHeaderField: "User-Agent")
 
         guard let (_, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse else {
@@ -165,7 +169,7 @@ final class PriceDexStore: ObservableObject {
         req.httpMethod = "POST"
         req.timeoutInterval = 65
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("PriceDex-iOS/0.3.2", forHTTPHeaderField: "User-Agent")
+        req.setValue(pricedexUserAgent, forHTTPHeaderField: "User-Agent")
         req.httpBody = body
 
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
@@ -221,7 +225,7 @@ final class PriceDexStore: ObservableObject {
         req.timeoutInterval = 65
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("PriceDex-iOS/0.3.2", forHTTPHeaderField: "User-Agent")
+        req.setValue(pricedexUserAgent, forHTTPHeaderField: "User-Agent")
         req.httpBody = body
 
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
@@ -258,7 +262,7 @@ final class PriceDexStore: ObservableObject {
         defer { isSyncingPrices = false }
         var req = URLRequest(url: Self.defaultPriceFeedURL)
         req.timeoutInterval = 15
-        req.setValue("PriceDex-iOS/0.3.1", forHTTPHeaderField: "User-Agent")
+        req.setValue(pricedexUserAgent, forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse,
               (200...299).contains(http.statusCode),

@@ -12,8 +12,8 @@ android {
         applicationId = "fr.pricedex.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "0.11.1" // keep equal to [workspace.package] version in Cargo.toml
+        versionCode = 22
+        versionName = "0.12.0" // keep equal to [workspace.package] version in Cargo.toml
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -58,6 +58,8 @@ android {
 
     buildFeatures {
         compose = true
+        // BuildConfig.VERSION_NAME sert au User-Agent des appels réseau.
+        buildConfig = true
     }
 
     compileOptions {

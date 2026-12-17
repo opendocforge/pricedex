@@ -86,7 +86,7 @@ object CloudSyncClient {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 requestMethod = "DELETE"
-                setRequestProperty("User-Agent", "PriceDex-Android/0.3.2")
+                setRequestProperty("User-Agent", PRICEDEX_USER_AGENT)
                 setRequestProperty("Authorization", "Bearer $token")
             }
             try {
@@ -104,7 +104,7 @@ object CloudSyncClient {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "PriceDex-Android/0.3.2")
+                setRequestProperty("User-Agent", PRICEDEX_USER_AGENT)
             }
             try {
                 val code = conn.responseCode
@@ -237,7 +237,7 @@ object CloudSyncClient {
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "PriceDex-Android/0.3.2")
+            setRequestProperty("User-Agent", PRICEDEX_USER_AGENT)
             if (!bearerToken.isNullOrBlank()) {
                 setRequestProperty("Authorization", "Bearer $bearerToken")
             }
