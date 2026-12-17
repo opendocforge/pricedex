@@ -6,6 +6,11 @@ TAG="${1:-run}"
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 adb shell cmd locale set-app-locales "$PKG" --locales fr-FR || true
 adb shell pm grant "$PKG" android.permission.CAMERA || true
+# L'écran d'accueil d'Android se fige sous la charge de la caméra simulée : on le coupe pendant l'essai.
+adb shell settings put global hide_error_dialogs 1 || true
+HOME_PKG=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1 | cut -d/ -f1 | tr -d '\r')
+echo "Accueil Android : $HOME_PKG"
+[ -n "$HOME_PKG" ] && [ "$HOME_PKG" != "$PKG" ] && adb shell pm disable-user --user 0 "$HOME_PKG" || true
 adb push demo.db /data/local/tmp/pricedex.db
 adb shell "cat /data/local/tmp/pricedex.db | run-as $PKG sh -c 'mkdir -p files && cat > files/pricedex.db && echo ok > files/.catalog_v0111_dhash_merged && echo ok > files/.prices_v0111_applied'"
 printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="onboarding_done" value="true" />\n</map>\n' > prefs.xml
@@ -41,7 +46,7 @@ shot() { adb exec-out screencap -p > "shot-$TAG-$1.png"; echo "capture $1"; }
 # Ferme les fenêtres « … isn't responding » de l'émulateur, qui masquent l'appli.
 dismiss() {
   for i in 1 2 3; do
-    P=$(find_node exact "Wait" "Attendre")
+    P=$(find_node exact "Close app" "Fermer l'application" "Wait" "Attendre")
     [ -z "$P" ] && return 0
     echo "fenêtre système fermée"
     adb shell input tap $P
