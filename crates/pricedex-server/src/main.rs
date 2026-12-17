@@ -32,6 +32,8 @@ pub struct AppState {
     pub db: PriceDexDb,
     pub fx: Arc<FxRates>,
     pub sync_store: SyncStore,
+    /// Clients OAuth Google acceptés comme audience des jetons d'identité (vide = connexion Google désactivée).
+    pub google_client_ids: Arc<Vec<String>>,
 }
 
 #[derive(Serialize)]
@@ -292,6 +294,14 @@ async fn login_google(
     State(state): State<AppState>,
     Json(req): Json<GoogleAuthRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    // Sans identifiant client OAuth déclaré, on ne peut pas vérifier l'audience du jeton :
+    // la connexion Google est refusée plutôt qu'acceptée pour n'importe quelle application.
+    if state.google_client_ids.is_empty() {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "google login not configured (GOOGLE_CLIENT_IDS)".into(),
+        ));
+    }
     let token = req.id_token.trim();
     if token.is_empty() {
         return Err((StatusCode::BAD_REQUEST, "missing id_token".into()));
@@ -313,23 +323,64 @@ async fn login_google(
         .json()
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
-    let email = body
-        .get("email")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| (StatusCode::UNAUTHORIZED, "missing email in token".into()))?;
-    let verified = body
-        .get("email_verified")
-        .and_then(|v| v.as_str().map(|s| s == "true").or_else(|| v.as_bool()))
-        .unwrap_or(false);
-    if !verified {
-        return Err((StatusCode::UNAUTHORIZED, "google email not verified".into()));
-    }
+    let email = verified_google_email(&body, &state.google_client_ids)
+        .map_err(|msg| (StatusCode::UNAUTHORIZED, msg.to_string()))?;
     let res = state
         .sync_store
         .login_with_google_email(email)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Json(serde_json::json!(res)))
+}
+
+/// Contrôle les champs d'un jeton d'identité Google déjà validé par `tokeninfo`
+/// (signature et expiration) et renvoie l'e-mail du compte.
+///
+/// `tokeninfo` accepte tout jeton signé par Google, quelle que soit l'application qui l'a
+/// obtenu : il faut donc vérifier que l'audience (`aud`) est bien un client OAuth de PriceDex,
+/// sinon un jeton émis pour une autre application permettrait d'ouvrir le compte de son titulaire.
+fn verified_google_email<'a>(
+    claims: &'a serde_json::Value,
+    allowed_client_ids: &[String],
+) -> Result<&'a str, &'static str> {
+    let aud = claims
+        .get("aud")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    if !allowed_client_ids.iter().any(|id| id == aud) {
+        return Err("google id_token audience not allowed");
+    }
+    let iss = claims
+        .get("iss")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    if iss != "accounts.google.com" && iss != "https://accounts.google.com" {
+        return Err("google id_token issuer not allowed");
+    }
+    let email = claims
+        .get("email")
+        .and_then(|v| v.as_str())
+        .ok_or("missing email in token")?;
+    let verified = claims
+        .get("email_verified")
+        .and_then(|v| v.as_str().map(|s| s == "true").or_else(|| v.as_bool()))
+        .unwrap_or(false);
+    if !verified {
+        return Err("google email not verified");
+    }
+    Ok(email)
+}
+
+/// Lit les identifiants clients OAuth Google autorisés (Android, iOS, web…),
+/// séparés par des virgules, depuis la variable d'environnement `GOOGLE_CLIENT_IDS`.
+fn google_client_ids_from_env() -> Vec<String> {
+    std::env::var("GOOGLE_CLIENT_IDS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(String::from)
+        .collect()
 }
 
 async fn create_public_share(
@@ -506,10 +557,16 @@ async fn main() {
         }
     });
 
+    let google_client_ids = google_client_ids_from_env();
+    if google_client_ids.is_empty() {
+        tracing::warn!("GOOGLE_CLIENT_IDS absent — connexion Google désactivée");
+    }
+
     let state = AppState {
         db,
         fx: Arc::new(FxRates::default()),
         sync_store,
+        google_client_ids: Arc::new(google_client_ids),
     };
 
     let app = build_router(state);
@@ -552,5 +609,46 @@ mod tests {
         assert_eq!(res.total_cloud_entries, 0);
         assert!(connectors::is_price_spike(10000, 18000));
         assert!(!connectors::is_price_spike(10000, 10800));
+    }
+
+    #[test]
+    fn google_token_claims_require_pricedex_audience_and_google_issuer() {
+        let allowed = vec!["pricedex-android.apps.googleusercontent.com".to_string()];
+        let claims = |aud: &str, iss: &str, verified: serde_json::Value| {
+            serde_json::json!({
+                "aud": aud,
+                "iss": iss,
+                "email": "sacha@pricedex.fr",
+                "email_verified": verified,
+            })
+        };
+
+        let ok = claims(&allowed[0], "https://accounts.google.com", "true".into());
+        assert_eq!(
+            verified_google_email(&ok, &allowed),
+            Ok("sacha@pricedex.fr")
+        );
+        let ok_bare_iss = claims(&allowed[0], "accounts.google.com", true.into());
+        assert_eq!(
+            verified_google_email(&ok_bare_iss, &allowed),
+            Ok("sacha@pricedex.fr")
+        );
+
+        // Jeton valide mais émis pour une autre application : refusé.
+        let other_app = claims(
+            "autre-app.apps.googleusercontent.com",
+            "accounts.google.com",
+            "true".into(),
+        );
+        assert!(verified_google_email(&other_app, &allowed).is_err());
+        let no_aud = serde_json::json!({ "iss": "accounts.google.com", "email": "a@b.c", "email_verified": "true" });
+        assert!(verified_google_email(&no_aud, &allowed).is_err());
+        // Aucun client configuré : rien n'est accepté.
+        assert!(verified_google_email(&ok, &[]).is_err());
+
+        let bad_iss = claims(&allowed[0], "https://evil.example", "true".into());
+        assert!(verified_google_email(&bad_iss, &allowed).is_err());
+        let unverified = claims(&allowed[0], "accounts.google.com", "false".into());
+        assert!(verified_google_email(&unverified, &allowed).is_err());
     }
 }

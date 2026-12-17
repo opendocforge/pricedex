@@ -75,6 +75,9 @@ jobs:
 
       - name: Set up Android SDK & NDK 27
         uses: android-actions/setup-android@v3
+        with:
+          # Le paquet par défaut `tools` n'existe plus dans sdkmanager : on ne garde que platform-tools.
+          packages: platform-tools
 
       - name: Install Android NDK 27
         run: yes | sdkmanager "ndk;27.2.12479018"

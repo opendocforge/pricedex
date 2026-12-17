@@ -14,4 +14,8 @@ services:
         value: https://raw.githubusercontent.com/opendocforge/pricedex/price-feed/prices.json
       - key: DATABASE_URL
         sync: false
+      # Identifiants clients OAuth Google acceptés (séparés par des virgules).
+      # Absent = connexion Google désactivée.
+      - key: GOOGLE_CLIENT_IDS
+        sync: false
 
