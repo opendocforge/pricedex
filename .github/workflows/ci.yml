@@ -139,6 +139,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build static libraries and generate Swift bindings
+        env:
+          # Même version minimale qu'ios/project.yml (sinon SQLite vise la version du SDK).
+          IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         run: |
           cargo build --release -p pricedex-ffi --lib --target aarch64-apple-ios
           cargo build --release -p pricedex-ffi --lib --target aarch64-apple-ios-sim
@@ -155,10 +158,7 @@ jobs:
             -library target/aarch64-apple-ios-sim/release/libpricedex_ffi.a -headers ios/Frameworks/Headers \
             -output ios/Frameworks/PriceDexCoreFFI.xcframework
 
-      # Première compilation des sources Swift en CI : non bloquante tant qu'elle n'a pas
-      # réussi une fois (retirer continue-on-error ensuite).
       - name: Build the iOS app and widget (simulator, unsigned)
-        continue-on-error: true
         run: |
           brew install xcodegen
           cd ios

@@ -66,7 +66,7 @@ struct PortfolioView: View {
     @State private var range: PortfolioRange = .month
     @State private var showCloudSheet = false
 
-    private var roi: Double { store.portfolio.roiPercent }
+    private var roi: Double { Double(store.portfolio.roiPercent) }
     private var trendColor: Color { roi >= 0 ? Obsidian.emerald : Obsidian.danger }
 
     /// Vraie courbe historique calculée depuis `price_quotes` en SQLite dans la devise sélectionnée.
