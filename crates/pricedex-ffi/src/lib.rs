@@ -319,6 +319,10 @@ pub struct FfiCardDetail {
     pub graded_estimates: Vec<FfiGradedEstimate>,
     pub history: Vec<FfiCardPricePoint>,
     pub owned_copies: Vec<FfiOwnedCopy>,
+    /// Source of the reference price (`cardmarket_trend`, else `cardmarket_floor_nm`); `None` without a quote.
+    pub price_source: Option<String>,
+    /// When that quote was recorded (RFC 3339), so the UI can show how fresh the price is.
+    pub price_recorded_at_iso: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -1317,16 +1321,23 @@ impl PriceDexEngine {
             .latest_price_quote(ItemKind::Card, &card.id, CardLanguage::En, card.default_finish, None)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
 
-        let floor_eur = fr_history
+        let floor_quote = fr_history
             .iter()
             .rev()
-            .find(|q| q.source == PriceSource::CardmarketFloorNm)
-            .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
-        let trend_eur = fr_history
+            .find(|q| q.source == PriceSource::CardmarketFloorNm);
+        let trend_quote = fr_history
             .iter()
             .rev()
-            .find(|q| q.source == PriceSource::CardmarketTrend)
-            .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
+            .find(|q| q.source == PriceSource::CardmarketTrend);
+        let floor_eur = floor_quote.map(|q| {
+            self.fx
+                .convert_minor(q.price_cents, q.currency, Currency::Eur)
+        });
+        let trend_eur = trend_quote.map(|q| {
+            self.fx
+                .convert_minor(q.price_cents, q.currency, Currency::Eur)
+        });
+        let reference_quote = trend_quote.or(floor_quote);
         let reference_eur = trend_eur.or(floor_eur);
         let usd_market = en_latest.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Usd));
 
@@ -1455,6 +1466,8 @@ impl PriceDexEngine {
             graded_estimates,
             history,
             owned_copies,
+            price_source: reference_quote.map(|q| q.source.as_str().to_string()),
+            price_recorded_at_iso: reference_quote.map(|q| q.recorded_at.to_rfc3339()),
         })
     }
 

@@ -27,8 +27,8 @@
             android:layout_weight="1"
             android:letterSpacing="0.08"
             android:text="PRICEDEX · PATRIMOINE"
-            android:textColor="#71717A"
-            android:textSize="10sp"
+            android:textColor="#85858F"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView
@@ -64,7 +64,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Pokédex 0 / 1025"
-            android:textColor="#EAB308"
+            android:textColor="#D4AF6A"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -74,7 +74,7 @@
             android:layout_height="wrap_content"
             android:text="Cotes hors-ligne"
             android:textColor="#A1A1AA"
-            android:textSize="10sp" />
+            android:textSize="11sp" />
     </LinearLayout>
 
 </LinearLayout>

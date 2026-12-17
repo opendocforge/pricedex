@@ -127,7 +127,7 @@ private struct BinderPocketCell: View {
 
                 if owned {
                     Text("×\(slot.ownedQuantity)")
-                        .font(.system(size: 10, weight: .bold)).monospacedDigit()
+                        .font(.system(size: 11, weight: .bold)).monospacedDigit()
                         .foregroundStyle(Obsidian.background)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -142,11 +142,11 @@ private struct BinderPocketCell: View {
                 .foregroundStyle(owned ? Obsidian.textPrimary : Obsidian.textMuted)
                 .lineLimit(1)
             HStack {
-                Text(slot.number).font(.system(size: 10)).foregroundStyle(Obsidian.textMuted)
+                Text(slot.number).font(.system(size: 11)).foregroundStyle(Obsidian.textMuted)
                 Spacer()
                 if let price = slot.marketPriceEurCents {
                     Text(String(format: "%.0f €", Double(price) / 100.0))
-                        .font(.system(size: 10, weight: .semibold)).monospacedDigit()
+                        .font(.system(size: 11, weight: .semibold)).monospacedDigit()
                         .foregroundStyle(Obsidian.emerald)
                 }
             }

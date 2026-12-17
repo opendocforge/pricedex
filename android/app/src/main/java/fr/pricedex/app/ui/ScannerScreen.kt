@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
@@ -155,6 +156,7 @@ fun ScannerScreen(
     }
     val barcodeScanner = remember { BarcodeScanning.getClient() }
     val textRecognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    val japaneseTextRecognizer = remember { TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()) }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
 
     // Gère proprement le passage en arrière-plan / retour multitâche (évite caméra noire ou figée)
@@ -195,6 +197,7 @@ fun ScannerScreen(
             runCatching { cameraProviderRef?.unbindAll() }
             runCatching { barcodeScanner.close() }
             runCatching { textRecognizer.close() }
+            runCatching { japaneseTextRecognizer.close() }
             runCatching { cameraExecutor.shutdown() }
         }
     }
@@ -341,6 +344,7 @@ fun ScannerScreen(
                                         val frameOcr = runMultiZoneCardOcr(
                                             cardBitmap = cardBmp,
                                             recognizer = textRecognizer,
+                                            japaneseRecognizer = japaneseTextRecognizer,
                                             isHighPrecisionCapture = false
                                         )
                                         val merged = consensus.mergeFrame(frameOcr, nowMs)
@@ -672,6 +676,7 @@ fun ScannerScreen(
                                             val frameOcr = runMultiZoneCardOcr(
                                                 cardBitmap = croppedBitmap,
                                                 recognizer = textRecognizer,
+                                                japaneseRecognizer = japaneseTextRecognizer,
                                                 isHighPrecisionCapture = true
                                             )
                                             val merged = consensus.mergeFrame(frameOcr)
@@ -869,7 +874,7 @@ fun ScannerScreen(
                                         Text(
                                             text = "${alt.nameFr} #${alt.number}",
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            fontSize = 10.sp,
+                                            fontSize = 11.sp,
                                             color = ObsidianPalette.TextSecondary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -1291,8 +1296,8 @@ private fun OcrSignalsRow(signals: OcrLiveSignals) {
             OcrSignalChip(
                 label = "✓ ${signals.detectedSetCode}",
                 active = true,
-                accent = Color(0xFF60A5FA),
-                tint = Color(0x223B82F6)
+                accent = ObsidianPalette.TextPrimary,
+                tint = ObsidianPalette.SurfaceElevated
             )
         } else if (!signals.detectedYear.isNullOrBlank()) {
             OcrSignalChip(
@@ -1319,7 +1324,7 @@ private fun OcrSignalChip(
     ) {
         Text(
             text = label,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
             color = if (active) accent else ObsidianPalette.TextMuted,
             maxLines = 1,

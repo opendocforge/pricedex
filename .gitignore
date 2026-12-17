@@ -29,3 +29,7 @@ ios/DerivedData/
 ios/Frameworks/
 *.xcuserstate
 node_modules/
+
+# Clés de signature Android : jamais dans le dépôt
+*.jks
+*.keystore

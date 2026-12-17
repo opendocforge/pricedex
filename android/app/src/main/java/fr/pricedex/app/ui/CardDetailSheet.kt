@@ -251,6 +251,12 @@ fun CardDetailSheet(
                                         color = ObsidianPalette.EmeraldBright,
                                         fontWeight = FontWeight.Bold
                                     )
+                                    val provenance = priceProvenance(current.priceSource, current.priceRecordedAtIso)
+                                    Text(
+                                        text = provenance.text,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (provenance.stale) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted
+                                    )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     current.floorEurCents?.let {
@@ -296,7 +302,7 @@ fun CardDetailSheet(
                     }
 
                     // Barème par État
-                    Text("PAR ÉTAT (CARDMARKET)", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                    Text("PAR ÉTAT (ESTIMATION)", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         current.conditionPrices.forEach { cp ->
                             HairlineCard(cornerRadius = 10.dp, backgroundColor = ObsidianPalette.SurfaceElevated, modifier = Modifier.weight(1f)) {
@@ -305,7 +311,7 @@ fun CardDetailSheet(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(cp.condition, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ObsidianPalette.TextPrimary)
-                                    Text(formatCompactEuroCents(cp.priceCents), fontSize = 10.sp, color = ObsidianPalette.EmeraldBright, maxLines = 1)
+                                    Text(formatCompactEuroCents(cp.priceCents), fontSize = 11.sp, color = ObsidianPalette.EmeraldBright, maxLines = 1)
                                 }
                             }
                         }
@@ -313,7 +319,7 @@ fun CardDetailSheet(
 
                     // Variantes & Gradées
                     if (current.variantPrices.isNotEmpty()) {
-                        Text("PAR VARIANTE", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                        Text("PAR VARIANTE (ESTIMATION)", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(current.variantPrices) { vp ->
                                 HairlineCard(cornerRadius = 10.dp, backgroundColor = ObsidianPalette.SurfaceElevated) {
@@ -807,7 +813,7 @@ private fun HoloTiltCardImage(
                 val shiftX = (0.5f + tiltX * 0.55f) * size.width
                 val shiftY = (0.5f + tiltY * 0.55f) * size.height
                 val holoBrush = Brush.linearGradient(
-                    colors = listOf(Color.Transparent, Color(0x38EAB308), Color(0x4510B981), Color(0x3038BDF8), Color.Transparent),
+                    colors = listOf(Color.Transparent, Color(0x38D4AF6A), Color(0x4510B981), Color(0x3038BDF8), Color.Transparent),
                     start = Offset(shiftX - size.width * 0.5f, shiftY - size.height * 0.5f),
                     end = Offset(shiftX + size.width * 0.5f, shiftY + size.height * 0.5f)
                 )
@@ -829,4 +835,28 @@ private fun formatEuroCents(cents: Long): String {
     val sign = if (cents < 0) "-" else ""
     val abs = kotlin.math.abs(cents)
     return "$sign${String.format("%.2f €", abs / 100.0)}"
+}
+
+internal data class PriceProvenance(val text: String, val stale: Boolean)
+
+/** « Cardmarket · tendance · relevé le 12/12/2026 » ; signale un prix de plus de 7 jours. */
+internal fun priceProvenance(source: String?, recordedAtIso: String?): PriceProvenance {
+    val sourceLabel = when (source) {
+        "cardmarket_trend" -> "Cardmarket · tendance"
+        "cardmarket_floor_nm" -> "Cardmarket · prix bas NM"
+        "ebay_sold_avg" -> "eBay · ventes conclues"
+        "tcgplayer_market" -> "TCGplayer · market"
+        "mercari_jp" -> "Mercari JP"
+        null -> return PriceProvenance("Aucune cote relevée pour cette carte", stale = false)
+        else -> source
+    }
+    val recordedAt = recordedAtIso?.let { runCatching { java.time.OffsetDateTime.parse(it) }.getOrNull() }
+        ?: return PriceProvenance(sourceLabel, stale = false)
+    val ageDays = java.time.Duration.between(recordedAt.toInstant(), java.time.Instant.now()).toDays()
+    val date = recordedAt.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+    return if (ageDays > 7) {
+        PriceProvenance("$sourceLabel · relevé le $date (il y a $ageDays j)", stale = true)
+    } else {
+        PriceProvenance("$sourceLabel · relevé le $date", stale = false)
+    }
 }

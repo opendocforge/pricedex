@@ -11,12 +11,12 @@ enum Obsidian {
     static let borderSubtle = Color(hex: 0x1A1A21)
     static let textPrimary = Color(hex: 0xFAFAFA)
     static let textSecondary = Color(hex: 0xA1A1AA)
-    static let textMuted = Color(hex: 0x71717A)
+    static let textMuted = Color(hex: 0x85858F) // contraste ≥ 4,5:1 sur fond et cartes
     static let emerald = Color(hex: 0x10B981)
     static let emeraldBright = Color(hex: 0x34D399)
     static let emeraldTint = Color(hex: 0x10B981).opacity(0.12)
-    static let gold = Color(hex: 0xEAB308)
-    static let goldTint = Color(hex: 0xEAB308).opacity(0.12)
+    static let gold = Color(hex: 0xD4AF6A) // or champagne
+    static let goldTint = Color(hex: 0xD4AF6A).opacity(0.12)
     static let danger = Color(hex: 0xF43F5E)
     static let dangerTint = Color(hex: 0xF43F5E).opacity(0.12)
 }

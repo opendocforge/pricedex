@@ -202,7 +202,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier
                                     .size(84.dp)
                                     .clip(RoundedCornerShape(20.dp))
-                                    .border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                                    .border(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
                             )
                             Text(
                                 text = "PriceDex",
@@ -376,11 +376,24 @@ fun PriceDexRoot(engine: PriceDexEngine) {
         )
     }
 
-    BackHandler(enabled = selectedTab != 0) {
-        collectionJump = null
-        showTradeRoom = false
-        selectedTab = 0
-        refreshAll()
+    // Historique des onglets : « Retour » ramène à l'onglet précédent, sans recharger les données
+    // (chaque modification appelle déjà refreshAll()).
+    val tabHistory = remember { mutableStateListOf<Int>() }
+    fun showTab(idx: Int) {
+        if (idx != 1) collectionJump = null
+        if (idx != 4) showTradeRoom = false
+        selectedTab = idx
+    }
+    fun goToTab(idx: Int) {
+        if (idx == selectedTab) return
+        tabHistory.remove(selectedTab)
+        tabHistory.add(selectedTab)
+        tabHistory.remove(idx)
+        showTab(idx)
+    }
+
+    BackHandler(enabled = tabHistory.isNotEmpty() || selectedTab != 0) {
+        showTab(if (tabHistory.isNotEmpty()) tabHistory.removeAt(tabHistory.lastIndex) else 0)
     }
 
     Scaffold(
@@ -397,12 +410,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                         val isScanner = idx == 2
                         NavigationBarItem(
                             selected = selected,
-                            onClick = {
-                                if (idx == 0) refreshAll()
-                                if (idx != 1) collectionJump = null
-                                if (idx != 4) showTradeRoom = false
-                                selectedTab = idx
-                            },
+                            onClick = { goToTab(idx) },
                             icon = {
                                 if (isScanner) {
                                     Surface(
@@ -482,8 +490,8 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     },
                     onOpenAnalytics = { showAnalyticsSheet = true },
                     onOpenPokedex = {
+                        goToTab(1)
                         collectionJump = CollectionQuickJump.POKEDEX
-                        selectedTab = 1
                     },
                     onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
                     onOpenSealed = { sealedId -> selectedSealedIdForDetail = sealedId },
@@ -491,7 +499,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                         engine.removeCollectionEntry(entryId)
                         refreshAll()
                     },
-                    onGoToSearch = { selectedTab = 3 }
+                    onGoToSearch = { goToTab(3) }
                 )
                 1 -> BinderGridScreen(
                     engine = engine,
@@ -510,8 +518,8 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     onTradeQrScanned = { uri ->
                         trade = engine.importTradeQrUri(uri)
                         tradeQrUri = uri
+                        goToTab(4)
                         showTradeRoom = true
-                        selectedTab = 4
                     }
                 )
                 3 -> {
@@ -792,7 +800,7 @@ private fun ObsidianPortfolioScreen(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                            .border(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
                     )
                     Column {
                         Text(
@@ -909,7 +917,7 @@ private fun ObsidianPortfolioScreen(
                                 Icon(Icons.Rounded.CatchingPokemon, contentDescription = null, tint = ObsidianPalette.EmeraldBright, modifier = Modifier.size(11.dp))
                                 Text(
                                     text = "${analytics.pokedexOwned}/${analytics.pokedexTotal}",
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = ObsidianPalette.TextPrimary
                                 )
@@ -939,7 +947,7 @@ private fun ObsidianPortfolioScreen(
                                 ) {
                                     Text(
                                         text = label,
-                                        fontSize = 9.sp,
+                                        fontSize = 11.sp,
                                         color = if (active) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
                                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
@@ -1142,7 +1150,7 @@ private fun ObsidianPortfolioScreen(
                                             if (entry.itemKind != "card" && entry.quantity > 1u) append(" ")
                                             if (entry.quantity > 1u) append("×${entry.quantity}")
                                         },
-                                        fontSize = 9.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = ObsidianPalette.ChampagneGold,
                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
@@ -1164,7 +1172,7 @@ private fun ObsidianPortfolioScreen(
                                 ) {
                                     Text(
                                         text = if (privacyMode) "••••" else formatGalleryPrice(entry.totalMarketValueCents, selectedCurrency),
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = ObsidianPalette.TextPrimary,
                                         maxLines = 1
@@ -1317,7 +1325,7 @@ private fun formatGalleryPrice(minorUnits: Long, currency: String): String {
 @Composable
 private fun AllocationColumn(label: String, value: String, valueColor: Color) {
     Column {
-        Text(text = label, fontSize = 10.sp, color = ObsidianPalette.TextMuted)
+        Text(text = label, fontSize = 11.sp, color = ObsidianPalette.TextMuted)
         Spacer(Modifier.height(1.dp))
         Text(
             text = value,

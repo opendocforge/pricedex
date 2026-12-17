@@ -2071,10 +2071,24 @@ public struct FfiCardDetail {
     public var gradedEstimates: [FfiGradedEstimate]
     public var history: [FfiCardPricePoint]
     public var ownedCopies: [FfiOwnedCopy]
+    /**
+     * Source of the reference price (`cardmarket_trend`, else `cardmarket_floor_nm`); `None` without a quote.
+     */
+    public var priceSource: String?
+    /**
+     * When that quote was recorded (RFC 3339), so the UI can show how fresh the price is.
+     */
+    public var priceRecordedAtIso: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(card: FfiCard, inWishlist: Bool, floorEurCents: Int64?, trendEurCents: Int64?, usdMarketCents: Int64?, conditionPrices: [FfiConditionPrice], variantPrices: [FfiVariantPrice], gradedEstimates: [FfiGradedEstimate], history: [FfiCardPricePoint], ownedCopies: [FfiOwnedCopy]) {
+    public init(card: FfiCard, inWishlist: Bool, floorEurCents: Int64?, trendEurCents: Int64?, usdMarketCents: Int64?, conditionPrices: [FfiConditionPrice], variantPrices: [FfiVariantPrice], gradedEstimates: [FfiGradedEstimate], history: [FfiCardPricePoint], ownedCopies: [FfiOwnedCopy], 
+        /**
+         * Source of the reference price (`cardmarket_trend`, else `cardmarket_floor_nm`); `None` without a quote.
+         */priceSource: String?, 
+        /**
+         * When that quote was recorded (RFC 3339), so the UI can show how fresh the price is.
+         */priceRecordedAtIso: String?) {
         self.card = card
         self.inWishlist = inWishlist
         self.floorEurCents = floorEurCents
@@ -2085,6 +2099,8 @@ public struct FfiCardDetail {
         self.gradedEstimates = gradedEstimates
         self.history = history
         self.ownedCopies = ownedCopies
+        self.priceSource = priceSource
+        self.priceRecordedAtIso = priceRecordedAtIso
     }
 }
 
@@ -2122,6 +2138,12 @@ extension FfiCardDetail: Equatable, Hashable {
         if lhs.ownedCopies != rhs.ownedCopies {
             return false
         }
+        if lhs.priceSource != rhs.priceSource {
+            return false
+        }
+        if lhs.priceRecordedAtIso != rhs.priceRecordedAtIso {
+            return false
+        }
         return true
     }
 
@@ -2136,6 +2158,8 @@ extension FfiCardDetail: Equatable, Hashable {
         hasher.combine(gradedEstimates)
         hasher.combine(history)
         hasher.combine(ownedCopies)
+        hasher.combine(priceSource)
+        hasher.combine(priceRecordedAtIso)
     }
 }
 
@@ -2156,7 +2180,9 @@ public struct FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer {
                 variantPrices: FfiConverterSequenceTypeFfiVariantPrice.read(from: &buf), 
                 gradedEstimates: FfiConverterSequenceTypeFfiGradedEstimate.read(from: &buf), 
                 history: FfiConverterSequenceTypeFfiCardPricePoint.read(from: &buf), 
-                ownedCopies: FfiConverterSequenceTypeFfiOwnedCopy.read(from: &buf)
+                ownedCopies: FfiConverterSequenceTypeFfiOwnedCopy.read(from: &buf), 
+                priceSource: FfiConverterOptionString.read(from: &buf), 
+                priceRecordedAtIso: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -2171,6 +2197,8 @@ public struct FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer {
         FfiConverterSequenceTypeFfiGradedEstimate.write(value.gradedEstimates, into: &buf)
         FfiConverterSequenceTypeFfiCardPricePoint.write(value.history, into: &buf)
         FfiConverterSequenceTypeFfiOwnedCopy.write(value.ownedCopies, into: &buf)
+        FfiConverterOptionString.write(value.priceSource, into: &buf)
+        FfiConverterOptionString.write(value.priceRecordedAtIso, into: &buf)
     }
 }
 

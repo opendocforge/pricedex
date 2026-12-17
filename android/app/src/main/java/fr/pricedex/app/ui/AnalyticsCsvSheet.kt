@@ -216,7 +216,7 @@ fun AnalyticsCsvSheet(
                             ) {
                                 Icon(
                                     imageVector = if (up) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown,
-                                    contentDescription = null,
+                                    contentDescription = if (up) "En hausse" else "En baisse",
                                     tint = if (up) ObsidianPalette.Emerald else ObsidianPalette.Danger,
                                     modifier = Modifier.size(18.dp)
                                 )

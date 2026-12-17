@@ -243,7 +243,7 @@ fun SealedDetailSheet(
                             ) {
                                 Text(
                                     text = "SCELLÉ",
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.8.sp,
                                     color = ObsidianPalette.ChampagneGold,

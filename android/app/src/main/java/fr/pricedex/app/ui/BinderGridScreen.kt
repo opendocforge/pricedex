@@ -798,7 +798,7 @@ fun BinderGridScreen(
                                 )
                                 Text(
                                     text = "#${slot.pokedexNumber}",
-                                    fontSize = 9.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = ObsidianPalette.TextPrimary,
                                     modifier = Modifier.align(Alignment.TopStart).padding(3.dp).background(ObsidianPalette.Background.copy(alpha = 0.78f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
@@ -806,7 +806,7 @@ fun BinderGridScreen(
                                 if (owned) {
                                     Text(
                                         text = "×${slot.ownedQuantity}",
-                                        fontSize = 9.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = ObsidianPalette.Background,
                                         modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).background(ObsidianPalette.Emerald, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
@@ -816,7 +816,7 @@ fun BinderGridScreen(
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = slot.nameFr,
-                                fontSize = if (gridCols == 4) 10.sp else 11.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = if (owned) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
                                 maxLines = 1,
@@ -867,12 +867,12 @@ fun BinderGridScreen(
                                         thumbnail = true,
                                         modifier = Modifier.fillMaxSize()
                                     )
-                                    Icon(Icons.Rounded.Favorite, contentDescription = null, tint = ObsidianPalette.Danger, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(15.dp))
+                                    Icon(Icons.Rounded.Favorite, contentDescription = "Favori", tint = ObsidianPalette.Danger, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(15.dp))
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(item.card.nameFr, fontSize = 11.sp, color = ObsidianPalette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 item.card.marketPriceEurCents?.let {
-                                    Text(String.format("%.2f €", it / 100.0), fontSize = 10.sp, color = ObsidianPalette.EmeraldBright)
+                                    Text(String.format("%.2f €", it / 100.0), fontSize = 11.sp, color = ObsidianPalette.EmeraldBright)
                                 }
                             }
                         }
@@ -1150,7 +1150,7 @@ private fun BinderCardTile(
             if (owned) {
                 Text(
                     text = "×${slot.ownedQuantity}",
-                    fontSize = 9.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = ObsidianPalette.Background,
                     modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).background(ObsidianPalette.ChampagneGold, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
@@ -1169,16 +1169,16 @@ private fun BinderCardTile(
         Spacer(Modifier.height(4.dp))
         Text(
             text = slot.nameFr,
-            fontSize = if (compact) 10.sp else 11.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             color = if (owned) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(slot.number, fontSize = 9.sp, color = ObsidianPalette.TextMuted, maxLines = 1)
+            Text(slot.number, fontSize = 11.sp, color = ObsidianPalette.TextMuted, maxLines = 1)
             slot.marketPriceEurCents?.let {
-                Text(formatCompactEuroCents(it), fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.EmeraldBright, maxLines = 1)
+                Text(formatCompactEuroCents(it), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.EmeraldBright, maxLines = 1)
             }
         }
     }

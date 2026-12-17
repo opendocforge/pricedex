@@ -3213,7 +3213,15 @@ data class FfiCardDetail (
     var `variantPrices`: List<FfiVariantPrice>, 
     var `gradedEstimates`: List<FfiGradedEstimate>, 
     var `history`: List<FfiCardPricePoint>, 
-    var `ownedCopies`: List<FfiOwnedCopy>
+    var `ownedCopies`: List<FfiOwnedCopy>, 
+    /**
+     * Source of the reference price (`cardmarket_trend`, else `cardmarket_floor_nm`); `None` without a quote.
+     */
+    var `priceSource`: kotlin.String?, 
+    /**
+     * When that quote was recorded (RFC 3339), so the UI can show how fresh the price is.
+     */
+    var `priceRecordedAtIso`: kotlin.String?
 ) {
     
     companion object
@@ -3235,6 +3243,8 @@ public object FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer<FfiCardDetai
             FfiConverterSequenceTypeFfiGradedEstimate.read(buf),
             FfiConverterSequenceTypeFfiCardPricePoint.read(buf),
             FfiConverterSequenceTypeFfiOwnedCopy.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -3248,7 +3258,9 @@ public object FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer<FfiCardDetai
             FfiConverterSequenceTypeFfiVariantPrice.allocationSize(value.`variantPrices`) +
             FfiConverterSequenceTypeFfiGradedEstimate.allocationSize(value.`gradedEstimates`) +
             FfiConverterSequenceTypeFfiCardPricePoint.allocationSize(value.`history`) +
-            FfiConverterSequenceTypeFfiOwnedCopy.allocationSize(value.`ownedCopies`)
+            FfiConverterSequenceTypeFfiOwnedCopy.allocationSize(value.`ownedCopies`) +
+            FfiConverterOptionalString.allocationSize(value.`priceSource`) +
+            FfiConverterOptionalString.allocationSize(value.`priceRecordedAtIso`)
     )
 
     override fun write(value: FfiCardDetail, buf: ByteBuffer) {
@@ -3262,6 +3274,8 @@ public object FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer<FfiCardDetai
             FfiConverterSequenceTypeFfiGradedEstimate.write(value.`gradedEstimates`, buf)
             FfiConverterSequenceTypeFfiCardPricePoint.write(value.`history`, buf)
             FfiConverterSequenceTypeFfiOwnedCopy.write(value.`ownedCopies`, buf)
+            FfiConverterOptionalString.write(value.`priceSource`, buf)
+            FfiConverterOptionalString.write(value.`priceRecordedAtIso`, buf)
     }
 }
 

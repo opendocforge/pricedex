@@ -52,3 +52,16 @@ Le serveur lit ces variables d'environnement :
 
 Les jetons de session expirent après 90 jours et ne sont stockés que sous forme d'empreinte SHA-256. Une adresse est limitée à 60 tentatives de connexion ou d'inscription par quart d'heure, et un compte à 10 mots de passe faux. `POST /api/v1/auth/logout` révoque le jeton présenté.
 
+## Signature de l'APK de publication
+
+Sans clé, `assembleRelease` signe avec la clé de débogage : l'APK s'installe mais ne peut pas mettre à jour une version signée autrement, ni être publié. Pour signer avec la clé de publication, la CI lit quatre secrets GitHub (Settings → Secrets and variables → Actions) :
+
+| Secret | Contenu |
+| --- | --- |
+| `PRICEDEX_KEYSTORE_BASE64` | le fichier `.jks` encodé : `base64 -w0 release.jks` |
+| `PRICEDEX_KEYSTORE_PASSWORD` | mot de passe du keystore |
+| `PRICEDEX_KEY_ALIAS` | alias de la clé |
+| `PRICEDEX_KEY_PASSWORD` | mot de passe de la clé |
+
+En local, les mêmes noms se passent en variables d'environnement, avec `PRICEDEX_KEYSTORE_PATH` à la place du base64. Le keystore ne doit jamais être versionné (`*.jks` est ignoré par git) ; gardez-en une sauvegarde hors ligne, sa perte empêche toute mise à jour de l'app.
+

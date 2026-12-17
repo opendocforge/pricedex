@@ -397,7 +397,7 @@ private fun generateObsidianSummaryPng(
     canvas.drawRoundRect(rect, 36f, 36f, borderPaint)
 
     val eyebrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.parseColor("#EAB308")
+        color = AndroidColor.parseColor("#D4AF6A")
         textSize = 30f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }

@@ -74,6 +74,13 @@ struct CardDetailSheetView: View {
                             Spacer()
                         }
 
+                        // Provenance et fraîcheur de la cote
+                        let provenance = Self.priceProvenance(source: d.priceSource, recordedAtIso: d.priceRecordedAtIso)
+                        Text(provenance.text)
+                            .font(.caption)
+                            .foregroundStyle(provenance.stale ? Obsidian.gold : Obsidian.textMuted)
+                            .frame(maxWidth: .infinity)
+
                         // Liens directs Cardmarket / eBay Vendus / Vinted
                         let encodedQ = "\(d.card.nameFr) \(d.card.number.split(separator: "/").first ?? "")"
                             .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
@@ -130,7 +137,7 @@ struct CardDetailSheetView: View {
 
                         // Variantes & Estimations Gradées
                         if !d.variantPrices.isEmpty {
-                            SectionLabel(text: "Cotes par variante")
+                            SectionLabel(text: "Cotes par variante (estimation)")
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 8) {
                                     ForEach(d.variantPrices, id: \.finish) { vp in
@@ -172,8 +179,8 @@ struct CardDetailSheetView: View {
                             }
                         }
 
-                        // État (Barème Cardmarket)
-                        SectionLabel(text: "État (Barème Cardmarket)")
+                        // État (barème estimé à partir de la cote NM)
+                        SectionLabel(text: "État (estimation)")
                         HStack(spacing: 6) {
                             ForEach(d.conditionPrices, id: \.condition) { cp in
                                 let active = selectedCondition == cp.condition
@@ -183,7 +190,7 @@ struct CardDetailSheetView: View {
                                 } label: {
                                     VStack(spacing: 2) {
                                         Text(cp.condition).font(.caption.bold())
-                                        Text("\(cp.multiplierPercent)%").font(.system(size: 9))
+                                        Text("\(cp.multiplierPercent)%").font(.system(size: 11))
                                     }
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
@@ -281,6 +288,33 @@ struct CardDetailSheetView: View {
             .onAppear { reload() }
         }
         .preferredColorScheme(.dark)
+    }
+
+    /// « Cardmarket · tendance · relevé le 12/12/2026 » ; signale un prix de plus de 7 jours.
+    static func priceProvenance(source: String?, recordedAtIso: String?) -> (text: String, stale: Bool) {
+        let label: String
+        switch source {
+        case "cardmarket_trend": label = "Cardmarket · tendance"
+        case "cardmarket_floor_nm": label = "Cardmarket · prix bas NM"
+        case "ebay_sold_avg": label = "eBay · ventes conclues"
+        case "tcgplayer_market": label = "TCGplayer · market"
+        case "mercari_jp": label = "Mercari JP"
+        case .none: return ("Aucune cote relevée pour cette carte", false)
+        case .some(let other): label = other
+        }
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let iso = recordedAtIso,
+              let date = parser.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else {
+            return (label, false)
+        }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "dd/MM/yyyy"
+        let ageDays = Int(Date().timeIntervalSince(date) / 86_400)
+        if ageDays > 7 {
+            return ("\(label) · relevé le \(formatter.string(from: date)) (il y a \(ageDays) j)", true)
+        }
+        return ("\(label) · relevé le \(formatter.string(from: date))", false)
     }
 
     private func reload() {
