@@ -83,8 +83,10 @@ struct ScannerView: View {
                             }
                             Spacer()
                             Button("Ajouter") {
-                                store.addScannedCard(best)
-                                statusText = "✓ \(best.nameFr) ajoutée à ta collection !"
+                                // En cas d'échec, le store affiche la raison dans une alerte.
+                                if store.addScannedCard(best) {
+                                    statusText = "✓ \(best.nameFr) ajoutée à ta collection !"
+                                }
                             }
                             .buttonStyle(GoldButtonStyle())
                         }

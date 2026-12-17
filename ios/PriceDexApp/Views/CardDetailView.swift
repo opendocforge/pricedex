@@ -12,6 +12,7 @@ struct CardDetailSheetView: View {
     @State private var selectedGrade = "Brute"
     @State private var purchaseText = ""
     @State private var feedback: String?
+    @State private var addError: String?
     @State private var tiltX: CGFloat = 0
     @State private var tiltY: CGFloat = 0
 
@@ -243,8 +244,14 @@ struct CardDetailSheetView: View {
                                     purchaseCurrency: "EUR",
                                     notes: nil
                                 )
-                                _ = try? store.engine.addCardToCollection(input: req)
-                                feedback = "Ajoutée (\(selectedLang) · \(selectedCondition))"
+                                do {
+                                    _ = try store.engine.addCardToCollection(input: req)
+                                    addError = nil
+                                    feedback = "Ajoutée (\(selectedLang) · \(selectedCondition))"
+                                } catch {
+                                    feedback = nil
+                                    addError = "Ajout impossible : \(PriceDexStore.describe(error))"
+                                }
                                 reload()
                                 store.refreshPortfolio()
                             }
@@ -253,6 +260,9 @@ struct CardDetailSheetView: View {
 
                         if let fb = feedback {
                             Text(fb).font(.caption).foregroundStyle(Obsidian.emeraldBright)
+                        }
+                        if let err = addError {
+                            Text(err).font(.caption).foregroundStyle(Obsidian.danger)
                         }
 
                         if !d.ownedCopies.isEmpty {
@@ -270,6 +280,7 @@ struct CardDetailSheetView: View {
                                                 feesCents: 0,
                                                 currency: "EUR"
                                             ) {
+                                                addError = nil
                                                 feedback = "Vendue · Profit net : \(formatEuro(sold.realizedProfitCents))"
                                                 reload()
                                                 store.refreshPortfolio()
