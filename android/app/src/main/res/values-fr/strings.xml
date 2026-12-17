@@ -206,4 +206,12 @@
     <string name="widget_title">PRICEDEX · PATRIMOINE</string>
     <string name="widget_prices_offline">Cotes hors-ligne</string>
     <string name="widget_prices_date">Cotes %1$s</string>
+    <string name="csv_pick_file">Choisir un fichier CSV (PokéCardex, PokéItem, PriceDex)</string>
+    <string name="csv_read_error">Fichier illisible : %1$s</string>
+    <string name="csv_import_error">Erreur CSV : %1$s</string>
+    <plurals name="csv_imported">
+        <item quantity="one">✓ %d entrée importée</item>
+        <item quantity="many">✓ %d entrées importées</item>
+        <item quantity="other">✓ %d entrées importées</item>
+    </plurals>
 </resources>

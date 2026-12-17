@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.res.stringResource
 import fr.pricedex.app.R
 import android.content.Intent
@@ -40,10 +42,25 @@ fun AnalyticsCsvSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showImportBox by remember { mutableStateOf(false) }
     var csvInput by remember { mutableStateOf("") }
     var statusMsg by remember { mutableStateOf<String?>(null) }
+    // Fichier exporté par PokéCardex, PokéItem ou PriceDex : lu puis placé dans la zone d'import.
+    val pickCsv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    onEngine {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    }
+                }.onSuccess { text ->
+                    csvInput = text
+                    showImportBox = true
+                }.onFailure { statusMsg = context.getString(R.string.csv_read_error, it.message ?: it.javaClass.simpleName) }
+            }
+        }
+    }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -156,6 +173,16 @@ fun AnalyticsCsvSheet(
             }
 
             if (showImportBox) {
+                OutlinedButton(
+                    onClick = { pickCsv.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/vnd.ms-excel")) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, ObsidianPalette.Border)
+                ) {
+                    Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp), tint = ObsidianPalette.TextPrimary)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.csv_pick_file), color = ObsidianPalette.TextPrimary)
+                }
                 OutlinedTextField(
                     value = csvInput,
                     onValueChange = { csvInput = it },
@@ -171,12 +198,12 @@ fun AnalyticsCsvSheet(
                         scope.launch {
                             runCatching { onEngine { engine.importCsv(input, null) } }
                                 .onSuccess { n ->
-                                    statusMsg = "✓ $n entrée(s) importée(s) !"
+                                    statusMsg = context.resources.getQuantityString(R.plurals.csv_imported, n.toInt(), n.toInt())
                                     showImportBox = false
                                     csvInput = ""
                                     onCollectionImported()
                                 }
-                                .onFailure { statusMsg = "Erreur CSV : ${it.message}" }
+                                .onFailure { statusMsg = context.getString(R.string.csv_import_error, it.message ?: it.javaClass.simpleName) }
                         }
                     },
                     enabled = csvInput.isNotBlank(),

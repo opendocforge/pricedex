@@ -204,4 +204,11 @@
     <string name="widget_title">PRICEDEX · COLLECTION</string>
     <string name="widget_prices_offline">Prices offline</string>
     <string name="widget_prices_date">Prices %1$s</string>
+    <string name="csv_pick_file">Choose a CSV file (PokéCardex, PokéItem, PriceDex)</string>
+    <string name="csv_read_error">Could not read the file: %1$s</string>
+    <string name="csv_import_error">CSV error: %1$s</string>
+    <plurals name="csv_imported">
+        <item quantity="one">✓ %d entry imported</item>
+        <item quantity="other">✓ %d entries imported</item>
+    </plurals>
 </resources>
