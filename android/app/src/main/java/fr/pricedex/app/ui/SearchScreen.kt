@@ -20,6 +20,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +35,7 @@ import fr.pricedex.app.ui.theme.ObsidianPalette
 import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiCatalogStats
 import uniffi.pricedex_ffi.FfiSealedProduct
+import uniffi.pricedex_ffi.FfiCardSet
 
 @Composable
 internal fun ObsidianSearchScreen(
@@ -46,9 +49,11 @@ internal fun ObsidianSearchScreen(
     onOpenCard: (String) -> Unit,
     onOpenSealed: (String) -> Unit,
     onQuickAddCard: (FfiCard) -> Unit,
-    onAddSealed: (FfiSealedProduct, String, UInt, Long?) -> Unit
+    onAddSealed: (FfiSealedProduct, String, UInt, Long?) -> Unit,
+    sets: List<FfiCardSet> = emptyList()
 ) {
     val context = LocalContext.current
+    var sealedBySeries by remember { mutableStateOf(false) } // Scellés : par type (catégories) ou par série
     var searchScope by remember { mutableIntStateOf(0) } // 0 = Tout (Cartes + Scellés), 1 = Cartes, 2 = Scellés
     var selectedSealedCategory by remember { mutableStateOf<String?>(null) }
     var pendingAddSealed by remember { mutableStateOf<FfiSealedProduct?>(null) }
@@ -56,9 +61,9 @@ internal fun ObsidianSearchScreen(
     var sealedQty by remember { mutableIntStateOf(1) }
     var sealedPriceText by remember { mutableStateOf("") }
 
-    val filteredSealed = remember(sealedProducts, query, selectedGame, selectedSealedCategory, searchScope) {
+    val filteredSealed = remember(sealedProducts, query, selectedGame, selectedSealedCategory, searchScope, sealedBySeries) {
         val terms = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        val activeCategory = if (searchScope == 2) selectedSealedCategory else null
+        val activeCategory = if (searchScope == 2 && !sealedBySeries) selectedSealedCategory else null
         val base = sealedProducts.asSequence()
             .filter { p -> selectedGame == null || sealedGameCode(p.id) == selectedGame }
             .filter { p -> activeCategory == null || p.category == activeCategory }
@@ -205,8 +210,28 @@ internal fun ObsidianSearchScreen(
         Spacer(Modifier.height(8.dp))
 
         if (searchScope == 2) {
+            // Scellés rangés par type de produit ou par série (extension reconnue dans le nom)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                listOf(false to stringResource(R.string.sealed_by_type), true to stringResource(R.string.sealed_by_series)).forEach { (bySeries, label) ->
+                    val active = sealedBySeries == bySeries
+                    Surface(
+                        onClick = { sealedBySeries = bySeries },
+                        shape = RoundedCornerShape(50),
+                        color = if (active) ObsidianPalette.Accent else ObsidianPalette.Surface,
+                        border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
+                    ) {
+                        Text(
+                            text = label,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (active) ObsidianPalette.OnAccent else ObsidianPalette.TextSecondary,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    }
+                }
+            }
             // Filtres par catégorie de scellé (Display, ETB, Bundle, Coffret, Pokébox, Booster, Case)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (!sealedBySeries) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(
                     listOf<Pair<String?, String>>(
                         null to context.getString(R.string.search_scope_all),
@@ -368,6 +393,45 @@ internal fun ObsidianSearchScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ObsidianPalette.TextSecondary
                             )
+                        }
+                    }
+                } else if (sealedBySeries) {
+                    val otherLabel = stringResource(R.string.sealed_other_products)
+                    val groups by produceState(initialValue = emptyList<SealedGroup>(), filteredSealed, sets, otherLabel) {
+                        value = withContext(Dispatchers.Default) { groupSealedBySet(filteredSealed, sets, otherLabel) }
+                    }
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        groups.forEach { group ->
+                            item(key = "sg_${group.key}") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = group.title.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ObsidianPalette.Accent,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 1.1.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = listOfNotNull(group.subtitle, group.products.size.toString()).joinToString(" · "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ObsidianPalette.TextMuted
+                                    )
+                                }
+                            }
+                            items(group.products, key = { "sg_${group.key}_${it.id}" }) { product ->
+                                SearchSealedRow(product = product, onOpen = { onOpenSealed(product.id) }, onAdd = { openAddSealedDialog(product) })
+                            }
                         }
                     }
                 } else {
@@ -542,7 +606,7 @@ private fun SearchCardRow(
                 )
                 card.marketPriceEurCents?.let {
                     Text(
-                        text = formatCents(it),
+                        text = "${priceFlag(card.id)} ${formatCents(it)}",
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = ObsidianPalette.Gain,
                         fontWeight = FontWeight.SemiBold
@@ -615,7 +679,8 @@ private fun SearchSealedRow(
                 if (priceCents != null) {
                     // Sans cote : valeur relevée à l'import du catalogue, signalée comme estimation.
                     Text(
-                        text = if (product.marketPriceIsEstimate) stringResource(R.string.estimated_price, formatCents(priceCents)) else formatCents(priceCents),
+                        text = languageFlag(product.language) + " " +
+                            if (product.marketPriceIsEstimate) stringResource(R.string.estimated_price, formatCents(priceCents)) else formatCents(priceCents),
                         color = if (product.marketPriceIsEstimate) ObsidianPalette.TextSecondary else ObsidianPalette.Gain,
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold
@@ -646,4 +711,44 @@ private fun sealedGameCode(sealedId: String): String = when {
     sealedId.startsWith("op-sealed-") || sealedId.startsWith("sealed-op") -> "one_piece"
     sealedId.startsWith("lorcana-sealed-") || sealedId.startsWith("sealed-lorcana") -> "lorcana"
     else -> "pokemon"
+}
+
+internal data class SealedGroup(val key: String, val title: String, val subtitle: String?, val products: List<FfiSealedProduct>)
+
+private fun normalizeForMatch(text: String): String =
+    " " + text.lowercase().replace(Regex("[^\\p{L}\\p{N}&]+"), " ").trim() + " "
+
+/**
+ * Range les produits scellés sous l'extension dont le nom (FR ou EN) apparaît dans leur nom,
+ * de la plus récente à la plus ancienne ; le reste va dans « Autres produits ».
+ */
+internal fun groupSealedBySet(products: List<FfiSealedProduct>, sets: List<FfiCardSet>, otherLabel: String): List<SealedGroup> {
+    val names = sets.flatMap { set ->
+        listOf(set.nameFr, set.nameEn).distinct()
+            .filter { it.length >= 4 || (it.length >= 3 && it.any(Char::isDigit)) }
+            .map { normalizeForMatch(it) to set }
+    }.sortedByDescending { it.first.length }
+    val bySet = LinkedHashMap<String, MutableList<FfiSealedProduct>>()
+    val others = mutableListOf<FfiSealedProduct>()
+    val setById = sets.associateBy { it.id }
+    for (product in products) {
+        val haystacks = listOf(normalizeForMatch(product.nameFr), normalizeForMatch(product.nameEn))
+        val match = names.firstOrNull { (name, _) -> haystacks.any { name in it } }?.second
+        if (match == null) others += product else bySet.getOrPut(match.id) { mutableListOf() } += product
+    }
+    val groups = bySet.entries
+        .sortedByDescending { setById[it.key]?.releaseDate.orEmpty() }
+        .map { (id, list) ->
+            val set = setById.getValue(id)
+            SealedGroup(id, set.nameFr, formatReleaseMonth(set.releaseDate), list)
+        }
+    return if (others.isEmpty()) groups else groups + SealedGroup("other", otherLabel, null, others)
+}
+
+/** Drapeau d'une langue de produit (FR, EN, JP). */
+internal fun languageFlag(code: String): String = when (code.uppercase()) {
+    "JP", "JA" -> "🇯🇵"
+    "EN" -> "🇬🇧"
+    "FR" -> "🇫🇷"
+    else -> code.uppercase()
 }

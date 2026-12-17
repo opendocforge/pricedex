@@ -779,7 +779,7 @@ fn detect_horizontal_border(gray: &GrayImage, from_left: bool, max_scan: u32) ->
         profile.push((sum / count.max(1)) as i32);
     }
 
-    find_first_strong_edge(&profile).unwrap_or(max_scan / 2)
+    find_border_edge(&profile, w).unwrap_or(max_scan / 2)
 }
 
 fn detect_vertical_border(gray: &GrayImage, from_top: bool, max_scan: u32) -> u32 {
@@ -799,10 +799,29 @@ fn detect_vertical_border(gray: &GrayImage, from_top: bool, max_scan: u32) -> u3
         profile.push((sum / count.max(1)) as i32);
     }
 
-    find_first_strong_edge(&profile).unwrap_or(max_scan / 2)
+    find_border_edge(&profile, h).unwrap_or(max_scan / 2)
 }
 
 /// Finds the offset where border luminance transitions sharply into the inner card frame.
+/// Largeur de la bordure imprimée à partir d'un profil pris depuis le bord de l'image.
+///
+/// Une carte redressée d'après un contour un peu trop large garde un liseré de table de
+/// quelques pixels : si un saut franc apparaît dans les premiers 1,5 % de la dimension, c'est
+/// le vrai bord de la carte, et la bordure se mesure à partir de lui.
+fn find_border_edge(profile: &[i32], dimension: u32) -> Option<u32> {
+    let outer_limit = ((dimension as f32 * 0.015) as usize).min(profile.len().saturating_sub(5));
+    let mut outer = 0usize;
+    let mut strongest = 0i32;
+    for i in 1..=outer_limit {
+        let grad = (profile[i] - profile[i - 1]).abs();
+        if grad >= 30 && grad > strongest {
+            strongest = grad;
+            outer = i;
+        }
+    }
+    find_first_strong_edge(&profile[outer..])
+}
+
 fn find_first_strong_edge(profile: &[i32]) -> Option<u32> {
     if profile.len() < 4 {
         return None;
@@ -1000,6 +1019,38 @@ mod tests {
         let report_bad = analyze_card_centering(&offcenter).unwrap();
         assert!(!report_bad.psa_10_eligible);
         assert!(report_bad.worst_major_pct > 65.0);
+    }
+
+    /// Pré-gradation : la carte est d'abord détourée dans la photo puis redressée ; le centrage
+    /// se mesure sur cette carte redressée, pas sur un cadre de visée qui inclut la table.
+    #[test]
+    fn centering_is_measured_on_the_card_located_in_a_photo() {
+        let place_on_table = |card: &DynamicImage| {
+            let card = card.to_rgb8();
+            let (cw, ch) = card.dimensions();
+            let (ox, oy) = (70u32, 95u32);
+            DynamicImage::ImageRgb8(ImageBuffer::from_fn(420, 560, |x, y| {
+                if x >= ox && y >= oy && x < ox + cw && y < oy + ch {
+                    *card.get_pixel(x - ox, y - oy)
+                } else {
+                    Rgb([28u8, 24, 22])
+                }
+            }))
+        };
+        let nearest = |_: u64| 0u32;
+
+        let centered = place_on_table(&make_synthetic_card(18, 18, 22, 22));
+        let located = locate_card(&centered, 630, 880, nearest);
+        assert!(located.detected);
+        let report = analyze_card_centering(&located.image).unwrap();
+        assert!(report.psa_10_eligible, "{}", report.summary);
+
+        let offcenter = place_on_table(&make_synthetic_card(12, 28, 22, 22));
+        let located = locate_card(&offcenter, 630, 880, nearest);
+        assert!(located.detected);
+        let report = analyze_card_centering(&located.image).unwrap();
+        assert!(!report.psa_10_eligible, "{}", report.summary);
+        assert!(report.horizontal_left_pct < 40.0, "{}", report.summary);
     }
 
     #[test]

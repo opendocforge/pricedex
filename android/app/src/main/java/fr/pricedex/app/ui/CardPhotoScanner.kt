@@ -260,6 +260,7 @@ fun CardPhotoScanner(
             result.onSuccess { o ->
                 outcome = o
                 phase = if (o.candidates.isEmpty()) PhotoPhase.NOT_FOUND else PhotoPhase.RESULT
+                if (o.candidates.isNotEmpty()) markFirstScanDone(context)
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             }.onFailure {
                 errorMessage = it.message ?: it.javaClass.simpleName
@@ -531,7 +532,7 @@ private suspend fun ImageCapture.takePictureAwait(executor: java.util.concurrent
     }
 
 /** Décode la photo JPEG en réduisant à `maxSide` et la remet à l'endroit. Ferme `proxy`. */
-private fun decodeUprightCapture(proxy: ImageProxy, maxSide: Int): Bitmap {
+internal fun decodeUprightCapture(proxy: ImageProxy, maxSide: Int): Bitmap {
     try {
         val rotation = proxy.imageInfo.rotationDegrees
         val buffer = proxy.planes[0].buffer

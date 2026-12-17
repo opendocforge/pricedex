@@ -24,6 +24,7 @@ use uuid::Uuid;
 uniffi::setup_scaffolding!();
 
 mod types;
+mod versions;
 pub use types::*;
 
 /// Main mobile engine object shared across Android (Kotlin) and iOS (Swift) via UniFFI.
@@ -170,18 +171,7 @@ impl PriceDexEngine {
             .db
             .list_sets(None)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        Ok(sets
-            .into_iter()
-            .map(|s| FfiCardSet {
-                id: s.id,
-                game: s.game.as_str().to_string(),
-                code: s.code,
-                name_fr: s.name_fr,
-                name_en: s.name_en,
-                series: s.series,
-                total_cards: s.total_cards,
-            })
-            .collect())
+        self.to_ffi_sets(sets)
     }
 
     pub fn search_cards(&self, query: String, limit: u32) -> Result<Vec<FfiCard>, FfiError> {
@@ -189,36 +179,27 @@ impl PriceDexEngine {
             .db
             .search_cards(&query, limit as usize)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        let mut out = Vec::with_capacity(cards.len());
-        for c in cards {
-            let quote = self
-                .db
-                .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
-                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-            let (price_eur, sales_30d) = match quote {
-                Some(q) => (
-                    Some(self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur)),
-                    q.sales_30d,
-                ),
-                None => (None, 0),
-            };
-            out.push(FfiCard {
-                id: c.id,
-                game: c.game.as_str().to_string(),
-                set_id: c.set_id,
-                number: c.number,
-                name_fr: c.name_fr,
-                name_en: c.name_en,
-                name_jp: c.name_jp,
-                rarity: c.rarity,
-                illustrator: c.illustrator,
-                pokedex_number: c.pokedex_number,
-                image_url: c.image_url,
-                market_price_eur_cents: price_eur,
-                sales_30d,
-            });
-        }
-        Ok(out)
+        cards.into_iter().map(|c| self.card_with_price(c)).collect()
+    }
+
+    /// La même illustration dans l'autre langue (version japonaise d'une carte française, et
+    /// inversement), de la plus ressemblante à la moins ressemblante. Vide si rien de sûr.
+    pub fn list_card_versions(&self, card_id: String) -> Result<Vec<FfiCard>, FfiError> {
+        let card = self
+            .db
+            .get_card_by_id(&card_id)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?
+            .ok_or_else(|| FfiError::InvalidArgument {
+                msg: format!("carte introuvable : {card_id}"),
+            })?;
+        let candidates = self
+            .db
+            .cards_sharing_name_or_dex(&card)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        versions::other_language_versions(&card, candidates, 3)
+            .into_iter()
+            .map(|(c, _)| self.card_with_price(c))
+            .collect()
     }
 
     /// Returns every card in a set annotated with the user's owned quantity for the 3x3 Visual Binder.
@@ -1408,18 +1389,7 @@ impl PriceDexEngine {
             .db
             .list_sets_filtered(game.as_deref())
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        Ok(sets
-            .into_iter()
-            .map(|s| FfiCardSet {
-                id: s.id,
-                game: s.game.as_str().to_string(),
-                code: s.code,
-                name_fr: s.name_fr,
-                name_en: s.name_en,
-                series: s.series,
-                total_cards: s.total_cards,
-            })
-            .collect())
+        self.to_ffi_sets(sets)
     }
 
     /// Recherche de cartes filtrée par jeu (`pokemon`, `pokemon_jp`, `one_piece`, `lorcana`, ou `None` = tous).
@@ -1721,6 +1691,55 @@ fn finish_label(finish: CardFinish) -> &'static str {
 }
 
 impl PriceDexEngine {
+    /// Carte du catalogue avec sa cote NM en euros (référence française, finition par défaut).
+    fn card_with_price(&self, c: Card) -> Result<FfiCard, FfiError> {
+        let quote = self
+            .db
+            .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let (price_eur, sales_30d) = match quote {
+            Some(q) => (Some(self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur)), q.sales_30d),
+            None => (None, 0),
+        };
+        Ok(FfiCard {
+            id: c.id,
+            game: c.game.as_str().to_string(),
+            set_id: c.set_id,
+            number: c.number,
+            name_fr: c.name_fr,
+            name_en: c.name_en,
+            name_jp: c.name_jp,
+            rarity: c.rarity,
+            illustrator: c.illustrator,
+            pokedex_number: c.pokedex_number,
+            image_url: c.image_url,
+            market_price_eur_cents: price_eur,
+            sales_30d,
+        })
+    }
+
+    /// Extensions avec date de sortie et logo (déduit de l'adresse d'une image de carte TCGdex).
+    fn to_ffi_sets(&self, sets: Vec<pricedex_domain::CardSet>) -> Result<Vec<FfiCardSet>, FfiError> {
+        let samples = self
+            .db
+            .sample_image_url_by_set()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(sets
+            .into_iter()
+            .map(|s| FfiCardSet {
+                logo_url: samples.get(&s.id).and_then(|url| set_logo_url(url)),
+                release_date: s.release_date.map(|d| d.to_string()),
+                id: s.id,
+                game: s.game.as_str().to_string(),
+                code: s.code,
+                name_fr: s.name_fr,
+                name_en: s.name_en,
+                series: s.series,
+                total_cards: s.total_cards,
+            })
+            .collect())
+    }
+
     /// Construit l'index de reconnaissance au premier scan puis le réutilise.
     fn with_scan_index<T>(&self, f: impl FnOnce(&ScanIndex) -> T) -> Result<T, FfiError> {
         let mut idx_guard = self.scan_index.lock().map_err(|_| FfiError::Database {
@@ -1779,8 +1798,28 @@ fn to_ffi_candidates(matches: Vec<pricedex_vision::ScanCandidate>) -> Vec<FfiSca
         .collect()
 }
 
+/// Logo TCGdex d'une extension, à partir de l'image d'une de ses cartes :
+/// `https://assets.tcgdex.net/fr/sv/sv03.5/001/high.webp` → `https://assets.tcgdex.net/fr/sv/sv03.5/logo.webp`.
+fn set_logo_url(card_image_url: &str) -> Option<String> {
+    if !card_image_url.starts_with("https://assets.tcgdex.net/") {
+        return None;
+    }
+    let without_file = card_image_url.rsplit_once('/')?.0;
+    let set_base = without_file.rsplit_once('/')?.0;
+    Some(format!("{set_base}/logo.webp"))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn set_logo_url_is_derived_from_a_card_image() {
+        assert_eq!(
+            super::set_logo_url("https://assets.tcgdex.net/fr/sv/sv03.5/001/high.webp").as_deref(),
+            Some("https://assets.tcgdex.net/fr/sv/sv03.5/logo.webp")
+        );
+        assert_eq!(super::set_logo_url("https://example.com/a/b.png"), None);
+    }
+
     use super::*;
 
     #[test]

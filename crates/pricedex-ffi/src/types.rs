@@ -25,6 +25,10 @@ pub struct FfiCardSet {
     pub name_en: String,
     pub series: String,
     pub total_cards: u32,
+    /// Date de sortie au format AAAA-MM-JJ, si connue.
+    pub release_date: Option<String>,
+    /// Logo de l'extension (TCGdex, version française) ; l'appli essaie la version anglaise s'il manque.
+    pub logo_url: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

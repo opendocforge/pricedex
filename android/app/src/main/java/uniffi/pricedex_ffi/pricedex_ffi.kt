@@ -838,6 +838,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -934,6 +936,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_import_trade_qr_uri(`ptr`: Pointer,`qrUri`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_binders(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_card_versions(`ptr`: Pointer,`cardId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_duplicates(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1167,6 +1171,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_binders(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_card_versions(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_duplicates(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_owned_cards(
@@ -1341,6 +1347,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_binders() != 37367.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_card_versions() != 19453.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_duplicates() != 18807.toShort()) {
@@ -1964,6 +1973,12 @@ public interface PriceDexEngineInterface {
     fun `importTradeQrUri`(`qrUri`: kotlin.String): FfiTradeBalance
     
     fun `listBinders`(): List<FfiBinder>
+    
+    /**
+     * La même illustration dans l'autre langue (version japonaise d'une carte française, et
+     * inversement), de la plus ressemblante à la moins ressemblante. Vide si rien de sûr.
+     */
+    fun `listCardVersions`(`cardId`: kotlin.String): List<FfiCard>
     
     fun `listDuplicates`(): List<FfiBinderSlot>
     
@@ -2629,6 +2644,23 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_list_binders(
         it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * La même illustration dans l'autre langue (version japonaise d'une carte française, et
+     * inversement), de la plus ressemblante à la moins ressemblante. Vide si rien de sûr.
+     */
+    @Throws(FfiException::class)override fun `listCardVersions`(`cardId`: kotlin.String): List<FfiCard> {
+            return FfiConverterSequenceTypeFfiCard.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_list_card_versions(
+        it, FfiConverterString.lower(`cardId`),_status)
 }
     }
     )
@@ -3627,7 +3659,15 @@ data class FfiCardSet (
     var `nameFr`: kotlin.String, 
     var `nameEn`: kotlin.String, 
     var `series`: kotlin.String, 
-    var `totalCards`: kotlin.UInt
+    var `totalCards`: kotlin.UInt, 
+    /**
+     * Date de sortie au format AAAA-MM-JJ, si connue.
+     */
+    var `releaseDate`: kotlin.String?, 
+    /**
+     * Logo de l'extension (TCGdex, version française) ; l'appli essaie la version anglaise s'il manque.
+     */
+    var `logoUrl`: kotlin.String?
 ) {
     
     companion object
@@ -3646,6 +3686,8 @@ public object FfiConverterTypeFfiCardSet: FfiConverterRustBuffer<FfiCardSet> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -3656,7 +3698,9 @@ public object FfiConverterTypeFfiCardSet: FfiConverterRustBuffer<FfiCardSet> {
             FfiConverterString.allocationSize(value.`nameFr`) +
             FfiConverterString.allocationSize(value.`nameEn`) +
             FfiConverterString.allocationSize(value.`series`) +
-            FfiConverterUInt.allocationSize(value.`totalCards`)
+            FfiConverterUInt.allocationSize(value.`totalCards`) +
+            FfiConverterOptionalString.allocationSize(value.`releaseDate`) +
+            FfiConverterOptionalString.allocationSize(value.`logoUrl`)
     )
 
     override fun write(value: FfiCardSet, buf: ByteBuffer) {
@@ -3667,6 +3711,8 @@ public object FfiConverterTypeFfiCardSet: FfiConverterRustBuffer<FfiCardSet> {
             FfiConverterString.write(value.`nameEn`, buf)
             FfiConverterString.write(value.`series`, buf)
             FfiConverterUInt.write(value.`totalCards`, buf)
+            FfiConverterOptionalString.write(value.`releaseDate`, buf)
+            FfiConverterOptionalString.write(value.`logoUrl`, buf)
     }
 }
 

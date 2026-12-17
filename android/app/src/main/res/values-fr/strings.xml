@@ -518,4 +518,72 @@
     <string name="scan_photo_details">Voir la fiche</string>
     <string name="scan_photo_added">Ajoutée ✓</string>
     <string name="scan_photo_retry">Réessayer</string>
+    <!-- Fiche carte : lot 1 -->
+    <string name="see_japanese_version">Voir la version japonaise</string>
+    <string name="see_french_version">Voir la version française</string>
+    <string name="buy_on_cardmarket">Acheter sur Cardmarket</string>
+    <string name="see_on_ebay">Voir sur eBay</string>
+    <string name="ebay_sold_listings">eBay vendus</string>
+    <string name="source_tcgplayer_us">TCGplayer · marché US</string>
+    <string name="report_price_error">Signaler une erreur de prix</string>
+    <string name="price_issue_title">Prix erroné : %1$s #%2$s</string>
+    <string name="price_issue_body">Carte : %1$s\nIdentifiant : %2$s\nPrix affiché : %3$s\nSource : %4$s\nRelevé : %5$s\nApplication : %6$s\n\nCe qui ne va pas (prix attendu, lien vers une vente récente…) :\n</string>
+    <string name="quick_alert_title">M\'alerter si le prix passe sous</string>
+    <string name="quick_alert_create">Créer</string>
+    <string name="quick_alert_lower">Baisser le seuil</string>
+    <string name="quick_alert_raise">Monter le seuil</string>
+    <string name="quick_alert_active_below">Alerte active : sous %1$s</string>
+    <string name="quick_alert_active_above">Alerte active : au-dessus de %1$s</string>
+    <string name="section_expand">Afficher</string>
+    <string name="section_collapse">Masquer</string>
+    <!-- Catalogue : lot 2 -->
+    <string name="view_as_list">Afficher en liste</string>
+    <string name="view_as_grid">Afficher en grille</string>
+    <string name="grid_columns">%1$d col.</string>
+    <plurals name="series_set_count">
+        <item quantity="one">%1$d extension</item>
+        <item quantity="other">%1$d extensions</item>
+    </plurals>
+    <string name="sealed_by_type">Par type</string>
+    <string name="sealed_by_series">Par série</string>
+    <string name="sealed_other_products">Autres produits</string>
+    <!-- Prise en main et accueil : lot 3 -->
+    <string name="onboarding_goals_title">Tu fais quoi de tes cartes ?</string>
+    <string name="onboarding_goals_body">Choisis-en autant que tu veux : l\'accueil s\'adapte.</string>
+    <string name="goal_collect">Collectionner</string>
+    <string name="goal_collect_hint">Compléter mes séries et mon Pokédex</string>
+    <string name="goal_play">Jouer</string>
+    <string name="goal_play_hint">Gérer mes doublons et mes échanges</string>
+    <string name="goal_invest">Investir</string>
+    <string name="goal_invest_hint">Suivre la valeur et les cotes</string>
+    <string name="goal_sell">Vendre</string>
+    <string name="goal_sell_hint">Être alerté au bon prix</string>
+    <string name="shortcut_pinned_binder">Épinglé : %1$s</string>
+    <string name="shortcut_trades">Échanges</string>
+    <string name="shortcut_alerts">Alertes</string>
+    <string name="pin_to_home">Épingler à l\'accueil</string>
+    <string name="unpin_from_home">Désépingler</string>
+    <string name="first_steps_title">Premiers pas</string>
+    <string name="first_steps_progress">%1$d sur %2$d</string>
+    <string name="first_steps_hide">Masquer</string>
+    <string name="first_step_scan">Scanner une carte</string>
+    <string name="first_step_add">Ajouter une carte à ta collection</string>
+    <string name="first_step_wishlist">Ajouter une carte à tes souhaits</string>
+    <string name="first_step_alert">Créer une alerte de prix</string>
+    <string name="first_step_sync">Activer la synchronisation</string>
+    <string name="show_chart">Voir la courbe</string>
+    <!-- Menu Plus : lot 4 -->
+    <string name="tools_search_hint">Rechercher une fonction</string>
+    <string name="tools_no_match">Aucune fonction ne correspond à « %1$s ».</string>
+    <string name="tools_section_my_collection">Ma collection</string>
+    <string name="tools_section_market">Marché</string>
+    <string name="tools_section_profile">Compte</string>
+    <string name="tools_wishlist_subtitle">Les cartes que tu cherches</string>
+    <string name="tools_pokedex_subtitle">Toutes les espèces, cochées d\'après ta collection</string>
+    <string name="replay_tutorial">Revoir le tuto</string>
+    <string name="replay_tutorial_subtitle">Les écrans de prise en main</string>
+    <!-- Pré-gradation : lot 5 -->
+    <string name="pregrade_card">Carte : %1$s</string>
+    <string name="pregrade_card_unknown">Carte non reconnue : la rentabilité de la gradation n\'est pas estimée.</string>
+    <string name="pregrade_edges_not_found">Bords de la carte non trouvés : la mesure est approximative. Pose-la sur un fond uni et contrasté.</string>
 </resources>

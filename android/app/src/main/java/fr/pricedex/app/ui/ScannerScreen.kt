@@ -146,6 +146,9 @@ fun ScannerScreen(
     var correctionResults by remember { mutableStateOf<List<FfiCard>>(emptyList()) }
     var centering by remember { mutableStateOf<FfiCenteringReport?>(null) }
     var gradingRoi by remember { mutableStateOf<FfiGradingRoi?>(null) }
+    // Pré-gradation : carte reconnue sur la photo (pour la rentabilité) et contour trouvé ou non.
+    var gradedCardLabel by remember { mutableStateOf<String?>(null) }
+    var gradeEdgesFound by remember { mutableStateOf(true) }
     var scannedSealed by remember { mutableStateOf<FfiSealedProduct?>(null) }
     var parsedSlab by remember { mutableStateOf<FfiParsedSlab?>(null) }
     var showSlabSaveDialog by remember { mutableStateOf(false) }
@@ -271,6 +274,8 @@ fun ScannerScreen(
                                 pageMatches = emptyList()
                                 centering = null
                                 gradingRoi = null
+                                gradedCardLabel = null
+                                gradeEdgesFound = true
                                 scannedSealed = null
                                 parsedSlab = null
                                 statusMessage = when (m) {
@@ -707,6 +712,47 @@ fun ScannerScreen(
                                             return
                                         }
 
+                                        if (mode == ScannerMode.PREGRADE) {
+                                            // Centrage mesuré sur la carte détourée et redressée (bords réels de la
+                                            // carte), puis carte identifiée par son image pour estimer la rentabilité.
+                                            val photo = runCatching { decodeUprightCapture(image, maxSide = 2000) }.getOrNull()
+                                            val jpeg = photo?.let { bmp ->
+                                                ByteArrayOutputStream().use { out ->
+                                                    bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                                                    bmp.recycle()
+                                                    out.toByteArray()
+                                                }
+                                            }
+                                            val located = jpeg?.let { runCatching { engine.locateCardInPhoto(it) }.getOrNull() }
+                                            val report = located?.let { runCatching { engine.analyzeCentering(it.cardJpeg) }.getOrNull() }
+                                            if (located == null || report == null) {
+                                                ContextCompat.getMainExecutor(context).execute {
+                                                    statusMessage = context.getString(R.string.scan_borders_failed)
+                                                }
+                                                return
+                                            }
+                                            val identified = runCatching { engine.identifyCard(located.visualHashes, null, 3u) }.getOrDefault(emptyList())
+                                            val best = identified.firstOrNull()?.takeIf { it.confidence >= 0.5f }
+                                            val roi = best?.let { card ->
+                                                runCatching {
+                                                    engine.estimateGradingRoi(
+                                                        catalogId = card.cardId,
+                                                        language = if (card.cardId.startsWith("pkmn-jp-")) "JP" else "FR",
+                                                        company = "PSA",
+                                                        probGrade10 = report.estimatedGrade10Prob
+                                                    )
+                                                }.getOrNull()
+                                            }
+                                            ContextCompat.getMainExecutor(context).execute {
+                                                centering = report
+                                                gradingRoi = roi
+                                                gradeEdgesFound = located.detected
+                                                gradedCardLabel = best?.let { "${it.nameFr} #${it.number}" }
+                                                statusMessage = "G/D ${report.horizontalLeftPct.toInt()}/${report.horizontalRightPct.toInt()} · H/B ${report.verticalTopPct.toInt()}/${report.verticalBottomPct.toInt()}"
+                                            }
+                                            return
+                                        }
+
                                         val croppedPair = runCatching { cropHighResCaptureForCardV2(image) }.getOrNull()
                                         image.close()
                                         if (croppedPair == null) {
@@ -746,27 +792,6 @@ fun ScannerScreen(
                                             }
                                         } else {
                                             croppedBitmap.recycle()
-                                            val report = runCatching { engine.analyzeCentering(croppedJpeg) }.getOrNull()
-                                            if (report == null) {
-                                                ContextCompat.getMainExecutor(context).execute {
-                                                    statusMessage = context.getString(R.string.scan_borders_failed)
-                                                }
-                                                return
-                                            }
-                                            val bestCardId = candidates.firstOrNull()?.cardId ?: "pkmn-sv03.5-199"
-                                            val roi = runCatching {
-                                                engine.estimateGradingRoi(
-                                                    catalogId = bestCardId,
-                                                    language = "FR",
-                                                    company = "PSA",
-                                                    probGrade10 = report.estimatedGrade10Prob
-                                                )
-                                            }.getOrNull()
-                                            ContextCompat.getMainExecutor(context).execute {
-                                                centering = report
-                                                gradingRoi = roi
-                                                statusMessage = "G/D ${report.horizontalLeftPct.toInt()}/${report.horizontalRightPct.toInt()} · H/B ${report.verticalTopPct.toInt()}/${report.verticalBottomPct.toInt()}"
-                                            }
                                         }
                                     }
 
@@ -1010,6 +1035,20 @@ fun ScannerScreen(
                                     text = stringResource(if (c.psa10Eligible) R.string.scan_psa10_eligible else R.string.scan_psa9_likely),
                                     textColor = if (c.psa10Eligible) ObsidianPalette.Gain else ObsidianPalette.Accent,
                                     backgroundColor = if (c.psa10Eligible) ObsidianPalette.GainTint else ObsidianPalette.AccentTint
+                                )
+                            }
+                            Text(
+                                text = gradedCardLabel?.let { stringResource(R.string.pregrade_card, it) } ?: stringResource(R.string.pregrade_card_unknown),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ObsidianPalette.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (!gradeEdgesFound) {
+                                Text(
+                                    text = stringResource(R.string.pregrade_edges_not_found),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ObsidianPalette.Danger
                                 )
                             }
                             gradingRoi?.let { roi ->

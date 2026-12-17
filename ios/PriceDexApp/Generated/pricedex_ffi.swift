@@ -680,6 +680,12 @@ public protocol PriceDexEngineProtocol : AnyObject {
     
     func listBinders() throws  -> [FfiBinder]
     
+    /**
+     * La même illustration dans l'autre langue (version japonaise d'une carte française, et
+     * inversement), de la plus ressemblante à la moins ressemblante. Vide si rien de sûr.
+     */
+    func listCardVersions(cardId: String) throws  -> [FfiCard]
+    
     func listDuplicates() throws  -> [FfiBinderSlot]
     
     /**
@@ -1169,6 +1175,18 @@ open func importTradeQrUri(qrUri: String)throws  -> FfiTradeBalance {
 open func listBinders()throws  -> [FfiBinder] {
     return try  FfiConverterSequenceTypeFfiBinder.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_list_binders(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * La même illustration dans l'autre langue (version japonaise d'une carte française, et
+     * inversement), de la plus ressemblante à la moins ressemblante. Vide si rien de sûr.
+     */
+open func listCardVersions(cardId: String)throws  -> [FfiCard] {
+    return try  FfiConverterSequenceTypeFfiCard.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_list_card_versions(self.uniffiClonePointer(),
+        FfiConverterString.lower(cardId),$0
     )
 })
 }
@@ -2650,10 +2668,24 @@ public struct FfiCardSet {
     public var nameEn: String
     public var series: String
     public var totalCards: UInt32
+    /**
+     * Date de sortie au format AAAA-MM-JJ, si connue.
+     */
+    public var releaseDate: String?
+    /**
+     * Logo de l'extension (TCGdex, version française) ; l'appli essaie la version anglaise s'il manque.
+     */
+    public var logoUrl: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, game: String, code: String, nameFr: String, nameEn: String, series: String, totalCards: UInt32) {
+    public init(id: String, game: String, code: String, nameFr: String, nameEn: String, series: String, totalCards: UInt32, 
+        /**
+         * Date de sortie au format AAAA-MM-JJ, si connue.
+         */releaseDate: String?, 
+        /**
+         * Logo de l'extension (TCGdex, version française) ; l'appli essaie la version anglaise s'il manque.
+         */logoUrl: String?) {
         self.id = id
         self.game = game
         self.code = code
@@ -2661,6 +2693,8 @@ public struct FfiCardSet {
         self.nameEn = nameEn
         self.series = series
         self.totalCards = totalCards
+        self.releaseDate = releaseDate
+        self.logoUrl = logoUrl
     }
 }
 
@@ -2689,6 +2723,12 @@ extension FfiCardSet: Equatable, Hashable {
         if lhs.totalCards != rhs.totalCards {
             return false
         }
+        if lhs.releaseDate != rhs.releaseDate {
+            return false
+        }
+        if lhs.logoUrl != rhs.logoUrl {
+            return false
+        }
         return true
     }
 
@@ -2700,6 +2740,8 @@ extension FfiCardSet: Equatable, Hashable {
         hasher.combine(nameEn)
         hasher.combine(series)
         hasher.combine(totalCards)
+        hasher.combine(releaseDate)
+        hasher.combine(logoUrl)
     }
 }
 
@@ -2717,7 +2759,9 @@ public struct FfiConverterTypeFfiCardSet: FfiConverterRustBuffer {
                 nameFr: FfiConverterString.read(from: &buf), 
                 nameEn: FfiConverterString.read(from: &buf), 
                 series: FfiConverterString.read(from: &buf), 
-                totalCards: FfiConverterUInt32.read(from: &buf)
+                totalCards: FfiConverterUInt32.read(from: &buf), 
+                releaseDate: FfiConverterOptionString.read(from: &buf), 
+                logoUrl: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -2729,6 +2773,8 @@ public struct FfiConverterTypeFfiCardSet: FfiConverterRustBuffer {
         FfiConverterString.write(value.nameEn, into: &buf)
         FfiConverterString.write(value.series, into: &buf)
         FfiConverterUInt32.write(value.totalCards, into: &buf)
+        FfiConverterOptionString.write(value.releaseDate, into: &buf)
+        FfiConverterOptionString.write(value.logoUrl, into: &buf)
     }
 }
 
@@ -6281,6 +6327,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_binders() != 37367) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_card_versions() != 19453) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_duplicates() != 18807) {

@@ -5,6 +5,7 @@ pub mod multitcg;
 pub mod schema;
 pub mod seed;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -236,6 +237,34 @@ impl PriceDexDb {
         )
         .optional()
         .map_err(DbError::from)
+    }
+
+    /// Cartes (empreinte visuelle connue) qui partagent le nom anglais ou le numéro de Pokédex de
+    /// `card` : les candidates pour « la même illustration dans une autre langue ».
+    pub fn cards_sharing_name_or_dex(&self, card: &Card) -> Result<Vec<Card>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, game, set_id, number, name_fr, name_en, name_jp, rarity,
+                   illustrator, pokedex_number, default_finish, image_url, visual_hash
+            FROM cards
+            WHERE id <> ?1
+              AND visual_hash IS NOT NULL
+              AND (lower(name_en) = lower(?2) OR (?3 IS NOT NULL AND pokedex_number = ?3))
+            "#,
+        )?;
+        let rows = stmt.query_map(params![card.id, card.name_en, card.pokedex_number], row_to_card)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    /// Adresse d'une image de carte pour chaque extension (sert à retrouver le logo de l'extension).
+    pub fn sample_image_url_by_set(&self) -> Result<HashMap<String, String>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT set_id, MIN(image_url) FROM cards WHERE image_url IS NOT NULL GROUP BY set_id",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        rows.collect::<Result<HashMap<_, _>, _>>().map_err(DbError::from)
     }
 
     /// Instant offline full-text search across FR/EN/JP names, card numbers, set codes, and illustrators.
