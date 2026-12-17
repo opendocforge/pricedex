@@ -88,11 +88,11 @@ internal fun ObsidianPortfolioScreen(
                 .getOrDefault(emptyList())
         }
     }
-    val curveByRange = remember(historyPoints, summary.totalMarketValueCents, selectedCurrency) {
+    // null sans historique réel (moins de 2 points, ou que des zéros) : on n'invente pas de courbe.
+    val curveByRange: List<Float>? = remember(historyPoints, selectedCurrency) {
         val divisor = if (selectedCurrency == "JPY") 1f else 100f
         val pts = historyPoints.map { it.marketValueCents / divisor }
-        if (pts.size >= 2 && pts.any { it > 0f }) pts
-        else listOf(0f, (summary.totalMarketValueCents / divisor).coerceAtLeast(1f))
+        pts.takeIf { it.size >= 2 && it.any { v -> v > 0f } }
     }
 
     val sortedEntries = remember(summary.entries) {
@@ -255,33 +255,43 @@ internal fun ObsidianPortfolioScreen(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        PortfolioSparkline(
-                            points = curveByRange,
-                            lineColor = if (isPositive) ObsidianPalette.Emerald else ObsidianPalette.Danger,
-                            compact = true,
-                            modifier = Modifier.weight(1f).height(26.dp)
+                    // Sans historique, la période ne changerait rien : état vide seul.
+                    if (curveByRange == null) {
+                        Text(
+                            text = stringResource(R.string.portfolio_no_history),
+                            fontSize = 11.sp,
+                            color = ObsidianPalette.TextSecondary,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            ranges.forEachIndexed { idx, (label, _) ->
-                                val active = selectedRange == idx
-                                Surface(
-                                    onClick = { selectedRange = idx },
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = if (active) ObsidianPalette.SurfaceElevated else Color.Transparent,
-                                    border = if (active) BorderStroke(1.dp, ObsidianPalette.Border) else null
-                                ) {
-                                    Text(
-                                        text = stringResource(label),
-                                        fontSize = 11.sp,
-                                        color = if (active) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                                    )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PortfolioSparkline(
+                                points = curveByRange,
+                                lineColor = if (isPositive) ObsidianPalette.Emerald else ObsidianPalette.Danger,
+                                compact = true,
+                                modifier = Modifier.weight(1f).height(26.dp)
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                ranges.forEachIndexed { idx, (label, _) ->
+                                    val active = selectedRange == idx
+                                    Surface(
+                                        onClick = { selectedRange = idx },
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (active) ObsidianPalette.SurfaceElevated else Color.Transparent,
+                                        border = if (active) BorderStroke(1.dp, ObsidianPalette.Border) else null
+                                    ) {
+                                        Text(
+                                            text = stringResource(label),
+                                            fontSize = 11.sp,
+                                            color = if (active) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
