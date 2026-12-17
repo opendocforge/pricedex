@@ -1,5 +1,6 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -121,7 +122,7 @@ internal fun ObsidianPortfolioScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.pricedex_logo),
-                        contentDescription = "Logo PriceDex",
+                        contentDescription = stringResource(R.string.cd_logo),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(36.dp)
@@ -156,7 +157,7 @@ internal fun ObsidianPortfolioScreen(
                     ) {
                         Icon(
                             imageVector = if (privacyMode) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = "Mode discret",
+                            contentDescription = stringResource(R.string.privacy_mode),
                             tint = if (privacyMode) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
                             modifier = Modifier.padding(9.dp).size(19.dp)
                         )
@@ -169,7 +170,7 @@ internal fun ObsidianPortfolioScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.NotificationsNone,
-                            contentDescription = "Alertes de prix",
+                            contentDescription = stringResource(R.string.price_alerts),
                             tint = if (triggeredAlerts.isNotEmpty()) ObsidianPalette.ChampagneGold else ObsidianPalette.TextSecondary,
                             modifier = Modifier.padding(9.dp).size(19.dp)
                         )
@@ -194,7 +195,7 @@ internal fun ObsidianPortfolioScreen(
                 ) {
                     Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted, modifier = Modifier.size(17.dp))
                     Text(
-                        text = "Rechercher une carte ou un coffret (151, Pikachu, ETB…)",
+                        text = stringResource(R.string.search_card_or_box_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = ObsidianPalette.TextMuted,
                         maxLines = 1,
@@ -344,7 +345,7 @@ internal fun ObsidianPortfolioScreen(
             ) {
                 Column {
                     Text(
-                        text = "Aperçu de ma collection",
+                        text = stringResource(R.string.collection_preview),
                         style = MaterialTheme.typography.titleMedium,
                         color = ObsidianPalette.TextPrimary,
                         fontWeight = FontWeight.SemiBold
@@ -364,7 +365,7 @@ internal fun ObsidianPortfolioScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.GridView,
-                            contentDescription = "Vue galerie",
+                            contentDescription = stringResource(R.string.gallery_view),
                             tint = if (gridMode) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted,
                             modifier = Modifier.padding(7.dp).size(17.dp)
                         )
@@ -377,7 +378,7 @@ internal fun ObsidianPortfolioScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ViewList,
-                            contentDescription = "Vue liste",
+                            contentDescription = stringResource(R.string.list_view),
                             tint = if (!gridMode) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted,
                             modifier = Modifier.padding(7.dp).size(17.dp)
                         )
@@ -394,9 +395,9 @@ internal fun ObsidianPortfolioScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Ta collection est prête", style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
+                        Text(stringResource(R.string.collection_ready), style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
                         Text(
-                            text = "Scanne ta première carte ou recherche-la parmi 57 000+ cartes (FR/EN/JP) et 4 200+ coffrets & scellés.",
+                            text = stringResource(R.string.empty_portfolio_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = ObsidianPalette.TextSecondary
                         )
@@ -406,7 +407,7 @@ internal fun ObsidianPortfolioScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.ChampagneGold, contentColor = ObsidianPalette.Background),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("Ajouter ma première carte", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.add_first_card), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -463,7 +464,7 @@ internal fun ObsidianPortfolioScreen(
                             if (entry.quantity > 1u || entry.itemKind != "card") {
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = Color(0xCC09090B),
+                                    color = ObsidianPalette.Background.copy(alpha = 0.8f),
                                     border = BorderStroke(0.5.dp, ObsidianPalette.Border),
                                     modifier = Modifier.align(Alignment.TopStart).padding(5.dp)
                                 ) {
@@ -484,7 +485,7 @@ internal fun ObsidianPortfolioScreen(
                             // Pastille prix flottante en bas à droite (style galerie premium)
                             Surface(
                                 shape = RoundedCornerShape(7.dp),
-                                color = Color(0xD909090B),
+                                color = ObsidianPalette.Background.copy(alpha = 0.85f),
                                 border = BorderStroke(0.6.dp, ObsidianPalette.Border),
                                 modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp)
                             ) {
@@ -592,7 +593,7 @@ internal fun ObsidianPortfolioScreen(
                             }
                         }
                         IconButton(onClick = { pendingDeleteEntry = entry.entryId to displayName }, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Retirer", tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.remove), tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -606,19 +607,19 @@ internal fun ObsidianPortfolioScreen(
             containerColor = ObsidianPalette.Surface,
             titleContentColor = ObsidianPalette.TextPrimary,
             textContentColor = ObsidianPalette.TextSecondary,
-            title = { Text("Retirer de ta collection ?") },
-            text = { Text("Supprimer « $name » de ton patrimoine ?") },
+            title = { Text(stringResource(R.string.remove_from_collection_q)) },
+            text = { Text(stringResource(R.string.remove_entry_q, name)) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         pendingDeleteEntry = null
                         onRemoveEntry(entryId)
                     }
-                ) { Text("Supprimer", color = ObsidianPalette.Danger, fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.delete), color = ObsidianPalette.Danger, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteEntry = null }) {
-                    Text("Annuler", color = ObsidianPalette.TextMuted)
+                    Text(stringResource(R.string.cancel), color = ObsidianPalette.TextMuted)
                 }
             }
         )

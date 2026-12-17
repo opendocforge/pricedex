@@ -1,7 +1,8 @@
 package fr.pricedex.app
 
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.stringResource
 import android.content.Context
-import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -105,8 +106,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#09090B")),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#0D0D11"))
+            statusBarStyle = SystemBarStyle.dark(ObsidianPalette.Background.toArgb()),
+            navigationBarStyle = SystemBarStyle.dark(ObsidianPalette.NavBackground.toArgb())
         )
 
         setContent {
@@ -141,7 +142,7 @@ class MainActivity : ComponentActivity() {
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text("PriceDex", style = MaterialTheme.typography.headlineMedium, color = ObsidianPalette.ChampagneGold, fontWeight = FontWeight.Bold)
-                            Text("Erreur au démarrage : $initError", style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.Danger)
+                            Text(stringResource(R.string.startup_error, initError ?: ""), style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.Danger)
                         }
                     }
                     else -> Box(
@@ -157,7 +158,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.pricedex_logo),
-                                contentDescription = "Logo PriceDex",
+                                contentDescription = stringResource(R.string.cd_logo),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(84.dp)
@@ -176,7 +177,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.size(30.dp)
                             )
                             Text(
-                                text = "Chargement de ta collection…",
+                                text = stringResource(R.string.loading_collection),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ObsidianPalette.TextMuted
                             )

@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.stringResource
+import fr.pricedex.app.R
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -304,7 +306,7 @@ fun ScannerScreen(
                 .weight(1f)
                 .padding(horizontal = 16.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xFF050507))
+                .background(ObsidianPalette.Backdrop)
                 .pointerInput(boundCamera, previewViewRef) {
                     detectTapGestures { offset ->
                         val cam = boundCamera ?: return@detectTapGestures
@@ -495,7 +497,7 @@ fun ScannerScreen(
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "Accès caméra requis pour scanner tes cartes et mesurer le centrage",
+                        text = stringResource(R.string.camera_needed),
                         color = ObsidianPalette.TextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -504,11 +506,11 @@ fun ScannerScreen(
                         onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ObsidianPalette.Emerald,
-                            contentColor = Color(0xFF042F1E)
+                            contentColor = ObsidianPalette.OnEmerald
                         ),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Autoriser la caméra", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.allow_camera), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -533,7 +535,7 @@ fun ScannerScreen(
                         end = if (mode == ScannerMode.CARD) 186.dp else 60.dp
                     )
                     .clip(RoundedCornerShape(50))
-                    .background(Color(0xCC09090B))
+                    .background(ObsidianPalette.Background.copy(alpha = 0.8f))
                     .padding(horizontal = 12.dp, vertical = 5.dp)
             ) {
                 Text(
@@ -567,7 +569,7 @@ fun ScannerScreen(
                             runCatching { boundCamera?.cameraControl?.setZoomRatio(applied) }
                         },
                         shape = RoundedCornerShape(50),
-                        color = if (zoomRatio > 1.05f) ObsidianPalette.ChampagneTint else Color(0xCC18181B),
+                        color = if (zoomRatio > 1.05f) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated.copy(alpha = 0.8f),
                         border = BorderStroke(1.dp, if (zoomRatio > 1.05f) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
                     ) {
                         Text(
@@ -587,12 +589,12 @@ fun ScannerScreen(
                             runCatching { boundCamera?.cameraControl?.enableTorch(next) }
                         },
                         shape = RoundedCornerShape(50),
-                        color = if (torchEnabled) ObsidianPalette.ChampagneTint else Color(0xCC18181B),
+                        color = if (torchEnabled) ObsidianPalette.ChampagneTint else ObsidianPalette.SurfaceElevated.copy(alpha = 0.8f),
                         border = BorderStroke(1.dp, if (torchEnabled) ObsidianPalette.ChampagneGold else ObsidianPalette.Border)
                     ) {
                         Icon(
                             imageVector = if (torchEnabled) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
-                            contentDescription = "Flash",
+                            contentDescription = stringResource(R.string.flash),
                             tint = if (torchEnabled) ObsidianPalette.ChampagneGold else ObsidianPalette.TextMuted,
                             modifier = Modifier.padding(6.dp).size(15.dp)
                         )
@@ -621,7 +623,7 @@ fun ScannerScreen(
                         color = when {
                             scanLocked -> ObsidianPalette.ChampagneTint
                             autoScanEnabled -> ObsidianPalette.EmeraldTint
-                            else -> Color(0xCC18181B)
+                            else -> ObsidianPalette.SurfaceElevated.copy(alpha = 0.8f)
                         },
                         border = BorderStroke(
                             1.dp,
@@ -764,7 +766,7 @@ fun ScannerScreen(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (mode == ScannerMode.CARD || mode == ScannerMode.PAGE_3X3) ObsidianPalette.Emerald else ObsidianPalette.ChampagneGold,
-                        contentColor = Color(0xFF09090B)
+                        contentColor = ObsidianPalette.Background
                     ),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -808,8 +810,9 @@ fun ScannerScreen(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (mode == ScannerMode.CARD && candidates.isNotEmpty()) {
                         val top = candidates.first()
-                        val topDetail by produceState<FfiCard?>(initialValue = null, top.cardId) {
-                            value = onEngine { runCatching { engine.getCardDetail(top.cardId).card }.getOrNull() }
+                        var topDetail by remember(top.cardId) { mutableStateOf<FfiCard?>(null) }
+                        LaunchedEffect(top.cardId) {
+                            topDetail = onEngine { runCatching { engine.getCardDetail(top.cardId).card }.getOrNull() }
                         }
                         OcrSignalsRow(signals = liveSignals)
                         Row(
@@ -865,7 +868,7 @@ fun ScannerScreen(
                                     border = BorderStroke(1.dp, ObsidianPalette.Border),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
-                                    Text("Fiche", color = ObsidianPalette.TextPrimary, fontSize = 12.sp)
+                                    Text(stringResource(R.string.card_sheet), color = ObsidianPalette.TextPrimary, fontSize = 12.sp)
                                 }
                                 Button(
                                     onClick = {
@@ -873,13 +876,13 @@ fun ScannerScreen(
                                     },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = ObsidianPalette.Emerald,
-                                        contentColor = Color(0xFF042F1E)
+                                        contentColor = ObsidianPalette.OnEmerald
                                     ),
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
                                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Text("Ajouter", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                    Text(stringResource(R.string.add), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -923,7 +926,7 @@ fun ScannerScreen(
                             ) {
                                 Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(14.dp), tint = ObsidianPalette.ChampagneGold)
                                 Spacer(Modifier.width(4.dp))
-                                Text("Autre ?", fontSize = 11.sp, color = ObsidianPalette.ChampagneGold)
+                                Text(stringResource(R.string.other_q), fontSize = 11.sp, color = ObsidianPalette.ChampagneGold)
                             }
                         }
                     } else if (mode == ScannerMode.PAGE_3X3 && pageMatches.isNotEmpty()) {
@@ -968,7 +971,7 @@ fun ScannerScreen(
                                 ),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text("Tout ajouter", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                Text(stringResource(R.string.add_all), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                             }
                         }
                         Text(
@@ -1026,7 +1029,7 @@ fun ScannerScreen(
                                         border = BorderStroke(1.dp, ObsidianPalette.Border),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
-                                        Text("Fiche", color = ObsidianPalette.TextPrimary, fontSize = 12.sp)
+                                        Text(stringResource(R.string.card_sheet), color = ObsidianPalette.TextPrimary, fontSize = 12.sp)
                                     }
                                     Button(
                                         onClick = {
@@ -1045,7 +1048,7 @@ fun ScannerScreen(
                                         },
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = ObsidianPalette.Emerald,
-                                            contentColor = Color(0xFF042F1E)
+                                            contentColor = ObsidianPalette.OnEmerald
                                         ),
                                         shape = RoundedCornerShape(10.dp),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
@@ -1066,7 +1069,7 @@ fun ScannerScreen(
                                         color = ObsidianPalette.ChampagneGold
                                     )
                                     Text(
-                                        text = "Certificat détecté automatiquement",
+                                        text = stringResource(R.string.cert_detected),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = ObsidianPalette.TextMuted
                                     )
@@ -1081,7 +1084,7 @@ fun ScannerScreen(
                                         contentColor = ObsidianPalette.Background
                                     ),
                                     shape = RoundedCornerShape(10.dp)
-                                ) { Text("Enregistrer", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
+                                ) { Text(stringResource(R.string.save), fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
                             }
                         }
                     } else if (mode == ScannerMode.CARD) {
@@ -1092,7 +1095,7 @@ fun ScannerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Aligne le Nom en haut et le N° en bas (zoom 1.5× si petit)",
+                                text = stringResource(R.string.align_hint_zoom),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ObsidianPalette.TextSecondary,
                                 modifier = Modifier.weight(1f)
@@ -1106,7 +1109,7 @@ fun ScannerScreen(
                             ) {
                                 Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(14.dp), tint = ObsidianPalette.ChampagneGold)
                                 Spacer(Modifier.width(4.dp))
-                                Text("Saisir N°", fontSize = 11.sp, color = ObsidianPalette.ChampagneGold)
+                                Text(stringResource(R.string.enter_number), fontSize = 11.sp, color = ObsidianPalette.ChampagneGold)
                             }
                         }
                     } else {
@@ -1132,7 +1135,7 @@ fun ScannerScreen(
             onDismissRequest = { showSlabSaveDialog = false },
             containerColor = ObsidianPalette.Surface,
             titleContentColor = ObsidianPalette.TextPrimary,
-            title = { Text("Enregistrer Slab ${slab.company} #${slab.certNumber}") },
+            title = { Text(stringResource(R.string.save_slab, slab.company, slab.certNumber)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1156,7 +1159,7 @@ fun ScannerScreen(
                     OutlinedTextField(
                         value = slabQuery,
                         onValueChange = { slabQuery = it },
-                        label = { Text("Choisis la carte du slab") },
+                        label = { Text(stringResource(R.string.pick_slab_card)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1200,7 +1203,7 @@ fun ScannerScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showSlabSaveDialog = false }) {
-                    Text("Fermer", color = ObsidianPalette.TextMuted)
+                    Text(stringResource(R.string.close), color = ObsidianPalette.TextMuted)
                 }
             }
         )
@@ -1211,13 +1214,13 @@ fun ScannerScreen(
             onDismissRequest = { showWrongCardSearch = false },
             containerColor = ObsidianPalette.Surface,
             titleContentColor = ObsidianPalette.TextPrimary,
-            title = { Text("Correction rapide") },
+            title = { Text(stringResource(R.string.quick_fix)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = correctionQuery,
                         onValueChange = { correctionQuery = it },
-                        label = { Text("Nom ou n° (ex. 199/165)") },
+                        label = { Text(stringResource(R.string.name_or_number_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1246,7 +1249,7 @@ fun ScannerScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showWrongCardSearch = false }) {
-                    Text("Fermer", color = ObsidianPalette.TextMuted)
+                    Text(stringResource(R.string.close), color = ObsidianPalette.TextMuted)
                 }
             }
         )

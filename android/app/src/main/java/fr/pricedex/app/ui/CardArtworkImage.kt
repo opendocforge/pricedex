@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.stringResource
+import fr.pricedex.app.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,7 +94,7 @@ fun CardArtworkImage(
                     )
                     if (!thumbnail && allFailed) {
                         Text(
-                            text = "Visuel non archivé",
+                            text = stringResource(R.string.artwork_missing),
                             style = MaterialTheme.typography.labelSmall,
                             color = ObsidianPalette.TextMuted
                         )

@@ -52,6 +52,14 @@ object ObsidianPalette {
     val ChampagneGold = Color(0xFFD4AF6A)
     val ChampagneTint = Color(0x24D4AF6A)
 
+    /** Text and icons drawn on an emerald button. */
+    val OnEmerald = Color(0xFF042F1E)
+    /** Secondary accent (Vinted, duplicates). */
+    val Sky = Color(0xFF38BDF8)
+    val SkyTint = Color(0x3038BDF8)
+    /** Full-screen backdrop behind zoomed artwork. */
+    val Backdrop = Color(0xFF050507)
+
     val Danger = Color(0xFFEF4444)
     val DangerTint = Color(0x24EF4444)
 }

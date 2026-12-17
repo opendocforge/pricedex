@@ -2,6 +2,7 @@ package fr.pricedex.app
 
 import android.app.Application
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -104,7 +105,7 @@ class PriceDexViewModel(
                 val installed = runCatching { io { EngineHolder.installBundledData(context, engine) } }
                 isInstallingCatalog = false
                 installed.onFailure {
-                    error = UserError("Installation du catalogue incomplète : ${it.describe()}")
+                    error = UserError(text(R.string.err_catalog_install, it.describe()))
                 }
                 refreshAll()
             }
@@ -147,7 +148,7 @@ class PriceDexViewModel(
                 )
             }
         }.getOrElse {
-            error = UserError("Impossible de charger ta collection : ${it.describe()}", retry = ::refreshAll)
+            error = UserError(text(R.string.err_load_collection, it.describe()), retry = ::refreshAll)
             return
         }
         portfolio = snapshot.portfolio
@@ -200,7 +201,7 @@ class PriceDexViewModel(
             delay(150)
             runCatching { io { engine.searchCardsByGame(q, game, 300u) } }
                 .onSuccess { cards = it }
-                .onFailure { error = UserError("Recherche impossible : ${it.describe()}", retry = ::searchCards) }
+                .onFailure { error = UserError(text(R.string.err_search, it.describe()), retry = ::searchCards) }
         }
     }
 
@@ -216,15 +217,15 @@ class PriceDexViewModel(
         pushWidgetSnapshot()
     }
 
-    fun removeEntry(entryId: String) = mutate("Suppression impossible") {
+    fun removeEntry(entryId: String) = mutate(R.string.err_remove) {
         engine.removeCollectionEntry(entryId)
     }
 
-    fun addCard(request: FfiAddCardRequest) = mutate("Ajout impossible") {
+    fun addCard(request: FfiAddCardRequest) = mutate(R.string.err_add) {
         engine.addCardToCollection(request)
     }
 
-    fun addSealed(request: FfiAddSealedRequest) = mutate("Ajout impossible") {
+    fun addSealed(request: FfiAddSealedRequest) = mutate(R.string.err_add) {
         engine.addSealedToCollection(request)
     }
 
@@ -236,7 +237,7 @@ class PriceDexViewModel(
                     tradeQrUri = uri
                     onImported()
                 }
-                .onFailure { error = UserError("QR d'échange illisible : ${it.describe()}") }
+                .onFailure { error = UserError(text(R.string.err_trade_qr, it.describe())) }
         }
     }
 
@@ -258,7 +259,7 @@ class PriceDexViewModel(
             }.onSuccess { (next, uri) ->
                 trade = next
                 tradeQrUri = uri
-            }.onFailure { error = UserError("Ajout à l'échange impossible : ${it.describe()}") }
+            }.onFailure { error = UserError(text(R.string.err_trade_add, it.describe())) }
         }
     }
 
@@ -270,7 +271,7 @@ class PriceDexViewModel(
                     newTradeSession()
                     reload()
                 }
-                .onFailure { error = UserError("Échange non enregistré : ${it.describe()}", retry = ::completeTrade) }
+                .onFailure { error = UserError(text(R.string.err_trade_complete, it.describe()), retry = ::completeTrade) }
         }
     }
 
@@ -284,15 +285,15 @@ class PriceDexViewModel(
                 trade = it
                 tradeQrUri = null
             }
-            .onFailure { error = UserError("Mode échange indisponible : ${it.describe()}") }
+            .onFailure { error = UserError(text(R.string.err_trade_unavailable, it.describe())) }
     }
 
     /** Runs a collection change off the main thread, then reloads; reports a failure with a retry. */
-    private fun mutate(failure: String, block: () -> Unit) {
+    private fun mutate(@StringRes failure: Int, block: () -> Unit) {
         viewModelScope.launch {
             runCatching { io(block) }
                 .onSuccess { reload() }
-                .onFailure { error = UserError("$failure : ${it.describe()}", retry = { mutate(failure, block) }) }
+                .onFailure { error = UserError(text(failure, it.describe()), retry = { mutate(failure, block) }) }
         }
     }
 
@@ -305,12 +306,14 @@ class PriceDexViewModel(
             roiText = "${if (positive) "+" else ""}${String.format("%.1f", summary.roiPercent)} %",
             roiPositive = positive,
             pokedexText = "Pokédex ${analytics.pokedexOwned} / ${analytics.pokedexTotal}",
-            updatedText = "Cotes ${PriceFeedClient.formatShortDate(priceFeedUpdatedAt)}",
+            updatedText = text(R.string.widget_prices_date, PriceFeedClient.formatShortDate(priceFeedUpdatedAt)),
             privacyMode = privacyMode
         )
     }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+
+    private fun text(@StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
 
     private class Snapshot(
         val portfolio: FfiPortfolioSummary,

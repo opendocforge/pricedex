@@ -1,5 +1,7 @@
 package fr.pricedex.app
 
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.lifecycle.viewmodel.compose.viewModel
 import android.app.Application
@@ -26,6 +28,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.pricedex.app.ui.preferredCardLanguage
+import fr.pricedex.app.ui.isOnboardingDone
+import fr.pricedex.app.ui.OnboardingExit
+import fr.pricedex.app.ui.OnboardingScreen
 import fr.pricedex.app.ui.AnalyticsCsvSheet
 import fr.pricedex.app.ui.BinderGridScreen
 import fr.pricedex.app.ui.CardDetailSheet
@@ -50,7 +56,7 @@ import uniffi.pricedex_ffi.FfiPortfolioAnalytics
 import uniffi.pricedex_ffi.FfiPortfolioSummary
 import uniffi.pricedex_ffi.PriceDexEngine
 
-private data class NavDestination(val label: String, val icon: ImageVector)
+private data class NavDestination(@StringRes val label: Int, val icon: ImageVector)
 
 @Composable
 fun PriceDexRoot(engine: PriceDexEngine) {
@@ -88,13 +94,16 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     fun refreshAll() = vm.refreshAll()
 
     // Erreurs du moteur : un message avec « Réessayer » plutôt qu'un échec silencieux.
+    // Accueil guidé : seulement à la première installation (pas pour une mise à jour de l'app).
+    var showOnboarding by remember { mutableStateOf(vm.isInstallingCatalog && !isOnboardingDone(context)) }
     val snackbarHostState = remember { SnackbarHostState() }
     val currentError = vm.error
+    val retryLabel = stringResource(R.string.retry)
     LaunchedEffect(currentError) {
         val err = currentError ?: return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
             message = err.message,
-            actionLabel = if (err.retry != null) "Réessayer" else null,
+            actionLabel = if (err.retry != null) retryLabel else null,
             withDismissAction = err.retry == null,
             duration = SnackbarDuration.Long
         )
@@ -104,11 +113,11 @@ fun PriceDexRoot(engine: PriceDexEngine) {
 
     val destinations = remember {
         listOf(
-            NavDestination("Accueil", Icons.AutoMirrored.Rounded.ShowChart),
-            NavDestination("Collection", Icons.Rounded.GridView),
-            NavDestination("Scanner", Icons.Rounded.QrCodeScanner),
-            NavDestination("Recherche", Icons.Rounded.Search),
-            NavDestination("Plus", Icons.Rounded.Tune)
+            NavDestination(R.string.tab_home, Icons.AutoMirrored.Rounded.ShowChart),
+            NavDestination(R.string.tab_collection, Icons.Rounded.GridView),
+            NavDestination(R.string.tab_scanner, Icons.Rounded.QrCodeScanner),
+            NavDestination(R.string.tab_search, Icons.Rounded.Search),
+            NavDestination(R.string.tab_more, Icons.Rounded.Tune)
         )
     }
 
@@ -132,6 +141,18 @@ fun PriceDexRoot(engine: PriceDexEngine) {
         showTab(if (tabHistory.isNotEmpty()) tabHistory.removeAt(tabHistory.lastIndex) else 0)
     }
 
+    if (showOnboarding) {
+        OnboardingScreen { exit ->
+            showOnboarding = false
+            when (exit) {
+                OnboardingExit.SCANNER -> goToTab(2)
+                OnboardingExit.SEARCH -> goToTab(3)
+                OnboardingExit.HOME -> Unit
+            }
+        }
+        return
+    }
+
     Scaffold(
         containerColor = ObsidianPalette.Background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -147,6 +168,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                 ) {
                     destinations.forEachIndexed { idx, dest ->
                         val selected = selectedTab == idx
+                        val label = stringResource(dest.label)
                         val isScanner = idx == 2
                         NavigationBarItem(
                             selected = selected,
@@ -163,22 +185,22 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                                     ) {
                                         Icon(
                                             imageVector = dest.icon,
-                                            contentDescription = dest.label,
-                                            tint = if (selected) Color(0xFF042F1E) else ObsidianPalette.ChampagneGold,
+                                            contentDescription = label,
+                                            tint = if (selected) ObsidianPalette.OnEmerald else ObsidianPalette.ChampagneGold,
                                             modifier = Modifier.padding(8.dp).size(20.dp)
                                         )
                                     }
                                 } else {
                                     Icon(
                                         imageVector = dest.icon,
-                                        contentDescription = dest.label,
+                                        contentDescription = label,
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
                             },
                             label = {
                                 Text(
-                                    text = dest.label,
+                                    text = label,
                                     fontSize = 11.sp,
                                     fontWeight = if (selected || isScanner) FontWeight.SemiBold else FontWeight.Normal,
                                     maxLines = 1
@@ -240,7 +262,15 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     refreshTrigger = historyRevision,
                     initialQuickJump = collectionJump,
                     onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
-                    onCollectionUpdated = { refreshAll() }
+                    onCollectionUpdated = { refreshAll() },
+                    onOpenTrade = {
+                        goToTab(4)
+                        showTradeRoom = true
+                    },
+                    onOpenAlerts = {
+                        alertCardId = null
+                        showAlertsSheet = true
+                    }
                 )
                 2 -> ScannerScreen(
                     engine = engine,
@@ -284,7 +314,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                         QuickAddCardDialog(
                             cardName = card.nameFr,
                             cardNumber = card.number,
-                            defaultLanguage = if (card.setId.startsWith("pkmn-jp-")) "JP" else "FR",
+                            defaultLanguage = if (card.setId.startsWith("pkmn-jp-")) "JP" else preferredCardLanguage(),
                             marketPriceEurCents = card.marketPriceEurCents,
                             onDismiss = { pendingAddCard = null },
                             onConfirm = { lang, cond, qty, paidCents ->
@@ -439,7 +469,7 @@ private fun CatalogInstallBanner() {
                 modifier = Modifier.size(16.dp)
             )
             Text(
-                text = "Installation du catalogue complet (57 757 cartes)… La recherche s'enrichit dans quelques secondes.",
+                text = stringResource(R.string.catalog_installing),
                 style = MaterialTheme.typography.bodySmall,
                 color = ObsidianPalette.TextPrimary
             )

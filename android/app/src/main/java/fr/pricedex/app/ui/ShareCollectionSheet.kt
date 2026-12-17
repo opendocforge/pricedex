@@ -1,5 +1,8 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.stringResource
+import fr.pricedex.app.R
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -140,13 +143,13 @@ fun ShareCollectionSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "PARTAGE PUBLIC · IMAGE · PDF",
+                text = stringResource(R.string.share_caps),
                 style = MaterialTheme.typography.labelSmall,
                 color = ObsidianPalette.ChampagneGold,
                 letterSpacing = 1.2.sp
             )
             Text(
-                text = "Partager ma collection",
+                text = stringResource(R.string.share_collection),
                 style = MaterialTheme.typography.titleLarge,
                 color = ObsidianPalette.TextPrimary,
                 fontWeight = FontWeight.SemiBold
@@ -180,7 +183,7 @@ fun ShareCollectionSheet(
             OutlinedTextField(
                 value = ownerLabel,
                 onValueChange = { ownerLabel = it },
-                label = { Text("Pseudo affiché sur le partage") },
+                label = { Text(stringResource(R.string.share_display_name)) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -222,16 +225,16 @@ fun ShareCollectionSheet(
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ObsidianPalette.Emerald,
-                    contentColor = Color(0xFF042F1E)
+                    contentColor = ObsidianPalette.OnEmerald
                 )
             ) {
                 if (isPublishing) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF042F1E))
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ObsidianPalette.OnEmerald)
                 } else {
                     Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.width(8.dp))
-                Text("Créer un lien web public", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.create_public_link), fontWeight = FontWeight.SemiBold)
             }
 
             publicUrl?.let { url ->
@@ -256,7 +259,7 @@ fun ShareCollectionSheet(
                         ) {
                             Icon(Icons.Rounded.Share, contentDescription = null, tint = ObsidianPalette.EmeraldBright, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Envoyer sur Discord / WhatsApp / Vinted", color = ObsidianPalette.EmeraldBright, fontSize = 12.sp)
+                            Text(stringResource(R.string.share_targets), color = ObsidianPalette.EmeraldBright, fontSize = 12.sp)
                         }
                     }
                 }
@@ -295,7 +298,7 @@ fun ShareCollectionSheet(
                 ) {
                     Icon(Icons.Rounded.Image, contentDescription = null, tint = ObsidianPalette.ChampagneGold, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Carte PNG", color = ObsidianPalette.ChampagneGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.png_card), color = ObsidianPalette.ChampagneGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     enabled = !isPublishing,
@@ -327,7 +330,7 @@ fun ShareCollectionSheet(
                 ) {
                     Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = ObsidianPalette.TextPrimary, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Export PDF", color = ObsidianPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.export_pdf), color = ObsidianPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -384,11 +387,11 @@ private fun generateObsidianSummaryPng(
     val h = 1350
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
-    canvas.drawColor(AndroidColor.parseColor("#09090B"))
+    canvas.drawColor(ObsidianPalette.Background.toArgb())
 
-    val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.parseColor("#111115") }
+    val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ObsidianPalette.Surface.toArgb() }
     val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.parseColor("#23232C")
+        color = ObsidianPalette.Border.toArgb()
         style = Paint.Style.STROKE
         strokeWidth = 3f
     }
@@ -397,26 +400,26 @@ private fun generateObsidianSummaryPng(
     canvas.drawRoundRect(rect, 36f, 36f, borderPaint)
 
     val eyebrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.parseColor("#D4AF6A")
+        color = ObsidianPalette.ChampagneGold.toArgb()
         textSize = 30f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.parseColor("#FAFAFA")
+        color = ObsidianPalette.TextPrimary.toArgb()
         textSize = 54f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.parseColor("#34D399")
+        color = ObsidianPalette.EmeraldBright.toArgb()
         textSize = 78f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.parseColor("#A1A1AA")
+        color = ObsidianPalette.TextSecondary.toArgb()
         textSize = 34f
     }
     val rowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.parseColor("#FAFAFA")
+        color = ObsidianPalette.TextPrimary.toArgb()
         textSize = 32f
     }
 

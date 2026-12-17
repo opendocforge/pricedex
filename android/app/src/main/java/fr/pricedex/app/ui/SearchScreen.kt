@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.stringResource
+import fr.pricedex.app.R
 import android.os.Bundle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -97,7 +99,7 @@ internal fun ObsidianSearchScreen(
             .background(ObsidianPalette.Background)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Text("Recherche", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary)
+        Text(stringResource(R.string.tab_search), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary)
         Spacer(Modifier.height(10.dp))
 
         OutlinedTextField(
@@ -117,7 +119,7 @@ internal fun ObsidianSearchScreen(
             trailingIcon = if (query.isNotEmpty()) {
                 {
                     IconButton(onClick = { onQueryChange("") }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Effacer", tint = ObsidianPalette.TextMuted)
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.clear), tint = ObsidianPalette.TextMuted)
                     }
                 }
             } else null,
@@ -244,9 +246,9 @@ internal fun ObsidianSearchScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("Aucun résultat", style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
+                            Text(stringResource(R.string.no_results), style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
                             Text(
-                                text = "Essaie un nom de carte (FR/EN/JP), un numéro (199/165) ou un coffret (ETB 151, Display…).",
+                                text = stringResource(R.string.search_empty_help),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ObsidianPalette.TextSecondary
                             )
@@ -316,9 +318,9 @@ internal fun ObsidianSearchScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("Aucune carte trouvée", style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
+                            Text(stringResource(R.string.no_card_found), style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
                             Text(
-                                text = "Essaie un autre nom (FR/EN/JP), un numéro (ex. 199/165) ou change le filtre de jeu.",
+                                text = stringResource(R.string.search_no_card_help),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ObsidianPalette.TextSecondary
                             )
@@ -357,9 +359,9 @@ internal fun ObsidianSearchScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("Aucun produit scellé trouvé", style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
+                            Text(stringResource(R.string.no_sealed_found), style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
                             Text(
-                                text = "Essaie « ETB », « Display », « Demi-Display », « 30e Anniversaire », « 151 », « Bundle » ou réinitialise les filtres.",
+                                text = stringResource(R.string.search_no_sealed_help),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ObsidianPalette.TextSecondary
                             )
@@ -389,7 +391,7 @@ internal fun ObsidianSearchScreen(
             title = { Text(prod.nameFr, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Langue du scellé", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                    Text(stringResource(R.string.sealed_language), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("FR", "EN", "JP").forEach { code ->
                             val active = sealedLang == code
@@ -407,7 +409,7 @@ internal fun ObsidianSearchScreen(
                         }
                     }
 
-                    Text("Quantité", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                    Text(stringResource(R.string.quantity), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(1, 2, 3, 6).forEach { q ->
                             val active = sealedQty == q
@@ -428,7 +430,7 @@ internal fun ObsidianSearchScreen(
                     OutlinedTextField(
                         value = sealedPriceText,
                         onValueChange = { sealedPriceText = it },
-                        label = { Text("Prix d'achat unitaire (€)") },
+                        label = { Text(stringResource(R.string.unit_purchase_price_eur)) },
                         singleLine = true,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                             keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
@@ -448,11 +450,11 @@ internal fun ObsidianSearchScreen(
                         pendingAddSealed = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.ChampagneGold, contentColor = ObsidianPalette.Background)
-                ) { Text("Ajouter", fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.add), fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingAddSealed = null }) {
-                    Text("Annuler", color = ObsidianPalette.TextMuted)
+                    Text(stringResource(R.string.cancel), color = ObsidianPalette.TextMuted)
                 }
             }
         )
@@ -552,7 +554,7 @@ private fun SearchCardRow(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
-                    contentDescription = "Ajouter",
+                    contentDescription = stringResource(R.string.add),
                     tint = ObsidianPalette.ChampagneGold,
                     modifier = Modifier.padding(9.dp).size(18.dp)
                 )
@@ -616,7 +618,7 @@ private fun SearchSealedRow(
                     )
                 } else {
                     Text(
-                        text = "Cote non dispo",
+                        text = stringResource(R.string.price_unavailable),
                         color = ObsidianPalette.TextMuted,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -628,7 +630,7 @@ private fun SearchSealedRow(
                 color = ObsidianPalette.ChampagneTint,
                 border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.6f))
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Ajouter scellé", tint = ObsidianPalette.ChampagneGold, modifier = Modifier.padding(9.dp).size(18.dp))
+                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.add_sealed), tint = ObsidianPalette.ChampagneGold, modifier = Modifier.padding(9.dp).size(18.dp))
             }
         }
     }

@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.stringResource
+import fr.pricedex.app.R
 import android.content.Context
 import android.content.Intent
 import android.hardware.Sensor
@@ -178,7 +180,7 @@ fun CardDetailSheet(
                         color = ObsidianPalette.SurfaceElevated,
                         border = BorderStroke(1.dp, ObsidianPalette.Border)
                     ) {
-                        Icon(Icons.Rounded.AddAlert, contentDescription = "Alerte", tint = ObsidianPalette.ChampagneGold, modifier = Modifier.padding(9.dp).size(18.dp))
+                        Icon(Icons.Rounded.AddAlert, contentDescription = stringResource(R.string.alert), tint = ObsidianPalette.ChampagneGold, modifier = Modifier.padding(9.dp).size(18.dp))
                     }
                     Surface(
                         onClick = {
@@ -194,7 +196,7 @@ fun CardDetailSheet(
                     ) {
                         Icon(
                             imageVector = if (current.inWishlist) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = "Wishlist",
+                            contentDescription = stringResource(R.string.wishlist),
                             tint = if (current.inWishlist) ObsidianPalette.Danger else ObsidianPalette.TextSecondary,
                             modifier = Modifier.padding(9.dp).size(18.dp)
                         )
@@ -272,7 +274,7 @@ fun CardDetailSheet(
                                 verticalAlignment = Alignment.Bottom
                             ) {
                                 Column {
-                                    Text("COTE MARCHÉ (NM)", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                                    Text(stringResource(R.string.market_price_caps), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
                                     Text(
                                         text = formatEuroCents(nmPrice),
                                         style = MaterialTheme.typography.headlineMedium,
@@ -303,7 +305,7 @@ fun CardDetailSheet(
                                 )
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(current.history.first().dateLabel, style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
-                                    Text("Historique Cardmarket", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
+                                    Text(stringResource(R.string.cardmarket_history), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
                                     Text(current.history.last().dateLabel, style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
                                 }
                             }
@@ -324,13 +326,13 @@ fun CardDetailSheet(
                         MarketLinkChip("eBay Vendus", ObsidianPalette.ChampagneGold, Modifier.weight(1f)) {
                             openExternalUrl("https://www.ebay.fr/sch/i.html?_nkw=$encodedQuery&LH_Sold=1&LH_Complete=1")
                         }
-                        MarketLinkChip("Vinted", Color(0xFF38BDF8), Modifier.weight(1f)) {
+                        MarketLinkChip("Vinted", ObsidianPalette.Sky, Modifier.weight(1f)) {
                             openExternalUrl("https://www.vinted.fr/catalog?search_text=$encodedQuery")
                         }
                     }
 
                     // Barème par État
-                    Text("PAR ÉTAT (ESTIMATION)", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                    Text(stringResource(R.string.by_condition_caps), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         current.conditionPrices.forEach { cp ->
                             HairlineCard(cornerRadius = 10.dp, backgroundColor = ObsidianPalette.SurfaceElevated, modifier = Modifier.weight(1f)) {
@@ -347,7 +349,7 @@ fun CardDetailSheet(
 
                     // Variantes & Gradées
                     if (current.variantPrices.isNotEmpty()) {
-                        Text("PAR VARIANTE (ESTIMATION)", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                        Text(stringResource(R.string.by_variant_caps), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(current.variantPrices) { vp ->
                                 HairlineCard(cornerRadius = 10.dp, backgroundColor = ObsidianPalette.SurfaceElevated) {
@@ -361,7 +363,7 @@ fun CardDetailSheet(
                     }
 
                     if (current.gradedEstimates.isNotEmpty()) {
-                        Text("ESTIMATIONS GRADÉES", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                        Text(stringResource(R.string.graded_estimates_caps), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(current.gradedEstimates) { g ->
                                 HairlineCard(cornerRadius = 10.dp, backgroundColor = ObsidianPalette.SurfaceElevated) {
@@ -382,9 +384,9 @@ fun CardDetailSheet(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text("Aucun exemplaire enregistré", style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
+                                Text(stringResource(R.string.no_copy_saved), style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
                                 Text(
-                                    "Touche « Ajouter à ma collection » ci-dessous pour enregistrer ta carte (état, langue FR/EN/JP, gradation, prix d'achat).",
+                                    stringResource(R.string.add_card_help),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ObsidianPalette.TextSecondary
                                 )
@@ -422,7 +424,7 @@ fun CardDetailSheet(
                                         ) {
                                             Icon(Icons.Rounded.Sell, contentDescription = null, modifier = Modifier.size(16.dp), tint = ObsidianPalette.ChampagneGold)
                                             Spacer(Modifier.width(4.dp))
-                                            Text("Vendue", color = ObsidianPalette.ChampagneGold, fontSize = 12.sp)
+                                            Text(stringResource(R.string.sold_f), color = ObsidianPalette.ChampagneGold, fontSize = 12.sp)
                                         }
                                         IconButton(
                                             onClick = {
@@ -434,7 +436,7 @@ fun CardDetailSheet(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = "Retirer",
+                                                contentDescription = stringResource(R.string.remove),
                                                 tint = ObsidianPalette.TextMuted,
                                                 modifier = Modifier.size(19.dp)
                                             )
@@ -485,13 +487,13 @@ fun CardDetailSheet(
             onDismissRequest = { showAddDialog = false },
             containerColor = ObsidianPalette.Surface,
             titleContentColor = ObsidianPalette.TextPrimary,
-            title = { Text("Ajouter ${current.card.nameFr}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            title = { Text(stringResource(R.string.add_item, current.card.nameFr), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Langue (FR / EN / JP gratuits)", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                    Text(stringResource(R.string.language_free), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("FR", "EN", "JP").forEach { code ->
                             val active = selectedLang == code
@@ -509,7 +511,7 @@ fun CardDetailSheet(
                         }
                     }
 
-                    Text("État", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                    Text(stringResource(R.string.condition), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         current.conditionPrices.forEach { cp ->
                             val active = selectedCondition == cp.condition
@@ -530,7 +532,7 @@ fun CardDetailSheet(
                         }
                     }
 
-                    Text("Variante", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                    Text(stringResource(R.string.variant), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(current.variantPrices) { vp ->
                             val active = selectedFinish == vp.finish
@@ -545,7 +547,7 @@ fun CardDetailSheet(
                         }
                     }
 
-                    Text("Gradation (optionnel)", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                    Text(stringResource(R.string.grading_optional), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         item {
                             val active = selectedGrade == "Brute"
@@ -555,7 +557,7 @@ fun CardDetailSheet(
                                 color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
                                 border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
                             ) {
-                                Text("Brute", modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary)
+                                Text(stringResource(R.string.raw), modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary)
                             }
                         }
                         items(current.gradedEstimates) { g ->
@@ -572,7 +574,7 @@ fun CardDetailSheet(
                     }
 
                     if (binders.isNotEmpty()) {
-                        Text("Classeur (optionnel)", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                        Text(stringResource(R.string.binder_optional), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             item {
                                 val active = selectedBinderId == null
@@ -582,7 +584,7 @@ fun CardDetailSheet(
                                     color = if (active) ObsidianPalette.EmeraldTint else ObsidianPalette.SurfaceElevated,
                                     border = BorderStroke(1.dp, if (active) ObsidianPalette.Emerald else ObsidianPalette.Border)
                                 ) {
-                                    Text("Aucun", modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary)
+                                    Text(stringResource(R.string.none), modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary)
                                 }
                             }
                             items(binders) { b ->
@@ -602,8 +604,8 @@ fun CardDetailSheet(
                     OutlinedTextField(
                         value = purchaseEurText,
                         onValueChange = { purchaseEurText = it },
-                        label = { Text("Prix payé (€)") },
-                        placeholder = { Text("Ex. 12.50 ou 0 si tirée en booster", fontSize = 12.sp) },
+                        label = { Text(stringResource(R.string.price_paid_eur)) },
+                        placeholder = { Text(stringResource(R.string.price_paid_card_hint), fontSize = 12.sp) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
@@ -618,7 +620,7 @@ fun CardDetailSheet(
                             modifier = Modifier.weight(1f)
                         ) {
                             Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                Text("0 € (Booster)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.EmeraldBright)
+                                Text(stringResource(R.string.zero_booster), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.EmeraldBright)
                             }
                         }
                         current.card.marketPriceEurCents?.takeIf { it > 0L }?.let { marketCents ->
@@ -630,7 +632,7 @@ fun CardDetailSheet(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                    Text("Cote (${String.format("%.2f €", marketCents / 100.0)})", fontSize = 11.sp, color = ObsidianPalette.TextSecondary, maxLines = 1)
+                                    Text(stringResource(R.string.market_price_value, String.format("%.2f €", marketCents / 100.0)), fontSize = 11.sp, color = ObsidianPalette.TextSecondary, maxLines = 1)
                                 }
                             }
                         }
@@ -667,10 +669,10 @@ fun CardDetailSheet(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.ChampagneGold, contentColor = ObsidianPalette.Background)
-                ) { Text("Ajouter", fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.add), fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("Annuler", color = ObsidianPalette.TextMuted) }
+                TextButton(onClick = { showAddDialog = false }) { Text(stringResource(R.string.cancel), color = ObsidianPalette.TextMuted) }
             }
         )
     }
@@ -682,21 +684,21 @@ fun CardDetailSheet(
             containerColor = ObsidianPalette.Surface,
             titleContentColor = ObsidianPalette.TextPrimary,
             textContentColor = ObsidianPalette.TextSecondary,
-            title = { Text("Marquer comme vendue") },
+            title = { Text(stringResource(R.string.mark_sold_f)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Indique le prix vendu et les frais (port, commission) pour calculer ton profit net réel.")
+                    Text(stringResource(R.string.sold_dialog_help))
                     OutlinedTextField(
                         value = soldPriceText,
                         onValueChange = { soldPriceText = it },
-                        label = { Text("Prix vendu (€)") },
+                        label = { Text(stringResource(R.string.sold_price_eur)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                     )
                     OutlinedTextField(
                         value = soldFeesText,
                         onValueChange = { soldFeesText = it },
-                        label = { Text("Frais port & commissions (€)") },
+                        label = { Text(stringResource(R.string.fees_eur)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                     )
@@ -713,10 +715,10 @@ fun CardDetailSheet(
                             "Vendue · Profit net : ${formatEuroCents(rec.realizedProfitCents)}"
                         }
                     }
-                ) { Text("Valider", color = ObsidianPalette.ChampagneGold) }
+                ) { Text(stringResource(R.string.confirm), color = ObsidianPalette.ChampagneGold) }
             },
             dismissButton = {
-                TextButton(onClick = { soldDialogCopy = null }) { Text("Annuler", color = ObsidianPalette.TextMuted) }
+                TextButton(onClick = { soldDialogCopy = null }) { Text(stringResource(R.string.cancel), color = ObsidianPalette.TextMuted) }
             }
         )
     }
@@ -729,7 +731,7 @@ fun CardDetailSheet(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xEE09090B))
+                    .background(ObsidianPalette.Background.copy(alpha = 0.93f))
                     .clickable { showFullscreenCard = false }
                     .padding(20.dp),
                 contentAlignment = Alignment.Center
@@ -755,7 +757,7 @@ fun CardDetailSheet(
                         .align(Alignment.TopEnd)
                         .padding(top = 12.dp, end = 4.dp)
                 ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Fermer", tint = ObsidianPalette.TextPrimary)
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), tint = ObsidianPalette.TextPrimary)
                 }
             }
         }
@@ -840,7 +842,7 @@ private fun HoloTiltCardImage(
                 val shiftX = (0.5f + tiltX * 0.55f) * size.width
                 val shiftY = (0.5f + tiltY * 0.55f) * size.height
                 val holoBrush = Brush.linearGradient(
-                    colors = listOf(Color.Transparent, Color(0x38D4AF6A), Color(0x4510B981), Color(0x3038BDF8), Color.Transparent),
+                    colors = listOf(Color.Transparent, ObsidianPalette.ChampagneGold.copy(alpha = 0.22f), ObsidianPalette.Emerald.copy(alpha = 0.27f), ObsidianPalette.SkyTint, Color.Transparent),
                     start = Offset(shiftX - size.width * 0.5f, shiftY - size.height * 0.5f),
                     end = Offset(shiftX + size.width * 0.5f, shiftY + size.height * 0.5f)
                 )

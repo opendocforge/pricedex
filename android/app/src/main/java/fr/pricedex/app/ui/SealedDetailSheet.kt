@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.stringResource
+import fr.pricedex.app.R
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -67,8 +69,9 @@ fun SealedDetailSheet(
 
     val imageUrl = remember(product.id) { buildSealedArtworkUrl(product.id) }
     val categoryLabel = remember(product.category) { buildSealedCategoryLabel(product.category) }
-    val priceHistory: List<FfiPricePoint> by produceState(initialValue = emptyList(), product.id, product.language) {
-        value = onEngine {
+    var priceHistory by remember(product.id, product.language) { mutableStateOf<List<FfiPricePoint>>(emptyList()) }
+    LaunchedEffect(product.id, product.language) {
+        priceHistory = onEngine {
             runCatching { engine.getPriceHistory(product.id, product.language.ifBlank { "FR" }) }
                 .getOrDefault(emptyList())
         }
@@ -159,7 +162,7 @@ fun SealedDetailSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AddAlert,
-                        contentDescription = "Alerte de prix",
+                        contentDescription = stringResource(R.string.price_alert),
                         tint = ObsidianPalette.ChampagneGold,
                         modifier = Modifier.padding(9.dp).size(18.dp)
                     )
@@ -241,12 +244,12 @@ fun SealedDetailSheet(
                             )
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = Color(0xCC09090B),
+                                color = ObsidianPalette.Background.copy(alpha = 0.8f),
                                 border = BorderStroke(0.5.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.5f)),
                                 modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
                             ) {
                                 Text(
-                                    text = "SCELLÉ",
+                                    text = stringResource(R.string.sealed_caps),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.8.sp,
@@ -284,7 +287,7 @@ fun SealedDetailSheet(
                                     )
                                     if (isEstimate && marketCents > 0L) {
                                         Text(
-                                            text = "Aucune cote récente : valeur relevée à l'ajout au catalogue. Vérifie le prix sur Cardmarket.",
+                                            text = stringResource(R.string.sealed_no_recent_price),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ObsidianPalette.TextMuted
                                         )
@@ -313,7 +316,7 @@ fun SealedDetailSheet(
                                         color = ObsidianPalette.TextMuted
                                     )
                                     Text(
-                                        text = "Tendance marché",
+                                        text = stringResource(R.string.market_trend),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ObsidianPalette.TextMuted
                                     )
@@ -341,7 +344,7 @@ fun SealedDetailSheet(
                         SealedMarketLinkChip("eBay Vendus", ObsidianPalette.ChampagneGold, Modifier.weight(1f)) {
                             openExternalUrl("https://www.ebay.fr/sch/i.html?_nkw=$encodedQuery&LH_Sold=1&LH_Complete=1")
                         }
-                        SealedMarketLinkChip("Vinted", Color(0xFF38BDF8), Modifier.weight(1f)) {
+                        SealedMarketLinkChip("Vinted", ObsidianPalette.Sky, Modifier.weight(1f)) {
                             openExternalUrl("https://www.vinted.fr/catalog?search_text=$encodedQuery")
                         }
                     }
@@ -350,7 +353,7 @@ fun SealedDetailSheet(
                     HairlineCard(backgroundColor = ObsidianPalette.SurfaceElevated, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "INFORMATIONS PRODUIT",
+                                text = stringResource(R.string.product_info_caps),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ObsidianPalette.TextMuted,
                                 letterSpacing = 1.sp
@@ -375,12 +378,12 @@ fun SealedDetailSheet(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "Aucun exemplaire enregistré",
+                                    text = stringResource(R.string.no_copy_saved),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = ObsidianPalette.TextPrimary
                                 )
                                 Text(
-                                    text = "Touche « Ajouter à ma collection » ci-dessous pour enregistrer ton produit scellé (langue, quantité, prix payé).",
+                                    text = stringResource(R.string.add_sealed_help),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ObsidianPalette.TextSecondary
                                 )
@@ -430,12 +433,12 @@ fun SealedDetailSheet(
                                         ) {
                                             Icon(Icons.Rounded.Sell, contentDescription = null, modifier = Modifier.size(16.dp), tint = ObsidianPalette.ChampagneGold)
                                             Spacer(Modifier.width(4.dp))
-                                            Text("Vendu", color = ObsidianPalette.ChampagneGold, fontSize = 12.sp)
+                                            Text(stringResource(R.string.sold_m), color = ObsidianPalette.ChampagneGold, fontSize = 12.sp)
                                         }
                                         IconButton(onClick = { pendingRemoveEntry = entry }) {
                                             Icon(
                                                 imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = "Retirer",
+                                                contentDescription = stringResource(R.string.remove),
                                                 tint = ObsidianPalette.TextMuted,
                                                 modifier = Modifier.size(19.dp)
                                             )
@@ -487,14 +490,14 @@ fun SealedDetailSheet(
             onDismissRequest = { showAddDialog = false },
             containerColor = ObsidianPalette.Surface,
             titleContentColor = ObsidianPalette.TextPrimary,
-            title = { Text("Ajouter ${product.nameFr}", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
+            title = { Text(stringResource(R.string.add_item, product.nameFr), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = purchaseEurText,
                         onValueChange = { purchaseEurText = it },
-                        label = { Text("Prix payé unitaire (€)") },
-                        placeholder = { Text("Ex. 54.99 ou 0 si offert", fontSize = 12.sp) },
+                        label = { Text(stringResource(R.string.unit_price_paid_eur)) },
+                        placeholder = { Text(stringResource(R.string.price_paid_sealed_hint), fontSize = 12.sp) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
@@ -509,7 +512,7 @@ fun SealedDetailSheet(
                             modifier = Modifier.weight(1f)
                         ) {
                             Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                Text("0 € (Offert)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.EmeraldBright)
+                                Text(stringResource(R.string.zero_gift), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.EmeraldBright)
                             }
                         }
                         if (marketCents > 0L) {
@@ -532,7 +535,7 @@ fun SealedDetailSheet(
                         }
                     }
 
-                    Text("Langue du scellé", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                    Text(stringResource(R.string.sealed_language), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("FR", "EN", "JP").forEach { code ->
                             val active = selectedLang == code
@@ -550,7 +553,7 @@ fun SealedDetailSheet(
                         }
                     }
 
-                    Text("Quantité", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                    Text(stringResource(R.string.quantity), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(1, 2, 3, 6).forEach { q ->
                             val active = selectedQty == q
@@ -599,11 +602,11 @@ fun SealedDetailSheet(
                         containerColor = ObsidianPalette.ChampagneGold,
                         contentColor = ObsidianPalette.Background
                     )
-                ) { Text("Ajouter", fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.add), fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 TextButton(onClick = { showAddDialog = false }) {
-                    Text("Annuler", color = ObsidianPalette.TextMuted)
+                    Text(stringResource(R.string.cancel), color = ObsidianPalette.TextMuted)
                 }
             }
         )
@@ -616,8 +619,8 @@ fun SealedDetailSheet(
             containerColor = ObsidianPalette.Surface,
             titleContentColor = ObsidianPalette.TextPrimary,
             textContentColor = ObsidianPalette.TextSecondary,
-            title = { Text("Retirer cet exemplaire ?") },
-            text = { Text("Supprimer ×${entry.quantity} « ${product.nameFr} » de ton patrimoine ?") },
+            title = { Text(stringResource(R.string.remove_copy_q)) },
+            text = { Text(stringResource(R.string.remove_sealed_q, entry.quantity.toString(), product.nameFr)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -631,11 +634,11 @@ fun SealedDetailSheet(
                                 .onFailure { feedback = "Suppression impossible : ${it.message ?: it.javaClass.simpleName}" }
                         }
                     }
-                ) { Text("Supprimer", color = ObsidianPalette.Danger, fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.delete), color = ObsidianPalette.Danger, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingRemoveEntry = null }) {
-                    Text("Annuler", color = ObsidianPalette.TextMuted)
+                    Text(stringResource(R.string.cancel), color = ObsidianPalette.TextMuted)
                 }
             }
         )
@@ -648,14 +651,14 @@ fun SealedDetailSheet(
             containerColor = ObsidianPalette.Surface,
             titleContentColor = ObsidianPalette.TextPrimary,
             textContentColor = ObsidianPalette.TextSecondary,
-            title = { Text("Marquer comme vendu") },
+            title = { Text(stringResource(R.string.mark_sold_m)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Indique le prix vendu et les frais (port, commission) pour calculer ton profit net réel.")
+                    Text(stringResource(R.string.sold_dialog_help))
                     OutlinedTextField(
                         value = soldPriceText,
                         onValueChange = { soldPriceText = it },
-                        label = { Text("Prix vendu (€)") },
+                        label = { Text(stringResource(R.string.sold_price_eur)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
@@ -663,7 +666,7 @@ fun SealedDetailSheet(
                     OutlinedTextField(
                         value = soldFeesText,
                         onValueChange = { soldFeesText = it },
-                        label = { Text("Frais port / commission (€)") },
+                        label = { Text(stringResource(R.string.fees_short_eur)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
@@ -692,13 +695,13 @@ fun SealedDetailSheet(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ObsidianPalette.Emerald,
-                        contentColor = Color(0xFF042F1E)
+                        contentColor = ObsidianPalette.OnEmerald
                     )
-                ) { Text("Confirmer la vente", fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.confirm_sale), fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 TextButton(onClick = { soldDialogEntry = null }) {
-                    Text("Annuler", color = ObsidianPalette.TextMuted)
+                    Text(stringResource(R.string.cancel), color = ObsidianPalette.TextMuted)
                 }
             }
         )
@@ -713,7 +716,7 @@ fun SealedDetailSheet(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xEE09090B))
+                    .background(ObsidianPalette.Background.copy(alpha = 0.93f))
                     .clickable { showFullscreenImage = false }
                     .padding(20.dp),
                 contentAlignment = Alignment.Center
@@ -740,7 +743,7 @@ fun SealedDetailSheet(
                         .align(Alignment.TopEnd)
                         .padding(top = 12.dp, end = 4.dp)
                 ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Fermer", tint = ObsidianPalette.TextPrimary)
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), tint = ObsidianPalette.TextPrimary)
                 }
             }
         }

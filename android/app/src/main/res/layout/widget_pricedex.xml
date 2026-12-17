@@ -17,7 +17,7 @@
             android:layout_width="18dp"
             android:layout_height="18dp"
             android:layout_marginEnd="6dp"
-            android:contentDescription="Logo PriceDex"
+            android:contentDescription="@string/cd_logo"
             android:src="@drawable/pricedex_logo" />
 
         <TextView
@@ -26,7 +26,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:letterSpacing="0.08"
-            android:text="PRICEDEX · PATRIMOINE"
+            android:text="@string/widget_title"
             android:textColor="#85858F"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -72,7 +72,7 @@
             android:id="@+id/widget_updated"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Cotes hors-ligne"
+            android:text="@string/widget_prices_offline"
             android:textColor="#A1A1AA"
             android:textSize="11sp" />
     </LinearLayout>

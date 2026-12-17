@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.stringResource
+import fr.pricedex.app.R
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -59,7 +61,7 @@ fun AnalyticsCsvSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "Analyse P&L & Export CSV",
+                text = stringResource(R.string.analytics_title),
                 style = MaterialTheme.typography.titleLarge,
                 color = ObsidianPalette.TextPrimary,
                 fontWeight = FontWeight.SemiBold
@@ -72,7 +74,7 @@ fun AnalyticsCsvSheet(
                     modifier = Modifier.weight(1f)
                 ) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("PROFIT RÉALISÉ", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
+                        Text(stringResource(R.string.realized_profit_caps), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
                         Spacer(Modifier.height(4.dp))
                         val pos = analytics.realizedProfitCents >= 0L
                         Text(
@@ -88,7 +90,7 @@ fun AnalyticsCsvSheet(
                     modifier = Modifier.weight(1f)
                 ) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("POKÉDEX NATIONAL", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
+                        Text(stringResource(R.string.national_pokedex_caps), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = "${analytics.pokedexOwned} / ${analytics.pokedexTotal}",
@@ -138,7 +140,7 @@ fun AnalyticsCsvSheet(
                 ) {
                     Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Exporter CSV", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(stringResource(R.string.export_csv), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
 
                 OutlinedButton(
@@ -149,7 +151,7 @@ fun AnalyticsCsvSheet(
                 ) {
                     Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp), tint = ObsidianPalette.TextPrimary)
                     Spacer(Modifier.width(6.dp))
-                    Text("Importer CSV", color = ObsidianPalette.TextPrimary, fontSize = 13.sp)
+                    Text(stringResource(R.string.import_csv), color = ObsidianPalette.TextPrimary, fontSize = 13.sp)
                 }
             }
 
@@ -157,7 +159,7 @@ fun AnalyticsCsvSheet(
                 OutlinedTextField(
                     value = csvInput,
                     onValueChange = { csvInput = it },
-                    label = { Text("Colle ton CSV (PriceDex, PokéCardex ou PokéItem)") },
+                    label = { Text(stringResource(R.string.csv_paste_hint)) },
                     minLines = 4,
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
@@ -185,7 +187,7 @@ fun AnalyticsCsvSheet(
                         contentColor = ObsidianPalette.Background
                     )
                 ) {
-                    Text("Valider l'import CSV", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.csv_import_confirm), fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -196,7 +198,7 @@ fun AnalyticsCsvSheet(
             // Top Hausses & Baisses
             if (analytics.topMovers.isNotEmpty()) {
                 Text(
-                    text = "TOP VARIATIONS DU MARCHÉ (30 J)",
+                    text = stringResource(R.string.top_movers_caps),
                     style = MaterialTheme.typography.labelSmall,
                     color = ObsidianPalette.TextMuted,
                     letterSpacing = 1.sp

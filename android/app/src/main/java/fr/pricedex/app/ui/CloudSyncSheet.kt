@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.stringResource
+import fr.pricedex.app.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -79,12 +81,12 @@ fun CloudSyncSheet(
                     )
                     Column {
                         Text(
-                            text = "PriceDex Cloud",
+                            text = stringResource(R.string.cloud_title),
                             style = MaterialTheme.typography.titleMedium,
                             color = ObsidianPalette.TextPrimary
                         )
                         Text(
-                            text = "Synchro multi-appareils (Render)",
+                            text = stringResource(R.string.cloud_subtitle),
                             style = MaterialTheme.typography.labelSmall,
                             color = ObsidianPalette.TextMuted
                         )
@@ -154,7 +156,7 @@ fun CloudSyncSheet(
                         Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text("Synchroniser ma collection", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.sync_collection), fontWeight = FontWeight.SemiBold)
                 }
 
                 OutlinedButton(
@@ -171,7 +173,7 @@ fun CloudSyncSheet(
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, ObsidianPalette.Border)
                 ) {
-                    Text("Se déconnecter", color = ObsidianPalette.TextSecondary)
+                    Text(stringResource(R.string.sign_out), color = ObsidianPalette.TextSecondary)
                 }
             } else {
                 // Sélecteur Connexion / Créer un compte
@@ -208,7 +210,7 @@ fun CloudSyncSheet(
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
-                    label = { Text("Email") },
+                    label = { Text(stringResource(R.string.email)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth(),
@@ -224,7 +226,7 @@ fun CloudSyncSheet(
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("Mot de passe (8 car. min)") },
+                    label = { Text(stringResource(R.string.password_min)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -324,7 +326,7 @@ fun CloudSyncSheet(
                     }
                 ) {
                     Text(
-                        text = "Tester le serveur",
+                        text = stringResource(R.string.test_server),
                         style = MaterialTheme.typography.labelSmall,
                         color = ObsidianPalette.ChampagneGold
                     )
@@ -335,7 +337,7 @@ fun CloudSyncSheet(
                 OutlinedTextField(
                     value = serverUrl,
                     onValueChange = { serverUrl = it },
-                    label = { Text("URL API PriceDex") },
+                    label = { Text(stringResource(R.string.api_url)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),

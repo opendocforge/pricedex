@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.stringResource
+import fr.pricedex.app.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -104,13 +106,13 @@ fun ToolsAndSettingsScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "OUTILS & PRÉFÉRENCES",
+                    text = stringResource(R.string.tools_caps),
                     style = MaterialTheme.typography.labelSmall,
                     color = ObsidianPalette.ChampagneGold,
                     letterSpacing = 1.2.sp
                 )
                 Text(
-                    text = "Plus",
+                    text = stringResource(R.string.tab_more),
                     style = MaterialTheme.typography.headlineMedium,
                     color = ObsidianPalette.TextPrimary,
                     fontWeight = FontWeight.SemiBold
@@ -127,31 +129,31 @@ fun ToolsAndSettingsScreen(
                     SettingsRow(
                         icon = Icons.Rounded.SwapHoriz,
                         iconTint = ObsidianPalette.EmeraldBright,
-                        title = "Mode Échange (P2P · QR)",
-                        subtitle = "Compare un échange en direct avec QR code",
+                        title = stringResource(R.string.trade_mode_title),
+                        subtitle = stringResource(R.string.trade_mode_subtitle),
                         onClick = { onToggleTradeRoom(true) }
                     )
                     RowDivider()
                     SettingsRow(
                         icon = Icons.Rounded.Analytics,
                         iconTint = ObsidianPalette.ChampagneGold,
-                        title = "Analyse P&L & Import/Export CSV",
-                        subtitle = "Profits réalisés, movers 30j, PokéCardex / PokéItem",
+                        title = stringResource(R.string.analytics_tool_title),
+                        subtitle = stringResource(R.string.analytics_tool_subtitle),
                         onClick = onOpenAnalytics
                     )
                     RowDivider()
                     SettingsRow(
                         icon = Icons.Rounded.Share,
-                        iconTint = Color(0xFF38BDF8),
-                        title = "Partager ma collection",
-                        subtitle = "Lien web public, Carte PNG ou PDF",
+                        iconTint = ObsidianPalette.Sky,
+                        title = stringResource(R.string.share_collection),
+                        subtitle = stringResource(R.string.share_tool_subtitle),
                         onClick = onOpenShare
                     )
                     RowDivider()
                     SettingsRow(
                         icon = Icons.Rounded.NotificationsActive,
                         iconTint = ObsidianPalette.ChampagneGold,
-                        title = "Alertes de prix",
+                        title = stringResource(R.string.price_alerts),
                         subtitle = if (activeAlertCount > 0) "$activeAlertCount alerte(s) active(s) · Vérif. auto 6h" else "Être prévenu quand une carte atteint ton seuil",
                         onClick = onOpenAlerts
                     )
@@ -192,7 +194,7 @@ fun ToolsAndSettingsScreen(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Devise d'affichage",
+                            text = stringResource(R.string.display_currency),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = ObsidianPalette.TextPrimary
@@ -238,13 +240,13 @@ fun ToolsAndSettingsScreen(
                             )
                             Column {
                                 Text(
-                                    text = "Mode discret",
+                                    text = stringResource(R.string.privacy_mode),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = ObsidianPalette.TextPrimary
                                 )
                                 Text(
-                                    text = "Masque la valeur sur l'app et le widget",
+                                    text = stringResource(R.string.privacy_mode_help),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ObsidianPalette.TextMuted
                                 )
@@ -363,9 +365,10 @@ private fun TradeRoomDetailScreen(
     val hasItems = balance.myTotalCents > 0L || balance.partnerTotalCents > 0L
     var confirmArmed by remember(balance.sessionId) { mutableStateOf(false) }
     var tradeQuery by remember { mutableStateOf("") }
-    val visibleCards by produceState(initialValue = defaultCards.take(30), tradeQuery, defaultCards) {
+    var visibleCards by remember(defaultCards) { mutableStateOf(defaultCards.take(30)) }
+    LaunchedEffect(tradeQuery, defaultCards) {
         val q = tradeQuery.trim()
-        value = if (q.isEmpty()) {
+        visibleCards = if (q.isEmpty()) {
             defaultCards.take(30)
         } else {
             delay(150)
@@ -393,14 +396,14 @@ private fun TradeRoomDetailScreen(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Retour",
+                        contentDescription = stringResource(R.string.back),
                         tint = ObsidianPalette.TextPrimary,
                         modifier = Modifier.padding(8.dp).size(18.dp)
                     )
                 }
                 Column {
-                    Text("MODE ÉCHANGE · P2P", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
-                    Text("Salon ${balance.roomCode}", style = MaterialTheme.typography.titleLarge, color = ObsidianPalette.TextPrimary)
+                    Text(stringResource(R.string.trade_mode_caps), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                    Text(stringResource(R.string.trade_room, balance.roomCode), style = MaterialTheme.typography.titleLarge, color = ObsidianPalette.TextPrimary)
                 }
             }
             Surface(
@@ -412,7 +415,7 @@ private fun TradeRoomDetailScreen(
                 Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, tint = ObsidianPalette.TextSecondary, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Reset", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextSecondary)
+                    Text(stringResource(R.string.reset), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextSecondary)
                 }
             }
         }
@@ -431,8 +434,8 @@ private fun TradeRoomDetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Mon côté : ${fmtEur(balance.myTotalCents)}", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
-                        Text("Partenaire : ${fmtEur(balance.partnerTotalCents)}", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
+                        Text(stringResource(R.string.trade_my_side, fmtEur(balance.myTotalCents)), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
+                        Text(stringResource(R.string.trade_partner_side, fmtEur(balance.partnerTotalCents)), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
                         Text(
                             "Écart : ${fmtEur(balance.deltaForMeCents)} (${String.format("%.1f", balance.imbalancePercent)} %)",
                             style = MaterialTheme.typography.bodySmall,
@@ -484,12 +487,12 @@ private fun TradeRoomDetailScreen(
         OutlinedTextField(
             value = tradeQuery,
             onValueChange = { tradeQuery = it },
-            placeholder = { Text("Rechercher une carte à échanger…", color = ObsidianPalette.TextMuted, fontSize = 13.sp) },
+            placeholder = { Text(stringResource(R.string.search_trade_card_hint), color = ObsidianPalette.TextMuted, fontSize = 13.sp) },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted, modifier = Modifier.size(19.dp)) },
             trailingIcon = if (tradeQuery.isNotEmpty()) {
                 {
                     IconButton(onClick = { tradeQuery = "" }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Effacer", tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.clear), tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
                     }
                 }
             } else null,
@@ -517,10 +520,10 @@ private fun TradeRoomDetailScreen(
                     HairlineCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Salon ${rec.roomCode}", style = MaterialTheme.typography.labelMedium, color = ObsidianPalette.ChampagneGold)
+                                Text(stringResource(R.string.trade_room, rec.roomCode), style = MaterialTheme.typography.labelMedium, color = ObsidianPalette.ChampagneGold)
                                 Text("${fmtEur(rec.myTotalCents)} ⇄ ${fmtEur(rec.partnerTotalCents)}", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.EmeraldBright)
                             }
-                            Text("Reçu : ${rec.partnerSummary}", style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.trade_received, rec.partnerSummary), style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -528,7 +531,7 @@ private fun TradeRoomDetailScreen(
 
             item {
                 Spacer(Modifier.height(4.dp))
-                Text("Ajouter une carte à la table", style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
+                Text(stringResource(R.string.add_card_to_table), style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
             }
 
             items(visibleCards, key = { it.id }) { card ->
@@ -548,7 +551,7 @@ private fun TradeRoomDetailScreen(
                                 shape = RoundedCornerShape(8.dp),
                                 color = ObsidianPalette.Emerald
                             ) {
-                                Text("Moi", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = Color(0xFF042F1E), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.me), modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = ObsidianPalette.OnEmerald, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                             }
                             Surface(
                                 onClick = { onAddItem("partner", card) },
@@ -556,7 +559,7 @@ private fun TradeRoomDetailScreen(
                                 color = ObsidianPalette.SurfaceElevated,
                                 border = BorderStroke(1.dp, ObsidianPalette.Border)
                             ) {
-                                Text("Lui", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = ObsidianPalette.TextPrimary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.them), modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = ObsidianPalette.TextPrimary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }

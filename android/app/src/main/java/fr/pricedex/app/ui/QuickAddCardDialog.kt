@@ -1,5 +1,7 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.stringResource
+import fr.pricedex.app.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,8 +69,8 @@ fun QuickAddCardDialog(
                 OutlinedTextField(
                     value = priceText,
                     onValueChange = { priceText = it },
-                    label = { Text("Prix payé unitaire (€)") },
-                    placeholder = { Text("Ex. 12.50 ou 0 si tirée en booster", fontSize = 12.sp) },
+                    label = { Text(stringResource(R.string.unit_price_paid_eur)) },
+                    placeholder = { Text(stringResource(R.string.price_paid_card_hint), fontSize = 12.sp) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -90,7 +92,7 @@ fun QuickAddCardDialog(
                         modifier = Modifier.weight(1f)
                     ) {
                         Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                            Text("0 € (Booster)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.EmeraldBright)
+                            Text(stringResource(R.string.zero_booster), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.EmeraldBright)
                         }
                     }
                     if (marketPriceEurCents != null && marketPriceEurCents > 0L) {
@@ -102,13 +104,13 @@ fun QuickAddCardDialog(
                             modifier = Modifier.weight(1f)
                         ) {
                             Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                Text("Cote (${String.format("%.2f €", marketPriceEurCents / 100.0)})", fontSize = 11.sp, color = ObsidianPalette.TextSecondary, maxLines = 1)
+                                Text(stringResource(R.string.market_price_value, String.format("%.2f €", marketPriceEurCents / 100.0)), fontSize = 11.sp, color = ObsidianPalette.TextSecondary, maxLines = 1)
                             }
                         }
                     }
                 }
 
-                Text("Langue", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                Text(stringResource(R.string.language), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("FR", "EN", "JP").forEach { code ->
                         val active = language == code
@@ -126,7 +128,7 @@ fun QuickAddCardDialog(
                     }
                 }
 
-                Text("État", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                Text(stringResource(R.string.condition), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     listOf("MT", "NM", "EX", "GD", "LP").forEach { cond ->
                         val active = condition == cond
@@ -144,7 +146,7 @@ fun QuickAddCardDialog(
                     }
                 }
 
-                Text("Quantité", fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                Text(stringResource(R.string.quantity), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(1, 2, 3, 4).forEach { q ->
                         val active = quantity == q
@@ -179,12 +181,12 @@ fun QuickAddCardDialog(
                     contentColor = ObsidianPalette.Background
                 )
             ) {
-                Text("Ajouter", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.add), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Annuler", color = ObsidianPalette.TextMuted)
+                Text(stringResource(R.string.cancel), color = ObsidianPalette.TextMuted)
             }
         }
     )

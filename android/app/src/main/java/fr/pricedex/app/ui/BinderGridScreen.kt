@@ -1,5 +1,10 @@
 package fr.pricedex.app.ui
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.ui.res.stringResource
+import fr.pricedex.app.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -73,7 +78,9 @@ fun BinderGridScreen(
     initialCustomBinderId: String? = null,
     initialQuickJump: CollectionQuickJump? = null,
     onOpenCard: (String) -> Unit,
-    onCollectionUpdated: () -> Unit
+    onCollectionUpdated: () -> Unit,
+    onOpenTrade: () -> Unit = {},
+    onOpenAlerts: () -> Unit = {}
 ) {
     var hubTab by remember { mutableIntStateOf(0) } // 0 = Extensions, 1 = Mes Listes
     var dest by remember(initialCustomBinderId, initialQuickJump) {
@@ -139,9 +146,10 @@ fun BinderGridScreen(
         runCatching { loadDestination(dest) }
     }
 
-    val setsForGame by produceState(initialValue = sets, sets, selectedGame) {
+    var setsForGame by remember(sets) { mutableStateOf(sets) }
+    LaunchedEffect(sets, selectedGame) {
         val game = selectedGame
-        value = if (game == null) sets else onEngine { runCatching { engine.listSetsByGame(game) }.getOrDefault(sets) }
+        setsForGame = if (game == null) sets else onEngine { runCatching { engine.listSetsByGame(game) }.getOrDefault(sets) }
     }
     val filteredSets = remember(setsForGame, setSearch) {
         val byGame = setsForGame
@@ -172,7 +180,7 @@ fun BinderGridScreen(
             // ================= NIVEAU 1 : HUB COLLECTION =================
             is CollectionDest.Hub -> {
                 Text(
-                    text = "Collection",
+                    text = stringResource(R.string.tab_collection),
                     style = MaterialTheme.typography.headlineMedium,
                     color = ObsidianPalette.TextPrimary,
                     fontWeight = FontWeight.SemiBold
@@ -214,12 +222,12 @@ fun BinderGridScreen(
                     OutlinedTextField(
                         value = setSearch,
                         onValueChange = { setSearch = it },
-                        placeholder = { Text("Filtrer une extension (151, Skyridge, Eevee Heroes…)", color = ObsidianPalette.TextMuted, fontSize = 13.sp) },
+                        placeholder = { Text(stringResource(R.string.filter_set_hint), color = ObsidianPalette.TextMuted, fontSize = 13.sp) },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted, modifier = Modifier.size(19.dp)) },
                         trailingIcon = if (setSearch.isNotEmpty()) {
                             {
                                 IconButton(onClick = { setSearch = "" }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Effacer", tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.clear), tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
                                 }
                             }
                         } else null,
@@ -392,16 +400,16 @@ fun BinderGridScreen(
                                     ListTileCard(
                                         icon = Icons.Rounded.CatchingPokemon,
                                         accent = ObsidianPalette.EmeraldBright,
-                                        title = "Pokédex National",
-                                        subtitle = "${pokedex.ownedSpecies} / ${pokedex.nationalTotal} espèces",
+                                        title = stringResource(R.string.national_pokedex),
+                                        subtitle = stringResource(R.string.pokedex_species_count, pokedex.ownedSpecies.toInt(), pokedex.nationalTotal.toInt()),
                                         modifier = Modifier.weight(1f),
                                         onClick = { dest = CollectionDest.Pokedex }
                                     )
                                     ListTileCard(
                                         icon = Icons.Rounded.AutoAwesome,
                                         accent = ObsidianPalette.ChampagneGold,
-                                        title = "Master Set",
-                                        subtitle = "Par Pokémon / perso",
+                                        title = stringResource(R.string.master_set),
+                                        subtitle = stringResource(R.string.master_set_subtitle),
                                         modifier = Modifier.weight(1f),
                                         onClick = { dest = CollectionDest.MasterSet }
                                     )
@@ -410,18 +418,37 @@ fun BinderGridScreen(
                                     ListTileCard(
                                         icon = Icons.Rounded.Favorite,
                                         accent = ObsidianPalette.Danger,
-                                        title = "Wishlist",
-                                        subtitle = "${wishlist.size} carte(s) suivie(s)",
+                                        title = stringResource(R.string.wishlist),
+                                        subtitle = pluralStringResource(R.plurals.wishlist_count, wishlist.size, wishlist.size),
                                         modifier = Modifier.weight(1f),
                                         onClick = { dest = CollectionDest.Wishlist }
                                     )
                                     ListTileCard(
                                         icon = Icons.Rounded.ContentCopy,
-                                        accent = Color(0xFF38BDF8),
-                                        title = "Doublons",
-                                        subtitle = "${duplicates.size} carte(s) à échanger",
+                                        accent = ObsidianPalette.Sky,
+                                        title = stringResource(R.string.duplicates),
+                                        subtitle = pluralStringResource(R.plurals.duplicates_count, duplicates.size, duplicates.size),
                                         modifier = Modifier.weight(1f),
                                         onClick = { dest = CollectionDest.Duplicates }
+                                    )
+                                }
+                                // Échanges et alertes accessibles depuis la collection, pas seulement depuis « Plus ».
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    ListTileCard(
+                                        icon = Icons.Rounded.SwapHoriz,
+                                        accent = ObsidianPalette.EmeraldBright,
+                                        title = stringResource(R.string.trade_tile_title),
+                                        subtitle = stringResource(R.string.trade_tile_subtitle),
+                                        modifier = Modifier.weight(1f),
+                                        onClick = onOpenTrade
+                                    )
+                                    ListTileCard(
+                                        icon = Icons.Rounded.NotificationsActive,
+                                        accent = ObsidianPalette.ChampagneGold,
+                                        title = stringResource(R.string.price_alerts),
+                                        subtitle = stringResource(R.string.alerts_tile_subtitle),
+                                        modifier = Modifier.weight(1f),
+                                        onClick = onOpenAlerts
                                     )
                                 }
                             }
@@ -456,7 +483,7 @@ fun BinderGridScreen(
                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
                                         Icon(Icons.Rounded.Add, contentDescription = null, tint = ObsidianPalette.ChampagneGold, modifier = Modifier.size(14.dp))
-                                        Text("Nouveau", fontSize = 11.sp, color = ObsidianPalette.ChampagneGold, fontWeight = FontWeight.SemiBold)
+                                        Text(stringResource(R.string.new_label), fontSize = 11.sp, color = ObsidianPalette.ChampagneGold, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -555,7 +582,7 @@ fun BinderGridScreen(
                                 tint = if (onlyMissing) ObsidianPalette.EmeraldBright else ObsidianPalette.TextMuted,
                                 modifier = Modifier.size(14.dp)
                             )
-                            Text("Manquantes", fontSize = 11.sp, color = if (onlyMissing) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary)
+                            Text(stringResource(R.string.missing_label), fontSize = 11.sp, color = if (onlyMissing) ObsidianPalette.EmeraldBright else ObsidianPalette.TextSecondary)
                         }
                     }
                 }
@@ -584,7 +611,7 @@ fun BinderGridScreen(
                     QuickAddCardDialog(
                         cardName = slot.nameFr,
                         cardNumber = slot.number,
-                        defaultLanguage = if (current.set.id.startsWith("pkmn-jp-")) "JP" else "FR",
+                        defaultLanguage = if (current.set.id.startsWith("pkmn-jp-")) "JP" else preferredCardLanguage(),
                         marketPriceEurCents = slot.marketPriceEurCents,
                         onDismiss = { pendingQuickAddSlot = null },
                         onConfirm = { lang, cond, qty, paidCents ->
@@ -640,7 +667,7 @@ fun BinderGridScreen(
                             border = BorderStroke(1.dp, ObsidianPalette.ChampagneGold.copy(alpha = 0.6f)),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                         ) {
-                            Text("Renommer", fontSize = 12.sp, color = ObsidianPalette.ChampagneGold)
+                            Text(stringResource(R.string.rename), fontSize = 12.sp, color = ObsidianPalette.ChampagneGold)
                         }
                         OutlinedButton(
                             onClick = {
@@ -655,7 +682,7 @@ fun BinderGridScreen(
                             border = BorderStroke(1.dp, ObsidianPalette.Danger.copy(alpha = 0.5f)),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                         ) {
-                            Text("Supprimer", fontSize = 12.sp, color = ObsidianPalette.Danger)
+                            Text(stringResource(R.string.delete), fontSize = 12.sp, color = ObsidianPalette.Danger)
                         }
                     }
                 }
@@ -689,7 +716,7 @@ fun BinderGridScreen(
                 val suggestions = listOf("Dracaufeu", "Pikachu", "Noctali", "Mew", "Ectoplasma", "Luffy", "Elsa")
                 DetailTopBar(
                     title = "Master Set · ${masterQuery.ifBlank { "Recherche" }}",
-                    subtitle = "Toutes les éditions réunies",
+                    subtitle = stringResource(R.string.all_printings),
                     badge = "$owned/${masterSlots.size}",
                     gridCols = gridCols,
                     onToggleCols = { gridCols = if (gridCols == 3) 4 else 3 },
@@ -699,7 +726,7 @@ fun BinderGridScreen(
                 OutlinedTextField(
                     value = masterQuery,
                     onValueChange = { masterQuery = it },
-                    placeholder = { Text("Nom du Pokémon ou personnage…", color = ObsidianPalette.TextMuted) },
+                    placeholder = { Text(stringResource(R.string.master_set_query_hint), color = ObsidianPalette.TextMuted) },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
@@ -746,7 +773,7 @@ fun BinderGridScreen(
                     QuickAddCardDialog(
                         cardName = slot.nameFr,
                         cardNumber = slot.number,
-                        defaultLanguage = if (slot.cardId.startsWith("pkmn-jp-")) "JP" else "FR",
+                        defaultLanguage = if (slot.cardId.startsWith("pkmn-jp-")) "JP" else preferredCardLanguage(),
                         marketPriceEurCents = slot.marketPriceEurCents,
                         onDismiss = { pendingMasterSlot = null },
                         onConfirm = { lang, cond, qty, paidCents ->
@@ -781,8 +808,8 @@ fun BinderGridScreen(
             // ================= NIVEAU 2 : POKÉDEX NATIONAL =================
             is CollectionDest.Pokedex -> {
                 DetailTopBar(
-                    title = "Pokédex National",
-                    subtitle = "Espèces uniques dans ta collection",
+                    title = stringResource(R.string.national_pokedex),
+                    subtitle = stringResource(R.string.unique_species),
                     badge = "${pokedex.ownedSpecies}/${pokedex.nationalTotal}",
                     gridCols = gridCols,
                     onToggleCols = { gridCols = if (gridCols == 3) 4 else 3 },
@@ -851,8 +878,8 @@ fun BinderGridScreen(
             // ================= NIVEAU 2 : WISHLIST =================
             is CollectionDest.Wishlist -> {
                 DetailTopBar(
-                    title = "Wishlist",
-                    subtitle = "Cartes suivies & recherchées",
+                    title = stringResource(R.string.wishlist),
+                    subtitle = stringResource(R.string.tracked_cards),
                     badge = "${wishlist.size}",
                     gridCols = gridCols,
                     onToggleCols = { gridCols = if (gridCols == 3) 4 else 3 },
@@ -888,7 +915,7 @@ fun BinderGridScreen(
                                         thumbnail = true,
                                         modifier = Modifier.fillMaxSize()
                                     )
-                                    Icon(Icons.Rounded.Favorite, contentDescription = "Favori", tint = ObsidianPalette.Danger, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(15.dp))
+                                    Icon(Icons.Rounded.Favorite, contentDescription = stringResource(R.string.favourite), tint = ObsidianPalette.Danger, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(15.dp))
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(item.card.nameFr, fontSize = 11.sp, color = ObsidianPalette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -904,8 +931,8 @@ fun BinderGridScreen(
             // ================= NIVEAU 2 : DOUBLONS =================
             is CollectionDest.Duplicates -> {
                 DetailTopBar(
-                    title = "Doublons",
-                    subtitle = "Cartes possédées en 2+ exemplaires",
+                    title = stringResource(R.string.duplicates),
+                    subtitle = stringResource(R.string.duplicates_subtitle),
                     badge = "${duplicates.size}",
                     gridCols = gridCols,
                     onToggleCols = { gridCols = if (gridCols == 3) 4 else 3 },
@@ -941,13 +968,13 @@ fun BinderGridScreen(
             onDismissRequest = { showCreateBinder = false },
             containerColor = ObsidianPalette.Surface,
             titleContentColor = ObsidianPalette.TextPrimary,
-            title = { Text("Nouveau classeur") },
+            title = { Text(stringResource(R.string.new_binder)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = newBinderName,
                         onValueChange = { newBinderName = it },
-                        label = { Text("Nom (ex. Mes Dracaufeu)") },
+                        label = { Text(stringResource(R.string.binder_name_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -991,11 +1018,11 @@ fun BinderGridScreen(
                             onCollectionUpdated()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Emerald, contentColor = Color(0xFF042F1E))
-                ) { Text("Créer") }
+                    colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Emerald, contentColor = ObsidianPalette.OnEmerald)
+                ) { Text(stringResource(R.string.create)) }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateBinder = false }) { Text("Annuler", color = ObsidianPalette.TextMuted) }
+                TextButton(onClick = { showCreateBinder = false }) { Text(stringResource(R.string.cancel), color = ObsidianPalette.TextMuted) }
             }
         )
     }
@@ -1006,12 +1033,12 @@ fun BinderGridScreen(
             onDismissRequest = { showRenameDialog = false },
             containerColor = ObsidianPalette.Surface,
             titleContentColor = ObsidianPalette.TextPrimary,
-            title = { Text("Renommer le classeur") },
+            title = { Text(stringResource(R.string.rename_binder)) },
             text = {
                 OutlinedTextField(
                     value = renameText,
                     onValueChange = { renameText = it },
-                    label = { Text("Nouveau nom") },
+                    label = { Text(stringResource(R.string.new_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1029,10 +1056,10 @@ fun BinderGridScreen(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.ChampagneGold, contentColor = ObsidianPalette.Background)
-                ) { Text("Enregistrer") }
+                ) { Text(stringResource(R.string.save)) }
             },
             dismissButton = {
-                TextButton(onClick = { showRenameDialog = false }) { Text("Annuler", color = ObsidianPalette.TextMuted) }
+                TextButton(onClick = { showRenameDialog = false }) { Text(stringResource(R.string.cancel), color = ObsidianPalette.TextMuted) }
             }
         )
     }
@@ -1065,7 +1092,7 @@ private fun DetailTopBar(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Retour",
+                    contentDescription = stringResource(R.string.back),
                     tint = ObsidianPalette.TextPrimary,
                     modifier = Modifier.padding(8.dp).size(18.dp)
                 )
@@ -1188,7 +1215,7 @@ private fun BinderCardTile(
                     color = ObsidianPalette.Background.copy(alpha = 0.78f),
                     modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Ajout rapide", tint = ObsidianPalette.ChampagneGold, modifier = Modifier.padding(3.dp).size(13.dp))
+                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.quick_add), tint = ObsidianPalette.ChampagneGold, modifier = Modifier.padding(3.dp).size(13.dp))
                 }
             }
         }
