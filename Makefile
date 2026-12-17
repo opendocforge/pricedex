@@ -39,6 +39,9 @@ android-libs:
 
 # Requires macOS + Xcode + targets:
 # rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+# Même version minimale qu'`ios/project.yml` : sans elle, le SQLite embarqué (C) est
+# compilé pour la version du SDK et l'app pourrait planter sur un iOS plus ancien.
+ios-xcframework: export IPHONEOS_DEPLOYMENT_TARGET = 17.0
 ios-xcframework:
 	cargo build --release -p pricedex-ffi --target aarch64-apple-ios
 	cargo build --release -p pricedex-ffi --target aarch64-apple-ios-sim
