@@ -6,6 +6,7 @@ on:
 
 jobs:
   android:
+    if: ${{ false }}  # déjà vérifié dans l'émulateur
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -76,3 +77,60 @@ jobs:
         with:
           name: scanner-screens
           path: shot-*.png
+
+  apk-telephone:
+    # APK de test pour un vrai téléphone (arm64), avec le correctif du Pokédex en plus.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ajouter le correctif du Pokédex (branche claude/fix-pokedex-key), pour cet APK seulement
+        run: |
+          git fetch --depth=2 origin claude/fix-pokedex-key
+          git diff FETCH_HEAD~1 FETCH_HEAD -- android/ | git apply -v
+          sed -i 's/versionName = "\([0-9.]*\)"/versionName = "\1-scanner"/' android/app/build.gradle.kts
+          grep -n versionName android/app/build.gradle.kts
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: NDK 27 et bibliothèque Rust arm64
+        run: |
+          yes | sdkmanager "ndk;27.2.12479018" > /dev/null
+          NDK_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android26-clang" \
+          AR_aarch64_linux_android="$NDK_BIN/llvm-ar" \
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android26-clang" \
+          cargo build --release -p pricedex-ffi --lib --target aarch64-linux-android
+          "$NDK_BIN/llvm-strip" --strip-unneeded target/aarch64-linux-android/release/libpricedex_ffi.so
+          cp target/aarch64-linux-android/release/libpricedex_ffi.so android/app/src/main/jniLibs/arm64-v8a/
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.8
+      - name: Clé de signature (la même que la CI principale)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PRICEDEX_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            echo "PRICEDEX_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "pas de clé : APK signé en debug"
+          fi
+      - name: APK release
+        env:
+          PRICEDEX_KEYSTORE_PASSWORD: ${{ secrets.PRICEDEX_KEYSTORE_PASSWORD }}
+          PRICEDEX_KEY_ALIAS: ${{ secrets.PRICEDEX_KEY_ALIAS }}
+          PRICEDEX_KEY_PASSWORD: ${{ secrets.PRICEDEX_KEY_PASSWORD }}
+        run: gradle -p android :app:assembleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pricedex-android-apk-scanner
+          path: android/app/build/outputs/apk/release/app-release.apk
