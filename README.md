@@ -37,3 +37,18 @@ make android-libs
 # Compiler le XCFramework iOS (nécessite macOS + Xcode)
 make ios-xcframework
 ```
+
+## Configuration du serveur
+
+Le serveur lit ces variables d'environnement :
+
+| Variable | Rôle | Sans elle |
+| --- | --- | --- |
+| `DATABASE_URL` | Postgres (Neon…) pour les comptes et la synchronisation | comptes cloud désactivés (503) |
+| `PRICEDEX_ALLOW_MEMORY_ACCOUNTS=1` | ouvre les comptes en mémoire, pour le développement local | — |
+| `GOOGLE_CLIENT_IDS` | identifiants clients OAuth acceptés comme audience, séparés par des virgules | connexion Google désactivée |
+| `PRICEDEX_ADMIN_TOKEN` | jeton exigé par `POST /api/v1/sync/prices/refresh` | route désactivée |
+| `PRICEDEX_CORS_ORIGINS` | sites web autorisés à appeler l'API depuis un navigateur | aucun (les apps mobiles n'en ont pas besoin) |
+
+Les jetons de session expirent après 90 jours et ne sont stockés que sous forme d'empreinte SHA-256. Une adresse est limitée à 60 tentatives de connexion ou d'inscription par quart d'heure, et un compte à 10 mots de passe faux. `POST /api/v1/auth/logout` révoque le jeton présenté.
+

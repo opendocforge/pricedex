@@ -12,6 +12,8 @@ services:
     envVars:
       - key: PRICE_FEED_URL
         value: https://raw.githubusercontent.com/opendocforge/pricedex/price-feed/prices.json
+      # Postgres (Neon…). Sans elle, les comptes cloud sont désactivés : en mémoire, ils
+      # disparaîtraient à chaque mise en veille.
       - key: DATABASE_URL
         sync: false
       # Identifiants clients OAuth Google acceptés (séparés par des virgules).
@@ -22,4 +24,7 @@ services:
       # Absent = rafraîchissement manuel désactivé (le worker interne tourne toujours toutes les 6 h).
       - key: PRICEDEX_ADMIN_TOKEN
         generateValue: true
-
+      # Sites web autorisés à appeler l'API depuis un navigateur (séparés par des virgules).
+      # Absent = aucun ; les apps mobiles n'utilisent pas CORS.
+      - key: PRICEDEX_CORS_ORIGINS
+        sync: false

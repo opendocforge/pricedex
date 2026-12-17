@@ -159,6 +159,8 @@ fun CloudSyncSheet(
 
                 OutlinedButton(
                     onClick = {
+                        // Révoque aussi le jeton côté serveur (sans bloquer si le serveur dort).
+                        scope.launch { CloudSyncClient.revokeRemote(session) }
                         val cleared = CloudSyncClient.logout(context, session)
                         onSessionChange(cleared)
                         statusMessage = "Déconnecté."
@@ -222,7 +224,7 @@ fun CloudSyncSheet(
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("Mot de passe (6 car. min)") },
+                    label = { Text("Mot de passe (8 car. min)") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -264,7 +266,7 @@ fun CloudSyncSheet(
                             isBusy = false
                         }
                     },
-                    enabled = !isBusy && email.contains("@") && password.length >= 6,
+                    enabled = !isBusy && email.contains("@") && password.length >= 8,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(

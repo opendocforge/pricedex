@@ -67,6 +67,14 @@ object CloudSyncClient {
         return cleared
     }
 
+    /** Révoque le jeton de session sur le serveur. Les erreurs sont ignorées : la déconnexion locale suffit. */
+    suspend fun revokeRemote(session: CloudSession) = withContext(Dispatchers.IO) {
+        val token = session.bearerToken ?: return@withContext
+        runCatching {
+            postJson("${session.serverUrl.trim().trimEnd('/')}/api/v1/auth/logout", "{}", bearerToken = token)
+        }
+    }
+
     suspend fun checkHealth(serverUrl: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         val base = serverUrl.trim().trimEnd('/')
         try {
@@ -226,7 +234,10 @@ object CloudSyncClient {
     private fun translateServerError(raw: String): String = when {
         raw.contains("already exists", ignoreCase = true) -> "Ce compte existe déjà. Essaie de te connecter."
         raw.contains("invalid credentials", ignoreCase = true) -> "Email ou mot de passe incorrect."
-        raw.contains("min 6", ignoreCase = true) -> "Email invalide ou mot de passe trop court (6 car. min)."
+        raw.contains("min 8", ignoreCase = true) -> "Email invalide ou mot de passe trop court (8 car. min)."
+        raw.contains("too many attempts", ignoreCase = true) -> "Trop d'essais. Réessaie dans 15 minutes."
+        raw.contains("cloud accounts disabled", ignoreCase = true) ->
+            "Ce serveur n'a pas de stockage durable : la synchronisation y est désactivée."
         else -> raw
     }
 }

@@ -79,7 +79,7 @@ struct CloudSyncSheetView: View {
                                 .autocorrectionDisabled()
                                 .foregroundStyle(Obsidian.textPrimary)
                             Divider().overlay(Obsidian.border)
-                            SecureField("Mot de passe (6 car. min)", text: $password)
+                            SecureField("Mot de passe (8 car. min)", text: $password)
                                 .foregroundStyle(Obsidian.textPrimary)
                         }
 
@@ -97,7 +97,7 @@ struct CloudSyncSheetView: View {
                             .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(GoldButtonStyle())
-                        .disabled(store.isCloudBusy || !email.contains("@") || password.count < 6)
+                        .disabled(store.isCloudBusy || !email.contains("@") || password.count < 8)
                     }
 
                     if let msg = store.cloudStatusMessage {

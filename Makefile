@@ -10,7 +10,7 @@ build:
 	cargo build --workspace
 
 server:
-	cargo run -p pricedex-server
+	PRICEDEX_ALLOW_MEMORY_ACCOUNTS=1 cargo run -p pricedex-server
 
 import-catalog:
 	cargo run -p pricedex-importer -- --output pricedex-catalog.db --sets sv03.5,sv08.5 --fetch-details
