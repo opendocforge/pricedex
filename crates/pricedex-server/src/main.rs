@@ -34,6 +34,8 @@ pub struct AppState {
     pub sync_store: SyncStore,
     /// Clients OAuth Google acceptés comme audience des jetons d'identité (vide = connexion Google désactivée).
     pub google_client_ids: Arc<Vec<String>>,
+    /// Jeton exigé par les routes d'administration (aucun = routes désactivées).
+    pub admin_token: Option<Arc<str>>,
 }
 
 #[derive(Serialize)]
@@ -236,9 +238,52 @@ async fn export_latest_prices(
 
 async fn trigger_price_refresh(
     State(state): State<AppState>,
-) -> Json<serde_json::Value> {
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    // Route d'administration : désactivée sans PRICEDEX_ADMIN_TOKEN, réservée à son porteur sinon.
+    // Le worker interne rafraîchit déjà les prix toutes les 6 h sans passer par ici.
+    let Some(expected) = state.admin_token.as_deref() else {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "price refresh disabled (PRICEDEX_ADMIN_TOKEN)".into(),
+        ));
+    };
+    let provided = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "));
+    if !admin_token_matches(provided, expected) {
+        return Err((StatusCode::UNAUTHORIZED, "invalid admin token".into()));
+    }
     let refreshed = connectors::run_daily_price_refresh(&state.db).await;
-    Json(serde_json::json!({ "status": "ok", "quotes_updated": refreshed }))
+    Ok(Json(
+        serde_json::json!({ "status": "ok", "quotes_updated": refreshed }),
+    ))
+}
+
+/// Compare le jeton fourni au jeton d'administration en temps constant, pour que la durée
+/// de la réponse ne révèle pas combien de caractères sont justes.
+fn admin_token_matches(provided: Option<&str>, expected: &str) -> bool {
+    let Some(provided) = provided else {
+        return false;
+    };
+    let (provided, expected) = (provided.as_bytes(), expected.as_bytes());
+    !expected.is_empty()
+        && provided.len() == expected.len()
+        && provided
+            .iter()
+            .zip(expected)
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0
+}
+
+/// Lit le jeton d'administration (`PRICEDEX_ADMIN_TOKEN`) ; absent ou vide = routes d'administration désactivées.
+fn admin_token_from_env() -> Option<Arc<str>> {
+    std::env::var("PRICEDEX_ADMIN_TOKEN")
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .map(Arc::from)
 }
 
 async fn register(
@@ -561,12 +606,17 @@ async fn main() {
     if google_client_ids.is_empty() {
         tracing::warn!("GOOGLE_CLIENT_IDS absent — connexion Google désactivée");
     }
+    let admin_token = admin_token_from_env();
+    if admin_token.is_none() {
+        tracing::info!("PRICEDEX_ADMIN_TOKEN absent — rafraîchissement manuel des prix désactivé");
+    }
 
     let state = AppState {
         db,
         fx: Arc::new(FxRates::default()),
         sync_store,
         google_client_ids: Arc::new(google_client_ids),
+        admin_token,
     };
 
     let app = build_router(state);
@@ -650,5 +700,60 @@ mod tests {
         assert!(verified_google_email(&bad_iss, &allowed).is_err());
         let unverified = claims(&allowed[0], "accounts.google.com", "false".into());
         assert!(verified_google_email(&unverified, &allowed).is_err());
+    }
+
+    #[test]
+    fn admin_token_comparison() {
+        let secret = "s3cr3t-admin-token";
+        assert!(admin_token_matches(Some(secret), secret));
+        assert!(!admin_token_matches(None, secret));
+        assert!(!admin_token_matches(Some(""), secret));
+        assert!(!admin_token_matches(Some("s3cr3t-admin-tokem"), secret));
+        assert!(!admin_token_matches(Some("s3cr3t"), secret));
+        assert!(!admin_token_matches(
+            Some("s3cr3t-admin-token-plus"),
+            secret
+        ));
+        // Un jeton attendu vide ne doit jamais ouvrir la route.
+        assert!(!admin_token_matches(Some(""), ""));
+    }
+
+    fn test_state(admin_token: Option<&str>) -> AppState {
+        AppState {
+            db: PriceDexDb::open_in_memory().unwrap(),
+            fx: Arc::new(FxRates::default()),
+            sync_store: SyncStore::default(),
+            google_client_ids: Arc::new(vec![]),
+            admin_token: admin_token.map(Arc::from),
+        }
+    }
+
+    #[tokio::test]
+    async fn price_refresh_requires_admin_token() {
+        let bearer = |token: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                header::AUTHORIZATION,
+                format!("Bearer {token}").parse().unwrap(),
+            );
+            headers
+        };
+
+        // Aucun jeton configuré : route désactivée, même avec un en-tête.
+        let err = trigger_price_refresh(State(test_state(None)), bearer("x"))
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, StatusCode::SERVICE_UNAVAILABLE);
+
+        // Jeton configuré : en-tête absent ou faux refusé.
+        let state = test_state(Some("bon-jeton"));
+        let err = trigger_price_refresh(State(state.clone()), HeaderMap::new())
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+        let err = trigger_price_refresh(State(state), bearer("mauvais-jeton"))
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
     }
 }
