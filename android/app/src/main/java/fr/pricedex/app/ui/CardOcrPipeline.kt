@@ -138,7 +138,9 @@ fun runMultiZoneCardOcr(
     cardBitmap: Bitmap,
     recognizer: TextRecognizer,
     isHighPrecisionCapture: Boolean,
-    japaneseRecognizer: TextRecognizer? = null
+    japaneseRecognizer: TextRecognizer? = null,
+    /** Vrai quand `cardBitmap` est la carte redressée bord à bord : bandes resserrées sur le nom et le numéro. */
+    rectifiedCard: Boolean = false
 ): MultiZoneOcrResult {
     val w = cardBitmap.width
     val h = cardBitmap.height
@@ -146,8 +148,8 @@ fun runMultiZoneCardOcr(
         return MultiZoneOcrResult("", "", "", "", OcrLiveSignals())
     }
 
-    // --- ZONE 1 : BANDE HAUT (Nom + PV/HP, y: 0%..28%) ---
-    val headerH = (h * 0.28f).toInt().coerceIn(32, h)
+    // --- ZONE 1 : BANDE HAUT (Nom + PV/HP, y: 0%..28%, 0%..17% sur carte redressée) ---
+    val headerH = (h * (if (rectifiedCard) 0.17f else 0.28f)).toInt().coerceIn(32, h)
     val rawHeader = Bitmap.createBitmap(cardBitmap, 0, 0, w, headerH)
     val prepHeader = prepareZoneBitmap(rawHeader, targetWidth = if (isHighPrecisionCapture) 960 else 760, contrast = 1.42f, invert = false)
     rawHeader.recycle()
@@ -166,8 +168,8 @@ fun runMultiZoneCardOcr(
     }
     prepHeader.recycle()
 
-    // --- ZONE 2A : BANDE BAS NORMALE (Numéro + Code Série + ©Année + Illus., y: 69%..100%) ---
-    val footerY = (h * 0.69f).toInt().coerceIn(0, h - 32)
+    // --- ZONE 2A : BANDE BAS NORMALE (Numéro + Code Série + ©Année + Illus., y: 69%..100%, 83%..100% redressée) ---
+    val footerY = (h * (if (rectifiedCard) 0.83f else 0.69f)).toInt().coerceIn(0, h - 32)
     val footerH = (h - footerY).coerceAtLeast(32)
     val rawFooter = Bitmap.createBitmap(cardBitmap, 0, footerY, w, footerH)
 

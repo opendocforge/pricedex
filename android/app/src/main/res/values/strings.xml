@@ -483,4 +483,26 @@
         <item quantity="one">%d card</item>
         <item quantity="other">%d cards</item>
     </plurals>
+
+    <!-- Scanner photo -->
+    <string name="scan_photo_starting">Starting the camera…</string>
+    <string name="scan_photo_place">Place the card in the frame</string>
+    <string name="scan_photo_hold">Hold still…</string>
+    <string name="scan_photo_capturing">Capturing…</string>
+    <string name="scan_photo_analyzing">Analysing the card…</string>
+    <string name="scan_photo_found">Card found</string>
+    <string name="scan_photo_not_found">Card not recognised</string>
+    <string name="scan_photo_not_found_hint">Move the card closer, avoid glare, or search for it by name.</string>
+    <string name="scan_photo_gallery">Gallery</string>
+    <string name="scan_photo_gallery_error">Could not open this image</string>
+    <string name="scan_photo_shutter">Take the photo</string>
+    <string name="scan_photo_your_photo">Your photo</string>
+    <string name="scan_photo_owned">Already in your collection · ×%1$d</string>
+    <string name="scan_photo_confidence">Confidence %1$d %%</string>
+    <string name="scan_photo_no_outline">outline not found</string>
+    <string name="scan_photo_wrong">Not the right card?</string>
+    <string name="scan_photo_rescan">Scan again</string>
+    <string name="scan_photo_details">View details</string>
+    <string name="scan_photo_added">Added ✓</string>
+    <string name="scan_photo_retry">Try again</string>
 </resources>

@@ -496,4 +496,26 @@
         <item quantity="many">%d cartes</item>
         <item quantity="other">%d cartes</item>
     </plurals>
+
+    <!-- Scanner photo -->
+    <string name="scan_photo_starting">Démarrage de la caméra…</string>
+    <string name="scan_photo_place">Place la carte dans le cadre</string>
+    <string name="scan_photo_hold">Ne bouge plus…</string>
+    <string name="scan_photo_capturing">Capture…</string>
+    <string name="scan_photo_analyzing">Analyse de la carte…</string>
+    <string name="scan_photo_found">Carte trouvée</string>
+    <string name="scan_photo_not_found">Carte non reconnue</string>
+    <string name="scan_photo_not_found_hint">Rapproche la carte, évite les reflets, ou cherche-la par son nom.</string>
+    <string name="scan_photo_gallery">Galerie</string>
+    <string name="scan_photo_gallery_error">Impossible d\'ouvrir cette image</string>
+    <string name="scan_photo_shutter">Prendre la photo</string>
+    <string name="scan_photo_your_photo">Ta photo</string>
+    <string name="scan_photo_owned">Déjà dans ta collection · ×%1$d</string>
+    <string name="scan_photo_confidence">Confiance %1$d %%</string>
+    <string name="scan_photo_no_outline">contour non trouvé</string>
+    <string name="scan_photo_wrong">Pas la bonne carte ?</string>
+    <string name="scan_photo_rescan">Re-scanner</string>
+    <string name="scan_photo_details">Voir la fiche</string>
+    <string name="scan_photo_added">Ajoutée ✓</string>
+    <string name="scan_photo_retry">Réessayer</string>
 </resources>
