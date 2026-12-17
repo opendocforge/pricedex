@@ -952,7 +952,7 @@ fun ScannerScreen(
                                                 catalogId = m.cardId,
                                                 binderId = null,
                                                 language = "FR",
-                                                finish = "normal",
+                                                finish = engine.getCardDetail(m.cardId).defaultFinish,
                                                 condition = "NM",
                                                 gradedCompany = null,
                                                 gradedScore = null,
@@ -1272,7 +1272,8 @@ fun ScannerScreen(
                             catalogId = candidate.cardId,
                             binderId = null,
                             language = lang,
-                            finish = "normal",
+                            // `detail` is an FfiCard (no finish) and may not be loaded yet.
+                            finish = engine.getCardDetail(candidate.cardId).defaultFinish,
                             condition = cond,
                             gradedCompany = null,
                             gradedScore = null,
