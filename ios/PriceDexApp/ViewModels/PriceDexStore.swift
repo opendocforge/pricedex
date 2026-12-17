@@ -306,12 +306,20 @@ final class PriceDexStore: ObservableObject {
         WidgetCenter.shared.reloadTimelines(ofKind: WidgetSnapshot.widgetKind)
     }
 
+    /// Finition du catalogue (normale, holo, alt…), celle que la fiche carte propose aussi
+    /// par défaut. « normal » si la carte est introuvable, comme sur Android.
+    private func catalogFinish(_ cardId: String) -> String {
+        (try? engine.getCardDetail(cardId: cardId))?.defaultFinish ?? "normal"
+    }
+
+    // Les ajouts rapides ne rangent la carte dans aucun classeur, comme sur Android : un
+    // classeur imposé (« Master Set 151 ») recevait même des cartes d'autres séries.
     func addCard(_ card: FfiCard) {
         let req = FfiAddCardRequest(
             catalogId: card.id,
-            binderId: "binder-default-151-fr",
+            binderId: nil,
             language: "FR",
-            finish: "alt_art",
+            finish: catalogFinish(card.id),
             condition: "NM",
             gradedCompany: nil,
             gradedScore: nil,
@@ -328,9 +336,9 @@ final class PriceDexStore: ObservableObject {
     func addBinderSlot(_ slot: FfiBinderSlot) {
         let req = FfiAddCardRequest(
             catalogId: slot.cardId,
-            binderId: "binder-default-151-fr",
+            binderId: nil,
             language: "FR",
-            finish: "normal",
+            finish: catalogFinish(slot.cardId),
             condition: "NM",
             gradedCompany: nil,
             gradedScore: nil,
@@ -347,9 +355,9 @@ final class PriceDexStore: ObservableObject {
     func addScannedCard(_ candidate: FfiScanCandidate) {
         let req = FfiAddCardRequest(
             catalogId: candidate.cardId,
-            binderId: "binder-default-151-fr",
+            binderId: nil,
             language: "FR",
-            finish: "alt_art",
+            finish: catalogFinish(candidate.cardId),
             condition: "NM",
             gradedCompany: nil,
             gradedScore: nil,
