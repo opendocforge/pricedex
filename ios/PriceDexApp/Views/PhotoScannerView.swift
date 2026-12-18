@@ -917,7 +917,7 @@ private struct ScanResultPanel: View {
         let name = detail?.card.nameFr ?? chosen.name
         guard store.addScannedCard(cardId: chosen.id, name: name, language: language) else { return }
         detail = try? store.engine.getCardDetail(cardId: chosen.id)
-        addedMessage = "Ajoutée ✓"
+        addedMessage = "Ajoutée à ta collection"
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         let addedId = chosen.id
         Task { @MainActor in
@@ -1041,6 +1041,8 @@ private struct ScanAlternativesList: View {
     let onPick: (ChosenScanCard) -> Void
     @State private var query: String
     @State private var results: [FfiCard] = []
+    /// Extension de chaque proposition : deux impressions d'une carte portent le même nom.
+    @State private var candidateSets: [String: String] = [:]
 
     init(candidates: [FfiScanCandidate], initialQuery: String, onPick: @escaping (ChosenScanCard) -> Void) {
         self.candidates = candidates
@@ -1053,7 +1055,7 @@ private struct ScanAlternativesList: View {
             ForEach(Array(candidates.prefix(4)), id: \.cardId) { candidate in
                 ScanAlternativeRow(
                     title: candidate.nameFr,
-                    subtitle: "#\(candidate.number) · \(Int(candidate.confidence * 100)) %"
+                    subtitle: candidateSubtitle(candidate)
                 ) {
                     onPick(ChosenScanCard(
                         id: candidate.cardId,
@@ -1095,12 +1097,35 @@ private struct ScanAlternativesList: View {
         .task(id: query) {
             await search()
         }
+        .task(id: candidates.map(\.cardId)) {
+            loadCandidateSets()
+        }
+    }
+
+    private func setName(_ setId: String) -> String {
+        store.sets.first(where: { $0.id == setId })?.nameFr ?? setId
+    }
+
+    private func candidateSubtitle(_ candidate: FfiScanCandidate) -> String {
+        let parts = [candidateSets[candidate.cardId], "#\(candidate.number)", "\(Int(candidate.confidence * 100)) %"]
+        return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+
+    @MainActor
+    private func loadCandidateSets() {
+        var names: [String: String] = [:]
+        for candidate in candidates.prefix(4) {
+            if let card = try? store.engine.getCardDetail(cardId: candidate.cardId).card {
+                names[candidate.cardId] = setName(card.setId)
+            }
+        }
+        candidateSets = names
     }
 
     private func resultSubtitle(_ card: FfiCard) -> String {
-        var parts = ["\(priceFlag(card.id)) #\(card.number)"]
+        var parts = [setName(card.setId), "#\(card.number)"]
         if let cents = card.marketPriceEurCents {
-            parts.append(formatEuro(cents))
+            parts.append("\(priceFlag(card.id)) \(formatEuro(cents))")
         }
         return parts.joined(separator: " · ")
     }
