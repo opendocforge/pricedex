@@ -1,162 +1,591 @@
 import SwiftUI
 
+/// Onglet Collection : extensions par série (logos, époques, progression) et listes
+/// (wishlist, doublons, échanges, alertes).
 struct BinderGridView: View {
     @EnvironmentObject var store: PriceDexStore
+    @EnvironmentObject var nav: AppNavigation
 
-    @State private var selectedSetId: String = "pkmn-sv03.5"
-    @State private var slots: [FfiBinderSlot] = []
-    @State private var onlyMissing: Bool = false
+    @State private var path: [AppRoute] = []
+    @State private var hubTab = 0
+    @State private var setSearch = ""
+    @State private var selectedGame: String?
+    @State private var gameSets: [FfiCardSet]?
+    @State private var collapsed: Set<String> = []
+    @State private var ownedBySet: [String: UInt32] = [:]
+    @State private var wishlistCount = 0
+    @State private var duplicatesCount = 0
+    @State private var alertCount = 0
 
-    private let columns = [
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10),
+    private let games: [(code: String?, label: String)] = [
+        (nil, "Tous"),
+        ("pokemon", "Pokémon"),
+        ("pokemon_jp", "Pokémon JP"),
+        ("one_piece", "One Piece"),
+        ("lorcana", "Lorcana"),
     ]
 
-    var body: some View {
-        let owned = slots.filter { $0.ownedQuantity > 0 }.count
-        let total = max(slots.count, 1)
-        let progress = Double(owned) / Double(total)
-        let visible = onlyMissing ? slots.filter { $0.ownedQuantity == 0 } : slots
+    /// Ligne de la liste des extensions : en-tête de série ou extension.
+    private enum SetListItem: Identifiable {
+        case header(name: String, count: Int)
+        case set(FfiCardSet)
 
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    // Sélecteur d'extension
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(store.sets, id: \.id) { s in
-                                let selected = selectedSetId == s.id
-                                Button {
-                                    selectedSetId = s.id
-                                    reload()
-                                } label: {
-                                    Text(s.code)
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(selected ? Obsidian.onAccent : Obsidian.textSecondary)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 7)
-                                        .background(selected ? Obsidian.accent : Obsidian.surface)
-                                        .overlay(Capsule().stroke(selected ? Color.clear : Obsidian.border, lineWidth: 1))
-                                        .clipShape(Capsule())
-                                }
-                            }
-                        }
-                    }
-
-                    // Progression
-                    HairlineCard {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text("\(owned)")
-                                .font(.system(size: 28, weight: .semibold, design: .rounded)).monospacedDigit()
-                                .foregroundStyle(Obsidian.textPrimary)
-                            Text("/ \(slots.count) cartes")
-                                .font(.subheadline).foregroundStyle(Obsidian.textMuted)
-                            Spacer()
-                            StatusPill(text: "\(Int(progress * 100)) %", color: Obsidian.textPrimary)
-                        }
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Obsidian.surfaceElevated)
-                                Capsule()
-                                    .fill(Obsidian.accent)
-                                    .frame(width: geo.size.width * progress)
-                            }
-                        }
-                        .frame(height: 6)
-                        Toggle(isOn: $onlyMissing) {
-                            Text("Afficher uniquement les manquantes")
-                                .font(.subheadline).foregroundStyle(Obsidian.textSecondary)
-                        }
-                        .tint(Obsidian.accent)
-                    }
-
-                    LazyVGrid(columns: columns, spacing: 10) {
-                        ForEach(visible, id: \.cardId) { slot in
-                            BinderPocketCell(slot: slot) {
-                                store.addBinderSlot(slot)
-                                reload()
-                            }
-                        }
-                    }
-                }
-                .padding(16)
-            }
-            .background(Obsidian.background)
-            .navigationTitle("Classeur")
-            .onAppear {
-                if let first = store.sets.first, slots.isEmpty {
-                    selectedSetId = first.id
-                }
-                reload()
+        var id: String {
+            switch self {
+            case .header(let name, _): "hdr_\(name)"
+            case .set(let s): s.id
             }
         }
     }
 
-    private func reload() {
-        slots = (try? store.engine.getBinderGrid(setId: selectedSetId)) ?? []
+    private var filteredSets: [FfiCardSet] {
+        let base = gameSets ?? store.sets
+        let q = setSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return base }
+        return base.filter {
+            $0.nameFr.localizedCaseInsensitiveContains(q) || $0.nameEn.localizedCaseInsensitiveContains(q)
+                || $0.code.localizedCaseInsensitiveContains(q) || $0.series.localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    /// Séries de la plus récente à la plus ancienne (date médiane de leurs extensions, pour qu'une
+    /// série de promos étalée sur vingt ans ne passe pas devant l'époque en cours) ; japonaises ensuite.
+    private func groupedSets(_ sets: [FfiCardSet]) -> [(name: String, sets: [FfiCardSet])] {
+        func median(_ list: [FfiCardSet]) -> String {
+            let dates = list.compactMap(\.releaseDate).sorted()
+            return dates.isEmpty ? "" : dates[dates.count / 2]
+        }
+        func japaneseOnly(_ list: [FfiCardSet]) -> Bool { list.allSatisfy { $0.id.hasPrefix("pkmn-jp-") } }
+        return Dictionary(grouping: sets) { $0.series.isEmpty ? "Autres extensions" : $0.series }
+            .map { (name: $0.key, sets: $0.value) }
+            .sorted { a, b in
+                let ja = japaneseOnly(a.sets), jb = japaneseOnly(b.sets)
+                if ja != jb { return !ja }
+                let ma = median(a.sets), mb = median(b.sets)
+                return ma != mb ? ma > mb : a.name < b.name
+            }
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Picker("Affichage", selection: $hubTab) {
+                            Text("Extensions (\(filteredSets.count))").tag(0)
+                            Text("Mes listes").tag(1)
+                        }
+                        .pickerStyle(.segmented)
+
+                        if hubTab == 0 {
+                            extensions(proxy)
+                        } else {
+                            lists
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+            .background(Obsidian.background)
+            .navigationTitle("Collection")
+            .navigationDestination(for: AppRoute.self) { RouteDestination(route: $0) }
+            .onAppear {
+                refreshCounts()
+                consumeJump()
+            }
+            .onChange(of: nav.collectionJump) { _, _ in consumeJump() }
+            .onChange(of: store.portfolio.totalItems) { _, _ in refreshCounts() }
+            .onChange(of: selectedGame) { _, game in
+                gameSets = game.map { (try? store.engine.listSetsByGame(game: $0)) ?? store.sets }
+            }
+        }
+    }
+
+    // MARK: - Extensions
+
+    @ViewBuilder
+    private func extensions(_ proxy: ScrollViewProxy) -> some View {
+        let groups = groupedSets(filteredSets)
+        let items: [SetListItem] = groups.flatMap { group -> [SetListItem] in
+            let header = SetListItem.header(name: group.name, count: group.sets.count)
+            return collapsed.contains(group.name) ? [header] : [header] + group.sets.map { SetListItem.set($0) }
+        }
+
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Obsidian.textMuted)
+            TextField("Filtrer une extension (151, Skyridge, Eevee Heroes…)", text: $setSearch)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !setSearch.isEmpty {
+                Button { setSearch = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Obsidian.textMuted)
+                }
+                .accessibilityLabel("Effacer")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Obsidian.surface)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Obsidian.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(games, id: \.label) { game in
+                    FilterChip(label: game.label, active: selectedGame == game.code) { selectedGame = game.code }
+                }
+            }
+        }
+
+        // Accès direct à une époque : la liste défile jusqu'à sa série.
+        if groups.count > 1 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(groups, id: \.name) { group in
+                        Button {
+                            collapsed.remove(group.name)
+                            withAnimation { proxy.scrollTo("hdr_\(group.name)", anchor: .top) }
+                        } label: {
+                            Text(group.name)
+                                .font(.caption2)
+                                .lineLimit(1)
+                                .foregroundStyle(Obsidian.textSecondary)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 5)
+                                .background(Obsidian.surface)
+                                .overlay(Capsule().stroke(Obsidian.borderSubtle, lineWidth: 1))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+
+        LazyVStack(spacing: 8) {
+            ForEach(items) { item in
+                switch item {
+                case .header(let name, let count):
+                    seriesHeader(name: name, count: count)
+                case .set(let set):
+                    setRow(set)
+                }
+            }
+        }
+    }
+
+    private func seriesHeader(name: String, count: Int) -> some View {
+        let isCollapsed = collapsed.contains(name)
+        return Button {
+            if isCollapsed { collapsed.remove(name) } else { collapsed.insert(name) }
+        } label: {
+            HStack(spacing: 6) {
+                Text(name.uppercased())
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(1.1)
+                    .foregroundStyle(Obsidian.accent)
+                    .lineLimit(1)
+                Spacer()
+                Text(count > 1 ? "\(count) extensions" : "\(count) extension")
+                    .font(.caption2)
+                    .foregroundStyle(Obsidian.textMuted)
+                Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Obsidian.textMuted)
+            }
+            .padding(.top, 6)
+            .padding(.bottom, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(isCollapsed ? "Afficher" : "Masquer")
+    }
+
+    private func setRow(_ set: FfiCardSet) -> some View {
+        let owned = Int(ownedBySet[set.id] ?? 0)
+        let total = max(Int(set.totalCards), 1)
+        let pct = min(Double(owned) / Double(total), 1)
+        let details = [
+            cardsCountLabel(Int(set.totalCards)),
+            formatReleaseMonth(set.releaseDate),
+            set.id.hasPrefix("pkmn-jp-") ? "🇯🇵" : nil,
+        ]
+        .compactMap { $0 }
+        .joined(separator: " · ")
+
+        return NavigationLink(value: AppRoute.set(set.id)) {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 12) {
+                    SetLogoView(set: set).id(set.id)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(set.nameFr)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Obsidian.textPrimary)
+                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            Text(String(set.code.prefix(8)))
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(Obsidian.textSecondary)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Obsidian.border, lineWidth: 1))
+                            Text(details)
+                                .font(.caption2)
+                                .foregroundStyle(Obsidian.textMuted)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    if owned > 0 {
+                        StatusPill(text: "\(owned)/\(set.totalCards)", color: Obsidian.gain)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Obsidian.textMuted)
+                }
+                if owned > 0 {
+                    Capsule()
+                        .fill(Obsidian.surfaceElevated)
+                        .frame(height: 3)
+                        .overlay(alignment: .leading) {
+                            GeometryReader { geo in
+                                Capsule().fill(Obsidian.accent).frame(width: geo.size.width * pct)
+                            }
+                        }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(Obsidian.surface)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(owned > 0 ? Obsidian.accent.opacity(0.45) : Obsidian.border, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Mes listes
+
+    private var lists: some View {
+        let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+        return LazyVGrid(columns: columns, spacing: 8) {
+            ListTile(symbol: "heart.fill", tint: Obsidian.danger, title: "Wishlist",
+                     subtitle: wishlistCount > 1 ? "\(wishlistCount) cartes suivies" : "\(wishlistCount) carte suivie",
+                     route: .wishlist)
+            ListTile(symbol: "square.on.square", tint: Obsidian.sky, title: "Doublons",
+                     subtitle: duplicatesCount > 1 ? "\(duplicatesCount) cartes en double" : "\(duplicatesCount) carte en double",
+                     route: .duplicates)
+            ListTile(symbol: "arrow.left.arrow.right", tint: Obsidian.accent, title: "Échanger",
+                     subtitle: "Équilibre un échange par QR code", route: .trade)
+            ListTile(symbol: "bell.badge", tint: Obsidian.accent, title: "Alertes de prix",
+                     subtitle: alertCount > 0 ? "\(alertCount) active\(alertCount > 1 ? "s" : "")" : "Sois prévenu quand une cote bouge",
+                     route: .alerts)
+        }
+    }
+
+    // MARK: - Données
+
+    private func refreshCounts() {
+        ownedBySet = (try? store.engine.ownedCardCountBySet()) ?? [:]
+        wishlistCount = ((try? store.engine.listWishlist()) ?? []).count
+        duplicatesCount = ((try? store.engine.listDuplicates()) ?? []).count
+        alertCount = ((try? store.engine.listPriceAlerts()) ?? []).filter { !$0.triggered }.count
+    }
+
+    /// Ouvre l'écran demandé par l'accueil ou le menu Plus.
+    private func consumeJump() {
+        guard let route = nav.collectionJump else { return }
+        nav.collectionJump = nil
+        if case .set = route { hubTab = 0 }
+        path = [route]
     }
 }
 
-private struct BinderPocketCell: View {
+private struct ListTile: View {
+    let symbol: String
+    let tint: Color
+    let title: String
+    let subtitle: String
+    let route: AppRoute
+
+    var body: some View {
+        NavigationLink(value: route) {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(tint)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Obsidian.textPrimary)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(Obsidian.textMuted)
+                    .lineLimit(2, reservesSpace: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Obsidian.surface)
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Obsidian.border, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Détail d'une extension
+
+struct SetDetailView: View {
+    @EnvironmentObject var store: PriceDexStore
+    let setId: String
+
+    @State private var slots: [FfiBinderSlot] = []
+    @State private var onlyMissing = false
+    @State private var selected: CardRef?
+    @AppStorage(PrefKeys.gridCols) private var gridCols = 3
+    @AppStorage(PrefKeys.gridList) private var listMode = false
+    @AppStorage(PrefKeys.pinnedSet) private var pinnedSetId = ""
+
+    private var cardSet: FfiCardSet? { store.sets.first { $0.id == setId } }
+
+    var body: some View {
+        let owned = slots.filter { $0.ownedQuantity > 0 }.count
+        let progress = Double(owned) / Double(max(slots.count, 1))
+        let visible = onlyMissing ? slots.filter { $0.ownedQuantity == 0 } : slots
+        let cols = min(max(gridCols, 2), 4)
+        let pinned = pinnedSetId == setId
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let info = cardSet {
+                    HStack(spacing: 12) {
+                        SetLogoView(set: info).id(info.id)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(info.series.isEmpty ? info.code : info.series)
+                                .font(.caption).foregroundStyle(Obsidian.textMuted).lineLimit(1)
+                            Text([cardsCountLabel(Int(info.totalCards)), formatReleaseMonth(info.releaseDate)]
+                                .compactMap { $0 }.joined(separator: " · "))
+                                .font(.caption).foregroundStyle(Obsidian.textSecondary)
+                        }
+                    }
+                }
+
+                HairlineCard {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("\(owned)")
+                            .font(.system(size: 28, weight: .semibold, design: .rounded)).monospacedDigit()
+                            .foregroundStyle(Obsidian.textPrimary)
+                        Text("/ \(slots.count) cartes")
+                            .font(.subheadline).foregroundStyle(Obsidian.textMuted)
+                        Spacer()
+                        StatusPill(text: "\(Int(progress * 100)) %", color: Obsidian.textPrimary)
+                    }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Obsidian.surfaceElevated)
+                            Capsule().fill(Obsidian.accent).frame(width: geo.size.width * progress)
+                        }
+                    }
+                    .frame(height: 6)
+                    Toggle(isOn: $onlyMissing) {
+                        Text("Afficher uniquement les manquantes")
+                            .font(.subheadline).foregroundStyle(Obsidian.textSecondary)
+                    }
+                    .tint(Obsidian.accent)
+                }
+
+                if listMode {
+                    LazyVStack(spacing: 6) {
+                        ForEach(visible, id: \.cardId) { slot in
+                            BinderCardRow(slot: slot, onOpen: { selected = CardRef(id: slot.cardId) }, onQuickAdd: { quickAdd(slot) })
+                        }
+                    }
+                } else {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: cols), spacing: 8) {
+                        ForEach(visible, id: \.cardId) { slot in
+                            BinderCardTile(slot: slot, compact: cols == 4,
+                                           onOpen: { selected = CardRef(id: slot.cardId) },
+                                           onQuickAdd: { quickAdd(slot) })
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .background(Obsidian.background)
+        .navigationTitle(cardSet?.nameFr ?? setId)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    pinnedSetId = pinned ? "" : setId
+                } label: {
+                    Image(systemName: pinned ? "pin.fill" : "pin")
+                }
+                .accessibilityLabel(pinned ? "Désépingler" : "Épingler à l'accueil")
+                Button {
+                    listMode.toggle()
+                } label: {
+                    Image(systemName: listMode ? "square.grid.2x2" : "list.bullet")
+                }
+                .accessibilityLabel(listMode ? "Afficher en grille" : "Afficher en liste")
+                if !listMode {
+                    Button {
+                        gridCols = cols >= 4 ? 2 : cols + 1
+                    } label: {
+                        Text("\(cols) col.").font(.caption.weight(.semibold))
+                    }
+                    .accessibilityLabel("\(cols) colonnes")
+                }
+            }
+        }
+        .sheet(item: $selected, onDismiss: reload) { ref in
+            CardDetailSheetView(cardId: ref.id).environmentObject(store)
+        }
+        .onAppear(perform: reload)
+    }
+
+    private func reload() {
+        slots = (try? store.engine.getBinderGrid(setId: setId)) ?? []
+    }
+
+    private func quickAdd(_ slot: FfiBinderSlot) {
+        if store.addBinderSlot(slot) { reload() }
+    }
+}
+
+/// Case de la grille : carte grisée tant qu'elle manque, ajout rapide en bas à droite.
+struct BinderCardTile: View {
     let slot: FfiBinderSlot
-    let onTap: () -> Void
+    let compact: Bool
+    let onOpen: () -> Void
+    let onQuickAdd: () -> Void
 
     var body: some View {
         let owned = slot.ownedQuantity > 0
-        VStack(alignment: .leading, spacing: 6) {
-            ZStack(alignment: .topTrailing) {
-                Group {
-                    if let urlStr = slot.imageUrl, let url = URL(string: urlStr) {
-                        AsyncImage(url: url) { phase in
-                            if case .success(let img) = phase {
-                                img.resizable().scaledToFill()
-                            } else {
-                                Obsidian.surfaceElevated
-                            }
-                        }
-                    } else {
-                        Obsidian.surfaceElevated
+        // En 4 colonnes, « 001 » au lieu de « 001/165 » : le prix garde sa place.
+        let number = compact ? (slot.number.components(separatedBy: "/").first ?? slot.number) : slot.number
+        VStack(alignment: .leading, spacing: 4) {
+            CardArtwork(url: slot.imageUrl, name: slot.nameFr, dimmed: !owned)
+                .overlay(alignment: .topTrailing) {
+                    if owned {
+                        Text("×\(slot.ownedQuantity)")
+                            .font(.system(size: 11, weight: .bold)).monospacedDigit()
+                            .foregroundStyle(Obsidian.onAccent)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Obsidian.accent)
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            .padding(3)
                     }
                 }
-                .aspectRatio(63.0 / 88.0, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .saturation(owned ? 1 : 0)
-                .opacity(owned ? 1.0 : 0.3)
-
-                if owned {
-                    Text("×\(slot.ownedQuantity)")
-                        .font(.system(size: 11, weight: .bold)).monospacedDigit()
-                        .foregroundStyle(Obsidian.onAccent)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Obsidian.accent)
-                        .clipShape(Capsule())
-                        .padding(4)
+                .overlay(alignment: .bottomTrailing) {
+                    if !owned {
+                        Button(action: onQuickAdd) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Obsidian.accent)
+                                .padding(4)
+                                .background(Obsidian.background.opacity(0.8))
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(3)
+                        .accessibilityLabel("Ajout rapide")
+                    }
                 }
-            }
-
             Text(slot.nameFr)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(owned ? Obsidian.textPrimary : Obsidian.textMuted)
                 .lineLimit(1)
-            HStack {
-                Text(slot.number).font(.system(size: 11)).foregroundStyle(Obsidian.textMuted)
-                Spacer()
+            HStack(spacing: 4) {
+                Text(number)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Obsidian.textMuted)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if let price = slot.marketPriceEurCents {
-                    Text(String(format: "%.0f €", Double(price) / 100.0))
+                    Text(compact ? formatCompactEuro(price) : "\(priceFlag(slot.cardId)) \(formatCompactEuro(price))")
                         .font(.system(size: 11, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(Obsidian.textPrimary)
+                        .foregroundStyle(Obsidian.gain)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
             }
         }
-        .padding(6)
+        .padding(5)
         .background(Obsidian.surface)
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(owned ? Obsidian.accent.opacity(0.35) : Obsidian.border, lineWidth: 1)
+                .stroke(owned ? Obsidian.accent.opacity(0.55) : Obsidian.border, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 10))
-        .onTapGesture(perform: onTap)
+        .contentShape(RoundedRectangle(cornerRadius: 10))
+        .onTapGesture(perform: onOpen)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Ligne de la vue en liste.
+struct BinderCardRow: View {
+    let slot: FfiBinderSlot
+    let onOpen: () -> Void
+    let onQuickAdd: () -> Void
+
+    var body: some View {
+        let owned = slot.ownedQuantity > 0
+        HStack(spacing: 10) {
+            CardArtwork(url: slot.imageUrl, name: "", dimmed: !owned, cornerRadius: 4)
+                .frame(width: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(slot.nameFr)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(owned ? Obsidian.textPrimary : Obsidian.textSecondary)
+                    .lineLimit(1)
+                Text([slot.number, slot.rarity].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.caption2)
+                    .foregroundStyle(Obsidian.textMuted)
+                    .lineLimit(1)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 2) {
+                if let price = slot.marketPriceEurCents {
+                    Text("\(priceFlag(slot.cardId)) \(formatCompactEuro(price))")
+                        .font(.caption.weight(.semibold)).monospacedDigit()
+                        .foregroundStyle(Obsidian.gain)
+                }
+                if owned {
+                    Text("×\(slot.ownedQuantity)")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(Obsidian.accent)
+                }
+            }
+            if !owned {
+                Button(action: onQuickAdd) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Obsidian.accent)
+                        .frame(width: 28, height: 28)
+                        .background(Obsidian.surfaceElevated)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Obsidian.border, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Ajout rapide")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Obsidian.surface)
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(owned ? Obsidian.accent.opacity(0.45) : Obsidian.border, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .onTapGesture(perform: onOpen)
     }
 }

@@ -1,0 +1,120 @@
+import SwiftUI
+
+struct HomeCounts: Equatable {
+    var wishlist = 0
+    var duplicates = 0
+    var alerts = 0
+}
+
+/// Raccourcis sous la valeur, dans l'ordre des objectifs choisis à la prise en main.
+struct HomeShortcuts: View {
+    @EnvironmentObject var nav: AppNavigation
+    @AppStorage(PrefKeys.pinnedSet) private var pinnedSetId = ""
+    let goals: Set<CardGoal>
+    let counts: HomeCounts
+    let pinnedSetName: String?
+
+    private enum Shortcut: Hashable { case wishlist, duplicates, pinned, trades, alerts }
+
+    private var order: [Shortcut] {
+        var list: [Shortcut] = []
+        if goals.contains(.collect) { list += [.wishlist, .pinned, .duplicates] }
+        if goals.contains(.play) { list += [.duplicates, .trades] }
+        if goals.contains(.invest) { list += [.alerts] }
+        if goals.contains(.sell) { list += [.alerts, .duplicates] }
+        list += [.duplicates, .wishlist, .pinned, .alerts]
+        var seen = Set<Shortcut>()
+        return list.filter { seen.insert($0).inserted && ($0 != .pinned || pinnedSetName != nil) }
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(order, id: \.self) { shortcut in
+                    switch shortcut {
+                    case .wishlist:
+                        chip("heart", "Wishlist · \(counts.wishlist)") { nav.openInCollection(.wishlist) }
+                    case .duplicates:
+                        chip("square.on.square", "Doublons · \(counts.duplicates)") { nav.openInCollection(.duplicates) }
+                    case .pinned:
+                        chip("pin", "Épinglé : \(pinnedSetName ?? "")") { nav.openInCollection(.set(pinnedSetId)) }
+                    case .trades:
+                        chip("arrow.left.arrow.right", "Échanges") { nav.openInPlus(.trade) }
+                    case .alerts:
+                        chip("bell", "Alertes · \(counts.alerts)") { nav.openInPlus(.alerts) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func chip(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
+                Text(label).font(.subheadline.weight(.medium)).lineLimit(1)
+            }
+            .foregroundStyle(Obsidian.textPrimary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Obsidian.surface)
+            .overlay(Capsule().stroke(Obsidian.borderSubtle, lineWidth: 1))
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct FirstStep: Identifiable {
+    var id: String { label }
+    let label: String
+    let done: Bool
+    let action: () -> Void
+}
+
+/// Liste « Premiers pas » : facultative et masquable.
+struct FirstStepsCard: View {
+    let steps: [FirstStep]
+    let onHide: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Premiers pas")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Obsidian.textPrimary)
+                    Text("\(steps.filter(\.done).count) sur \(steps.count)")
+                        .font(.caption)
+                        .foregroundStyle(Obsidian.textMuted)
+                }
+                Spacer()
+                Button("Masquer", action: onHide)
+                    .font(.subheadline)
+                    .foregroundStyle(Obsidian.textSecondary)
+            }
+            ForEach(steps) { step in
+                Button(action: step.action) {
+                    HStack(spacing: 10) {
+                        Image(systemName: step.done ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(step.done ? Obsidian.gain : Obsidian.textMuted)
+                        Text(step.label)
+                            .font(.subheadline)
+                            .strikethrough(step.done)
+                            .foregroundStyle(step.done ? Obsidian.textMuted : Obsidian.textPrimary)
+                        Spacer()
+                    }
+                    .padding(.vertical, 7)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(step.done)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Obsidian.surface)
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Obsidian.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+}
