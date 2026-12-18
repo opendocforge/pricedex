@@ -640,6 +640,7 @@ impl PriceDexEngine {
                     unrealized_pnl_cents: e.unrealized_pnl_cents,
                     liquidity_label: liquidity_label(e.liquidity_tier).to_string(),
                     liquidity_score: e.liquidity_score,
+                    added_at_unix: e.added_at_unix,
                 })
                 .collect(),
         })

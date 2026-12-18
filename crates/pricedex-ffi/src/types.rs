@@ -122,6 +122,8 @@ pub struct FfiPortfolioEntry {
     pub unrealized_pnl_cents: Option<i64>,
     pub liquidity_label: String,
     pub liquidity_score: u8,
+    /// Date d'ajout à la collection, en secondes Unix (tri « Ajout récent »).
+    pub added_at_unix: i64,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

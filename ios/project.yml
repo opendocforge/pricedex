@@ -42,10 +42,10 @@ targets:
     info:
       path: PriceDexApp/Info.plist
       properties:
-        CFBundleDisplayName: PriceDex
+        CFBundleDisplayName: Pépite
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSCameraUsageDescription: PriceDex utilise la caméra pour scanner tes cartes TCG, mesurer le centrage de pré-gradation (PSA/BGS) et lire les codes-barres de produits scellés ou certificats de slabs.
+        NSCameraUsageDescription: Pépite utilise la caméra pour scanner tes cartes TCG, mesurer le centrage de pré-gradation (PSA/BGS) et lire les codes-barres de produits scellés ou certificats de slabs.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
@@ -67,7 +67,7 @@ targets:
     info:
       path: Config/PriceDexWidget-Info.plist
       properties:
-        CFBundleDisplayName: PriceDex
+        CFBundleDisplayName: Pépite
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

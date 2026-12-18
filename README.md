@@ -1,4 +1,6 @@
-# PriceDex
+# Pépite
+
+> Anciennement **PriceDex**. Seul le nom visible a changé : l'identifiant `fr.pricedex.app`, le dépôt et les noms internes du code (`pricedex-*`, `PriceDexEngine`) restent les mêmes, pour que les installations existantes continuent de se mettre à jour.
 
 Application TCG nouvelle génération (Pokémon TCG FR/EN/JP + architecture multi-TCG) avec **cœur 100 % Rust** partagé sur **Android (Jetpack Compose)** et **iOS (SwiftUI)** via **Mozilla UniFFI**, plus un **backend Rust Axum**.
 

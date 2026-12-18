@@ -109,6 +109,8 @@ pub struct ValuedEntry {
     pub liquidity_tier: LiquidityTier,
     pub liquidity_score: u8,
     pub currency: Currency,
+    /// Date d'ajout à la collection (secondes Unix) : sert au tri « Ajout récent ».
+    pub added_at_unix: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -212,6 +214,7 @@ pub fn value_entry(
         liquidity_tier: LiquidityTier::from_sales_30d(sales_30d),
         liquidity_score: LiquidityTier::score_0_to_100(sales_30d),
         currency: target_currency,
+        added_at_unix: entry.created_at.timestamp(),
     })
 }
 

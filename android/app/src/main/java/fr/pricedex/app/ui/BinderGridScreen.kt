@@ -56,6 +56,7 @@ import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
 import fr.pricedex.app.ui.theme.StatusPill
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import uniffi.pricedex_ffi.FfiBinder
 import uniffi.pricedex_ffi.FfiBinderSlot
 import uniffi.pricedex_ffi.FfiCardSet
@@ -206,6 +207,17 @@ fun BinderGridScreen(
             .associate { it.key to it.value }
     }
 
+    // Extensions entamées, mises en avant en grand en tête de liste (les plus avancées d'abord).
+    val inProgressSets = remember(filteredSets, ownedBySet) {
+        filteredSets.filter { (ownedBySet[it.id] ?: 0) > 0 }
+            .sortedWith(
+                compareByDescending<FfiCardSet> { (ownedBySet[it.id] ?: 0).toFloat() / it.totalCards.toInt().coerceAtLeast(1) }
+                    .thenByDescending { ownedBySet[it.id] ?: 0 }
+            )
+    }
+    var showAllInProgress by remember { mutableStateOf(false) }
+    val showInProgress = setSearch.isBlank() && inProgressSets.isNotEmpty()
+
     BackHandler(enabled = dest != CollectionDest.Hub) {
         dest = CollectionDest.Hub
     }
@@ -321,7 +333,7 @@ fun BinderGridScreen(
                                 Surface(
                                     onClick = {
                                         collapsedSeries = collapsedSeries - seriesName
-                                        var index = 0
+                                        var index = if (showInProgress) 1 else 0
                                         for ((name, list) in groupedSets) {
                                             if (name == seriesName) break
                                             index += 1 + if (name in collapsedSeries) 0 else list.size
@@ -353,6 +365,20 @@ fun BinderGridScreen(
                         contentPadding = PaddingValues(bottom = 24.dp),
                         modifier = Modifier.weight(1f)
                     ) {
+                        if (showInProgress) {
+                            item(key = "in_progress") {
+                                InProgressSets(
+                                    sets = inProgressSets,
+                                    ownedBySet = ownedBySet,
+                                    showAll = showAllInProgress,
+                                    onToggleShowAll = { showAllInProgress = !showAllInProgress },
+                                    onOpenSet = { set ->
+                                        onlyMissing = false
+                                        dest = CollectionDest.SetDetail(set)
+                                    }
+                                )
+                            }
+                        }
                         groupedSets.forEach { (seriesName, seriesSets) ->
                             val collapsed = seriesName in collapsedSeries
                             item(key = "hdr_$seriesName") {
@@ -1331,9 +1357,9 @@ private fun gameLabel(code: String): String = when (code) {
 
 /** Logo de l'extension (TCGdex, en français puis en anglais), sinon une pastille neutre. */
 @Composable
-private fun SetLogo(set: FfiCardSet) {
+private fun SetLogo(set: FfiCardSet, modifier: Modifier = Modifier.width(64.dp).height(34.dp)) {
     var model by remember(set.logoUrl) { mutableStateOf(set.logoUrl) }
-    Box(modifier = Modifier.width(64.dp).height(34.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
         val url = model
         if (url != null) {
             AsyncImage(
@@ -1354,6 +1380,116 @@ private fun SetLogo(set: FfiCardSet) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Style, contentDescription = null, tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
                 }
+            }
+        }
+    }
+}
+
+/** Collections en cours : grandes tuiles sur deux colonnes, logo, progression et pourcentage. */
+@Composable
+private fun InProgressSets(
+    sets: List<FfiCardSet>,
+    ownedBySet: Map<String, Int>,
+    showAll: Boolean,
+    onToggleShowAll: () -> Unit,
+    onOpenSet: (FfiCardSet) -> Unit
+) {
+    val previewCount = 4
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.in_progress_title).uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = ObsidianPalette.Accent,
+                letterSpacing = 1.1.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = pluralStringResource(R.plurals.series_set_count, sets.size, sets.size),
+                style = MaterialTheme.typography.labelSmall,
+                color = ObsidianPalette.TextMuted
+            )
+        }
+        val visible = if (showAll) sets else sets.take(previewCount)
+        visible.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { set ->
+                    InProgressTile(set, ownedBySet[set.id] ?: 0, Modifier.weight(1f)) { onOpenSet(set) }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        if (sets.size > previewCount) {
+            TextButton(onClick = onToggleShowAll, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text(
+                    text = if (showAll) stringResource(R.string.in_progress_show_less) else stringResource(R.string.in_progress_show_all, sets.size),
+                    color = ObsidianPalette.TextSecondary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InProgressTile(set: FfiCardSet, owned: Int, modifier: Modifier, onClick: () -> Unit) {
+    val total = set.totalCards.toInt().coerceAtLeast(1)
+    val pct = (owned.toFloat() / total).coerceIn(0f, 1f)
+    val complete = owned >= total
+    val barColor = if (complete) ObsidianPalette.Gain else ObsidianPalette.Accent
+    HairlineCard(
+        cornerRadius = 16.dp,
+        borderColor = if (complete) ObsidianPalette.Gain.copy(alpha = 0.6f) else ObsidianPalette.Accent.copy(alpha = 0.45f),
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            SetLogo(set, Modifier.fillMaxWidth().height(58.dp))
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = set.nameFr,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = ObsidianPalette.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Text(
+                    text = "$owned/${set.totalCards}",
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = ObsidianPalette.TextSecondary
+                )
+                Text(
+                    text = stringResource(R.string.in_progress_percent, (pct * 100).roundToInt()),
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    color = if (complete) ObsidianPalette.Gain else ObsidianPalette.TextPrimary
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(ObsidianPalette.SurfaceElevated)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(pct)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(barColor)
+                )
             }
         }
     }

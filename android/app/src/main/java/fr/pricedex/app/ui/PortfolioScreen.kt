@@ -17,8 +17,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.CatchingPokemon
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Favorite
@@ -102,10 +105,9 @@ internal fun ObsidianPortfolioScreen(
         }
     }
     var firstStepsHidden by remember { mutableStateOf(areFirstStepsHidden(context)) }
-    // Courbe dépliée d'office pour qui investit ou vend ; repliée sinon (la valeur reste affichée).
-    var chartExpanded by remember(goals) {
-        mutableStateOf(goals.isEmpty() || CardGoal.INVEST in goals || CardGoal.SELL in goals)
-    }
+    val homePrefs = remember { context.getSharedPreferences("pricedex_prefs", android.content.Context.MODE_PRIVATE) }
+    var sortMode by remember { mutableStateOf(HomeSort.fromKey(homePrefs.getString(HOME_SORT_KEY, null))) }
+    var sortMenuOpen by remember { mutableStateOf(false) }
     var pendingDeleteEntry by remember { mutableStateOf<Pair<String, String>?>(null) }
     var gridMode by remember { mutableStateOf(true) } // Grande grille visuelle 3 colonnes par défaut
     var selectedRange by remember { mutableIntStateOf(1) }
@@ -134,8 +136,10 @@ internal fun ObsidianPortfolioScreen(
         else Triple(last - first, (last - first) * 100.0 / first, rangeLabel)
     }
 
-    val sortedEntries = remember(summary.entries) {
-        summary.entries.sortedByDescending { it.totalMarketValueCents }
+    val sortedEntries = remember(summary.entries, sortMode, cardLookup, sealedLookup) {
+        sortPortfolioEntries(summary.entries, sortMode) { entry ->
+            cardLookup[entry.catalogId]?.nameFr ?: sealedLookup[entry.catalogId]?.nameFr ?: entry.catalogId
+        }
     }
     val isPositive = summary.unrealizedPnlCents >= 0L
     val realizedInCurrency = remember(analytics.realizedProfitCents, selectedCurrency) {
@@ -150,42 +154,11 @@ internal fun ObsidianPortfolioScreen(
         contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. En-tête : logo + date des cotes à gauche, Discret et Alertes à droite
+        // 1. En-tête : Discret à gauche, logo Pépite au centre, Alertes à droite ; date des cotes dessous
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onSyncPrices)
-                        .padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_pricedex_mark),
-                        contentDescription = stringResource(R.string.cd_logo),
-                        tint = ObsidianPalette.TextPrimary,
-                        modifier = Modifier.size(28.dp)
-                    )
-                    Text(
-                        text = when {
-                            isSyncingPrices -> stringResource(R.string.prices_refreshing)
-                            syncErrorMsg != null -> stringResource(R.string.prices_offline_since, priceFeedDate)
-                            else -> stringResource(R.string.prices_last_sync, priceFeedDate)
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (syncErrorMsg != null && !isSyncingPrices) ObsidianPalette.Danger else ObsidianPalette.TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onTogglePrivacy) {
+            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    IconButton(onClick = onTogglePrivacy, modifier = Modifier.align(Alignment.CenterStart)) {
                         Icon(
                             imageVector = if (privacyMode) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                             contentDescription = stringResource(R.string.privacy_mode),
@@ -193,7 +166,8 @@ internal fun ObsidianPortfolioScreen(
                             modifier = Modifier.size(22.dp)
                         )
                     }
-                    IconButton(onClick = onOpenAlerts) {
+                    PepiteWordmark()
+                    IconButton(onClick = onOpenAlerts, modifier = Modifier.align(Alignment.CenterEnd)) {
                         Box {
                             Icon(
                                 imageVector = Icons.Rounded.NotificationsNone,
@@ -213,6 +187,22 @@ internal fun ObsidianPortfolioScreen(
                         }
                     }
                 }
+                // Un tap sur la date relance l'actualisation des cotes.
+                Text(
+                    text = when {
+                        isSyncingPrices -> stringResource(R.string.prices_refreshing)
+                        syncErrorMsg != null -> stringResource(R.string.prices_offline_since, priceFeedDate)
+                        else -> stringResource(R.string.prices_last_sync, priceFeedDate)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (syncErrorMsg != null && !isSyncingPrices) ObsidianPalette.Danger else ObsidianPalette.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onSyncPrices)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                )
             }
         }
 
@@ -297,24 +287,10 @@ internal fun ObsidianPortfolioScreen(
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
-                HomeShortcuts(
-                    goals = goals,
-                    counts = homeCounts,
-                    onOpenWishlist = onOpenWishlist,
-                    onOpenDuplicates = onOpenDuplicates,
-                    onOpenBinder = onOpenBinder,
-                    onOpenTrade = onOpenTrade,
-                    onOpenAlerts = onOpenAlerts
-                )
                 Spacer(Modifier.height(14.dp))
 
-                // Sans historique, la période ne changerait rien : état vide seul.
-                if (!chartExpanded) {
-                    TextButton(onClick = { chartExpanded = true }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                        Text(stringResource(R.string.show_chart), color = ObsidianPalette.TextSecondary, style = MaterialTheme.typography.labelLarge)
-                    }
-                } else if (curveByRange == null) {
+                // Courbe toujours affichée ; sans historique, la période ne changerait rien : état vide seul.
+                if (curveByRange == null) {
                     Text(
                         text = stringResource(R.string.portfolio_no_history),
                         style = MaterialTheme.typography.bodySmall,
@@ -434,18 +410,51 @@ internal fun ObsidianPortfolioScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.collection_preview),
                         style = MaterialTheme.typography.titleLarge,
                         color = ObsidianPalette.TextPrimary,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = pluralStringResource(R.plurals.items_sorted_by_value, summary.totalItems.toInt(), summary.totalItems.toInt()),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ObsidianPalette.TextMuted
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = pluralStringResource(R.plurals.items_count, summary.totalItems.toInt(), summary.totalItems.toInt()),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ObsidianPalette.TextMuted
+                        )
+                        if (summary.entries.size > 1) {
+                            Spacer(Modifier.width(8.dp))
+                            Box {
+                                SortChip(label = stringResource(sortMode.labelRes)) { sortMenuOpen = true }
+                                DropdownMenu(
+                                    expanded = sortMenuOpen,
+                                    onDismissRequest = { sortMenuOpen = false },
+                                    modifier = Modifier.background(ObsidianPalette.Surface)
+                                ) {
+                                    HomeSort.entries.forEach { mode ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    stringResource(mode.labelRes),
+                                                    color = ObsidianPalette.TextPrimary,
+                                                    fontWeight = if (mode == sortMode) FontWeight.SemiBold else FontWeight.Normal
+                                                )
+                                            },
+                                            trailingIcon = if (mode == sortMode) {
+                                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = ObsidianPalette.TextPrimary, modifier = Modifier.size(18.dp)) }
+                                            } else null,
+                                            onClick = {
+                                                sortMode = mode
+                                                sortMenuOpen = false
+                                                homePrefs.edit().putString(HOME_SORT_KEY, mode.key).apply()
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 Row {
                     IconButton(onClick = { gridMode = true }, modifier = Modifier.semantics { selected = gridMode }) {
@@ -680,6 +689,27 @@ internal fun ObsidianPortfolioScreen(
                 }
             }
         }
+
+        // 6. Raccourcis (Wishlist, Doublons, Alertes…) sous les cartes
+        item {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.shortcuts_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ObsidianPalette.TextSecondary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                HomeShortcuts(
+                    goals = goals,
+                    counts = homeCounts,
+                    onOpenWishlist = onOpenWishlist,
+                    onOpenDuplicates = onOpenDuplicates,
+                    onOpenBinder = onOpenBinder,
+                    onOpenTrade = onOpenTrade,
+                    onOpenAlerts = onOpenAlerts
+                )
+            }
+        }
     }
 
     pendingDeleteEntry?.let { (entryId, name) ->
@@ -847,5 +877,82 @@ private fun FirstStepsCard(steps: List<FirstStep>, onHide: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+internal const val HOME_SORT_KEY = "home_sort"
+
+/** Ordre de la galerie de l'accueil, mémorisé entre deux lancements. */
+internal enum class HomeSort(val key: String, val labelRes: Int) {
+    VALUE_DESC("value_desc", R.string.sort_value_desc),
+    VALUE_ASC("value_asc", R.string.sort_value_asc),
+    RECENT("recent", R.string.sort_recent),
+    OLDEST("oldest", R.string.sort_oldest),
+    NAME("name", R.string.sort_name),
+    GAIN("gain", R.string.sort_gain);
+
+    companion object {
+        fun fromKey(key: String?): HomeSort = entries.firstOrNull { it.key == key } ?: VALUE_DESC
+    }
+}
+
+internal fun sortPortfolioEntries(
+    entries: List<uniffi.pricedex_ffi.FfiPortfolioEntry>,
+    mode: HomeSort,
+    nameOf: (uniffi.pricedex_ffi.FfiPortfolioEntry) -> String
+): List<uniffi.pricedex_ffi.FfiPortfolioEntry> = when (mode) {
+    HomeSort.VALUE_DESC -> entries.sortedByDescending { it.totalMarketValueCents }
+    // Les objets sans cote (0) passent après les autres, pas en tête.
+    HomeSort.VALUE_ASC -> entries.sortedWith(compareBy({ it.totalMarketValueCents <= 0L }, { it.totalMarketValueCents }))
+    HomeSort.RECENT -> entries.sortedWith(compareByDescending<uniffi.pricedex_ffi.FfiPortfolioEntry> { it.addedAtUnix }.thenByDescending { it.totalMarketValueCents })
+    HomeSort.OLDEST -> entries.sortedWith(compareBy<uniffi.pricedex_ffi.FfiPortfolioEntry> { it.addedAtUnix }.thenByDescending { it.totalMarketValueCents })
+    HomeSort.NAME -> {
+        val collator = java.text.Collator.getInstance(java.util.Locale.FRENCH).apply { strength = java.text.Collator.PRIMARY }
+        entries.sortedWith(compareBy(collator) { nameOf(it) })
+    }
+    // Sans prix d'achat, pas de plus-value connue : ces lignes passent en dernier.
+    HomeSort.GAIN -> entries.sortedWith(compareBy<uniffi.pricedex_ffi.FfiPortfolioEntry> { it.unrealizedPnlCents == null }.thenByDescending { it.unrealizedPnlCents ?: 0L })
+}
+
+@Composable
+private fun SortChip(label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = ObsidianPalette.Surface,
+        border = BorderStroke(1.dp, ObsidianPalette.BorderSubtle)
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = stringResource(R.string.sort_by), tint = ObsidianPalette.TextPrimary, modifier = Modifier.size(14.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = ObsidianPalette.TextPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = ObsidianPalette.TextPrimary, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+/** Logo de l'accueil : la marque et le nom « Pépite », centrés. */
+@Composable
+internal fun PepiteWordmark(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(id = R.drawable.ic_pricedex_mark),
+            contentDescription = stringResource(R.string.cd_logo),
+            tint = ObsidianPalette.TextPrimary,
+            modifier = Modifier.size(28.dp)
+        )
+        Text(
+            text = stringResource(R.string.app_name),
+            style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.5).sp),
+            color = ObsidianPalette.TextPrimary,
+            fontWeight = FontWeight.Bold
+        )
     }
 }

@@ -139,7 +139,7 @@ struct PlusView: View {
                         }
                     }
 
-                    Text("PriceDex v\(appVersion) · 100 % gratuit & hors-ligne · \(formatCount(stats?.hashedCards ?? 0)) empreintes visuelles")
+                    Text("Pépite v\(appVersion) · 100 % gratuit & hors-ligne · \(formatCount(stats?.hashedCards ?? 0)) empreintes visuelles")
                         .font(.caption2)
                         .foregroundStyle(Obsidian.textMuted)
                         .frame(maxWidth: .infinity)

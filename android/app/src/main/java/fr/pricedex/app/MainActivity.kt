@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("PriceDex", style = MaterialTheme.typography.headlineMedium, color = ObsidianPalette.Accent, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium, color = ObsidianPalette.Accent, fontWeight = FontWeight.Bold)
                             Text(stringResource(R.string.startup_error, initError ?: ""), style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.Danger)
                         }
                     }
@@ -171,7 +171,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.size(72.dp)
                             )
                             Text(
-                                text = "PriceDex",
+                                text = stringResource(R.string.app_name),
                                 style = MaterialTheme.typography.headlineLarge,
                                 color = ObsidianPalette.TextPrimary,
                                 fontWeight = FontWeight.Bold

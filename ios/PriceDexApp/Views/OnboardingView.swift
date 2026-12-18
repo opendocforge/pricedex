@@ -39,7 +39,7 @@ struct OnboardingView: View {
                     }
                 case 1:
                     OnboardingStep(symbol: "character.bubble", title: "Tes cartes sont en quelle langue ?",
-                                   bodyText: "PriceDex cote séparément les cartes françaises, anglaises et japonaises. Choisis la langue proposée par défaut quand tu ajoutes une carte ; tu pourras la changer à chaque ajout.") {
+                                   bodyText: "Pépite cote séparément les cartes françaises, anglaises et japonaises. Choisis la langue proposée par défaut quand tu ajoutes une carte ; tu pourras la changer à chaque ajout.") {
                         HStack(spacing: 10) {
                             ForEach(["FR", "EN", "JP"], id: \.self) { code in
                                 FilterChip(label: "\(languageFlag(code)) \(code)", active: language == code) { language = code }

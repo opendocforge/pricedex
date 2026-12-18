@@ -39,7 +39,7 @@ object CrashLog {
     fun share(context: Context, report: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "PriceDex crash report")
+            putExtra(Intent.EXTRA_SUBJECT, "Pépite crash report")
             putExtra(Intent.EXTRA_TEXT, report)
         }
         context.startActivity(
@@ -55,7 +55,7 @@ object CrashLog {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull() ?: "?"
         val report = buildString {
-            appendLine("PriceDex $version")
+            appendLine("Pépite (fr.pricedex.app) $version")
             appendLine("Date: ${OffsetDateTime.now()}")
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("Thread: ${thread.name}")

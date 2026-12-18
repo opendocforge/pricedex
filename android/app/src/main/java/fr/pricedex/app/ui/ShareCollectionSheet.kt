@@ -311,7 +311,7 @@ fun ShareCollectionSheet(
                                 val file = withContext(Dispatchers.IO) {
                                     generateCollectionPdf(
                                         context = context,
-                                        title = "PriceDex — ${context.getString(kind.labelRes)} ($ownerLabel)",
+                                        title = "${context.getString(R.string.app_name)} — ${context.getString(kind.labelRes)} ($ownerLabel)",
                                         totalText = formatShareAmount(total, if (kind == ShareKind.PORTFOLIO) currency else "EUR"),
                                         lines = items.take(40).map { o ->
                                             "${o.optString("name")} #${o.optString("number")} (${o.optString("language")} · ${o.optString("condition")}) ×${o.optInt("quantity", 1)} — ${formatShareAmount(o.optLong("price_cents"), if (kind == ShareKind.PORTFOLIO) currency else "EUR")}"

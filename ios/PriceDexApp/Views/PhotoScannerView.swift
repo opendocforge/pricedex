@@ -403,7 +403,7 @@ struct PhotoScannerView: View {
             case .denied:
                 cameraMessage(
                     title: "Accès à la caméra refusé",
-                    text: "Autorise PriceDex à utiliser la caméra dans les Réglages pour scanner tes cartes, ou choisis une photo dans ta galerie.",
+                    text: "Autorise Pépite à utiliser la caméra dans les Réglages pour scanner tes cartes, ou choisis une photo dans ta galerie.",
                     showSettings: true
                 )
             case .unavailable:

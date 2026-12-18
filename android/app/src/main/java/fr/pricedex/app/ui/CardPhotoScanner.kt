@@ -453,8 +453,18 @@ fun CardPhotoScanner(
                 )
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (phase == PhotoPhase.ANALYZING) 0.45f else 0.6f)))
                 outcome?.takeIf { it.detected }?.let { o ->
-                    FrozenQuadOverlay(o.photoQuad, frozenSize, Modifier.fillMaxSize())
+                    FrozenQuadOverlay(
+                        o.photoQuad,
+                        frozenSize,
+                        color = if (phase == PhotoPhase.RESULT) SteadyGreen else Color.White,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
+            }
+
+            // Carte trouvée : bref flash, comme un déclencheur.
+            if (phase == PhotoPhase.RESULT) {
+                key(outcome) { ScanFoundFlash(Modifier.fillMaxSize()) }
             }
 
             StatusBubble(
@@ -466,7 +476,7 @@ fun CardPhotoScanner(
                     PhotoPhase.RESULT -> stringResource(R.string.scan_photo_found)
                     PhotoPhase.NOT_FOUND -> stringResource(R.string.scan_photo_not_found)
                 },
-                active = phase == PhotoPhase.STEADY,
+                active = phase == PhotoPhase.STEADY || phase == PhotoPhase.RESULT,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
             )
 
@@ -644,7 +654,7 @@ private fun DrawScope.drawCornerBrackets(pts: List<Offset>, color: Color, arm: F
 }
 
 @Composable
-private fun FrozenQuadOverlay(quad: FfiCardQuad, photoSize: AndroidSize, modifier: Modifier) {
+private fun FrozenQuadOverlay(quad: FfiCardQuad, photoSize: AndroidSize, color: Color, modifier: Modifier) {
     Canvas(modifier = modifier) {
         val fw = photoSize.width.toFloat()
         val fh = photoSize.height.toFloat()
@@ -653,7 +663,7 @@ private fun FrozenQuadOverlay(quad: FfiCardQuad, photoSize: AndroidSize, modifie
         val dy = (size.height - fh * scale) / 2f
         val pts = quad.points().map { Offset(it.x * scale + dx, it.y * scale + dy) }
         val cardW = (pts[1] - pts[0]).getDistance()
-        drawCornerBrackets(pts, Color.White, arm = cardW * 0.18f, width = 4.dp.toPx())
+        drawCornerBrackets(pts, color, arm = cardW * 0.18f, width = 4.dp.toPx())
     }
 }
 
@@ -789,18 +799,30 @@ private fun ScanResultPanel(
     val language = if (card?.setId?.startsWith("pkmn-jp-") == true) "JP" else outcome.signals.detectedLang
 
     ResultSheet(modifier) {
+        val marketCents = card?.marketPriceEurCents
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            CardArtworkImage(
-                imageUrl = card?.imageUrl,
-                cardName = chosen.name,
-                cardNumber = chosen.number,
-                thumbnail = false,
-                modifier = Modifier
-                    .width(168.dp)
-                    .aspectRatio(63f / 88f)
-                    .shadow(18.dp, RoundedCornerShape(10.dp), ambientColor = DetectBlue, spotColor = DetectBlue)
-                    .clip(RoundedCornerShape(10.dp))
-            )
+            // La carte se retourne, brille et lance des étincelles ; rejoué si on en choisit une autre.
+            CardReveal(
+                revealKey = chosen.id,
+                modifier = Modifier.width(168.dp).aspectRatio(63f / 88f)
+            ) {
+                CardArtworkImage(
+                    imageUrl = card?.imageUrl,
+                    cardName = chosen.name,
+                    cardNumber = chosen.number,
+                    thumbnail = false,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .shadow(18.dp, RoundedCornerShape(10.dp), ambientColor = DetectBlue, spotColor = DetectBlue)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+            }
+            if (marketCents != null && marketCents >= PEPITE_THRESHOLD_CENTS) {
+                PepiteBadge(
+                    revealKey = chosen.id,
+                    modifier = Modifier.align(Alignment.TopCenter).offset(x = 64.dp, y = (-6).dp)
+                )
+            }
             // La photo redressée, pour comparer d'un coup d'œil.
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -842,9 +864,10 @@ private fun ScanResultPanel(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val shownCents = animatedCents(marketCents, chosen.id)
             Text(
-                text = card?.marketPriceEurCents?.let { formatCents(it) } ?: stringResource(R.string.scan_no_price),
-                style = MaterialTheme.typography.headlineMedium,
+                text = shownCents?.let { formatCents(it) } ?: stringResource(R.string.scan_no_price),
+                style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Bold,
                 color = ObsidianPalette.TextPrimary
             )

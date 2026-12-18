@@ -4303,7 +4303,11 @@ data class FfiPortfolioEntry (
     var `totalMarketValueCents`: kotlin.Long, 
     var `unrealizedPnlCents`: kotlin.Long?, 
     var `liquidityLabel`: kotlin.String, 
-    var `liquidityScore`: kotlin.UByte
+    var `liquidityScore`: kotlin.UByte, 
+    /**
+     * Date d'ajout à la collection, en secondes Unix (tri « Ajout récent »).
+     */
+    var `addedAtUnix`: kotlin.Long
 ) {
     
     companion object
@@ -4324,6 +4328,7 @@ public object FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer<FfiPortf
             FfiConverterOptionalLong.read(buf),
             FfiConverterString.read(buf),
             FfiConverterUByte.read(buf),
+            FfiConverterLong.read(buf),
         )
     }
 
@@ -4336,7 +4341,8 @@ public object FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer<FfiPortf
             FfiConverterLong.allocationSize(value.`totalMarketValueCents`) +
             FfiConverterOptionalLong.allocationSize(value.`unrealizedPnlCents`) +
             FfiConverterString.allocationSize(value.`liquidityLabel`) +
-            FfiConverterUByte.allocationSize(value.`liquidityScore`)
+            FfiConverterUByte.allocationSize(value.`liquidityScore`) +
+            FfiConverterLong.allocationSize(value.`addedAtUnix`)
     )
 
     override fun write(value: FfiPortfolioEntry, buf: ByteBuffer) {
@@ -4349,6 +4355,7 @@ public object FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer<FfiPortf
             FfiConverterOptionalLong.write(value.`unrealizedPnlCents`, buf)
             FfiConverterString.write(value.`liquidityLabel`, buf)
             FfiConverterUByte.write(value.`liquidityScore`, buf)
+            FfiConverterLong.write(value.`addedAtUnix`, buf)
     }
 }
 

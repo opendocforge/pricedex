@@ -69,7 +69,7 @@ struct PriceDexWidget: Widget {
         StaticConfiguration(kind: kind, provider: PriceDexWidgetProvider()) { entry in
             PriceDexWidgetView(entry: entry)
         }
-        .configurationDisplayName("Patrimoine PriceDex")
+        .configurationDisplayName("Patrimoine Pépite")
         .description("Suis la valeur de ta collection TCG depuis ton écran d'accueil.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }

@@ -120,7 +120,7 @@ async fn render_home_html(State(state): State<AppState>) -> Html<String> {
     let storage = state.sync_store.storage_kind();
     let version = env!("CARGO_PKG_VERSION");
     Html(format!(
-        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PriceDex — Portfolio &amp; Scanner TCG</title><link rel="icon" type="image/png" href="/favicon.ico"><style>
+        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pépite — Portfolio &amp; Scanner TCG</title><link rel="icon" type="image/png" href="/favicon.ico"><style>
 body{{margin:0;min-height:100vh;background:radial-gradient(circle at 20% 0%,#13203d 0%,#09090B 55%);color:#FAFAFA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}}
 .card{{max-width:560px;width:100%;background:#111115;border:1px solid #23232C;border-radius:20px;padding:32px;text-align:center;box-shadow:0 24px 64px rgba(0,0,0,.55)}}
 .logo{{width:96px;height:96px;border-radius:22px;border:1px solid rgba(59,130,246,.35);box-shadow:0 12px 32px rgba(244,63,94,.22);margin-bottom:16px}}
@@ -131,7 +131,7 @@ p{{color:#A1A1AA;font-size:14px;line-height:1.6;margin:0 0 22px}}
 .pill{{background:#18181E;border:1px solid #27272A;border-radius:10px;padding:6px 12px;font-size:12px;color:#E4E4E7}}
 .meta{{font-size:12px;color:#71717A}}
 .meta a{{color:#60A5FA;text-decoration:none}}
-</style></head><body><main class="card"><img class="logo" src="/logo.png" alt="Logo PriceDex"><h1>PriceDex</h1><div class="tag">API en ligne · v{version}</div><p>Suivi de patrimoine TCG (Pokémon FR/EN/JP, scellés, scanner caméra hors-ligne et cotes marché en temps réel).</p><div class="pills"><span class="pill">57 757+ cartes Pokémon</span><span class="pill">4 210+ produits scellés</span><span class="pill">Stockage : {storage}</span></div><div class="meta"><a href="/health">/health</a> · <a href="/api/v1/sets">/api/v1/sets</a> · <a href="/api/v1/sync/prices">/api/v1/sync/prices</a> · <a href="/privacy">Confidentialité</a></div></main></body></html>"#
+</style></head><body><main class="card"><img class="logo" src="/logo.png" alt="Logo Pépite"><h1>Pépite</h1><div class="tag">API en ligne · v{version}</div><p>Suivi de patrimoine TCG (Pokémon FR/EN/JP, scellés, scanner caméra hors-ligne et cotes marché en temps réel).</p><div class="pills"><span class="pill">57 757+ cartes Pokémon</span><span class="pill">4 210+ produits scellés</span><span class="pill">Stockage : {storage}</span></div><div class="meta"><a href="/health">/health</a> · <a href="/api/v1/sets">/api/v1/sets</a> · <a href="/api/v1/sync/prices">/api/v1/sync/prices</a> · <a href="/privacy">Confidentialité</a></div></main></body></html>"#
     ))
 }
 
@@ -598,7 +598,7 @@ async fn render_public_share_html(
     }
 
     let html = format!(
-        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} — PriceDex</title><link rel="icon" type="image/png" href="/favicon.ico"><style>
+        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} — Pépite</title><link rel="icon" type="image/png" href="/favicon.ico"><style>
 body{{margin:0;background:#09090B;color:#FAFAFA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:20px}}
 .wrap{{max-width:960px;margin:0 auto}}
 .hero{{background:#111115;border:1px solid #23232C;border-radius:16px;padding:20px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}}
@@ -615,7 +615,7 @@ h1{{margin:4px 0 2px;font-size:24px}}
 .sub{{font-size:11px;color:#A1A1AA}}
 .price{{font-size:13px;font-weight:700;color:#34D399;font-variant-numeric:tabular-nums}}
 footer{{text-align:center;color:#71717A;font-size:12px;margin-top:28px}}
-</style></head><body><div class="wrap"><div class="hero"><div class="brand"><img class="brand-logo" src="/logo.png" alt="PriceDex"><div><div class="eyebrow">PRICEDEX · {kind}</div><h1>{title}</h1><div class="owner">Partagé par {owner} · {count} carte(s)</div></div></div><div class="total">{total}</div></div><div class="grid">{cards}</div><footer>Généré gratuitement avec PriceDex — Portfolio TCG hors-ligne</footer></div></body></html>"#,
+</style></head><body><div class="wrap"><div class="hero"><div class="brand"><img class="brand-logo" src="/logo.png" alt="Pépite"><div><div class="eyebrow">PÉPITE · {kind}</div><h1>{title}</h1><div class="owner">Partagé par {owner} · {count} carte(s)</div></div></div><div class="total">{total}</div></div><div class="grid">{cards}</div><footer>Généré gratuitement avec Pépite — Portfolio TCG hors-ligne</footer></div></body></html>"#,
         title = html_escape(&share.title),
         kind = html_escape(&share.kind.to_uppercase()),
         owner = html_escape(&share.owner_label),
@@ -628,7 +628,7 @@ footer{{text-align:center;color:#71717A;font-size:12px;margin-top:28px}}
 
 async fn render_privacy_html() -> Html<String> {
     Html(format!(
-        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PriceDex — Confidentialité</title><link rel="icon" type="image/png" href="/favicon.ico"><style>
+        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pépite — Confidentialité</title><link rel="icon" type="image/png" href="/favicon.ico"><style>
 body{{margin:0;background:#09090B;color:#E4E4E7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.6;padding:32px 20px}}
 main{{max-width:720px;margin:0 auto}}
 h1{{color:#FAFAFA;font-size:28px;letter-spacing:-.4px}}
@@ -1016,7 +1016,7 @@ mod tests {
     #[tokio::test]
     async fn privacy_policy_is_served_as_html() {
         let Html(page) = render_privacy_html().await;
-        assert!(page.contains("<h1>Politique de confidentialité de PriceDex</h1>"));
+        assert!(page.contains("<h1>Politique de confidentialité de Pépite</h1>"));
         assert!(page.contains("<h2>Caméra</h2>"));
         // Les éléments de liste sur deux lignes sont recollés, et le texte est échappé.
         assert!(page.contains("<li>votre collection : références des cartes et produits, langue,"));

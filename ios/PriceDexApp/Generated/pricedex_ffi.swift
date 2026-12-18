@@ -3974,10 +3974,17 @@ public struct FfiPortfolioEntry {
     public var unrealizedPnlCents: Int64?
     public var liquidityLabel: String
     public var liquidityScore: UInt8
+    /**
+     * Date d'ajout à la collection, en secondes Unix (tri « Ajout récent »).
+     */
+    public var addedAtUnix: Int64
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(entryId: String, catalogId: String, itemKind: String, quantity: UInt32, unitMarketValueCents: Int64, totalMarketValueCents: Int64, unrealizedPnlCents: Int64?, liquidityLabel: String, liquidityScore: UInt8) {
+    public init(entryId: String, catalogId: String, itemKind: String, quantity: UInt32, unitMarketValueCents: Int64, totalMarketValueCents: Int64, unrealizedPnlCents: Int64?, liquidityLabel: String, liquidityScore: UInt8, 
+        /**
+         * Date d'ajout à la collection, en secondes Unix (tri « Ajout récent »).
+         */addedAtUnix: Int64) {
         self.entryId = entryId
         self.catalogId = catalogId
         self.itemKind = itemKind
@@ -3987,6 +3994,7 @@ public struct FfiPortfolioEntry {
         self.unrealizedPnlCents = unrealizedPnlCents
         self.liquidityLabel = liquidityLabel
         self.liquidityScore = liquidityScore
+        self.addedAtUnix = addedAtUnix
     }
 }
 
@@ -4021,6 +4029,9 @@ extension FfiPortfolioEntry: Equatable, Hashable {
         if lhs.liquidityScore != rhs.liquidityScore {
             return false
         }
+        if lhs.addedAtUnix != rhs.addedAtUnix {
+            return false
+        }
         return true
     }
 
@@ -4034,6 +4045,7 @@ extension FfiPortfolioEntry: Equatable, Hashable {
         hasher.combine(unrealizedPnlCents)
         hasher.combine(liquidityLabel)
         hasher.combine(liquidityScore)
+        hasher.combine(addedAtUnix)
     }
 }
 
@@ -4053,7 +4065,8 @@ public struct FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer {
                 totalMarketValueCents: FfiConverterInt64.read(from: &buf), 
                 unrealizedPnlCents: FfiConverterOptionInt64.read(from: &buf), 
                 liquidityLabel: FfiConverterString.read(from: &buf), 
-                liquidityScore: FfiConverterUInt8.read(from: &buf)
+                liquidityScore: FfiConverterUInt8.read(from: &buf), 
+                addedAtUnix: FfiConverterInt64.read(from: &buf)
         )
     }
 
@@ -4067,6 +4080,7 @@ public struct FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer {
         FfiConverterOptionInt64.write(value.unrealizedPnlCents, into: &buf)
         FfiConverterString.write(value.liquidityLabel, into: &buf)
         FfiConverterUInt8.write(value.liquidityScore, into: &buf)
+        FfiConverterInt64.write(value.addedAtUnix, into: &buf)
     }
 }
 

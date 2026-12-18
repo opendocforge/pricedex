@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="loading_collection">Loading your collection…</string>
-    <string name="cd_logo">PriceDex logo</string>
+    <string name="cd_logo">Pépite logo</string>
     <string name="catalog_installing">Installing the full catalogue (57,757 cards)… Search gets richer in a few seconds.</string>
     <string name="realized_profit_caps">REALISED PROFIT</string>
     <string name="national_pokedex_caps">NATIONAL POKÉDEX</string>
     <string name="export_csv">Export CSV</string>
     <string name="import_csv">Import CSV</string>
-    <string name="csv_paste_hint">Paste your CSV (PriceDex, PokéCardex or PokéItem)</string>
+    <string name="csv_paste_hint">Paste your CSV (Pépite, PokéCardex or PokéItem)</string>
     <string name="csv_import_confirm">Confirm CSV import</string>
     <string name="analytics_title">P&amp;L analysis &amp; CSV export</string>
     <string name="top_movers_caps">TOP MARKET MOVERS (30 D)</string>
@@ -71,8 +71,8 @@
     <string name="sign_out">Sign out</string>
     <string name="email">Email</string>
     <string name="password_min">Password (8 characters min.)</string>
-    <string name="api_url">PriceDex API URL</string>
-    <string name="cloud_title">PriceDex Cloud</string>
+    <string name="api_url">Pépite API URL</string>
+    <string name="cloud_title">Pépite Cloud</string>
     <string name="cloud_subtitle">Multi-device sync (Render)</string>
     <string name="test_server">Test the server</string>
     <string name="collection_ready">Your collection is ready</string>
@@ -93,7 +93,7 @@
     <string name="price_alerts_caps">PRICE ALERTS · WORKMANAGER</string>
     <string name="auto_monitoring">Automatic monitoring</string>
     <string name="no_alerts">No alert yet. Create one above to be notified automatically.</string>
-    <string name="cd_trade_qr">PriceDex trade QR code</string>
+    <string name="cd_trade_qr">Pépite trade QR code</string>
     <string name="unit_price_paid_eur">Unit price paid (€)</string>
     <string name="language">Language</string>
     <string name="quantity">Quantity</string>
@@ -183,7 +183,7 @@
     <string name="retry">Retry</string>
     <string name="onboarding_later">Later</string>
     <string name="onboarding_language_title">Which language are your cards in?</string>
-    <string name="onboarding_language_body">PriceDex prices French, English and Japanese cards separately. Pick the language suggested by default when you add a card; you can change it each time.</string>
+    <string name="onboarding_language_body">Pépite prices French, English and Japanese cards separately. Pick the language suggested by default when you add a card; you can change it each time.</string>
     <string name="onboarding_scan_title">Scan a card</string>
     <string name="onboarding_scan_body">Lay the card flat, name at the top and number at the bottom: the scanner reads both and finds the card, even offline.</string>
     <string name="onboarding_open_scanner">Open the scanner</string>
@@ -208,14 +208,14 @@
     <string name="widget_title">PRICEDEX · COLLECTION</string>
     <string name="widget_prices_offline">Prices offline</string>
     <string name="widget_prices_date">Prices %1$s</string>
-    <string name="csv_pick_file">Choose a CSV file (PokéCardex, PokéItem, PriceDex)</string>
+    <string name="csv_pick_file">Choose a CSV file (PokéCardex, PokéItem, Pépite)</string>
     <string name="csv_read_error">Could not read the file: %1$s</string>
     <string name="csv_import_error">CSV error: %1$s</string>
     <plurals name="csv_imported">
         <item quantity="one">✓ %d entry imported</item>
         <item quantity="other">✓ %d entries imported</item>
     </plurals>
-    <string name="crash_title">PriceDex closed unexpectedly</string>
+    <string name="crash_title">Pépite closed unexpectedly</string>
     <string name="crash_body">A crash report was saved on this device. It contains the error details, the app version and the phone model — no collection data. Send it to help fix the problem?</string>
     <string name="crash_send">Send report</string>
     <string name="crash_discard">Delete</string>
@@ -231,7 +231,7 @@
     <string name="cloud_health_http">Server replied HTTP %1$d</string>
     <string name="cloud_unreachable">Server unreachable</string>
     <string name="cloud_registered">Account created and signed in</string>
-    <string name="cloud_signed_in">Signed in to PriceDex Cloud</string>
+    <string name="cloud_signed_in">Signed in to Pépite Cloud</string>
     <string name="cloud_network_error">Network error</string>
     <string name="cloud_sign_in_first">Sign in first to sync</string>
     <string name="cloud_session_expired">Session expired. Sign in again.</string>
@@ -294,7 +294,7 @@
     <string name="alerts_channel_name">TCG price alerts</string>
     <string name="alerts_channel_description">Notifications when a card reaches your target price.</string>
     <plurals name="alerts_triggered_title">
-        <item quantity="one">PriceDex price alert</item>
+        <item quantity="one">Pépite price alert</item>
         <item quantity="other">%d price alerts triggered</item>
     </plurals>
     <string name="tools_section_collector">Collector tools</string>
@@ -306,7 +306,7 @@
     <string name="prices_refreshing">Refreshing prices…</string>
     <string name="tools_refresh_prices">Refresh market prices</string>
     <string name="tools_prices_updated">Last update: %1$s · %2$d cards (%3$d sets)</string>
-    <string name="tools_footer">PriceDex v%1$s · 100%% free &amp; offline · %2$d visual fingerprints</string>
+    <string name="tools_footer">Pépite v%1$s · 100%% free &amp; offline · %2$d visual fingerprints</string>
     <string name="trade_gap">Gap: %1$s (%2$s %%)</string>
     <string name="trade_confirm_transfer">Confirm &amp; transfer the cards</string>
     <string name="trade_finalize">Finalise the trade</string>
@@ -331,10 +331,6 @@
         <item quantity="one">%d price alert reached</item>
         <item quantity="other">%d price alerts reached</item>
     </plurals>
-    <plurals name="items_sorted_by_value">
-        <item quantity="one">%d item · sorted by value</item>
-        <item quantity="other">%d items · sorted by value</item>
-    </plurals>
     <string name="sealed_booster_box">Booster display</string>
     <string name="sealed_etb">Elite Trainer Box (ETB)</string>
     <string name="sealed_bundle">Booster bundle (6)</string>
@@ -343,7 +339,7 @@
     <string name="sealed_blister">Booster / blister / deck</string>
     <string name="sealed_case">Sealed case</string>
     <string name="sealed_other">Sealed product</string>
-    <string name="csv_export_subject">PriceDex collection (CSV)</string>
+    <string name="csv_export_subject">Pépite collection (CSV)</string>
     <string name="csv_export_chooser">Export my collection as CSV</string>
     <string name="csv_export_ready">pricedex-collection.csv is ready to share.</string>
     <string name="csv_export_error">CSV export error: %1$s</string>
@@ -405,7 +401,7 @@
     <string name="share_title_duplicates">%1$s’s duplicates for trade</string>
     <string name="share_link_copied">Public link copied to the clipboard!</string>
     <string name="share_server_unreachable">Could not reach the server (try again in a few seconds)</string>
-    <string name="share_link_text">Here is my PriceDex %1$s: %2$s</string>
+    <string name="share_link_text">Here is my Pépite %1$s: %2$s</string>
     <string name="share_link_chooser">Share the link</string>
     <string name="share_png_generating">Generating the PNG card…</string>
     <string name="share_png_chooser">Share the PNG card</string>
@@ -415,7 +411,7 @@
     <string name="share_pdf_chooser">Export the PDF</string>
     <string name="share_pdf_ready">PDF ready to share.</string>
     <string name="share_pdf_error">PDF error: %1$s</string>
-    <string name="share_png_footer">Made for free with PriceDex</string>
+    <string name="share_png_footer">Made for free with Pépite</string>
     <string name="share_pdf_total">Total value: %1$s</string>
     <plurals name="share_png_subtitle">
         <item quantity="one">%1$d card · Pokédex %2$d/%3$d</item>
@@ -558,7 +554,6 @@
     <string name="first_step_wishlist">Add a card to your wishlist</string>
     <string name="first_step_alert">Create a price alert</string>
     <string name="first_step_sync">Turn on sync</string>
-    <string name="show_chart">Show the chart</string>
     <!-- Menu Plus : lot 4 -->
     <string name="tools_search_hint">Find a feature</string>
     <string name="tools_no_match">No feature matches “%1$s”.</string>
@@ -573,4 +568,22 @@
     <string name="pregrade_card">Card: %1$s</string>
     <string name="pregrade_card_unknown">Card not recognised: the grading payoff cannot be estimated.</string>
     <string name="pregrade_edges_not_found">Card edges not found: the measurement is approximate. Use a plain, contrasting background.</string>
+    <string name="app_name">Pépite</string>
+    <string name="sort_by">Sort</string>
+    <string name="sort_value_desc">Value: high to low</string>
+    <string name="sort_value_asc">Value: low to high</string>
+    <string name="sort_recent">Recently added</string>
+    <string name="sort_oldest">Oldest first</string>
+    <string name="sort_name">Name (A → Z)</string>
+    <string name="sort_gain">Biggest gain</string>
+    <string name="shortcuts_title">Shortcuts</string>
+    <plurals name="items_count">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+    <string name="scan_pepite_badge">Pépite!</string>
+    <string name="in_progress_title">In progress</string>
+    <string name="in_progress_show_all">Show all (%1$d)</string>
+    <string name="in_progress_show_less">Show less</string>
+    <string name="in_progress_percent">%1$d%%</string>
 </resources>
