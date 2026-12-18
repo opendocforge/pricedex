@@ -1727,7 +1727,7 @@ impl PriceDexEngine {
         Ok(sets
             .into_iter()
             .map(|s| FfiCardSet {
-                logo_url: samples.get(&s.id).and_then(|url| set_logo_url(url)),
+                logo_url: samples.get(&s.id).and_then(|url| set_logo_url(url, &s.id)),
                 release_date: s.release_date.map(|d| d.to_string()),
                 id: s.id,
                 game: s.game.as_str().to_string(),
@@ -1800,12 +1800,21 @@ fn to_ffi_candidates(matches: Vec<pricedex_vision::ScanCandidate>) -> Vec<FfiSca
 
 /// Logo TCGdex d'une extension, à partir de l'image d'une de ses cartes :
 /// `https://assets.tcgdex.net/fr/sv/sv03.5/001/high.webp` → `https://assets.tcgdex.net/fr/sv/sv03.5/logo.webp`.
-fn set_logo_url(card_image_url: &str) -> Option<String> {
-    if !card_image_url.starts_with("https://assets.tcgdex.net/") {
+///
+/// Seulement si l'image vient bien de cette extension (certaines extensions spéciales
+/// réutilisent les images d'une autre) ; pas de logo japonais chez TCGdex.
+fn set_logo_url(card_image_url: &str, set_id: &str) -> Option<String> {
+    let path = card_image_url.strip_prefix("https://assets.tcgdex.net/")?;
+    if path.starts_with("ja/") {
         return None;
     }
     let without_file = card_image_url.rsplit_once('/')?.0;
-    let set_base = without_file.rsplit_once('/')?.0;
+    let (set_base, _number) = without_file.rsplit_once('/')?;
+    let set_segment = set_base.rsplit('/').next()?;
+    let expected = set_id.strip_prefix("pkmn-").unwrap_or(set_id);
+    if !set_segment.eq_ignore_ascii_case(expected) {
+        return None;
+    }
     Some(format!("{set_base}/logo.webp"))
 }
 
@@ -1814,10 +1823,13 @@ mod tests {
     #[test]
     fn set_logo_url_is_derived_from_a_card_image() {
         assert_eq!(
-            super::set_logo_url("https://assets.tcgdex.net/fr/sv/sv03.5/001/high.webp").as_deref(),
+            super::set_logo_url("https://assets.tcgdex.net/fr/sv/sv03.5/001/high.webp", "pkmn-sv03.5").as_deref(),
             Some("https://assets.tcgdex.net/fr/sv/sv03.5/logo.webp")
         );
-        assert_eq!(super::set_logo_url("https://example.com/a/b.png"), None);
+        assert_eq!(super::set_logo_url("https://example.com/a/b.png", "pkmn-sv03.5"), None);
+        // McDonald's 2019 réutilise les images de « Duo de choc » : pas son logo.
+        assert_eq!(super::set_logo_url("https://assets.tcgdex.net/en/sm/sm10/67/high.webp", "pkmn-2019sm-fr"), None);
+        assert_eq!(super::set_logo_url("https://assets.tcgdex.net/ja/SV/SV2a/001/high.webp", "pkmn-jp-SV2a"), None);
     }
 
     use super::*;

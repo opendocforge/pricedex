@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CatchingPokemon
@@ -193,8 +194,16 @@ fun BinderGridScreen(
     }
     val otherSetsLabel = stringResource(R.string.other_sets)
     val allGamesLabel = stringResource(R.string.filter_all_games)
+    // Séries de la plus récente à la plus ancienne (date médiane de leurs extensions, pour qu'une
+    // série de promos étalée sur 20 ans ne passe pas devant l'époque en cours) ; japonaises ensuite.
     val groupedSets = remember(filteredSets, otherSetsLabel) {
         filteredSets.groupBy { it.series.ifBlank { otherSetsLabel } }
+            .entries
+            .sortedWith(
+                compareBy<Map.Entry<String, List<FfiCardSet>>> { e -> if (e.value.all { it.id.startsWith("pkmn-jp-") }) 1 else 0 }
+                    .thenByDescending { e -> e.value.mapNotNull { it.releaseDate }.sorted().let { d -> d.getOrNull(d.size / 2) }.orEmpty() }
+            )
+            .associate { it.key to it.value }
     }
 
     BackHandler(enabled = dest != CollectionDest.Hub) {
@@ -1307,7 +1316,7 @@ private fun gameLabel(code: String): String = when (code) {
     else -> "Pokémon"
 }
 
-/** Logo de l'extension (TCGdex, en français puis en anglais), sinon son code. */
+/** Logo de l'extension (TCGdex, en français puis en anglais), sinon une pastille neutre. */
 @Composable
 private fun SetLogo(set: FfiCardSet) {
     var model by remember(set.logoUrl) { mutableStateOf(set.logoUrl) }
@@ -1322,19 +1331,16 @@ private fun SetLogo(set: FfiCardSet) {
                 modifier = Modifier.fillMaxSize()
             )
         } else {
+            // Sans logo : pastille neutre (le code de l'extension est déjà écrit à côté).
             Surface(
                 shape = RoundedCornerShape(9.dp),
                 color = ObsidianPalette.SurfaceElevated,
-                border = BorderStroke(1.dp, ObsidianPalette.Border)
+                border = BorderStroke(1.dp, ObsidianPalette.BorderSubtle),
+                modifier = Modifier.fillMaxSize()
             ) {
-                Text(
-                    text = set.code.take(7),
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = ObsidianPalette.Accent,
-                    maxLines = 1
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Style, contentDescription = null, tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
+                }
             }
         }
     }

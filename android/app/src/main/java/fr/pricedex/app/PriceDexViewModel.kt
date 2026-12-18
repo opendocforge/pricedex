@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import fr.pricedex.app.ui.formatMoney
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -201,7 +202,11 @@ class PriceDexViewModel(
             delay(150)
             runCatching { io { engine.searchCardsByGame(q, game, 300u) } }
                 .onSuccess { cards = it }
-                .onFailure { error = UserError(text(R.string.err_search, it.describe()), retry = ::searchCards) }
+                .onFailure {
+                    // Une frappe de plus annule la recherche en cours : ce n'est pas une erreur.
+                    if (it is CancellationException) throw it
+                    error = UserError(text(R.string.err_search, it.describe()), retry = ::searchCards)
+                }
         }
     }
 
