@@ -156,6 +156,16 @@ impl ScanIndex {
         self.cards.is_empty()
     }
 
+    /// Plus petite distance de Hamming entre `hash` et une empreinte du catalogue.
+    pub fn nearest_visual_distance(&self, hash: u64) -> u32 {
+        self.cards
+            .iter()
+            .filter_map(|c| c.visual_hash)
+            .map(|h| hamming_distance(hash, h))
+            .min()
+            .unwrap_or(64)
+    }
+
     /// Multi-zone OCR-first matcher with visual `dHash` strictly demoted to tie-breaker.
     /// Accepts either structured tagged text (`[HEADER]`, `[FOOTER]`, `[BODY]`) or raw OCR text.
     pub fn match_hybrid(
@@ -164,6 +174,13 @@ impl ScanIndex {
         ocr_text: Option<&str>,
         top_k: usize,
     ) -> Vec<ScanCandidate> {
+        let hashes: Vec<u64> = query_hashes.map(|(a, b)| vec![a, b]).unwrap_or_default();
+        self.match_hybrid_multi(&hashes, ocr_text, top_k)
+    }
+
+    /// Comme [`Self::match_hybrid`], avec autant d'empreintes de la photo que voulu (carte
+    /// redressée et recadrages voisins) : chaque carte du catalogue garde la meilleure distance.
+    pub fn match_hybrid_multi(&self, query_hashes: &[u64], ocr_text: Option<&str>, top_k: usize) -> Vec<ScanCandidate> {
         let zones = parse_ocr_zones(ocr_text.unwrap_or(""));
         let header_folded = fold_ascii_lower(&zones.header_raw);
         let footer_folded = fold_ascii_lower(&zones.footer_raw);
@@ -270,10 +287,11 @@ impl ScanIndex {
         let mut scored: Vec<(ScanCandidate, f32, usize)> = Vec::with_capacity(64);
 
         for (idx, card) in self.cards.iter().enumerate() {
-            let (dist, has_visual) = match (query_hashes, card.visual_hash) {
-                (Some((h_direct, h_rect)), Some(ch)) => {
-                    (hamming_distance(h_direct, ch).min(hamming_distance(h_rect, ch)), true)
-                }
+            let (dist, has_visual) = match card.visual_hash {
+                Some(ch) if !query_hashes.is_empty() => (
+                    query_hashes.iter().map(|q| hamming_distance(*q, ch)).min().unwrap_or(64),
+                    true,
+                ),
                 _ => (32, false),
             };
 
@@ -389,23 +407,26 @@ impl ScanIndex {
 
             let ocr_hit = number_matched || set_matched || name_matched;
 
-            // Fast skip: if ZERO OCR anchors hit, only allow ultra-tight visual dHash (<= 10/64)
+            // Ultra-tight visual dHash (<= 10/64) is enough on its own; looser never is,
             // so we NEVER return a hallucinated wrong card!
+            let visual_only = (has_visual && dist <= 10).then(|| (1.0 - (dist as f32 / 64.0)).clamp(0.0, 0.92));
+            let push_visual_only = |scored: &mut Vec<(ScanCandidate, f32, usize)>, vis_conf: f32| {
+                scored.push((
+                    ScanCandidate {
+                        card_id: card.card_id.clone(),
+                        name_fr: card.name_fr.clone(),
+                        number: card.number.clone(),
+                        hamming_distance: dist,
+                        confidence: vis_conf,
+                        matched_by_ocr: false,
+                    },
+                    vis_conf,
+                    0,
+                ));
+            };
             if !ocr_hit {
-                if has_visual && dist <= 10 {
-                    let vis_conf = (1.0 - (dist as f32 / 64.0)).clamp(0.0, 0.92);
-                    scored.push((
-                        ScanCandidate {
-                            card_id: card.card_id.clone(),
-                            name_fr: card.name_fr.clone(),
-                            number: card.number.clone(),
-                            hamming_distance: dist,
-                            confidence: vis_conf,
-                            matched_by_ocr: false,
-                        },
-                        vis_conf,
-                        0,
-                    ));
+                if let Some(vis_conf) = visual_only {
+                    push_visual_only(&mut scored, vis_conf);
                 }
                 continue;
             }
@@ -476,16 +497,20 @@ impl ScanIndex {
                 score += tie_bonus;
             }
 
-            // Prevent single weak signal (e.g. set code alone without number/name) from producing high fake confidence
-            if !number_matched && !name_matched && anchor_count < 2 {
+            // Prevent single weak signal (e.g. set code alone without number/name) from producing high fake confidence.
+            // A partial OCR hit must never rank a card below its visual-only score: fall back on it.
+            if (!number_matched && !name_matched && anchor_count < 2) || score.clamp(0.0, 0.99) < 0.36 {
+                if let Some(vis_conf) = visual_only {
+                    push_visual_only(&mut scored, vis_conf);
+                }
                 continue;
+            }
+            if let Some(vis_conf) = visual_only {
+                score = score.max(vis_conf);
             }
 
             // Keep raw `score` for precise ranking (even above 1.0!) and clamp displayed confidence to 0.99.
             let confidence = score.clamp(0.0, 0.99);
-            if confidence < 0.36 {
-                continue;
-            }
 
             scored.push((
                 ScanCandidate {
@@ -1236,6 +1261,21 @@ mod tests {
         let ocr_gg = "[HEADER]\nBASE Voltorbe de Hisui PV 50\n[FOOTER]\nGG01/GG70";
         let r3 = idx.match_hybrid(None, Some(ocr_gg), 3);
         assert_eq!(r3[0].card_id, "pkmn-swsh12.5gg-GG01");
+    }
+
+    #[test]
+    fn tight_visual_match_is_not_outranked_by_a_lone_misread_number() {
+        // Photo nette de Dracaufeu ex (151) : le nom est lu, le numéro est mal lu et tombe sur une autre carte.
+        let mut truth = sample_card("pkmn-sv03.5-199", "pkmn-sv03.5", "199/165", "Dracaufeu ex", "Charizard ex", None);
+        truth.visual_hash = Some(0x0F0F_0F0F_0F0F_0F0F);
+        let mut other = sample_card("pkmn-sv01-189", "pkmn-sv01", "189/198", "Gardevoir ex", "Gardevoir ex", None);
+        other.visual_hash = Some(0xF0F0_F0F0_F0F0_F0F0);
+        let idx = ScanIndex::build(&[truth, other], &HashMap::new());
+        let query = 0x0F0F_0F0F_0F0F_0F0C; // 2 bits d'écart avec la bonne carte
+        let ocr = "[HEADER]\nDracaufeu ex PV 330\n[FOOTER]\n189/198";
+        let res = idx.match_hybrid_multi(&[query], Some(ocr), 3);
+        assert_eq!(res[0].card_id, "pkmn-sv03.5-199");
+        assert!(res[0].confidence >= 0.9);
     }
 
     #[test]

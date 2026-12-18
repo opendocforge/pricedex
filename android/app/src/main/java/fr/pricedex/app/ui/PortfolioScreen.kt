@@ -19,6 +19,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.CatchingPokemon
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.NotificationsNone
@@ -71,9 +77,35 @@ internal fun ObsidianPortfolioScreen(
     onOpenCard: (String) -> Unit,
     onOpenSealed: (String) -> Unit,
     onRemoveEntry: (String) -> Unit,
-    onGoToSearch: () -> Unit
+    onGoToSearch: () -> Unit,
+    goals: Set<CardGoal> = emptySet(),
+    onOpenWishlist: () -> Unit = {},
+    onOpenDuplicates: () -> Unit = {},
+    onOpenBinder: (String) -> Unit = {},
+    onOpenTrade: () -> Unit = {},
+    onOpenScanner: () -> Unit = {},
+    onOpenSync: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    // Raccourcis et premiers pas : comptes relus à chaque modification de la collection.
+    val homeCounts by produceState(initialValue = HomeCounts(), historyRevision, summary.totalItems) {
+        value = onEngine {
+            val pinnedId = context.getSharedPreferences("pricedex_prefs", android.content.Context.MODE_PRIVATE)
+                .getString(PINNED_BINDER_KEY, null)
+            HomeCounts(
+                wishlist = runCatching { engine.listWishlist().size }.getOrDefault(0),
+                duplicates = runCatching { engine.listDuplicates().size }.getOrDefault(0),
+                alerts = runCatching { engine.listPriceAlerts().size }.getOrDefault(0),
+                pinnedBinder = pinnedId?.let { id -> runCatching { engine.listBinders() }.getOrDefault(emptyList()).firstOrNull { it.id == id } }
+                    ?.let { it.id to it.name }
+            )
+        }
+    }
+    var firstStepsHidden by remember { mutableStateOf(areFirstStepsHidden(context)) }
+    // Courbe dépliée d'office pour qui investit ou vend ; repliée sinon (la valeur reste affichée).
+    var chartExpanded by remember(goals) {
+        mutableStateOf(goals.isEmpty() || CardGoal.INVEST in goals || CardGoal.SELL in goals)
+    }
     var pendingDeleteEntry by remember { mutableStateOf<Pair<String, String>?>(null) }
     var gridMode by remember { mutableStateOf(true) } // Grande grille visuelle 3 colonnes par défaut
     var selectedRange by remember { mutableIntStateOf(1) }
@@ -265,10 +297,24 @@ internal fun ObsidianPortfolioScreen(
                     }
                 }
 
+                Spacer(Modifier.height(12.dp))
+                HomeShortcuts(
+                    goals = goals,
+                    counts = homeCounts,
+                    onOpenWishlist = onOpenWishlist,
+                    onOpenDuplicates = onOpenDuplicates,
+                    onOpenBinder = onOpenBinder,
+                    onOpenTrade = onOpenTrade,
+                    onOpenAlerts = onOpenAlerts
+                )
                 Spacer(Modifier.height(14.dp))
 
                 // Sans historique, la période ne changerait rien : état vide seul.
-                if (curveByRange == null) {
+                if (!chartExpanded) {
+                    TextButton(onClick = { chartExpanded = true }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                        Text(stringResource(R.string.show_chart), color = ObsidianPalette.TextSecondary, style = MaterialTheme.typography.labelLarge)
+                    }
+                } else if (curveByRange == null) {
                     Text(
                         text = stringResource(R.string.portfolio_no_history),
                         style = MaterialTheme.typography.bodySmall,
@@ -330,6 +376,23 @@ internal fun ObsidianPortfolioScreen(
                     )
                 }
                 HorizontalDivider(thickness = 1.dp, color = ObsidianPalette.BorderSubtle)
+            }
+        }
+
+        // Premiers pas (facultatifs, masquables) : sans classement ni points.
+        val firstSteps = listOf(
+            FirstStep(R.string.first_step_scan, isFirstScanDone(context), onOpenScanner),
+            FirstStep(R.string.first_step_add, summary.totalItems > 0u, onGoToSearch),
+            FirstStep(R.string.first_step_wishlist, homeCounts.wishlist > 0, onGoToSearch),
+            FirstStep(R.string.first_step_alert, homeCounts.alerts > 0, onOpenAlerts),
+            FirstStep(R.string.first_step_sync, fr.pricedex.app.CloudSyncClient.loadSession(context).isLoggedIn, onOpenSync)
+        )
+        if (!firstStepsHidden && firstSteps.any { !it.done }) {
+            item {
+                FirstStepsCard(firstSteps) {
+                    setFirstStepsHidden(context, true)
+                    firstStepsHidden = true
+                }
             }
         }
 
@@ -673,5 +736,116 @@ private fun AllocationColumn(label: String, value: String, valueColor: Color) {
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
+    }
+}
+
+internal const val PINNED_BINDER_KEY = "pinned_binder_id"
+
+internal data class HomeCounts(
+    val wishlist: Int = 0,
+    val duplicates: Int = 0,
+    val alerts: Int = 0,
+    val pinnedBinder: Pair<String, String>? = null
+)
+
+private enum class HomeShortcut { WISHLIST, DUPLICATES, BINDER, TRADES, ALERTS }
+
+/** Raccourcis sous la valeur, dans l'ordre des objectifs choisis à la prise en main. */
+@Composable
+private fun HomeShortcuts(
+    goals: Set<CardGoal>,
+    counts: HomeCounts,
+    onOpenWishlist: () -> Unit,
+    onOpenDuplicates: () -> Unit,
+    onOpenBinder: (String) -> Unit,
+    onOpenTrade: () -> Unit,
+    onOpenAlerts: () -> Unit
+) {
+    val order = buildList {
+        if (CardGoal.COLLECT in goals) addAll(listOf(HomeShortcut.WISHLIST, HomeShortcut.BINDER, HomeShortcut.DUPLICATES))
+        if (CardGoal.PLAY in goals) addAll(listOf(HomeShortcut.DUPLICATES, HomeShortcut.TRADES))
+        if (CardGoal.INVEST in goals) add(HomeShortcut.ALERTS)
+        if (CardGoal.SELL in goals) addAll(listOf(HomeShortcut.ALERTS, HomeShortcut.DUPLICATES))
+        addAll(listOf(HomeShortcut.DUPLICATES, HomeShortcut.WISHLIST, HomeShortcut.BINDER, HomeShortcut.ALERTS))
+    }.distinct().filter { it != HomeShortcut.BINDER || counts.pinnedBinder != null }
+
+    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(order) { shortcut ->
+            when (shortcut) {
+                HomeShortcut.WISHLIST -> ShortcutChip(Icons.Rounded.Favorite, "${stringResource(R.string.wishlist)} · ${counts.wishlist}", onOpenWishlist)
+                HomeShortcut.DUPLICATES -> ShortcutChip(Icons.Rounded.ContentCopy, "${stringResource(R.string.duplicates)} · ${counts.duplicates}", onOpenDuplicates)
+                HomeShortcut.BINDER -> counts.pinnedBinder?.let { (id, name) ->
+                    ShortcutChip(Icons.Rounded.Folder, stringResource(R.string.shortcut_pinned_binder, name)) { onOpenBinder(id) }
+                }
+                HomeShortcut.TRADES -> ShortcutChip(Icons.Rounded.SwapHoriz, stringResource(R.string.shortcut_trades), onOpenTrade)
+                HomeShortcut.ALERTS -> ShortcutChip(Icons.Rounded.NotificationsNone, "${stringResource(R.string.shortcut_alerts)} · ${counts.alerts}", onOpenAlerts)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShortcutChip(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = ObsidianPalette.Surface,
+        border = BorderStroke(1.dp, ObsidianPalette.BorderSubtle)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, tint = ObsidianPalette.TextPrimary, modifier = Modifier.size(15.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = ObsidianPalette.TextPrimary, maxLines = 1)
+        }
+    }
+}
+
+private data class FirstStep(val labelRes: Int, val done: Boolean, val action: () -> Unit)
+
+@Composable
+private fun FirstStepsCard(steps: List<FirstStep>, onHide: () -> Unit) {
+    HairlineCard(cornerRadius = 16.dp, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.first_steps_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary)
+                    Text(
+                        stringResource(R.string.first_steps_progress, steps.count { it.done }, steps.size),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ObsidianPalette.TextMuted
+                    )
+                }
+                TextButton(onClick = onHide) {
+                    Text(stringResource(R.string.first_steps_hide), color = ObsidianPalette.TextSecondary)
+                }
+            }
+            steps.forEach { step ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = !step.done, onClick = step.action)
+                        .padding(vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (step.done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                        contentDescription = null,
+                        tint = if (step.done) ObsidianPalette.Gain else ObsidianPalette.TextMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        stringResource(step.labelRes),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (step.done) ObsidianPalette.TextMuted else ObsidianPalette.TextPrimary,
+                        textDecoration = if (step.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null
+                    )
+                }
+            }
+        }
     }
 }

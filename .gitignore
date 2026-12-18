@@ -34,3 +34,4 @@ node_modules/
 # Clés de signature Android : jamais dans le dépôt
 *.jks
 *.keystore
+.set-logos-cache/

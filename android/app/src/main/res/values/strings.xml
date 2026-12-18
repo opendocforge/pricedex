@@ -483,4 +483,94 @@
         <item quantity="one">%d card</item>
         <item quantity="other">%d cards</item>
     </plurals>
+
+    <!-- Scanner photo -->
+    <string name="scan_photo_starting">Starting the camera…</string>
+    <string name="scan_photo_place">Place the card in the frame</string>
+    <string name="scan_photo_hold">Hold still…</string>
+    <string name="scan_photo_capturing">Capturing…</string>
+    <string name="scan_photo_analyzing">Analysing the card…</string>
+    <string name="scan_photo_found">Card found</string>
+    <string name="scan_photo_not_found">Card not recognised</string>
+    <string name="scan_photo_not_found_hint">Move the card closer, avoid glare, or search for it by name.</string>
+    <string name="scan_photo_gallery">Gallery</string>
+    <string name="scan_photo_gallery_error">Could not open this image</string>
+    <string name="scan_photo_shutter">Take the photo</string>
+    <string name="scan_photo_your_photo">Your photo</string>
+    <string name="scan_photo_owned">Already in your collection · ×%1$d</string>
+    <string name="scan_photo_confidence">Confidence %1$d %%</string>
+    <string name="scan_photo_no_outline">outline not found</string>
+    <string name="scan_photo_wrong">Not the right card?</string>
+    <string name="scan_photo_rescan">Scan again</string>
+    <string name="scan_photo_details">View details</string>
+    <string name="scan_photo_added">Added ✓</string>
+    <string name="scan_photo_retry">Try again</string>
+    <!-- Fiche carte : lot 1 -->
+    <string name="see_japanese_version">See the Japanese version</string>
+    <string name="see_french_version">See the French version</string>
+    <string name="buy_on_cardmarket">Buy on Cardmarket</string>
+    <string name="see_on_ebay">See on eBay</string>
+    <string name="ebay_sold_listings">eBay sold</string>
+    <string name="source_tcgplayer_us">TCGplayer · US market</string>
+    <string name="report_price_error">Report a price error</string>
+    <string name="price_issue_title">Wrong price: %1$s #%2$s</string>
+    <string name="price_issue_body">Card: %1$s\nID: %2$s\nPrice shown: %3$s\nSource: %4$s\nRecorded: %5$s\nApp: %6$s\n\nWhat is wrong (expected price, link to a recent sale…):\n</string>
+    <string name="quick_alert_title">Alert me if the price drops below</string>
+    <string name="quick_alert_create">Create</string>
+    <string name="quick_alert_lower">Lower the threshold</string>
+    <string name="quick_alert_raise">Raise the threshold</string>
+    <string name="quick_alert_active_below">Active alert: below %1$s</string>
+    <string name="quick_alert_active_above">Active alert: above %1$s</string>
+    <string name="section_expand">Show</string>
+    <string name="section_collapse">Hide</string>
+    <!-- Catalogue : lot 2 -->
+    <string name="view_as_list">Show as a list</string>
+    <string name="view_as_grid">Show as a grid</string>
+    <string name="grid_columns">%1$d col.</string>
+    <plurals name="series_set_count">
+        <item quantity="one">%1$d set</item>
+        <item quantity="other">%1$d sets</item>
+    </plurals>
+    <string name="sealed_by_type">By type</string>
+    <string name="sealed_by_series">By set</string>
+    <string name="sealed_other_products">Other products</string>
+    <!-- Prise en main et accueil : lot 3 -->
+    <string name="onboarding_goals_title">What do you do with your cards?</string>
+    <string name="onboarding_goals_body">Pick as many as you like: the home screen adapts.</string>
+    <string name="goal_collect">Collect</string>
+    <string name="goal_collect_hint">Complete my sets and my Pokédex</string>
+    <string name="goal_play">Play</string>
+    <string name="goal_play_hint">Manage duplicates and trades</string>
+    <string name="goal_invest">Invest</string>
+    <string name="goal_invest_hint">Follow the value and the prices</string>
+    <string name="goal_sell">Sell</string>
+    <string name="goal_sell_hint">Get alerted at the right price</string>
+    <string name="shortcut_pinned_binder">Pinned: %1$s</string>
+    <string name="shortcut_trades">Trades</string>
+    <string name="shortcut_alerts">Alerts</string>
+    <string name="pin_to_home">Pin to home</string>
+    <string name="unpin_from_home">Unpin</string>
+    <string name="first_steps_title">First steps</string>
+    <string name="first_steps_progress">%1$d of %2$d</string>
+    <string name="first_steps_hide">Hide</string>
+    <string name="first_step_scan">Scan a card</string>
+    <string name="first_step_add">Add a card to your collection</string>
+    <string name="first_step_wishlist">Add a card to your wishlist</string>
+    <string name="first_step_alert">Create a price alert</string>
+    <string name="first_step_sync">Turn on sync</string>
+    <string name="show_chart">Show the chart</string>
+    <!-- Menu Plus : lot 4 -->
+    <string name="tools_search_hint">Find a feature</string>
+    <string name="tools_no_match">No feature matches “%1$s”.</string>
+    <string name="tools_section_my_collection">My collection</string>
+    <string name="tools_section_market">Market</string>
+    <string name="tools_section_profile">Account</string>
+    <string name="tools_wishlist_subtitle">The cards you are looking for</string>
+    <string name="tools_pokedex_subtitle">Every species, ticked from your collection</string>
+    <string name="replay_tutorial">Replay the tutorial</string>
+    <string name="replay_tutorial_subtitle">The getting-started screens</string>
+    <!-- Pré-gradation : lot 5 -->
+    <string name="pregrade_card">Card: %1$s</string>
+    <string name="pregrade_card_unknown">Card not recognised: the grading payoff cannot be estimated.</string>
+    <string name="pregrade_edges_not_found">Card edges not found: the measurement is approximate. Use a plain, contrasting background.</string>
 </resources>

@@ -2,14 +2,20 @@ package fr.pricedex.app.ui
 
 import androidx.compose.ui.res.stringResource
 import fr.pricedex.app.R
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,11 +28,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAlert
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Sell
@@ -52,18 +63,22 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import androidx.core.content.ContextCompat
+import fr.pricedex.app.BuildConfig
+import fr.pricedex.app.PriceAlertWorker
 import fr.pricedex.app.ui.theme.HairlineCard
 import fr.pricedex.app.ui.theme.ObsidianPalette
 import fr.pricedex.app.ui.theme.PortfolioSparkline
 import fr.pricedex.app.ui.theme.StatusPill
 import kotlinx.coroutines.launch
 import uniffi.pricedex_ffi.FfiBinder
+import uniffi.pricedex_ffi.FfiCard
+import uniffi.pricedex_ffi.FfiPriceAlert
 import uniffi.pricedex_ffi.FfiCardDetail
 import uniffi.pricedex_ffi.FfiAddCardRequest
 import uniffi.pricedex_ffi.FfiOwnedCopy
 import uniffi.pricedex_ffi.PriceDexEngine
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CardDetailSheet(
     engine: PriceDexEngine,
@@ -72,8 +87,34 @@ fun CardDetailSheet(
     onCollectionChanged: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    // La fiche peut passer à l'autre impression (FR ↔ JP) sans se refermer.
+    var shownCardId by remember(cardId) { mutableStateOf(cardId) }
+    CardDetailContent(
+        engine = engine,
+        cardId = shownCardId,
+        onOpenCard = { shownCardId = it },
+        onCreateAlert = onCreateAlert,
+        onCollectionChanged = onCollectionChanged,
+        onDismiss = onDismiss
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CardDetailContent(
+    engine: PriceDexEngine,
+    cardId: String,
+    onOpenCard: (String) -> Unit,
+    onCreateAlert: (String) -> Unit,
+    onCollectionChanged: () -> Unit,
+    onDismiss: () -> Unit
+) {
     val context = LocalContext.current
-    var detail by remember(cardId) { mutableStateOf<FfiCardDetail?>(null) }
+    // Non lié à cardId : la fiche précédente reste affichée pendant le chargement de l'autre version.
+    var detail by remember { mutableStateOf<FfiCardDetail?>(null) }
+    var versions by remember(cardId) { mutableStateOf<List<FfiCard>>(emptyList()) }
+    var cardAlerts by remember(cardId) { mutableStateOf<List<FfiPriceAlert>>(emptyList()) }
+    var alertThresholdCents by remember(cardId) { mutableStateOf<Long?>(null) }
     var loadFailed by remember(cardId) { mutableStateOf(false) }
     var binders by remember(cardId) { mutableStateOf<List<FfiBinder>>(emptyList()) }
     val scope = rememberCoroutineScope()
@@ -96,12 +137,17 @@ fun CardDetailSheet(
     LaunchedEffect(cardId) {
         val loaded = onEngine { runCatching { engine.getCardDetail(cardId) }.getOrNull() }
         binders = onEngine { runCatching { engine.listBinders() }.getOrDefault(emptyList()) }
+        versions = onEngine { runCatching { engine.listCardVersions(cardId) }.getOrDefault(emptyList()) }
+        cardAlerts = onEngine {
+            runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList()).filter { it.catalogId == cardId && !it.triggered }
+        }
         if (loaded == null) {
             loadFailed = true
         } else {
             selectedLang = if (loaded.card.setId.startsWith("pkmn-jp-")) "JP" else "FR"
             selectedFinish = loaded.defaultFinish
             purchaseEurText = loaded.card.marketPriceEurCents?.let { String.format("%.2f", it / 100.0) } ?: ""
+            alertThresholdCents = loaded.card.marketPriceEurCents?.takeIf { it > 0 }?.let { suggestedAlertThreshold(it) }
             detail = loaded
         }
     }
@@ -119,7 +165,28 @@ fun CardDetailSheet(
         }
     }
 
+    fun createQuickAlert(name: String, cents: Long) {
+        scope.launch {
+            runCatching { onEngine { engine.createPriceAlert(cardId, "FR", "below", cents, "EUR") } }
+                .onSuccess {
+                    PriceAlertWorker.schedulePeriodicCheck(context)
+                    cardAlerts = onEngine {
+                        runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList()).filter { it.catalogId == cardId && !it.triggered }
+                    }
+                    feedback = context.getString(R.string.alert_active_below, name, formatEuroCents(cents))
+                }
+                .onFailure { feedback = context.getString(R.string.alert_not_created, it.message ?: it.javaClass.simpleName) }
+        }
+    }
+    var pendingAlert by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+        // L'alerte est créée même si les notifications sont refusées : elle reste visible dans l'app.
+        pendingAlert?.let { (name, cents) -> createQuickAlert(name, cents) }
+        pendingAlert = null
+    }
+
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scrollState = remember(cardId) { ScrollState(0) }
     val current = detail
     if (current == null) {
         if (loadFailed) LaunchedEffect(Unit) { onDismiss() }
@@ -163,7 +230,6 @@ fun CardDetailSheet(
                     val meta = buildList {
                         add("#${current.card.number}")
                         if (current.card.setId.startsWith("pkmn-jp-")) add("JP")
-                        add(current.card.rarity)
                         current.card.illustrator?.let { add(it) }
                     }.joinToString(" · ")
                     Text(
@@ -205,6 +271,12 @@ fun CardDetailSheet(
                 }
             }
 
+            val tier = rarityTier(current.card.rarity)
+            if (tier != RarityTier.UNKNOWN) {
+                Spacer(Modifier.height(8.dp))
+                RarityBadge(current.card.rarity, tier, Modifier.padding(horizontal = 20.dp))
+            }
+
             Spacer(Modifier.height(12.dp))
 
             // 2. Switch 2 onglets propres : Marché & Cotes / Ma Collection
@@ -242,7 +314,7 @@ fun CardDetailSheet(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -262,8 +334,14 @@ fun CardDetailSheet(
                             imageUrl = current.card.imageUrl,
                             contentDescription = current.card.nameFr,
                             cardNumber = current.card.number,
+                            gilded = tier == RarityTier.TOP,
                             onClick = { showFullscreenCard = true }
                         )
+                    }
+
+                    // Même illustration dans l'autre langue (FR ↔ JP)
+                    versions.firstOrNull()?.let { other ->
+                        OtherVersionRow(other) { onOpenCard(other.id) }
                     }
 
                     // Prix Cardmarket + Courbe
@@ -276,10 +354,12 @@ fun CardDetailSheet(
                             ) {
                                 Column {
                                     Text(stringResource(R.string.market_price_caps), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                                    // Sans cote, un tiret plutôt qu'un « 0,00 € » vert trompeur.
+                                    val hasPrice = current.card.marketPriceEurCents != null
                                     Text(
-                                        text = formatEuroCents(nmPrice),
+                                        text = if (hasPrice) formatEuroCents(nmPrice) else "—",
                                         style = MaterialTheme.typography.headlineMedium,
-                                        color = ObsidianPalette.Gain,
+                                        color = if (hasPrice) ObsidianPalette.Gain else ObsidianPalette.TextMuted,
                                         fontWeight = FontWeight.Bold
                                     )
                                     val provenance = priceProvenance(context, current.priceSource, current.priceRecordedAtIso)
@@ -288,14 +368,6 @@ fun CardDetailSheet(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (provenance.stale) ObsidianPalette.Accent else ObsidianPalette.TextMuted
                                     )
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    current.floorEurCents?.let {
-                                        StatusPill(text = stringResource(R.string.price_low_pill, formatEuroCents(it)), textColor = ObsidianPalette.TextSecondary, backgroundColor = ObsidianPalette.Surface)
-                                    }
-                                    current.usdMarketCents?.let {
-                                        StatusPill(text = String.format("US $%.2f", it / 100.0), textColor = ObsidianPalette.Accent, backgroundColor = ObsidianPalette.AccentTint)
-                                    }
                                 }
                             }
                             if (current.history.size >= 2) {
@@ -310,7 +382,63 @@ fun CardDetailSheet(
                                     Text(current.history.last().dateLabel, style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
                                 }
                             }
+                            val sourceRows = buildList {
+                                current.trendEurCents?.let { add(context.getString(R.string.source_cardmarket_trend) to formatEuroCents(it)) }
+                                current.floorEurCents?.let { add(context.getString(R.string.source_cardmarket_floor) to formatEuroCents(it)) }
+                                current.usdMarketCents?.let { add(context.getString(R.string.source_tcgplayer_us) to String.format("US$ %.2f", it / 100.0)) }
+                            }
+                            if (sourceRows.isNotEmpty()) {
+                                HorizontalDivider(thickness = 1.dp, color = ObsidianPalette.BorderSubtle)
+                                sourceRows.forEach { (label, value) ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(label, style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.TextSecondary)
+                                        Text(value, style = MaterialTheme.typography.bodyMedium, color = ObsidianPalette.TextPrimary, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.report_price_error),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ObsidianPalette.TextSecondary,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        openExternalUrl(priceIssueUrl(context, current, nmPrice))
+                                    }
+                                    .padding(vertical = 4.dp)
+                            )
                         }
+                    }
+
+                    // Alerte en un geste, préremplie un peu sous la cote
+                    alertThresholdCents?.let { threshold ->
+                        QuickAlertCard(
+                            thresholdCents = threshold,
+                            activeAlerts = cardAlerts,
+                            onThresholdChange = { alertThresholdCents = it },
+                            onCreate = {
+                                val name = current.card.nameFr
+                                val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                if (needsPermission) {
+                                    pendingAlert = name to threshold
+                                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    createQuickAlert(name, threshold)
+                                }
+                            },
+                            onDelete = { alert ->
+                                scope.launch {
+                                    runCatching { onEngine { engine.deletePriceAlert(alert.alertId) } }
+                                    cardAlerts = cardAlerts.filterNot { it.alertId == alert.alertId }
+                                }
+                            }
+                        )
                     }
 
                     // Liens directs marchés (routés selon le jeu Pokémon / One Piece / Lorcana)
@@ -320,11 +448,29 @@ fun CardDetailSheet(
                         "lorcana" -> "Lorcana"
                         else -> "Pokemon"
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MarketLinkChip("Cardmarket", ObsidianPalette.Accent, Modifier.weight(1f)) {
-                            openExternalUrl("https://www.cardmarket.com/fr/$cmGameSegment/Products/Search?searchString=$encodedQuery")
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { openExternalUrl("https://www.cardmarket.com/fr/$cmGameSegment/Products/Search?searchString=$encodedQuery") },
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Accent, contentColor = ObsidianPalette.OnAccent)
+                        ) {
+                            Text(stringResource(R.string.buy_on_cardmarket), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        MarketLinkChip("eBay Vendus", ObsidianPalette.Accent, Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { openExternalUrl("https://www.ebay.fr/sch/i.html?_nkw=$encodedQuery") },
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            border = BorderStroke(1.dp, ObsidianPalette.Border),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ObsidianPalette.TextPrimary)
+                        ) {
+                            Text(stringResource(R.string.see_on_ebay), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MarketLinkChip(stringResource(R.string.ebay_sold_listings), ObsidianPalette.TextSecondary, Modifier.weight(1f)) {
                             openExternalUrl("https://www.ebay.fr/sch/i.html?_nkw=$encodedQuery&LH_Sold=1&LH_Complete=1")
                         }
                         MarketLinkChip("Vinted", ObsidianPalette.Sky, Modifier.weight(1f)) {
@@ -333,7 +479,7 @@ fun CardDetailSheet(
                     }
 
                     // Barème par État
-                    Text(stringResource(R.string.by_condition_caps), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                    if (current.conditionPrices.isNotEmpty()) CollapsibleSection(stringResource(R.string.by_condition_caps), initiallyExpanded = true) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         current.conditionPrices.forEach { cp ->
                             HairlineCard(cornerRadius = 10.dp, backgroundColor = ObsidianPalette.SurfaceElevated, modifier = Modifier.weight(1f)) {
@@ -347,10 +493,10 @@ fun CardDetailSheet(
                             }
                         }
                     }
+                    }
 
                     // Variantes & Gradées
-                    if (current.variantPrices.isNotEmpty()) {
-                        Text(stringResource(R.string.by_variant_caps), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                    if (current.variantPrices.isNotEmpty()) CollapsibleSection(stringResource(R.string.by_variant_caps), initiallyExpanded = false) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(current.variantPrices) { vp ->
                                 HairlineCard(cornerRadius = 10.dp, backgroundColor = ObsidianPalette.SurfaceElevated) {
@@ -371,8 +517,7 @@ fun CardDetailSheet(
                         }
                     }
 
-                    if (current.gradedEstimates.isNotEmpty()) {
-                        Text(stringResource(R.string.graded_estimates_caps), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                    if (current.gradedEstimates.isNotEmpty()) CollapsibleSection(stringResource(R.string.graded_estimates_caps), initiallyExpanded = false) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(current.gradedEstimates) { g ->
                                 HairlineCard(cornerRadius = 10.dp, backgroundColor = ObsidianPalette.SurfaceElevated) {
@@ -804,6 +949,7 @@ private fun HoloTiltCardImage(
     imageUrl: String?,
     contentDescription: String,
     cardNumber: String = "",
+    gilded: Boolean = false,
     onClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -844,7 +990,11 @@ private fun HoloTiltCardImage(
                 cameraDistance = 14f * density
             }
             .clip(RoundedCornerShape(18.dp))
-            .border(1.dp, ObsidianPalette.Accent.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
+            .border(
+                width = if (gilded) 3.dp else 1.dp,
+                brush = if (gilded) Brush.linearGradient(GoldGradient) else Brush.linearGradient(listOf(ObsidianPalette.Accent.copy(alpha = 0.28f), ObsidianPalette.Accent.copy(alpha = 0.28f))),
+                shape = RoundedCornerShape(18.dp)
+            )
             .background(ObsidianPalette.SurfaceElevated)
             .drawWithContent {
                 drawContent()
@@ -897,4 +1047,211 @@ internal fun priceProvenance(context: android.content.Context, source: String?, 
     } else {
         PriceProvenance(context.getString(R.string.price_recorded_on, sourceLabel, date), stale = false)
     }
+}
+
+/** Rang de rareté, d'après les libellés FR/EN/JP du catalogue. */
+internal enum class RarityTier { UNKNOWN, COMMON, RARE, ULTRA, TOP }
+
+internal fun rarityTier(rarity: String?): RarityTier {
+    val r = rarity?.trim()?.lowercase().orEmpty()
+    if (r.isEmpty() || r in setOf("inconnue", "japonaise", "none", "unconfirmed")) return RarityTier.UNKNOWN
+    val top = listOf("spéciale", "special art", "hyper", "magnifique", "secret", "mega ultra", "gold")
+    val ultra = listOf(
+        "ultra", "double rare", "triple", "illustration rare", "art rare", "super rare", "shiny", "chromatique",
+        "radiant", "radieux", "ace", "amazing", "prism", "high-tech", "legend", "lv.x", "vmax", "vstar",
+        "holo rare v", "break", "shining", "kagayaku", "classic collection", "collection classique"
+    )
+    return when {
+        top.any { it in r } -> RarityTier.TOP
+        ultra.any { it in r } -> RarityTier.ULTRA
+        "rare" in r || "holo" in r || "promo" in r -> RarityTier.RARE
+        else -> RarityTier.COMMON
+    }
+}
+
+private val GoldGradient = listOf(Color(0xFFF6E27A), Color(0xFFC9A227), Color(0xFF9C7A12), Color(0xFFF2D46B))
+
+@Composable
+internal fun RarityBadge(label: String, tier: RarityTier, modifier: Modifier = Modifier) {
+    val gold = if (ObsidianPalette.isDark) Color(0xFFE6C25A) else Color(0xFF8A6A00)
+    val (fg, bg, edge) = when (tier) {
+        RarityTier.TOP -> Triple(gold, Color(0x26C9A227), Color(0xFFC9A227))
+        RarityTier.ULTRA -> Triple(ObsidianPalette.Accent, ObsidianPalette.AccentTint, ObsidianPalette.Accent.copy(alpha = 0.4f))
+        RarityTier.RARE -> Triple(ObsidianPalette.TextSecondary, ObsidianPalette.SurfaceElevated, ObsidianPalette.Border)
+        else -> Triple(ObsidianPalette.TextMuted, ObsidianPalette.SurfaceElevated, ObsidianPalette.BorderSubtle)
+    }
+    Surface(shape = RoundedCornerShape(50), color = bg, border = BorderStroke(1.dp, edge), modifier = modifier) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (tier == RarityTier.TOP) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = fg, modifier = Modifier.size(13.dp))
+            }
+            Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** « Voir la version japonaise » : même illustration, autre impression. */
+@Composable
+private fun OtherVersionRow(other: FfiCard, onClick: () -> Unit) {
+    val japanese = other.setId.startsWith("pkmn-jp-")
+    val setCode = if (japanese) other.setId.removePrefix("pkmn-jp-") else other.setId.removePrefix("pkmn-").uppercase()
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = ObsidianPalette.SurfaceElevated,
+        border = BorderStroke(1.dp, ObsidianPalette.Border)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CardArtworkImage(
+                imageUrl = other.imageUrl,
+                cardName = other.nameFr,
+                cardNumber = other.number,
+                compactPlaceholder = true,
+                modifier = Modifier.width(34.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(4.dp))
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(if (japanese) R.string.see_japanese_version else R.string.see_french_version),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ObsidianPalette.TextPrimary
+                )
+                val sub = listOfNotNull(setCode, "#${other.number}", other.marketPriceEurCents?.let { formatEuroCents(it) }).joinToString(" · ")
+                Text(sub, style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, maxLines = 1)
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = ObsidianPalette.TextMuted)
+        }
+    }
+}
+
+/** Pas du sélecteur d'alerte, adapté au niveau de prix. */
+internal fun alertStepCents(cents: Long): Long = when {
+    cents < 1_000 -> 50
+    cents < 5_000 -> 100
+    cents < 20_000 -> 500
+    cents < 100_000 -> 1_000
+    else -> 5_000
+}
+
+/** Seuil proposé : environ 10 % sous la cote, arrondi au pas. */
+internal fun suggestedAlertThreshold(priceCents: Long): Long {
+    val step = alertStepCents(priceCents)
+    return ((priceCents * 9 / 10) / step * step).coerceAtLeast(step)
+}
+
+@Composable
+private fun QuickAlertCard(
+    thresholdCents: Long,
+    activeAlerts: List<FfiPriceAlert>,
+    onThresholdChange: (Long) -> Unit,
+    onCreate: () -> Unit,
+    onDelete: (FfiPriceAlert) -> Unit
+) {
+    HairlineCard(backgroundColor = ObsidianPalette.SurfaceElevated, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.quick_alert_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val step = alertStepCents(thresholdCents)
+                StepperButton(Icons.Rounded.Remove, stringResource(R.string.quick_alert_lower)) {
+                    onThresholdChange((thresholdCents - alertStepCents(thresholdCents - 1)).coerceAtLeast(step))
+                }
+                Text(
+                    formatEuroCents(thresholdCents),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ObsidianPalette.TextPrimary,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+                StepperButton(Icons.Rounded.Add, stringResource(R.string.quick_alert_raise)) {
+                    onThresholdChange(thresholdCents + step)
+                }
+                Button(
+                    onClick = onCreate,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Accent, contentColor = ObsidianPalette.OnAccent)
+                ) {
+                    Text(stringResource(R.string.quick_alert_create), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            activeAlerts.forEach { alert ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(
+                            if (alert.direction == "below") R.string.quick_alert_active_below else R.string.quick_alert_active_above,
+                            formatEuroCents(alert.thresholdCents)
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ObsidianPalette.TextSecondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { onDelete(alert) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.remove), tint = ObsidianPalette.TextMuted, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepperButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = ObsidianPalette.Surface,
+        border = BorderStroke(1.dp, ObsidianPalette.Border)
+    ) {
+        Icon(icon, contentDescription = description, tint = ObsidianPalette.TextPrimary, modifier = Modifier.padding(8.dp).size(18.dp))
+    }
+}
+
+@Composable
+private fun CollapsibleSection(title: String, initiallyExpanded: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    var expanded by remember(title) { mutableStateOf(initiallyExpanded) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .clickable { expanded = !expanded }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(title, style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+            Icon(
+                if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = stringResource(if (expanded) R.string.section_collapse else R.string.section_expand),
+                tint = ObsidianPalette.TextMuted,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        if (expanded) content()
+    }
+}
+
+/** Ticket GitHub prérempli pour signaler une cote erronée. */
+private fun priceIssueUrl(context: Context, detail: FfiCardDetail, shownCents: Long): String {
+    val card = detail.card
+    val title = context.getString(R.string.price_issue_title, card.nameFr, card.number)
+    val body = context.getString(
+        R.string.price_issue_body,
+        card.nameFr,
+        card.id,
+        formatEuroCents(shownCents),
+        detail.priceSource ?: "-",
+        detail.priceRecordedAtIso ?: "-",
+        BuildConfig.VERSION_NAME
+    )
+    return "https://github.com/opendocforge/pricedex/issues/new?title=${Uri.encode(title)}&body=${Uri.encode(body)}"
 }

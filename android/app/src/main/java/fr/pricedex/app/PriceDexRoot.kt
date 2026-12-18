@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pricedex.app.ui.preferredCardLanguage
 import fr.pricedex.app.ui.isOnboardingDone
+import fr.pricedex.app.ui.cardGoals
 import fr.pricedex.app.ui.OnboardingExit
 import fr.pricedex.app.ui.OnboardingScreen
 import fr.pricedex.app.ui.AnalyticsCsvSheet
@@ -70,6 +71,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     var alertCardId by remember { mutableStateOf<String?>(null) }
     var showShareSheet by remember { mutableStateOf(false) }
     var collectionJump by remember { mutableStateOf<CollectionQuickJump?>(null) }
+    var collectionBinderId by remember { mutableStateOf<String?>(null) }
     var selectedCardIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSealedIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -123,7 +125,10 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     // (chaque modification appelle déjà refreshAll()).
     val tabHistory = remember { mutableStateListOf<Int>() }
     fun showTab(idx: Int) {
-        if (idx != 1) collectionJump = null
+        if (idx != 1) {
+            collectionJump = null
+            collectionBinderId = null
+        }
         if (idx != 4) showTradeRoom = false
         selectedTab = idx
     }
@@ -139,6 +144,8 @@ fun PriceDexRoot(engine: PriceDexEngine) {
         showTab(if (tabHistory.isNotEmpty()) tabHistory.removeAt(tabHistory.lastIndex) else 0)
     }
 
+    // Objectifs choisis à la prise en main : relus quand elle se termine (ou est rejouée).
+    val homeGoals = remember(showOnboarding) { cardGoals(context) }
     if (showOnboarding) {
         OnboardingScreen { exit ->
             showOnboarding = false
@@ -282,7 +289,26 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
                     onOpenSealed = { sealedId -> selectedSealedIdForDetail = sealedId },
                     onRemoveEntry = { entryId -> vm.removeEntry(entryId) },
-                    onGoToSearch = { goToTab(3) }
+                    onGoToSearch = { goToTab(3) },
+                    goals = homeGoals,
+                    onOpenWishlist = {
+                        goToTab(1)
+                        collectionJump = CollectionQuickJump.WISHLIST
+                    },
+                    onOpenDuplicates = {
+                        goToTab(1)
+                        collectionJump = CollectionQuickJump.DUPLICATES
+                    },
+                    onOpenBinder = { binderId ->
+                        goToTab(1)
+                        collectionBinderId = binderId
+                    },
+                    onOpenTrade = {
+                        goToTab(4)
+                        showTradeRoom = true
+                    },
+                    onOpenScanner = { goToTab(2) },
+                    onOpenSync = { showCloudSheet = true }
                 )
                 1 -> BinderGridScreen(
                     engine = engine,
@@ -290,6 +316,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     ownedBySet = vm.ownedBySet,
                     refreshTrigger = historyRevision,
                     initialQuickJump = collectionJump,
+                    initialCustomBinderId = collectionBinderId,
                     onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
                     onCollectionUpdated = { refreshAll() },
                     onQuickAddCard = vm::quickAddCard,
@@ -322,6 +349,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                         catalogStats = vm.catalogStats,
                         cards = cards,
                         sealedProducts = sealedProducts,
+                        sets = vm.sets,
                         onGameChange = { nextGame -> vm.selectCatalogGame(nextGame) },
                         onQueryChange = { vm.updateQuery(it) },
                         onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
@@ -382,7 +410,20 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                         alertCardId = null
                         showAlertsSheet = true
                     },
-                    onOpenShare = { showShareSheet = true }
+                    onOpenShare = { showShareSheet = true },
+                    onOpenWishlist = {
+                        goToTab(1)
+                        collectionJump = CollectionQuickJump.WISHLIST
+                    },
+                    onOpenDuplicates = {
+                        goToTab(1)
+                        collectionJump = CollectionQuickJump.DUPLICATES
+                    },
+                    onOpenPokedex = {
+                        goToTab(1)
+                        collectionJump = CollectionQuickJump.POKEDEX
+                    },
+                    onReplayTutorial = { showOnboarding = true }
                 )
             }
 

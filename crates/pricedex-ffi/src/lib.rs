@@ -16,13 +16,16 @@ use pricedex_pricing::{
 use pricedex_trade::{FairnessVerdict, TradeLineItem, TradeSession, TradeSide};
 use pricedex_vision::{
     analyze_card_centering_from_bytes, compute_dhash_from_bytes, compute_dual_dhash_from_bytes,
-    match_card_by_dhash, normalize_barcode, parse_slab_qr_or_cert, ScanIndex, SetScanMeta,
+    detect_card_luma, locate_card, match_card_by_dhash, normalize_barcode, parse_slab_qr_or_cert,
+    CardQuad, ScanIndex, SetScanMeta,
 };
 use uuid::Uuid;
 
 uniffi::setup_scaffolding!();
 
+mod set_logos;
 mod types;
+mod versions;
 pub use types::*;
 
 /// Main mobile engine object shared across Android (Kotlin) and iOS (Swift) via UniFFI.
@@ -169,18 +172,7 @@ impl PriceDexEngine {
             .db
             .list_sets(None)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        Ok(sets
-            .into_iter()
-            .map(|s| FfiCardSet {
-                id: s.id,
-                game: s.game.as_str().to_string(),
-                code: s.code,
-                name_fr: s.name_fr,
-                name_en: s.name_en,
-                series: s.series,
-                total_cards: s.total_cards,
-            })
-            .collect())
+        self.to_ffi_sets(sets)
     }
 
     pub fn search_cards(&self, query: String, limit: u32) -> Result<Vec<FfiCard>, FfiError> {
@@ -188,36 +180,27 @@ impl PriceDexEngine {
             .db
             .search_cards(&query, limit as usize)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        let mut out = Vec::with_capacity(cards.len());
-        for c in cards {
-            let quote = self
-                .db
-                .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
-                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-            let (price_eur, sales_30d) = match quote {
-                Some(q) => (
-                    Some(self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur)),
-                    q.sales_30d,
-                ),
-                None => (None, 0),
-            };
-            out.push(FfiCard {
-                id: c.id,
-                game: c.game.as_str().to_string(),
-                set_id: c.set_id,
-                number: c.number,
-                name_fr: c.name_fr,
-                name_en: c.name_en,
-                name_jp: c.name_jp,
-                rarity: c.rarity,
-                illustrator: c.illustrator,
-                pokedex_number: c.pokedex_number,
-                image_url: c.image_url,
-                market_price_eur_cents: price_eur,
-                sales_30d,
-            });
-        }
-        Ok(out)
+        cards.into_iter().map(|c| self.card_with_price(c)).collect()
+    }
+
+    /// La même illustration dans l'autre langue (version japonaise d'une carte française, et
+    /// inversement), de la plus ressemblante à la moins ressemblante. Vide si rien de sûr.
+    pub fn list_card_versions(&self, card_id: String) -> Result<Vec<FfiCard>, FfiError> {
+        let card = self
+            .db
+            .get_card_by_id(&card_id)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?
+            .ok_or_else(|| FfiError::InvalidArgument {
+                msg: format!("carte introuvable : {card_id}"),
+            })?;
+        let candidates = self
+            .db
+            .cards_sharing_name_or_dex(&card)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        versions::other_language_versions(&card, candidates, 3)
+            .into_iter()
+            .map(|(c, _)| self.card_with_price(c))
+            .collect()
     }
 
     /// Returns every card in a set annotated with the user's owned quantity for the 3x3 Visual Binder.
@@ -372,48 +355,66 @@ impl PriceDexEngine {
         } else {
             compute_dual_dhash_from_bytes(&image_bytes).ok()
         };
-        let mut idx_guard = self.scan_index.lock().map_err(|_| FfiError::Database {
-            msg: "scan index mutex poisoned".into(),
+        self.with_scan_index(|index| {
+            index.match_hybrid(query_hashes, ocr_text_hint.as_deref(), top_k.max(1) as usize)
+        })
+        .map(to_ffi_candidates)
+    }
+
+    /// Repère une carte sur une image de l'aperçu (plan Y d'une image YUV), pour dessiner son
+    /// contour à l'écran et déclencher la photo quand elle ne bouge plus. Rapide (≈ 20 ms) :
+    /// à appeler sur une image réduite (≈ 960 px de côté long).
+    pub fn detect_card_in_frame(
+        &self,
+        width: u32,
+        height: u32,
+        row_stride: u32,
+        luma: Vec<u8>,
+        rotation_degrees: u32,
+    ) -> Option<FfiFrameDetection> {
+        let d = detect_card_luma(width, height, row_stride, &luma, rotation_degrees)?;
+        let (fw, fh) = if rotation_degrees % 180 == 90 { (height, width) } else { (width, height) };
+        Some(FfiFrameDetection {
+            quad: to_ffi_quad(&d.quad),
+            frame_width: fw,
+            frame_height: fh,
+            confidence: d.confidence,
+        })
+    }
+
+    /// Analyse une photo (JPEG/PNG, déjà à l'endroit, ≈ 1600 px de côté long) : repère la
+    /// carte, la redresse et choisit, entre les contours possibles (bord, bordure imprimée,
+    /// pochette, toploader, tête en bas), celui qui ressemble le plus à une carte connue.
+    pub fn locate_card_in_photo(&self, image_bytes: Vec<u8>) -> Result<FfiLocatedCard, FfiError> {
+        let img = image::load_from_memory(&image_bytes).map_err(|e| FfiError::Vision { msg: e.to_string() })?;
+        let located = self.with_scan_index(|index| {
+            locate_card(&img, 630, 880, |h| index.nearest_visual_distance(h))
         })?;
-        if idx_guard.is_none() {
-            let cards = self
-                .db
-                .list_all_cards(250_000)
-                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-            let sets_vec = self
-                .db
-                .list_sets(None)
-                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-            let set_meta: HashMap<String, SetScanMeta> = sets_vec
-                .into_iter()
-                .map(|s| {
-                    (
-                        s.id,
-                        SetScanMeta {
-                            code: s.code,
-                            release_year: s.release_date.map(|d| d.year()),
-                        },
-                    )
-                })
-                .collect();
-            *idx_guard = Some(ScanIndex::build(&cards, &set_meta));
-        }
-        let index = idx_guard.as_ref().expect("scan index initialized");
-        let matches = index.match_hybrid(
-            query_hashes,
-            ocr_text_hint.as_deref(),
-            top_k.max(1) as usize,
-        );
-        Ok(matches
-            .into_iter()
-            .map(|m| FfiScanCandidate {
-                card_id: m.card_id,
-                name_fr: m.name_fr,
-                number: m.number,
-                confidence: m.confidence,
-                matched_by_ocr: m.matched_by_ocr,
-            })
-            .collect())
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
+            .encode_image(&located.image.to_rgb8())
+            .map_err(|e| FfiError::Vision { msg: e.to_string() })?;
+        Ok(FfiLocatedCard {
+            card_jpeg: jpeg,
+            quad: to_ffi_quad(&located.quad),
+            detected: located.detected,
+            confidence: located.confidence,
+            visual_hashes: located.match_hashes,
+        })
+    }
+
+    /// Identifie une carte à partir des empreintes de `locate_card_in_photo` et du texte lu
+    /// sur la carte redressée (zones `[HEADER]`, `[FOOTER]`, `[BODY]` acceptées).
+    pub fn identify_card(
+        &self,
+        visual_hashes: Vec<u64>,
+        ocr_text_hint: Option<String>,
+        top_k: u32,
+    ) -> Result<Vec<FfiScanCandidate>, FfiError> {
+        self.with_scan_index(|index| {
+            index.match_hybrid_multi(&visual_hashes, ocr_text_hint.as_deref(), top_k.max(1) as usize)
+        })
+        .map(to_ffi_candidates)
     }
 
     pub fn analyze_centering(&self, image_bytes: Vec<u8>) -> Result<FfiCenteringReport, FfiError> {
@@ -1389,18 +1390,7 @@ impl PriceDexEngine {
             .db
             .list_sets_filtered(game.as_deref())
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        Ok(sets
-            .into_iter()
-            .map(|s| FfiCardSet {
-                id: s.id,
-                game: s.game.as_str().to_string(),
-                code: s.code,
-                name_fr: s.name_fr,
-                name_en: s.name_en,
-                series: s.series,
-                total_cards: s.total_cards,
-            })
-            .collect())
+        self.to_ffi_sets(sets)
     }
 
     /// Recherche de cartes filtrée par jeu (`pokemon`, `pokemon_jp`, `one_piece`, `lorcana`, ou `None` = tous).
@@ -1701,9 +1691,161 @@ fn finish_label(finish: CardFinish) -> &'static str {
     }
 }
 
+impl PriceDexEngine {
+    /// Carte du catalogue avec sa cote NM en euros (référence française, finition par défaut).
+    fn card_with_price(&self, c: Card) -> Result<FfiCard, FfiError> {
+        let quote = self
+            .db
+            .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let (price_eur, sales_30d) = match quote {
+            Some(q) => (Some(self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur)), q.sales_30d),
+            None => (None, 0),
+        };
+        Ok(FfiCard {
+            id: c.id,
+            game: c.game.as_str().to_string(),
+            set_id: c.set_id,
+            number: c.number,
+            name_fr: c.name_fr,
+            name_en: c.name_en,
+            name_jp: c.name_jp,
+            rarity: c.rarity,
+            illustrator: c.illustrator,
+            pokedex_number: c.pokedex_number,
+            image_url: c.image_url,
+            market_price_eur_cents: price_eur,
+            sales_30d,
+        })
+    }
+
+    /// Extensions avec date de sortie et logo (déduit de l'adresse d'une image de carte TCGdex).
+    fn to_ffi_sets(&self, sets: Vec<pricedex_domain::CardSet>) -> Result<Vec<FfiCardSet>, FfiError> {
+        let samples = self
+            .db
+            .sample_image_url_by_set()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(sets
+            .into_iter()
+            .map(|s| FfiCardSet {
+                logo_url: set_logos::logo_for(&s.id)
+                    .map(str::to_string)
+                    .or_else(|| samples.get(&s.id).and_then(|url| set_logo_url(url, &s.id))),
+                release_date: s.release_date.map(|d| d.to_string()),
+                id: s.id,
+                game: s.game.as_str().to_string(),
+                code: s.code,
+                name_fr: s.name_fr,
+                name_en: s.name_en,
+                series: s.series,
+                total_cards: s.total_cards,
+            })
+            .collect())
+    }
+
+    /// Construit l'index de reconnaissance au premier scan puis le réutilise.
+    fn with_scan_index<T>(&self, f: impl FnOnce(&ScanIndex) -> T) -> Result<T, FfiError> {
+        let mut idx_guard = self.scan_index.lock().map_err(|_| FfiError::Database {
+            msg: "scan index mutex poisoned".into(),
+        })?;
+        if idx_guard.is_none() {
+            let cards = self
+                .db
+                .list_all_cards(250_000)
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+            let sets_vec = self
+                .db
+                .list_sets(None)
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+            let set_meta: HashMap<String, SetScanMeta> = sets_vec
+                .into_iter()
+                .map(|s| {
+                    (
+                        s.id,
+                        SetScanMeta {
+                            code: s.code,
+                            release_year: s.release_date.map(|d| d.year()),
+                        },
+                    )
+                })
+                .collect();
+            *idx_guard = Some(ScanIndex::build(&cards, &set_meta));
+        }
+        Ok(f(idx_guard.as_ref().expect("scan index initialized")))
+    }
+}
+
+fn to_ffi_quad(q: &CardQuad) -> FfiCardQuad {
+    FfiCardQuad {
+        tl_x: q.top_left.x,
+        tl_y: q.top_left.y,
+        tr_x: q.top_right.x,
+        tr_y: q.top_right.y,
+        br_x: q.bottom_right.x,
+        br_y: q.bottom_right.y,
+        bl_x: q.bottom_left.x,
+        bl_y: q.bottom_left.y,
+    }
+}
+
+fn to_ffi_candidates(matches: Vec<pricedex_vision::ScanCandidate>) -> Vec<FfiScanCandidate> {
+    matches
+        .into_iter()
+        .map(|m| FfiScanCandidate {
+            card_id: m.card_id,
+            name_fr: m.name_fr,
+            number: m.number,
+            confidence: m.confidence,
+            matched_by_ocr: m.matched_by_ocr,
+        })
+        .collect()
+}
+
+/// Logo TCGdex d'une extension, à partir de l'image d'une de ses cartes :
+/// `https://assets.tcgdex.net/fr/sv/sv03.5/001/high.webp` → `https://assets.tcgdex.net/fr/sv/sv03.5/logo.webp`.
+///
+/// Seulement si l'image vient bien de cette extension (certaines extensions spéciales
+/// réutilisent les images d'une autre) ; pas de logo japonais chez TCGdex.
+fn set_logo_url(card_image_url: &str, set_id: &str) -> Option<String> {
+    let path = card_image_url.strip_prefix("https://assets.tcgdex.net/")?;
+    if path.starts_with("ja/") {
+        return None;
+    }
+    let without_file = card_image_url.rsplit_once('/')?.0;
+    let (set_base, _number) = without_file.rsplit_once('/')?;
+    let set_segment = set_base.rsplit('/').next()?;
+    let expected = set_id.strip_prefix("pkmn-").unwrap_or(set_id);
+    if !set_segment.eq_ignore_ascii_case(expected) {
+        return None;
+    }
+    Some(format!("{set_base}/logo.webp"))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn set_logo_url_is_derived_from_a_card_image() {
+        assert_eq!(
+            super::set_logo_url("https://assets.tcgdex.net/fr/sv/sv03.5/001/high.webp", "pkmn-sv03.5").as_deref(),
+            Some("https://assets.tcgdex.net/fr/sv/sv03.5/logo.webp")
+        );
+        assert_eq!(super::set_logo_url("https://example.com/a/b.png", "pkmn-sv03.5"), None);
+        // McDonald's 2019 réutilise les images de « Duo de choc » : pas son logo.
+        assert_eq!(super::set_logo_url("https://assets.tcgdex.net/en/sm/sm10/67/high.webp", "pkmn-2019sm-fr"), None);
+        assert_eq!(super::set_logo_url("https://assets.tcgdex.net/ja/SV/SV2a/001/high.webp", "pkmn-jp-SV2a"), None);
+    }
+
     use super::*;
+
+    #[test]
+    fn every_listed_set_has_a_logo() {
+        let engine = PriceDexEngine::open_in_memory().unwrap();
+        let sets = engine.list_sets().unwrap();
+        assert!(!sets.is_empty());
+        for set in sets {
+            assert!(set.logo_url.is_some(), "{} sans logo", set.id);
+        }
+    }
 
     #[test]
     fn ffi_engine_end_to_end_flow() {
@@ -1950,4 +2092,69 @@ mod tests {
             alt.card.market_price_eur_cents.unwrap()
         );
     }
+    #[test]
+    fn photo_scan_locates_tilted_card_and_identifies_it() {
+        use image::{DynamicImage, Rgb, RgbImage};
+
+        let engine = PriceDexEngine::open_in_memory().unwrap();
+        let mut card = engine.db.list_all_cards(10).unwrap().remove(0);
+
+        // Carte de 252 × 352 avec une illustration bien marquée.
+        let face = RgbImage::from_fn(252, 352, |x, y| {
+            let border = x < 12 || y < 12 || x >= 240 || y >= 340;
+            if border {
+                Rgb([236, 206, 44])
+            } else {
+                let v = (((x as f32 * 0.07).sin() + (y as f32 * 0.045).cos()) * 60.0 + 120.0) as u8;
+                Rgb([v, 255 - v, (x / 2) as u8])
+            }
+        });
+        card.visual_hash = Some(pricedex_vision::compute_dhash(&DynamicImage::ImageRgb8(face.clone())));
+        engine.db.upsert_card(&card).unwrap();
+
+        // Photo 900 × 1200 : la carte inclinée de 9° sur un fond de bois sombre.
+        let ang = 9f32.to_radians();
+        let (cx, cy, scale) = (450f32, 610f32, 1.55f32);
+        let photo = RgbImage::from_fn(900, 1200, |x, y| {
+            let dx = x as f32 - cx;
+            let dy = y as f32 - cy;
+            let u = (dx * ang.cos() + dy * ang.sin()) / scale + 126.0;
+            let v = (-dx * ang.sin() + dy * ang.cos()) / scale + 176.0;
+            if (0.0..252.0).contains(&u) && (0.0..352.0).contains(&v) {
+                *face.get_pixel(u as u32, v as u32)
+            } else {
+                let g = (((x + 3 * y) % 17) * 3) as u8;
+                Rgb([60 + g, 40 + g / 2, 30])
+            }
+        });
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
+            .encode_image(&DynamicImage::ImageRgb8(photo))
+            .unwrap();
+
+        let located = engine.locate_card_in_photo(jpeg).unwrap();
+        assert!(located.detected);
+        assert!(located.visual_hashes.len() >= 2);
+        let decoded = image::load_from_memory(&located.card_jpeg).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (630, 880));
+
+        let matches = engine.identify_card(located.visual_hashes, None, 3).unwrap();
+        assert_eq!(matches.first().map(|m| m.card_id.as_str()), Some(card.id.as_str()));
+
+        // Aperçu caméra : plan Y en orientation capteur (90°), avec du rembourrage de ligne.
+        let gray = image::imageops::rotate270(&image::load_from_memory(&located.card_jpeg).unwrap().to_luma8());
+        let (w, h) = gray.dimensions();
+        let stride = w + 32;
+        let mut plane = vec![0u8; (stride * h) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                plane[(y * stride + x) as usize] = gray.get_pixel(x, y)[0];
+            }
+        }
+        let frame = engine.detect_card_in_frame(w, h, stride, plane, 90);
+        if let Some(f) = frame {
+            assert_eq!((f.frame_width, f.frame_height), (h, w));
+        }
+    }
+
 }

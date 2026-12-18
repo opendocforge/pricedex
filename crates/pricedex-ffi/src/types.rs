@@ -25,6 +25,10 @@ pub struct FfiCardSet {
     pub name_en: String,
     pub series: String,
     pub total_cards: u32,
+    /// Date de sortie au format AAAA-MM-JJ, si connue.
+    pub release_date: Option<String>,
+    /// Logo de l'extension (TCGdex, version française) ; l'appli essaie la version anglaise s'il manque.
+    pub logo_url: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -134,6 +138,45 @@ pub struct FfiPortfolioSummary {
     pub sealed_value_cents: i64,
     pub average_liquidity_score: u8,
     pub entries: Vec<FfiPortfolioEntry>,
+}
+
+/// Coins d'une carte dans une image : haut-gauche, haut-droit, bas-droit, bas-gauche
+/// (carte vue en portrait).
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct FfiCardQuad {
+    pub tl_x: f32,
+    pub tl_y: f32,
+    pub tr_x: f32,
+    pub tr_y: f32,
+    pub br_x: f32,
+    pub br_y: f32,
+    pub bl_x: f32,
+    pub bl_y: f32,
+}
+
+/// Carte repérée sur une image de l'aperçu caméra.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiFrameDetection {
+    /// Coins dans le repère de l'image remise à l'endroit.
+    pub quad: FfiCardQuad,
+    /// Dimensions de l'image remise à l'endroit (pour projeter les coins sur l'écran).
+    pub frame_width: u32,
+    pub frame_height: u32,
+    pub confidence: f32,
+}
+
+/// Photo analysée : carte localisée, redressée et prête pour l'OCR et l'identification.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiLocatedCard {
+    /// Carte vue de face en JPEG (630 × 880), à l'endroit.
+    pub card_jpeg: Vec<u8>,
+    /// Coins de la carte dans la photo envoyée.
+    pub quad: FfiCardQuad,
+    /// Faux si aucun contour n'a été trouvé (le cadre central a servi de repli).
+    pub detected: bool,
+    pub confidence: f32,
+    /// Empreintes visuelles à passer à `identify_card`.
+    pub visual_hashes: Vec<u64>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

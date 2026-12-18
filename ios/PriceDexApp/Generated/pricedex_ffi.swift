@@ -431,6 +431,22 @@ fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
+    typealias FfiType = UInt64
+    typealias SwiftType = UInt64
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt64 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterInt64: FfiConverterPrimitive {
     typealias FfiType = Int64
     typealias SwiftType = Int64
@@ -597,6 +613,13 @@ public protocol PriceDexEngineProtocol : AnyObject {
     
     func deletePriceAlert(alertId: String) throws  -> Bool
     
+    /**
+     * Repère une carte sur une image de l'aperçu (plan Y d'une image YUV), pour dessiner son
+     * contour à l'écran et déclencher la photo quand elle ne bouge plus. Rapide (≈ 20 ms) :
+     * à appeler sur une image réduite (≈ 960 px de côté long).
+     */
+    func detectCardInFrame(width: UInt32, height: UInt32, rowStride: UInt32, luma: Data, rotationDegrees: UInt32)  -> FfiFrameDetection?
+    
     func estimateGradingRoi(catalogId: String, language: String, company: String, probGrade10: Float) throws  -> FfiGradingRoi
     
     func exportCsv() throws  -> String
@@ -645,11 +668,23 @@ public protocol PriceDexEngineProtocol : AnyObject {
     
     func getTradeQrUri(sessionId: String) throws  -> String
     
+    /**
+     * Identifie une carte à partir des empreintes de `locate_card_in_photo` et du texte lu
+     * sur la carte redressée (zones `[HEADER]`, `[FOOTER]`, `[BODY]` acceptées).
+     */
+    func identifyCard(visualHashes: [UInt64], ocrTextHint: String?, topK: UInt32) throws  -> [FfiScanCandidate]
+    
     func importCsv(csvContent: String, binderId: String?) throws  -> UInt32
     
     func importTradeQrUri(qrUri: String) throws  -> FfiTradeBalance
     
     func listBinders() throws  -> [FfiBinder]
+    
+    /**
+     * La même illustration dans l'autre langue (version japonaise d'une carte française, et
+     * inversement), de la plus ressemblante à la moins ressemblante. Vide si rien de sûr.
+     */
+    func listCardVersions(cardId: String) throws  -> [FfiCard]
     
     func listDuplicates() throws  -> [FfiBinderSlot]
     
@@ -673,6 +708,13 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func listTradeHistory() throws  -> [FfiTradeRecord]
     
     func listWishlist() throws  -> [FfiWishlistItem]
+    
+    /**
+     * Analyse une photo (JPEG/PNG, déjà à l'endroit, ≈ 1600 px de côté long) : repère la
+     * carte, la redresse et choisit, entre les contours possibles (bord, bordure imprimée,
+     * pochette, toploader, tête en bas), celui qui ressemble le plus à une carte connue.
+     */
+    func locateCardInPhoto(imageBytes: Data) throws  -> FfiLocatedCard
     
     func markEntrySold(entryId: String, soldPriceCents: Int64, currency: String) throws  -> FfiSoldEntry
     
@@ -943,6 +985,23 @@ open func deletePriceAlert(alertId: String)throws  -> Bool {
 })
 }
     
+    /**
+     * Repère une carte sur une image de l'aperçu (plan Y d'une image YUV), pour dessiner son
+     * contour à l'écran et déclencher la photo quand elle ne bouge plus. Rapide (≈ 20 ms) :
+     * à appeler sur une image réduite (≈ 960 px de côté long).
+     */
+open func detectCardInFrame(width: UInt32, height: UInt32, rowStride: UInt32, luma: Data, rotationDegrees: UInt32) -> FfiFrameDetection? {
+    return try!  FfiConverterOptionTypeFfiFrameDetection.lift(try! rustCall() {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_detect_card_in_frame(self.uniffiClonePointer(),
+        FfiConverterUInt32.lower(width),
+        FfiConverterUInt32.lower(height),
+        FfiConverterUInt32.lower(rowStride),
+        FfiConverterData.lower(luma),
+        FfiConverterUInt32.lower(rotationDegrees),$0
+    )
+})
+}
+    
 open func estimateGradingRoi(catalogId: String, language: String, company: String, probGrade10: Float)throws  -> FfiGradingRoi {
     return try  FfiConverterTypeFfiGradingRoi.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_estimate_grading_roi(self.uniffiClonePointer(),
@@ -1082,6 +1141,20 @@ open func getTradeQrUri(sessionId: String)throws  -> String {
 })
 }
     
+    /**
+     * Identifie une carte à partir des empreintes de `locate_card_in_photo` et du texte lu
+     * sur la carte redressée (zones `[HEADER]`, `[FOOTER]`, `[BODY]` acceptées).
+     */
+open func identifyCard(visualHashes: [UInt64], ocrTextHint: String?, topK: UInt32)throws  -> [FfiScanCandidate] {
+    return try  FfiConverterSequenceTypeFfiScanCandidate.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_identify_card(self.uniffiClonePointer(),
+        FfiConverterSequenceUInt64.lower(visualHashes),
+        FfiConverterOptionString.lower(ocrTextHint),
+        FfiConverterUInt32.lower(topK),$0
+    )
+})
+}
+    
 open func importCsv(csvContent: String, binderId: String?)throws  -> UInt32 {
     return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_import_csv(self.uniffiClonePointer(),
@@ -1102,6 +1175,18 @@ open func importTradeQrUri(qrUri: String)throws  -> FfiTradeBalance {
 open func listBinders()throws  -> [FfiBinder] {
     return try  FfiConverterSequenceTypeFfiBinder.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_list_binders(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * La même illustration dans l'autre langue (version japonaise d'une carte française, et
+     * inversement), de la plus ressemblante à la moins ressemblante. Vide si rien de sûr.
+     */
+open func listCardVersions(cardId: String)throws  -> [FfiCard] {
+    return try  FfiConverterSequenceTypeFfiCard.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_list_card_versions(self.uniffiClonePointer(),
+        FfiConverterString.lower(cardId),$0
     )
 })
 }
@@ -1166,6 +1251,19 @@ open func listTradeHistory()throws  -> [FfiTradeRecord] {
 open func listWishlist()throws  -> [FfiWishlistItem] {
     return try  FfiConverterSequenceTypeFfiWishlistItem.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_list_wishlist(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Analyse une photo (JPEG/PNG, déjà à l'endroit, ≈ 1600 px de côté long) : repère la
+     * carte, la redresse et choisit, entre les contours possibles (bord, bordure imprimée,
+     * pochette, toploader, tête en bas), celui qui ressemble le plus à une carte connue.
+     */
+open func locateCardInPhoto(imageBytes: Data)throws  -> FfiLocatedCard {
+    return try  FfiConverterTypeFfiLocatedCard.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_locate_card_in_photo(self.uniffiClonePointer(),
+        FfiConverterData.lower(imageBytes),$0
     )
 })
 }
@@ -2444,6 +2542,124 @@ public func FfiConverterTypeFfiCardPricePoint_lower(_ value: FfiCardPricePoint) 
 }
 
 
+/**
+ * Coins d'une carte dans une image : haut-gauche, haut-droit, bas-droit, bas-gauche
+ * (carte vue en portrait).
+ */
+public struct FfiCardQuad {
+    public var tlX: Float
+    public var tlY: Float
+    public var trX: Float
+    public var trY: Float
+    public var brX: Float
+    public var brY: Float
+    public var blX: Float
+    public var blY: Float
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(tlX: Float, tlY: Float, trX: Float, trY: Float, brX: Float, brY: Float, blX: Float, blY: Float) {
+        self.tlX = tlX
+        self.tlY = tlY
+        self.trX = trX
+        self.trY = trY
+        self.brX = brX
+        self.brY = brY
+        self.blX = blX
+        self.blY = blY
+    }
+}
+
+
+
+extension FfiCardQuad: Equatable, Hashable {
+    public static func ==(lhs: FfiCardQuad, rhs: FfiCardQuad) -> Bool {
+        if lhs.tlX != rhs.tlX {
+            return false
+        }
+        if lhs.tlY != rhs.tlY {
+            return false
+        }
+        if lhs.trX != rhs.trX {
+            return false
+        }
+        if lhs.trY != rhs.trY {
+            return false
+        }
+        if lhs.brX != rhs.brX {
+            return false
+        }
+        if lhs.brY != rhs.brY {
+            return false
+        }
+        if lhs.blX != rhs.blX {
+            return false
+        }
+        if lhs.blY != rhs.blY {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(tlX)
+        hasher.combine(tlY)
+        hasher.combine(trX)
+        hasher.combine(trY)
+        hasher.combine(brX)
+        hasher.combine(brY)
+        hasher.combine(blX)
+        hasher.combine(blY)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiCardQuad: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiCardQuad {
+        return
+            try FfiCardQuad(
+                tlX: FfiConverterFloat.read(from: &buf), 
+                tlY: FfiConverterFloat.read(from: &buf), 
+                trX: FfiConverterFloat.read(from: &buf), 
+                trY: FfiConverterFloat.read(from: &buf), 
+                brX: FfiConverterFloat.read(from: &buf), 
+                brY: FfiConverterFloat.read(from: &buf), 
+                blX: FfiConverterFloat.read(from: &buf), 
+                blY: FfiConverterFloat.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiCardQuad, into buf: inout [UInt8]) {
+        FfiConverterFloat.write(value.tlX, into: &buf)
+        FfiConverterFloat.write(value.tlY, into: &buf)
+        FfiConverterFloat.write(value.trX, into: &buf)
+        FfiConverterFloat.write(value.trY, into: &buf)
+        FfiConverterFloat.write(value.brX, into: &buf)
+        FfiConverterFloat.write(value.brY, into: &buf)
+        FfiConverterFloat.write(value.blX, into: &buf)
+        FfiConverterFloat.write(value.blY, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiCardQuad_lift(_ buf: RustBuffer) throws -> FfiCardQuad {
+    return try FfiConverterTypeFfiCardQuad.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiCardQuad_lower(_ value: FfiCardQuad) -> RustBuffer {
+    return FfiConverterTypeFfiCardQuad.lower(value)
+}
+
+
 public struct FfiCardSet {
     public var id: String
     public var game: String
@@ -2452,10 +2668,24 @@ public struct FfiCardSet {
     public var nameEn: String
     public var series: String
     public var totalCards: UInt32
+    /**
+     * Date de sortie au format AAAA-MM-JJ, si connue.
+     */
+    public var releaseDate: String?
+    /**
+     * Logo de l'extension (TCGdex, version française) ; l'appli essaie la version anglaise s'il manque.
+     */
+    public var logoUrl: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, game: String, code: String, nameFr: String, nameEn: String, series: String, totalCards: UInt32) {
+    public init(id: String, game: String, code: String, nameFr: String, nameEn: String, series: String, totalCards: UInt32, 
+        /**
+         * Date de sortie au format AAAA-MM-JJ, si connue.
+         */releaseDate: String?, 
+        /**
+         * Logo de l'extension (TCGdex, version française) ; l'appli essaie la version anglaise s'il manque.
+         */logoUrl: String?) {
         self.id = id
         self.game = game
         self.code = code
@@ -2463,6 +2693,8 @@ public struct FfiCardSet {
         self.nameEn = nameEn
         self.series = series
         self.totalCards = totalCards
+        self.releaseDate = releaseDate
+        self.logoUrl = logoUrl
     }
 }
 
@@ -2491,6 +2723,12 @@ extension FfiCardSet: Equatable, Hashable {
         if lhs.totalCards != rhs.totalCards {
             return false
         }
+        if lhs.releaseDate != rhs.releaseDate {
+            return false
+        }
+        if lhs.logoUrl != rhs.logoUrl {
+            return false
+        }
         return true
     }
 
@@ -2502,6 +2740,8 @@ extension FfiCardSet: Equatable, Hashable {
         hasher.combine(nameEn)
         hasher.combine(series)
         hasher.combine(totalCards)
+        hasher.combine(releaseDate)
+        hasher.combine(logoUrl)
     }
 }
 
@@ -2519,7 +2759,9 @@ public struct FfiConverterTypeFfiCardSet: FfiConverterRustBuffer {
                 nameFr: FfiConverterString.read(from: &buf), 
                 nameEn: FfiConverterString.read(from: &buf), 
                 series: FfiConverterString.read(from: &buf), 
-                totalCards: FfiConverterUInt32.read(from: &buf)
+                totalCards: FfiConverterUInt32.read(from: &buf), 
+                releaseDate: FfiConverterOptionString.read(from: &buf), 
+                logoUrl: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -2531,6 +2773,8 @@ public struct FfiConverterTypeFfiCardSet: FfiConverterRustBuffer {
         FfiConverterString.write(value.nameEn, into: &buf)
         FfiConverterString.write(value.series, into: &buf)
         FfiConverterUInt32.write(value.totalCards, into: &buf)
+        FfiConverterOptionString.write(value.releaseDate, into: &buf)
+        FfiConverterOptionString.write(value.logoUrl, into: &buf)
     }
 }
 
@@ -2836,6 +3080,103 @@ public func FfiConverterTypeFfiConditionPrice_lower(_ value: FfiConditionPrice) 
 }
 
 
+/**
+ * Carte repérée sur une image de l'aperçu caméra.
+ */
+public struct FfiFrameDetection {
+    /**
+     * Coins dans le repère de l'image remise à l'endroit.
+     */
+    public var quad: FfiCardQuad
+    /**
+     * Dimensions de l'image remise à l'endroit (pour projeter les coins sur l'écran).
+     */
+    public var frameWidth: UInt32
+    public var frameHeight: UInt32
+    public var confidence: Float
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Coins dans le repère de l'image remise à l'endroit.
+         */quad: FfiCardQuad, 
+        /**
+         * Dimensions de l'image remise à l'endroit (pour projeter les coins sur l'écran).
+         */frameWidth: UInt32, frameHeight: UInt32, confidence: Float) {
+        self.quad = quad
+        self.frameWidth = frameWidth
+        self.frameHeight = frameHeight
+        self.confidence = confidence
+    }
+}
+
+
+
+extension FfiFrameDetection: Equatable, Hashable {
+    public static func ==(lhs: FfiFrameDetection, rhs: FfiFrameDetection) -> Bool {
+        if lhs.quad != rhs.quad {
+            return false
+        }
+        if lhs.frameWidth != rhs.frameWidth {
+            return false
+        }
+        if lhs.frameHeight != rhs.frameHeight {
+            return false
+        }
+        if lhs.confidence != rhs.confidence {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(quad)
+        hasher.combine(frameWidth)
+        hasher.combine(frameHeight)
+        hasher.combine(confidence)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiFrameDetection: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiFrameDetection {
+        return
+            try FfiFrameDetection(
+                quad: FfiConverterTypeFfiCardQuad.read(from: &buf), 
+                frameWidth: FfiConverterUInt32.read(from: &buf), 
+                frameHeight: FfiConverterUInt32.read(from: &buf), 
+                confidence: FfiConverterFloat.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiFrameDetection, into buf: inout [UInt8]) {
+        FfiConverterTypeFfiCardQuad.write(value.quad, into: &buf)
+        FfiConverterUInt32.write(value.frameWidth, into: &buf)
+        FfiConverterUInt32.write(value.frameHeight, into: &buf)
+        FfiConverterFloat.write(value.confidence, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiFrameDetection_lift(_ buf: RustBuffer) throws -> FfiFrameDetection {
+    return try FfiConverterTypeFfiFrameDetection.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiFrameDetection_lower(_ value: FfiFrameDetection) -> RustBuffer {
+    return FfiConverterTypeFfiFrameDetection.lower(value)
+}
+
+
 public struct FfiGradedEstimate {
     public var label: String
     public var company: String
@@ -3029,6 +3370,123 @@ public func FfiConverterTypeFfiGradingRoi_lift(_ buf: RustBuffer) throws -> FfiG
 #endif
 public func FfiConverterTypeFfiGradingRoi_lower(_ value: FfiGradingRoi) -> RustBuffer {
     return FfiConverterTypeFfiGradingRoi.lower(value)
+}
+
+
+/**
+ * Photo analysée : carte localisée, redressée et prête pour l'OCR et l'identification.
+ */
+public struct FfiLocatedCard {
+    /**
+     * Carte vue de face en JPEG (630 × 880), à l'endroit.
+     */
+    public var cardJpeg: Data
+    /**
+     * Coins de la carte dans la photo envoyée.
+     */
+    public var quad: FfiCardQuad
+    /**
+     * Faux si aucun contour n'a été trouvé (le cadre central a servi de repli).
+     */
+    public var detected: Bool
+    public var confidence: Float
+    /**
+     * Empreintes visuelles à passer à `identify_card`.
+     */
+    public var visualHashes: [UInt64]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Carte vue de face en JPEG (630 × 880), à l'endroit.
+         */cardJpeg: Data, 
+        /**
+         * Coins de la carte dans la photo envoyée.
+         */quad: FfiCardQuad, 
+        /**
+         * Faux si aucun contour n'a été trouvé (le cadre central a servi de repli).
+         */detected: Bool, confidence: Float, 
+        /**
+         * Empreintes visuelles à passer à `identify_card`.
+         */visualHashes: [UInt64]) {
+        self.cardJpeg = cardJpeg
+        self.quad = quad
+        self.detected = detected
+        self.confidence = confidence
+        self.visualHashes = visualHashes
+    }
+}
+
+
+
+extension FfiLocatedCard: Equatable, Hashable {
+    public static func ==(lhs: FfiLocatedCard, rhs: FfiLocatedCard) -> Bool {
+        if lhs.cardJpeg != rhs.cardJpeg {
+            return false
+        }
+        if lhs.quad != rhs.quad {
+            return false
+        }
+        if lhs.detected != rhs.detected {
+            return false
+        }
+        if lhs.confidence != rhs.confidence {
+            return false
+        }
+        if lhs.visualHashes != rhs.visualHashes {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(cardJpeg)
+        hasher.combine(quad)
+        hasher.combine(detected)
+        hasher.combine(confidence)
+        hasher.combine(visualHashes)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiLocatedCard: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiLocatedCard {
+        return
+            try FfiLocatedCard(
+                cardJpeg: FfiConverterData.read(from: &buf), 
+                quad: FfiConverterTypeFfiCardQuad.read(from: &buf), 
+                detected: FfiConverterBool.read(from: &buf), 
+                confidence: FfiConverterFloat.read(from: &buf), 
+                visualHashes: FfiConverterSequenceUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiLocatedCard, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.cardJpeg, into: &buf)
+        FfiConverterTypeFfiCardQuad.write(value.quad, into: &buf)
+        FfiConverterBool.write(value.detected, into: &buf)
+        FfiConverterFloat.write(value.confidence, into: &buf)
+        FfiConverterSequenceUInt64.write(value.visualHashes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiLocatedCard_lift(_ buf: RustBuffer) throws -> FfiLocatedCard {
+    return try FfiConverterTypeFfiLocatedCard.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiLocatedCard_lower(_ value: FfiLocatedCard) -> RustBuffer {
+    return FfiConverterTypeFfiLocatedCard.lower(value)
 }
 
 
@@ -5081,6 +5539,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeFfiFrameDetection: FfiConverterRustBuffer {
+    typealias SwiftType = FfiFrameDetection?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFfiFrameDetection.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFfiFrameDetection.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeFfiParsedSlab: FfiConverterRustBuffer {
     typealias SwiftType = FfiParsedSlab?
 
@@ -5123,6 +5605,31 @@ fileprivate struct FfiConverterOptionTypeFfiSealedProduct: FfiConverterRustBuffe
         case 1: return try FfiConverterTypeFfiSealedProduct.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceUInt64: FfiConverterRustBuffer {
+    typealias SwiftType = [UInt64]
+
+    public static func write(_ value: [UInt64], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterUInt64.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt64] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [UInt64]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterUInt64.read(from: &buf))
+        }
+        return seq
     }
 }
 
@@ -5762,6 +6269,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_delete_price_alert() != 6308) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_detect_card_in_frame() != 55148) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_estimate_grading_roi() != 39231) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5807,6 +6317,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_trade_qr_uri() != 34705) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_identify_card() != 7699) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_import_csv() != 28122) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5814,6 +6327,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_binders() != 37367) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_card_versions() != 19453) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_duplicates() != 18807) {
@@ -5838,6 +6354,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_wishlist() != 2298) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_locate_card_in_photo() != 51408) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_mark_entry_sold() != 60780) {
