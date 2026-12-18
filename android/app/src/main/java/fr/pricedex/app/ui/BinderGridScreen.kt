@@ -1295,8 +1295,20 @@ private fun BinderCardTile(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(slot.number, fontSize = 11.sp, color = ObsidianPalette.TextMuted, maxLines = 1)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // En 4 colonnes, « 001 » au lieu de « 001/165 » : le prix garde sa place.
+            Text(
+                if (compact) slot.number.substringBefore('/') else slot.number,
+                fontSize = 11.sp,
+                color = ObsidianPalette.TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
             slot.marketPriceEurCents?.let {
                 Text(
                     if (compact) formatCompactEuroCents(it) else "${priceFlag(slot.cardId)} ${formatCompactEuroCents(it)}",

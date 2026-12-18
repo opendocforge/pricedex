@@ -354,10 +354,12 @@ private fun CardDetailContent(
                             ) {
                                 Column {
                                     Text(stringResource(R.string.market_price_caps), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
+                                    // Sans cote, un tiret plutôt qu'un « 0,00 € » vert trompeur.
+                                    val hasPrice = current.card.marketPriceEurCents != null
                                     Text(
-                                        text = formatEuroCents(nmPrice),
+                                        text = if (hasPrice) formatEuroCents(nmPrice) else "—",
                                         style = MaterialTheme.typography.headlineMedium,
-                                        color = ObsidianPalette.Gain,
+                                        color = if (hasPrice) ObsidianPalette.Gain else ObsidianPalette.TextMuted,
                                         fontWeight = FontWeight.Bold
                                     )
                                     val provenance = priceProvenance(context, current.priceSource, current.priceRecordedAtIso)
