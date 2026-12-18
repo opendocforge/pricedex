@@ -1,18 +1,15 @@
 import AVFoundation
 import SwiftUI
 import UIKit
-import Vision
 
-/// Pont AVFoundation + Apple Vision OCR temps réel :
-/// aperçu caméra 60fps, capture photo recadrée 63:88, OCR embarqué (`VNRecognizeTextRequest`)
-/// et détection native des codes-barres EAN-13 / UPC-A (scellé) et QR (slabs / Trade).
-final class CameraController: UIViewController, AVCapturePhotoCaptureDelegate, AVCaptureMetadataOutputObjectsDelegate {
+/// Lecture native des codes-barres EAN-13 / EAN-8 / UPC-E (scellé) et des QR (slabs, salons
+/// d'échange). Les cartes passent par le scanner photo (`PhotoScannerView`).
+final class CodeScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     private let session = AVCaptureSession()
-    private let photoOutput = AVCapturePhotoOutput()
     private let metadataOutput = AVCaptureMetadataOutput()
+    private let sessionQueue = DispatchQueue(label: "fr.pricedex.camera.codes")
     private var previewLayer: AVCaptureVideoPreviewLayer?
 
-    var onPhotoCaptured: ((Data, String?) -> Void)?
     var onCodeDetected: ((String) -> Void)?
     private var lastDetectedCode: String?
 
@@ -27,10 +24,21 @@ final class CameraController: UIViewController, AVCapturePhotoCaptureDelegate, A
         previewLayer?.frame = view.bounds
     }
 
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        let session = self.session
+        sessionQueue.async {
+            if session.isRunning { session.stopRunning() }
+        }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        startSession()
+    }
+
     private func configureSession() {
         session.beginConfiguration()
-        session.sessionPreset = .photo
-
         guard
             let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
             let input = try? AVCaptureDeviceInput(device: device),
@@ -41,7 +49,6 @@ final class CameraController: UIViewController, AVCapturePhotoCaptureDelegate, A
         }
 
         session.addInput(input)
-        if session.canAddOutput(photoOutput) { session.addOutput(photoOutput) }
         if session.canAddOutput(metadataOutput) {
             session.addOutput(metadataOutput)
             metadataOutput.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
@@ -52,49 +59,18 @@ final class CameraController: UIViewController, AVCapturePhotoCaptureDelegate, A
         let layer = AVCaptureVideoPreviewLayer(session: session)
         layer.videoGravity = .resizeAspectFill
         layer.frame = view.bounds
+        if let connection = layer.connection, connection.isVideoRotationAngleSupported(90) {
+            connection.videoRotationAngle = 90
+        }
         view.layer.addSublayer(layer)
-        self.previewLayer = layer
-
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            self?.session.startRunning()
-        }
+        previewLayer = layer
     }
 
-    func captureCardFrame() {
-        let settings = AVCapturePhotoSettings()
-        photoOutput.capturePhoto(with: settings, delegate: self)
-    }
-
-    func photoOutput(
-        _ output: AVCapturePhotoOutput,
-        didFinishProcessingPhoto photo: AVCapturePhoto,
-        error: Error?
-    ) {
-        guard
-            error == nil,
-            let rawData = photo.fileDataRepresentation(),
-            let uiImage = UIImage(data: rawData),
-            let cropped = cropToCardFrame(uiImage),
-            let jpeg = cropped.jpegData(compressionQuality: 0.9)
-        else {
-            return
+    private func startSession() {
+        let session = self.session
+        sessionQueue.async {
+            if !session.isRunning && !session.inputs.isEmpty { session.startRunning() }
         }
-
-        let ocrText = runOnDeviceOcr(cropped)
-        DispatchQueue.main.async { [weak self] in
-            self?.onPhotoCaptured?(jpeg, ocrText)
-        }
-    }
-
-    private func runOnDeviceOcr(_ image: UIImage) -> String? {
-        guard let cg = image.cgImage else { return nil }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .fast
-        request.usesLanguageCorrection = false
-        let handler = VNImageRequestHandler(cgImage: cg, options: [:])
-        try? handler.perform([request])
-        let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-        return lines.isEmpty ? nil : lines.joined(separator: " ")
     }
 
     func metadataOutput(
@@ -112,46 +88,18 @@ final class CameraController: UIViewController, AVCapturePhotoCaptureDelegate, A
         lastDetectedCode = value
         onCodeDetected?(value)
     }
-
-    private func cropToCardFrame(_ image: UIImage) -> UIImage? {
-        guard let cg = image.cgImage else { return nil }
-        let width = CGFloat(cg.width)
-        let height = CGFloat(cg.height)
-        let cropW = width * 0.74
-        let cropH = min(cropW * (88.0 / 63.0), height)
-        let rect = CGRect(
-            x: (width - cropW) / 2.0,
-            y: (height - cropH) / 2.0,
-            width: cropW,
-            height: cropH
-        )
-        guard let croppedCg = cg.cropping(to: rect) else { return nil }
-        return UIImage(cgImage: croppedCg, scale: image.scale, orientation: image.imageOrientation)
-    }
 }
 
-struct CameraPreviewRepresentable: UIViewControllerRepresentable {
-    @Binding var captureTrigger: Int
-    let onPhotoCaptured: (Data, String?) -> Void
+struct CodeScannerRepresentable: UIViewControllerRepresentable {
     let onCodeDetected: (String) -> Void
 
-    final class Coordinator {
-        var lastTrigger: Int = 0
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIViewController(context: Context) -> CameraController {
-        let vc = CameraController()
-        vc.onPhotoCaptured = onPhotoCaptured
+    func makeUIViewController(context: Context) -> CodeScannerController {
+        let vc = CodeScannerController()
         vc.onCodeDetected = onCodeDetected
         return vc
     }
 
-    func updateUIViewController(_ uiViewController: CameraController, context: Context) {
-        if context.coordinator.lastTrigger != captureTrigger {
-            context.coordinator.lastTrigger = captureTrigger
-            uiViewController.captureCardFrame()
-        }
+    func updateUIViewController(_ uiViewController: CodeScannerController, context: Context) {
+        uiViewController.onCodeDetected = onCodeDetected
     }
 }

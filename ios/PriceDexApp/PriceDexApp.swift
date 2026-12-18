@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct PriceDexApp: App {
     @StateObject private var store = PriceDexStore()
+    @StateObject private var nav = AppNavigation()
     /// Apparence choisie dans Plus : clair par défaut.
     @AppStorage(themeDarkKey) private var themeDark = false
 
@@ -29,6 +30,7 @@ struct PriceDexApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(store)
+                .environmentObject(nav)
                 .preferredColorScheme(themeDark ? .dark : .light)
                 .tint(Obsidian.accent)
         }
@@ -37,12 +39,12 @@ struct PriceDexApp: App {
 
 struct ContentView: View {
     @EnvironmentObject var store: PriceDexStore
+    @EnvironmentObject var nav: AppNavigation
     @AppStorage(themeDarkKey) private var themeDark = false
-    @State private var tab = 0
 
     var body: some View {
-        TabView(selection: $tab) {
-            PortfolioView(onSearch: { tab = 3 })
+        TabView(selection: $nav.tab) {
+            PortfolioView(onSearch: { nav.tab = 3 })
                 .tabItem { Label("Accueil", systemImage: "chart.line.uptrend.xyaxis") }
                 .tag(0)
             BinderGridView()
@@ -61,7 +63,7 @@ struct ContentView: View {
             CatalogView()
                 .tabItem { Label("Recherche", systemImage: "magnifyingglass") }
                 .tag(3)
-            TradeView()
+            PlusView()
                 .tabItem { Label("Plus", systemImage: "slider.horizontal.3") }
                 .tag(4)
         }
@@ -72,6 +74,20 @@ struct ContentView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(store.addCardError ?? "")
+        }
+        .sheet(isPresented: $nav.showCloudSheet) {
+            CloudSyncSheetView().environmentObject(store)
+        }
+        .fullScreenCover(isPresented: $nav.showOnboarding) {
+            OnboardingView { exit in
+                nav.showOnboarding = false
+                switch exit {
+                case .home: nav.tab = 0
+                case .scanner: nav.tab = 2
+                case .search: nav.tab = 3
+                }
+            }
+            .preferredColorScheme(themeDark ? .dark : .light)
         }
     }
 }
@@ -88,11 +104,26 @@ enum PortfolioRange: String, CaseIterable, Identifiable {
 
 struct PortfolioView: View {
     @EnvironmentObject var store: PriceDexStore
+    @EnvironmentObject var nav: AppNavigation
     var onSearch: () -> Void = {}
     @State private var range: PortfolioRange = .month
-    @State private var showCloudSheet = false
     @State private var selectedCardId: String?
     @State private var gridMode = true
+    /// Courbe dépliée d'office pour qui investit ou vend ; repliée sinon (la valeur reste affichée).
+    @State private var chartOpened = false
+    @State private var counts = HomeCounts()
+    @AppStorage(PrefKeys.cardGoals) private var goalsRaw = ""
+    @AppStorage(PrefKeys.firstStepsHidden) private var firstStepsHidden = false
+    @AppStorage(PrefKeys.firstScanDone) private var firstScanDone = false
+    @AppStorage(PrefKeys.pinnedSet) private var pinnedSetId = ""
+
+    private var goals: Set<CardGoal> {
+        Set(goalsRaw.split(separator: ",").compactMap { CardGoal(rawValue: String($0)) })
+    }
+
+    private var chartExpanded: Bool {
+        chartOpened || goals.isEmpty || goals.contains(.invest) || goals.contains(.sell)
+    }
 
     private let columns = [
         GridItem(.flexible(), spacing: 8),
@@ -173,8 +204,14 @@ struct PortfolioView: View {
                     }
                     .padding(.top, 4)
 
+                    HomeShortcuts(goals: goals, counts: counts, pinnedSetName: pinnedSetName)
+
                     // Courbe pleine largeur et périodes : seulement sur un historique réel.
-                    if let points = curve {
+                    if !chartExpanded {
+                        Button("Voir la courbe") { withAnimation { chartOpened = true } }
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Obsidian.textSecondary)
+                    } else if let points = curve {
                         PortfolioSparkline(points: points, color: Obsidian.accent, baseline: Obsidian.border)
                             .frame(height: 110)
                         HStack {
@@ -246,6 +283,11 @@ struct PortfolioView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                     }
 
+                    // Premiers pas (facultatifs, masquables) : sans classement ni points.
+                    if !firstStepsHidden && firstSteps.contains(where: { !$0.done }) {
+                        FirstStepsCard(steps: firstSteps) { firstStepsHidden = true }
+                    }
+
                     // Ma collection : grande galerie 3 colonnes, triée par valeur
                     HStack(alignment: .bottom) {
                         VStack(alignment: .leading, spacing: 1) {
@@ -310,9 +352,6 @@ struct PortfolioView: View {
             }
             .background(Obsidian.background)
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $showCloudSheet) {
-                CloudSyncSheetView().environmentObject(store)
-            }
             .sheet(isPresented: Binding(
                 get: { selectedCardId != nil },
                 set: { if !$0 { selectedCardId = nil } }
@@ -329,8 +368,35 @@ struct PortfolioView: View {
                 await store.syncPricesFromNetwork()
                 if store.isCloudLoggedIn { await store.syncCloudCollection() }
             }
-            .onAppear { store.refreshPortfolio() }
+            .onAppear {
+                store.refreshPortfolio()
+                refreshCounts()
+            }
+            .onChange(of: store.portfolio) { _, _ in refreshCounts() }
+            .onChange(of: selectedCardId) { _, id in if id == nil { refreshCounts() } }
         }
+    }
+
+    private var pinnedSetName: String? {
+        pinnedSetId.isEmpty ? nil : store.sets.first { $0.id == pinnedSetId }?.nameFr
+    }
+
+    private var firstSteps: [FirstStep] {
+        [
+            FirstStep(label: "Scanner une carte", done: firstScanDone) { nav.tab = 2 },
+            FirstStep(label: "Ajouter une carte à ta collection", done: store.portfolio.totalItems > 0, action: onSearch),
+            FirstStep(label: "Ajouter une carte à tes souhaits", done: counts.wishlist > 0, action: onSearch),
+            FirstStep(label: "Créer une alerte de prix", done: counts.alerts > 0) { nav.openInPlus(.alerts) },
+            FirstStep(label: "Activer la synchronisation", done: store.isCloudLoggedIn) { nav.showCloudSheet = true },
+        ]
+    }
+
+    private func refreshCounts() {
+        counts = HomeCounts(
+            wishlist: ((try? store.engine.listWishlist()) ?? []).count,
+            duplicates: ((try? store.engine.listDuplicates()) ?? []).count,
+            alerts: ((try? store.engine.listPriceAlerts()) ?? []).count
+        )
     }
 
     /// En-tête : logo + date des cotes (un tap rafraîchit), devise, Discret et Cloud à droite.
@@ -379,7 +445,7 @@ struct PortfolioView: View {
             }
             .accessibilityLabel("Mode discret")
             Button {
-                showCloudSheet = true
+                nav.showCloudSheet = true
             } label: {
                 Image(systemName: store.isCloudLoggedIn ? "checkmark.icloud" : "icloud")
                     .foregroundStyle(store.isCloudLoggedIn ? Obsidian.gain : Obsidian.textPrimary)
@@ -508,103 +574,6 @@ func sealedImageUrl(_ sealedId: String) -> String? {
     return "https://tcgplayer-cdn.tcgplayer.com/product/\(tail)_in_400x400.jpg"
 }
 
-// MARK: - Catalogue
-
-struct CatalogView: View {
-    @EnvironmentObject var store: PriceDexStore
-    @State private var selectedCardId: String?
-
-    private let games: [(String?, String)] = [
-        (nil, "Tous"),
-        ("pokemon", "Pokémon"),
-        ("one_piece", "One Piece"),
-        ("lorcana", "Lorcana")
-    ]
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 10) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(games, id: \.1) { code, label in
-                                let active = store.selectedGame == code
-                                Button {
-                                    store.setGame(code)
-                                } label: {
-                                    Text(label)
-                                        .font(.caption.weight(active ? .semibold : .regular))
-                                        .foregroundStyle(active ? Obsidian.onAccent : Obsidian.textSecondary)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .background(active ? Obsidian.accent : Obsidian.surface)
-                                        .clipShape(Capsule())
-                                }
-                            }
-                        }
-                    }
-
-                    LazyVStack(spacing: 8) {
-                        ForEach(store.cards, id: \.id) { card in
-                            HStack(spacing: 12) {
-                                CardThumb(url: card.imageUrl)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(card.nameFr)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Obsidian.textPrimary)
-                                        .lineLimit(1)
-                                    Text("\(card.number) · \(card.rarity)")
-                                        .font(.caption)
-                                        .foregroundStyle(Obsidian.textMuted)
-                                        .lineLimit(1)
-                                    if let price = card.marketPriceEurCents {
-                                        HStack(spacing: 6) {
-                                            Text(formatEuro(price))
-                                                .font(.subheadline.weight(.semibold)).monospacedDigit()
-                                                .foregroundStyle(Obsidian.textPrimary)
-                                            Text("Cardmarket")
-                                                .font(.caption2).foregroundStyle(Obsidian.textMuted)
-                                        }
-                                    }
-                                }
-                                Spacer()
-                                Button { store.addCard(card) } label: {
-                                    Image(systemName: "plus")
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(Obsidian.onAccent)
-                                        .frame(width: 34, height: 34)
-                                        .background(Obsidian.accent)
-                                        .clipShape(Circle())
-                                }
-                            }
-                            .padding(10)
-                            .background(Obsidian.surface)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Obsidian.border, lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .onTapGesture { selectedCardId = card.id }
-                        }
-                    }
-                }
-                .padding(16)
-            }
-            .background(Obsidian.background)
-            .searchable(text: Binding(
-                get: { store.searchQuery },
-                set: { store.search($0) }
-            ), prompt: "Dracaufeu, Luffy, Elsa, 199/165…")
-            .navigationTitle("Catalogue")
-            .sheet(isPresented: Binding(
-                get: { selectedCardId != nil },
-                set: { if !$0 { selectedCardId = nil } }
-            )) {
-                if let id = selectedCardId {
-                    CardDetailSheetView(cardId: id).environmentObject(store)
-                }
-            }
-        }
-    }
-}
-
 struct CardThumb: View {
     let url: String?
     var width: CGFloat = 44
@@ -626,115 +595,5 @@ struct CardThumb: View {
         .frame(width: width, height: width * 88 / 63)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Obsidian.border, lineWidth: 0.5))
-    }
-}
-
-// MARK: - Échange
-
-struct TradeView: View {
-    @EnvironmentObject var store: PriceDexStore
-    @AppStorage(themeDarkKey) private var themeDark = false
-
-    var body: some View {
-        let mine = store.trade.myTotalCents
-        let partner = store.trade.partnerTotalCents
-        let delta = partner - mine
-
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        SectionLabel(text: "Salon")
-                        Spacer()
-                        StatusPill(text: store.trade.roomCode, color: Obsidian.textPrimary)
-                    }
-
-                    HairlineCard {
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 12) {
-                                TradeSide(label: "Mon côté", cents: mine)
-                                TradeSide(label: "Partenaire", cents: partner)
-                            }
-                            Spacer()
-                            if let qr = store.tradeQrUri {
-                                QrCodeImageView(content: qr, size: 104)
-                                    .padding(6)
-                                    .background(Color.white)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                            }
-                        }
-                        Divider().overlay(Obsidian.border)
-                        HStack {
-                            Image(systemName: delta >= 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                .foregroundStyle(delta >= 0 ? Obsidian.gain : Obsidian.danger)
-                            Text(store.trade.verdict)
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(Obsidian.textPrimary)
-                        }
-                        if mine > 0 || partner > 0 {
-                            Button {
-                                store.completeCurrentTrade()
-                            } label: {
-                                Label("Finaliser & transférer", systemImage: "checkmark.seal.fill")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(PrimaryButtonStyle())
-                        }
-                    }
-
-                    HStack(spacing: 10) {
-                        Button {
-                            store.addTradeItem(side: "mine", catalogId: "pkmn-sv03.5-199", name: "Dracaufeu ex", cents: 19800)
-                        } label: { Label("Ma carte", systemImage: "plus").frame(maxWidth: .infinity) }
-                        .buttonStyle(PrimaryButtonStyle())
-
-                        Button {
-                            store.addTradeItem(side: "partner", catalogId: "sealed-sv3pt5-etb-fr", name: "ETB 151 FR", cents: 13200)
-                        } label: { Label("Partenaire", systemImage: "plus").frame(maxWidth: .infinity) }
-                        .buttonStyle(GhostButtonStyle())
-                    }
-
-                    if !store.tradeHistory.isEmpty {
-                        SectionLabel(text: "Journal des échanges")
-                        ForEach(store.tradeHistory.prefix(5), id: \.id) { rec in
-                            HairlineCard(padding: 12) {
-                                HStack {
-                                    Text(rec.roomCode).font(.caption.bold()).foregroundStyle(Obsidian.textPrimary)
-                                    Spacer()
-                                    Text("\(formatEuro(rec.myTotalCents)) ⇄ \(formatEuro(rec.partnerTotalCents))")
-                                        .font(.caption).foregroundStyle(Obsidian.textSecondary)
-                                }
-                                Text("Reçu : \(rec.partnerSummary)")
-                                    .font(.caption).foregroundStyle(Obsidian.textSecondary).lineLimit(1)
-                            }
-                        }
-                    }
-
-                    // Apparence : clair par défaut, sombre au choix ; mémorisé sur l'appareil.
-                    SectionLabel(text: "Apparence")
-                    Picker("Apparence", selection: $themeDark) {
-                        Text("Clair").tag(false)
-                        Text("Sombre").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                }
-                .padding(16)
-            }
-            .background(Obsidian.background)
-            .navigationTitle("Échange")
-        }
-    }
-}
-
-private struct TradeSide: View {
-    let label: String
-    let cents: Int64
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(Obsidian.textMuted)
-            Text(formatEuro(cents))
-                .font(.system(size: 22, weight: .semibold, design: .rounded)).monospacedDigit()
-                .foregroundStyle(Obsidian.textPrimary)
-        }
     }
 }

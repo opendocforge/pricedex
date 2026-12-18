@@ -335,13 +335,15 @@ final class PriceDexStore: ObservableObject {
         )
     }
 
+    /// Ajout depuis le scanner photo, dans la langue de la carte reconnue.
     @discardableResult
-    func addScannedCard(_ candidate: FfiScanCandidate) -> Bool {
+    func addScannedCard(cardId: String, name: String, language: String) -> Bool {
         quickAddCard(
-            cardId: candidate.cardId,
-            name: candidate.nameFr,
+            cardId: cardId,
+            name: name,
             purchasePriceCents: nil,
-            notes: "Ajouté par scanner"
+            notes: "Ajouté par scanner (\(language))",
+            language: language
         )
     }
 
@@ -349,13 +351,13 @@ final class PriceDexStore: ObservableObject {
     /// comme dans la fiche carte, et la carte n'est rangée dans aucun classeur, comme sur Android
     /// (un classeur imposé, « Master Set 151 », recevait même des cartes d'autres séries).
     /// En cas d'échec, `addCardError` porte le message à afficher et la fonction renvoie `false`.
-    private func quickAddCard(cardId: String, name: String, purchasePriceCents: Int64?, notes: String?) -> Bool {
+    private func quickAddCard(cardId: String, name: String, purchasePriceCents: Int64?, notes: String?, language: String = "FR") -> Bool {
         do {
             let finish = try engine.getCardDetail(cardId: cardId).defaultFinish
             let req = FfiAddCardRequest(
                 catalogId: cardId,
                 binderId: nil,
-                language: "FR",
+                language: language,
                 finish: finish,
                 condition: "NM",
                 gradedCompany: nil,
