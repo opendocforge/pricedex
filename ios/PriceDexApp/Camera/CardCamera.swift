@@ -37,6 +37,11 @@ final class CardCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
 
     /// Demande l'accès à la caméra si besoin, puis prépare la session.
     func prepare(completion: @escaping (Availability) -> Void) {
+        // Sans caméra (simulateur), pas de demande d'accès : la galerie reste disponible.
+        guard AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) != nil else {
+            completion(.unavailable)
+            return
+        }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             configure(completion: completion)
