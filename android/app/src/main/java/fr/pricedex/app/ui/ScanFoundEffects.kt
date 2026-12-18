@@ -1,6 +1,7 @@
 package fr.pricedex.app.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -37,7 +38,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fr.pricedex.app.R
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.roundToLong
@@ -80,15 +80,12 @@ internal fun CardReveal(
     val scale = remember(revealKey) { Animatable(0.7f) }
     val shine = remember(revealKey) { Animatable(0f) }
     val burst = remember(revealKey) { Animatable(0f) }
+    // Les retards passent par les animations (delayMillis) : tout suit l'échelle d'animation du système.
     LaunchedEffect(revealKey) {
         launch { scale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow)) }
         launch { flip.animateTo(0f, tween(560, easing = FastOutSlowInEasing)) }
-        launch {
-            delay(240)
-            burst.animateTo(1f, tween(950, easing = LinearOutSlowInEasing))
-        }
-        delay(500)
-        shine.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+        launch { burst.animateTo(1f, tween(950, delayMillis = 240, easing = LinearOutSlowInEasing)) }
+        shine.animateTo(1f, tween(900, delayMillis = 500, easing = FastOutSlowInEasing))
     }
     Box(
         modifier = modifier.drawBehind {
@@ -180,8 +177,8 @@ internal fun animatedCents(target: Long?, key: Any): Long? {
 internal fun PepiteBadge(revealKey: Any, modifier: Modifier = Modifier) {
     val pop = remember(revealKey) { Animatable(0f) }
     LaunchedEffect(revealKey) {
-        delay(750)
-        pop.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow))
+        // Apparition avec dépassement (« easeOutBack ») après la carte.
+        pop.animateTo(1f, tween(520, delayMillis = 750, easing = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f)))
     }
     Surface(
         modifier = modifier.graphicsLayer {
