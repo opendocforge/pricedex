@@ -939,19 +939,19 @@ private struct PregradeResultPanel: View {
         let c = scan.report
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center) {
-                Text("Note centrage \(String(format: "%.1f", c.centeringSubgrade))/10")
+                Text("Note centrage \(String(format: "%.1f", c.centeringSubgrade).replacingOccurrences(of: ".", with: ","))/10")
                     .font(.title3.bold())
                     .foregroundStyle(Obsidian.textPrimary)
                 Spacer()
                 ScanPill(text: c.psa10Eligible ? "Éligible PSA 10" : "Plutôt PSA 9", highlighted: c.psa10Eligible)
             }
-            Text("G/D \(Int(c.horizontalLeftPct))/\(Int(c.horizontalRightPct)) · H/B \(Int(c.verticalTopPct))/\(Int(c.verticalBottomPct))")
+            Text("G/D \(percent(c.horizontalLeftPct))/\(percent(c.horizontalRightPct)) · H/B \(percent(c.verticalTopPct))/\(percent(c.verticalBottomPct))")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Obsidian.textPrimary)
-            if !c.summary.isEmpty {
-                Text(c.summary)
+            if c.bgsBlackLabelEligible {
+                Text("Centrage compatible BGS Black Label")
                     .font(.footnote)
-                    .foregroundStyle(Obsidian.textSecondary)
+                    .foregroundStyle(Obsidian.gain)
             }
             Text(scan.cardLabel.map { "Carte : \($0)" } ?? "Carte non reconnue : la rentabilité de la gradation n'est pas estimée.")
                 .font(.footnote)
@@ -985,6 +985,10 @@ private struct PregradeResultPanel: View {
             .padding(.top, 4)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func percent(_ value: Float) -> Int {
+        Int(value.rounded())
     }
 }
 

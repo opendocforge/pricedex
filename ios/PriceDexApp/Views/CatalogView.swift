@@ -189,7 +189,7 @@ struct CatalogView: View {
             }
         }
 
-        Text(products.count > 1 ? "\(products.count) produits scellés" : "\(products.count) produit scellé")
+        Text(products.count > 1 ? "\(formatCount(products.count)) produits scellés" : "\(products.count) produit scellé")
             .font(.caption)
             .foregroundStyle(Obsidian.textMuted)
 

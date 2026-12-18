@@ -269,7 +269,8 @@ struct CardDetailSheetView: View {
     private func otherVersionRow(_ other: FfiCard) -> some View {
         let japanese = other.setId.hasPrefix("pkmn-jp-")
         let setCode = japanese ? String(other.setId.dropFirst("pkmn-jp-".count)) : String(other.setId.dropFirst("pkmn-".count)).uppercased()
-        let sub = [setCode, "#\(other.number)", other.marketPriceEurCents.map { formatEuro($0) }]
+        let setName = store.sets.first(where: { $0.id == other.setId })?.nameFr ?? setCode
+        let sub = [setName, "#\(other.number)", other.marketPriceEurCents.map { formatEuro($0) }]
             .compactMap { $0 }
             .joined(separator: " · ")
         return Button {
@@ -412,21 +413,18 @@ struct CardDetailSheetView: View {
         default: "Pokemon"
         }
         return VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Button {
-                    open("https://www.cardmarket.com/fr/\(cmGame)/Products/Search?searchString=\(encoded)")
-                } label: {
-                    Text("Acheter sur Cardmarket").lineLimit(1).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                Button {
-                    open("https://www.ebay.fr/sch/i.html?_nkw=\(encoded)")
-                } label: {
-                    Text("Voir sur eBay").lineLimit(1).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(GhostButtonStyle())
+            Button {
+                open("https://www.cardmarket.com/fr/\(cmGame)/Products/Search?searchString=\(encoded)")
+            } label: {
+                Label("Acheter sur Cardmarket", systemImage: "cart")
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
             }
+            .buttonStyle(PrimaryButtonStyle())
             HStack(spacing: 6) {
+                linkChip("eBay", color: Obsidian.textSecondary) {
+                    open("https://www.ebay.fr/sch/i.html?_nkw=\(encoded)")
+                }
                 linkChip("eBay vendus", color: Obsidian.textSecondary) {
                     open("https://www.ebay.fr/sch/i.html?_nkw=\(encoded)&LH_Sold=1&LH_Complete=1")
                 }

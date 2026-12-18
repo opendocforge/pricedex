@@ -2,7 +2,7 @@ import SwiftUI
 
 enum IOSScannerMode: String, CaseIterable, Identifiable {
     case card = "Carte"
-    case pregrade = "Centrage PSA/BGS"
+    case pregrade = "Centrage"
     case barcode = "Scellé / Slab"
 
     var id: String { rawValue }

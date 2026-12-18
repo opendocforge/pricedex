@@ -163,6 +163,12 @@ func languageFlag(_ code: String) -> String {
     }
 }
 
+/// Nombre avec séparateur de milliers à la française (« 57 742 »), quelle que soit la langue de
+/// l'appareil : l'app est en français.
+func formatCount<N: BinaryInteger>(_ value: N) -> String {
+    Int(value).formatted(.number.locale(Locale(identifier: "fr_FR")))
+}
+
 /// Prix court pour les grilles : « 4,50 € », « 12,5 € », « 199 € ».
 func formatCompactEuro(_ cents: Int64) -> String {
     if cents <= 0 { return "—" }
@@ -381,19 +387,55 @@ private func normalizeForMatch(_ text: String) -> String {
 /// Range les produits scellés sous l'extension dont le nom (FR ou EN) apparaît dans leur nom,
 /// de la plus récente à la plus ancienne ; le reste va dans « Autres produits ».
 func groupSealedBySet(_ products: [FfiSealedProduct], sets: [FfiCardSet], otherLabel: String) -> [SealedGroup] {
-    let names: [(String, FfiCardSet)] = sets.flatMap { set in
-        Array(Set([set.nameFr, set.nameEn]))
-            .filter { $0.count >= 4 || ($0.count >= 3 && $0.contains(where: \.isNumber)) }
-            .map { (normalizeForMatch($0), set) }
+    // Noms d'extension découpés en mots et indexés par leur premier mot : on ne compare un nom
+    // qu'aux endroits du nom du produit où ce mot apparaît (4 000 produits × 1 300 noms sinon).
+    struct SetName {
+        let words: [Substring]
+        let length: Int
+        let set: FfiCardSet
     }
-    .sorted { $0.0.count > $1.0.count }
+    var names: [SetName] = []
+    for set in sets {
+        for raw in Set([set.nameFr, set.nameEn]) where raw.count >= 4 || (raw.count >= 3 && raw.contains(where: \.isNumber)) {
+            let normalized = normalizeForMatch(raw)
+            let words = normalized.split(separator: " ")
+            if !words.isEmpty {
+                names.append(SetName(words: words, length: normalized.count, set: set))
+            }
+        }
+    }
+    // Le nom le plus long l'emporte (« Écarlate et Violet 151 » avant « Écarlate et Violet »).
+    names.sort { $0.length > $1.length }
+    var byFirstWord: [Substring: [Int]] = [:]
+    for (index, name) in names.enumerated() {
+        byFirstWord[name.words[0], default: []].append(index)
+    }
+
+    func bestMatch(_ text: String) -> Int? {
+        let words = normalizeForMatch(text).split(separator: " ")
+        var best: Int?
+        for start in words.indices {
+            for index in byFirstWord[words[start]] ?? [] {
+                if let current = best, current <= index { break }
+                let candidate = names[index].words
+                guard start + candidate.count <= words.count else { continue }
+                if words[start..<(start + candidate.count)].elementsEqual(candidate) {
+                    best = index
+                    break
+                }
+            }
+        }
+        return best
+    }
+
     var bySet: [String: [FfiSealedProduct]] = [:]
     var order: [String] = []
     var others: [FfiSealedProduct] = []
     let setById = Dictionary(sets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     for product in products {
-        let haystacks = [normalizeForMatch(product.nameFr), normalizeForMatch(product.nameEn)]
-        if let match = names.first(where: { name, _ in haystacks.contains { $0.contains(name) } })?.1 {
+        let matches = [bestMatch(product.nameFr), bestMatch(product.nameEn)].compactMap { $0 }
+        if let index = matches.min() {
+            let match = names[index].set
             if bySet[match.id] == nil { order.append(match.id) }
             bySet[match.id, default: []].append(product)
         } else {

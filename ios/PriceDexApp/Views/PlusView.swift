@@ -37,7 +37,10 @@ struct PlusView: View {
     }
 
     private var entries: [Entry] {
-        let date = store.priceFeedUpdatedAt.map { String($0.prefix(10)) } ?? "hors-ligne"
+        let date = store.priceFeedUpdatedAt.map { raw -> String in
+            let parts = raw.prefix(10).split(separator: "-")
+            return parts.count == 3 ? "\(parts[2])/\(parts[1])/\(parts[0])" : String(raw.prefix(10))
+        } ?? "hors-ligne"
         let cards = Int(stats?.totalCards ?? 0)
         let sets = Int(stats?.totalSets ?? 0)
         return [
@@ -52,7 +55,7 @@ struct PlusView: View {
                   keywords: "alerte notification prix seuil", symbol: "bell.badge", kind: .route(.alerts)),
             Entry(id: "prices", section: .market,
                   title: store.isSyncingPrices ? "Actualisation des cotes…" : "Actualiser les cotes du marché",
-                  subtitle: "Dernière mise à jour : \(date) · \(cards) cartes (\(sets) sets)",
+                  subtitle: "Dernière mise à jour : \(date) · \(formatCount(cards)) cartes (\(sets) extensions)",
                   keywords: "cotes prix actualiser mise à jour refresh", symbol: "arrow.clockwise",
                   kind: .action({ Task { await store.syncPricesFromNetwork() } })),
             Entry(id: "currency", section: .market, title: "Devise d'affichage", subtitle: store.selectedCurrency,
@@ -136,7 +139,7 @@ struct PlusView: View {
                         }
                     }
 
-                    Text("PriceDex v\(appVersion) · 100 % gratuit & hors-ligne · \(stats?.hashedCards ?? 0) empreintes visuelles")
+                    Text("PriceDex v\(appVersion) · 100 % gratuit & hors-ligne · \(formatCount(stats?.hashedCards ?? 0)) empreintes visuelles")
                         .font(.caption2)
                         .foregroundStyle(Obsidian.textMuted)
                         .frame(maxWidth: .infinity)
