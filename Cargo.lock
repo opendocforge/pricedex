@@ -1617,6 +1617,7 @@ dependencies = [
  "pricedex-pricing",
  "pricedex-trade",
  "pricedex-vision",
+ "rusqlite",
  "serde_json",
  "thiserror 2.0.21",
  "uniffi",

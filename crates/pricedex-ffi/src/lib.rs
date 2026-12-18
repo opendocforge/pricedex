@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 uniffi::setup_scaffolding!();
 
+mod set_logos;
 mod types;
 mod versions;
 pub use types::*;
@@ -1727,7 +1728,9 @@ impl PriceDexEngine {
         Ok(sets
             .into_iter()
             .map(|s| FfiCardSet {
-                logo_url: samples.get(&s.id).and_then(|url| set_logo_url(url, &s.id)),
+                logo_url: set_logos::logo_for(&s.id)
+                    .map(str::to_string)
+                    .or_else(|| samples.get(&s.id).and_then(|url| set_logo_url(url, &s.id))),
                 release_date: s.release_date.map(|d| d.to_string()),
                 id: s.id,
                 game: s.game.as_str().to_string(),
@@ -1833,6 +1836,16 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn every_listed_set_has_a_logo() {
+        let engine = PriceDexEngine::open_in_memory().unwrap();
+        let sets = engine.list_sets().unwrap();
+        assert!(!sets.is_empty());
+        for set in sets {
+            assert!(set.logo_url.is_some(), "{} sans logo", set.id);
+        }
+    }
 
     #[test]
     fn ffi_engine_end_to_end_flow() {
