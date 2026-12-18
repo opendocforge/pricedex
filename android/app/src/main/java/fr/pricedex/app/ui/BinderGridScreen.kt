@@ -870,7 +870,8 @@ fun BinderGridScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    items(pokedex.slots, key = { it.pokedexNumber }) { slot ->
+                    // Clé en Int : un UInt n'entre pas dans un Bundle et fait planter la grille à l'affichage.
+                    items(pokedex.slots, key = { it.pokedexNumber.toInt() }) { slot ->
                         val owned = slot.ownedQuantity > 0u
                         Column(
                             modifier = Modifier
