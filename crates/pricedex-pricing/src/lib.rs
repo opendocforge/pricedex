@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use pricedex_db::{DbError, PriceDexDb};
 use pricedex_domain::{
-    format_graded_key, AlertDirection, CardLanguage, CollectionEntry, Currency, GradingCompany,
-    ItemKind, PriceAlert, PriceQuote,
+    format_graded_key, graded_value_multiplier, AlertDirection, CardLanguage, CollectionEntry,
+    Currency, GradingCompany, ItemKind, PriceAlert, PriceQuote,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -109,6 +109,8 @@ pub struct ValuedEntry {
     pub liquidity_tier: LiquidityTier,
     pub liquidity_score: u8,
     pub currency: Currency,
+    /// Date d'ajout à la collection (secondes Unix) : sert au tri « Ajout récent ».
+    pub added_at_unix: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -148,6 +150,64 @@ pub struct TriggeredAlert {
     pub currency: Currency,
 }
 
+/// Langues essayées pour coter un exemplaire : la sienne, puis le français (cote Cardmarket,
+/// commune à toutes les langues), puis l'anglais.
+fn quote_languages(own: CardLanguage) -> Vec<CardLanguage> {
+    let mut langs = vec![own];
+    for lang in [CardLanguage::Fr, CardLanguage::En] {
+        if !langs.contains(&lang) {
+            langs.push(lang);
+        }
+    }
+    langs
+}
+
+/// Cote de marché d'un exemplaire et coefficient à lui appliquer.
+///
+/// Un exemplaire sans cote dans sa langue ou pour sa note ne vaut pas 0 : la fiche de la carte
+/// affiche bien un prix. On reprend la même cote que la fiche (langue de repli, puis cote brute
+/// avec le coefficient de la note pour une carte gradée).
+pub fn market_quote_for_entry(
+    db: &PriceDexDb,
+    entry: &CollectionEntry,
+) -> Result<Option<(PriceQuote, f64)>, PricingError> {
+    let langs = quote_languages(entry.language);
+
+    if let Some(graded) = entry.graded.as_ref() {
+        let key = format_graded_key(graded);
+        for lang in &langs {
+            if let Some(q) = db.latest_price_quote(
+                entry.item_kind,
+                &entry.catalog_id,
+                *lang,
+                entry.finish,
+                Some(&key),
+            )? {
+                return Ok(Some((q, 1.0)));
+            }
+        }
+    }
+
+    // L'état ne s'applique qu'aux cartes non gradées ; une carte gradée prend le coefficient de sa note.
+    let multiplier = match (&entry.graded, entry.item_kind) {
+        (Some(graded), ItemKind::Card) => graded_value_multiplier(graded.company, graded.grade),
+        (None, ItemKind::Card) => entry.condition.price_multiplier(),
+        _ => 1.0,
+    };
+    for lang in &langs {
+        if let Some(q) = db.latest_price_quote(
+            entry.item_kind,
+            &entry.catalog_id,
+            *lang,
+            entry.finish,
+            None,
+        )? {
+            return Ok(Some((q, multiplier)));
+        }
+    }
+    Ok(None)
+}
+
 /// Computes market value of a single `CollectionEntry` in `target_currency`.
 pub fn value_entry(
     db: &PriceDexDb,
@@ -155,23 +215,15 @@ pub fn value_entry(
     target_currency: Currency,
     fx: &FxRates,
 ) -> Result<ValuedEntry, PricingError> {
-    let graded_key = entry.graded.as_ref().map(format_graded_key);
-    let quote: Option<PriceQuote> = db.latest_price_quote(
-        entry.item_kind,
-        &entry.catalog_id,
-        entry.language,
-        entry.finish,
-        graded_key.as_deref(),
-    )?;
+    let quote = market_quote_for_entry(db, entry)?;
 
     let (unit_market_value_cents, sales_30d) = match quote {
-        Some(q) => {
+        Some((q, multiplier)) => {
             let base_in_target = fx.convert_minor(q.price_cents, q.currency, target_currency);
-            // Apply condition multiplier only to ungraded single cards.
-            let adjusted = if entry.item_kind == ItemKind::Card && entry.graded.is_none() {
-                (base_in_target as f64 * entry.condition.price_multiplier()).round() as i64
-            } else {
+            let adjusted = if multiplier == 1.0 {
                 base_in_target
+            } else {
+                (base_in_target as f64 * multiplier).round() as i64
             };
             (adjusted, q.sales_30d)
         }
@@ -212,6 +264,7 @@ pub fn value_entry(
         liquidity_tier: LiquidityTier::from_sales_30d(sales_30d),
         liquidity_score: LiquidityTier::score_0_to_100(sales_30d),
         currency: target_currency,
+        added_at_unix: entry.created_at.timestamp(),
     })
 }
 
@@ -620,5 +673,75 @@ mod tests {
         )
         .unwrap();
         assert_eq!(estimate.raw_value_cents, 30_000, "{estimate:?}");
+    }
+
+    #[test]
+    fn entries_without_own_quote_use_the_card_page_price() {
+        use pricedex_db::feed::{PriceFeed, PriceFeedEntry};
+
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        // Le flux ne cote la carte qu'en français (Cardmarket), comme sur la fiche.
+        db.apply_price_feed(&PriceFeed {
+            version: 1,
+            generated_at: Utc::now(),
+            source: "test".into(),
+            entries: vec![PriceFeedEntry {
+                catalog_id: "pkmn-base1-4".into(),
+                cm_trend: Some(30_000),
+                ..Default::default()
+            }],
+        })
+        .unwrap();
+        let now = Utc::now();
+        let entry =
+            |id: &str, language: CardLanguage, graded: Option<GradedInfo>| CollectionEntry {
+                id: id.into(),
+                binder_id: None,
+                item_kind: ItemKind::Card,
+                catalog_id: "pkmn-base1-4".into(),
+                language,
+                finish: CardFinish::Holo,
+                condition: CardCondition::NM,
+                graded,
+                quantity: 1,
+                purchase_price_cents: Some(10_000),
+                purchase_currency: Currency::Eur,
+                acquired_at: None,
+                notes: None,
+                created_at: now,
+                updated_at: now,
+            };
+        // Un exemplaire japonais, sans cote japonaise : il prend la cote de la fiche.
+        db.upsert_collection_entry(&entry("jp", CardLanguage::Jp, None))
+            .unwrap();
+        // Un PSA 9 sans cote gradée : cote brute × coefficient PSA 9.
+        db.upsert_collection_entry(&entry(
+            "psa9",
+            CardLanguage::Fr,
+            Some(GradedInfo {
+                company: GradingCompany::Psa,
+                grade: 9.0,
+                cert_number: None,
+            }),
+        ))
+        .unwrap();
+
+        let fx = FxRates::default();
+        let summary = compute_portfolio(&db, None, Currency::Eur, &fx).unwrap();
+        let value_of = |id: &str| {
+            summary
+                .entries
+                .iter()
+                .find(|e| e.entry_id == id)
+                .map(|e| e.total_market_value_cents)
+        };
+        assert_eq!(value_of("jp"), Some(30_000));
+        assert_eq!(value_of("psa9"), Some(52_500));
+        assert_eq!(summary.total_market_value_cents, 82_500);
+
+        // La courbe du portefeuille compte aussi ces exemplaires.
+        let history = db.compute_portfolio_history(7).unwrap();
+        assert_eq!(history.last().map(|p| p.market_value_cents), Some(82_500));
     }
 }

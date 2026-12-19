@@ -408,7 +408,7 @@ struct PortfolioView: View {
                 HStack(spacing: 10) {
                     PriceDexMark()
                         .frame(width: 28, height: 28)
-                        .accessibilityLabel("PriceDex")
+                        .accessibilityLabel("Pépite")
                     if store.isSyncingPrices {
                         ProgressView().controlSize(.small)
                     } else {

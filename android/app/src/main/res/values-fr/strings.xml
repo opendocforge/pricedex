@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="loading_collection">Chargement de ta collection…</string>
-    <string name="cd_logo">Logo PriceDex</string>
+    <string name="cd_logo">Logo Pépite</string>
     <string name="catalog_installing">Installation du catalogue complet (57 757 cartes)… La recherche s\'enrichit dans quelques secondes.</string>
     <string name="realized_profit_caps">PROFIT RÉALISÉ</string>
     <string name="national_pokedex_caps">POKÉDEX NATIONAL</string>
     <string name="export_csv">Exporter CSV</string>
     <string name="import_csv">Importer CSV</string>
-    <string name="csv_paste_hint">Colle ton CSV (PriceDex, PokéCardex ou PokéItem)</string>
+    <string name="csv_paste_hint">Colle ton CSV (Pépite, PokéCardex ou PokéItem)</string>
     <string name="csv_import_confirm">Valider l\'import CSV</string>
     <string name="analytics_title">Analyse P&amp;L &amp; Export CSV</string>
     <string name="top_movers_caps">TOP VARIATIONS DU MARCHÉ (30 J)</string>
@@ -71,8 +71,8 @@
     <string name="sign_out">Se déconnecter</string>
     <string name="email">Email</string>
     <string name="password_min">Mot de passe (8 car. min)</string>
-    <string name="api_url">URL API PriceDex</string>
-    <string name="cloud_title">PriceDex Cloud</string>
+    <string name="api_url">URL API Pépite</string>
+    <string name="cloud_title">Pépite Cloud</string>
     <string name="cloud_subtitle">Synchro multi-appareils (Render)</string>
     <string name="test_server">Tester le serveur</string>
     <string name="collection_ready">Ta collection est prête</string>
@@ -93,7 +93,7 @@
     <string name="price_alerts_caps">ALERTES DE PRIX · WORKMANAGER</string>
     <string name="auto_monitoring">Surveillance automatique</string>
     <string name="no_alerts">Aucune alerte configurée. Crée une alerte ci-dessus pour être notifié automatiquement.</string>
-    <string name="cd_trade_qr">QR Code Échange PriceDex</string>
+    <string name="cd_trade_qr">QR code d\'échange Pépite</string>
     <string name="unit_price_paid_eur">Prix payé unitaire (€)</string>
     <string name="language">Langue</string>
     <string name="quantity">Quantité</string>
@@ -183,7 +183,7 @@
     <string name="retry">Réessayer</string>
     <string name="onboarding_later">Plus tard</string>
     <string name="onboarding_language_title">Tes cartes sont en quelle langue ?</string>
-    <string name="onboarding_language_body">PriceDex cote séparément les cartes françaises, anglaises et japonaises. Choisis la langue proposée par défaut quand tu ajoutes une carte ; tu pourras la changer à chaque ajout.</string>
+    <string name="onboarding_language_body">Pépite cote séparément les cartes françaises, anglaises et japonaises. Choisis la langue proposée par défaut quand tu ajoutes une carte ; tu pourras la changer à chaque ajout.</string>
     <string name="onboarding_scan_title">Scanne une carte</string>
     <string name="onboarding_scan_body">Pose la carte à plat, nom en haut et numéro en bas : le scanner lit les deux et retrouve la carte, même hors ligne.</string>
     <string name="onboarding_open_scanner">Ouvrir le scanner</string>
@@ -210,7 +210,7 @@
     <string name="widget_title">PRICEDEX · PATRIMOINE</string>
     <string name="widget_prices_offline">Cotes hors-ligne</string>
     <string name="widget_prices_date">Cotes %1$s</string>
-    <string name="csv_pick_file">Choisir un fichier CSV (PokéCardex, PokéItem, PriceDex)</string>
+    <string name="csv_pick_file">Choisir un fichier CSV (PokéCardex, PokéItem, Pépite)</string>
     <string name="csv_read_error">Fichier illisible : %1$s</string>
     <string name="csv_import_error">Erreur CSV : %1$s</string>
     <plurals name="csv_imported">
@@ -218,7 +218,7 @@
         <item quantity="many">✓ %d entrées importées</item>
         <item quantity="other">✓ %d entrées importées</item>
     </plurals>
-    <string name="crash_title">PriceDex s\'est fermée de façon inattendue</string>
+    <string name="crash_title">Pépite s\'est fermée de façon inattendue</string>
     <string name="crash_body">Un rapport de plantage a été enregistré sur cet appareil. Il contient le détail de l\'erreur, la version de l\'app et le modèle du téléphone — aucune donnée de collection. L\'envoyer pour aider à corriger le problème ?</string>
     <string name="crash_send">Envoyer le rapport</string>
     <string name="crash_discard">Supprimer</string>
@@ -234,7 +234,7 @@
     <string name="cloud_health_http">Réponse serveur HTTP %1$d</string>
     <string name="cloud_unreachable">Serveur injoignable</string>
     <string name="cloud_registered">Compte créé et connecté</string>
-    <string name="cloud_signed_in">Connecté à PriceDex Cloud</string>
+    <string name="cloud_signed_in">Connecté à Pépite Cloud</string>
     <string name="cloud_network_error">Erreur réseau</string>
     <string name="cloud_sign_in_first">Connecte-toi d\'abord pour synchroniser</string>
     <string name="cloud_session_expired">Session expirée. Reconnecte-toi.</string>
@@ -297,7 +297,7 @@
     <string name="alerts_channel_name">Alertes de prix TCG</string>
     <string name="alerts_channel_description">Notifications quand une carte atteint ton seuil cible.</string>
     <plurals name="alerts_triggered_title">
-        <item quantity="one">Alerte de cote PriceDex</item>
+        <item quantity="one">Alerte de cote Pépite</item>
         <item quantity="many">%d alertes de cote déclenchées</item>
         <item quantity="other">%d alertes de cote déclenchées</item>
     </plurals>
@@ -310,7 +310,7 @@
     <string name="prices_refreshing">Actualisation des cotes…</string>
     <string name="tools_refresh_prices">Actualiser les cotes du marché</string>
     <string name="tools_prices_updated">Dernière mise à jour : %1$s · %2$d cartes (%3$d sets)</string>
-    <string name="tools_footer">PriceDex v%1$s · 100 %% gratuit &amp; hors-ligne · %2$d empreintes visuelles</string>
+    <string name="tools_footer">Pépite v%1$s · 100 %% gratuit &amp; hors-ligne · %2$d empreintes visuelles</string>
     <string name="trade_gap">Écart : %1$s (%2$s %%)</string>
     <string name="trade_confirm_transfer">Confirmer &amp; transférer les cartes</string>
     <string name="trade_finalize">Finaliser l\'échange</string>
@@ -326,6 +326,7 @@
     <string name="allocation_sealed">Scellé</string>
     <string name="allocation_raw">Brutes</string>
     <string name="allocation_realized">Réalisé</string>
+    <string name="allocation_title">Répartition</string>
     <string name="since_purchase">depuis l\'achat</string>
     <plurals name="tools_active_alerts">
         <item quantity="one">%d alerte active · vérif. auto toutes les 6 h</item>
@@ -337,11 +338,6 @@
         <item quantity="many">%d alertes de cote atteintes</item>
         <item quantity="other">%d alertes de cote atteintes</item>
     </plurals>
-    <plurals name="items_sorted_by_value">
-        <item quantity="one">%d objet · trié par valeur</item>
-        <item quantity="many">%d objets · triés par valeur</item>
-        <item quantity="other">%d objets · triés par valeur</item>
-    </plurals>
     <string name="sealed_booster_box">Display Boosters</string>
     <string name="sealed_etb">Coffret Dresseur d\'Élite (ETB)</string>
     <string name="sealed_bundle">Bundle 6 Boosters</string>
@@ -350,7 +346,7 @@
     <string name="sealed_blister">Booster / Blister / Deck</string>
     <string name="sealed_case">Case scellée</string>
     <string name="sealed_other">Produit scellé</string>
-    <string name="csv_export_subject">Collection PriceDex (CSV)</string>
+    <string name="csv_export_subject">Collection Pépite (CSV)</string>
     <string name="csv_export_chooser">Exporter ma collection CSV</string>
     <string name="csv_export_ready">Fichier pricedex-collection.csv prêt au partage.</string>
     <string name="csv_export_error">Erreur export CSV : %1$s</string>
@@ -413,7 +409,7 @@
     <string name="share_title_duplicates">Doublons d\'échange de %1$s</string>
     <string name="share_link_copied">Lien public copié dans le presse-papiers !</string>
     <string name="share_server_unreachable">Impossible de joindre le serveur (réessaie dans quelques secondes)</string>
-    <string name="share_link_text">Voici ma %1$s PriceDex : %2$s</string>
+    <string name="share_link_text">Voici ma %1$s Pépite : %2$s</string>
     <string name="share_link_chooser">Partager le lien</string>
     <string name="share_png_generating">Génération de la carte PNG…</string>
     <string name="share_png_chooser">Partager la carte PNG</string>
@@ -423,7 +419,7 @@
     <string name="share_pdf_chooser">Exporter le PDF</string>
     <string name="share_pdf_ready">PDF prêt au partage.</string>
     <string name="share_pdf_error">Erreur de génération PDF : %1$s</string>
-    <string name="share_png_footer">Généré gratuitement avec PriceDex</string>
+    <string name="share_png_footer">Généré gratuitement avec Pépite</string>
     <string name="share_pdf_total">Valeur totale : %1$s</string>
     <plurals name="share_png_subtitle">
         <item quantity="one">%1$d carte · Pokédex %2$d/%3$d</item>
@@ -571,7 +567,6 @@
     <string name="first_step_wishlist">Ajouter une carte à tes souhaits</string>
     <string name="first_step_alert">Créer une alerte de prix</string>
     <string name="first_step_sync">Activer la synchronisation</string>
-    <string name="show_chart">Voir la courbe</string>
     <!-- Menu Plus : lot 4 -->
     <string name="tools_search_hint">Rechercher une fonction</string>
     <string name="tools_no_match">Aucune fonction ne correspond à « %1$s ».</string>
@@ -586,4 +581,79 @@
     <string name="pregrade_card">Carte : %1$s</string>
     <string name="pregrade_card_unknown">Carte non reconnue : la rentabilité de la gradation n\'est pas estimée.</string>
     <string name="pregrade_edges_not_found">Bords de la carte non trouvés : la mesure est approximative. Pose-la sur un fond uni et contrasté.</string>
+    <string name="app_name">Pépite</string>
+    <string name="sort_by">Trier</string>
+    <string name="sort_value_desc">Valeur décroissante</string>
+    <string name="sort_value_asc">Valeur croissante</string>
+    <string name="sort_recent">Ajout récent</string>
+    <string name="sort_oldest">Ajout ancien</string>
+    <string name="sort_name">Nom (A → Z)</string>
+    <string name="sort_gain">Plus-value</string>
+    <string name="shortcuts_title">Raccourcis</string>
+    <plurals name="items_count">
+        <item quantity="one">%d objet</item>
+        <item quantity="many">%d objets</item>
+        <item quantity="other">%d objets</item>
+    </plurals>
+    <string name="scan_pepite_badge">Pépite !</string>
+    <string name="in_progress_title">Collections en cours</string>
+    <string name="in_progress_show_all">Voir tout (%1$d)</string>
+    <string name="in_progress_show_less">Voir moins</string>
+    <string name="in_progress_percent">%1$d %%</string>
+    <string name="reveal_setting">Animation du scanner</string>
+    <string name="reveal_try">Tester</string>
+    <string name="reveal_title">Quand le scanner trouve une carte</string>
+    <string name="reveal_replay">Rejouer</string>
+    <string name="reveal_keep">Garder celle-ci</string>
+    <string name="reveal_holo">Holo</string>
+    <string name="reveal_holo_desc">La carte monte en 3D, un halo arc-en-ciel tourne autour et un reflet holographique la traverse.</string>
+    <string name="reveal_burst">Éclat</string>
+    <string name="reveal_burst_desc">La carte jaillit avec un rebond, une onde dorée part de son centre et des confettis retombent.</string>
+    <string name="reveal_scan">Révélation</string>
+    <string name="reveal_scan_desc">Un trait lumineux balaie la carte et la dévoile, puis le viseur se referme sur elle.</string>
+    <string name="family_section_main">Séries principales</string>
+    <string name="family_section_special">Spéciales</string>
+    <string name="family_section_japan">Japon</string>
+    <string name="family_section_other">Autres jeux</string>
+    <plurals name="family_owned_cards">
+        <item quantity="one">%d carte</item>
+        <item quantity="many">%d cartes</item>
+        <item quantity="other">%d cartes</item>
+    </plurals>
+    <plurals name="sealed_family_count">
+        <item quantity="one">%1$d produit · %2$d extension(s)</item>
+        <item quantity="many">%1$d produits · %2$d extension(s)</item>
+        <item quantity="other">%1$d produits · %2$d extension(s)</item>
+    </plurals>
+    <string name="trade_title">Échange</string>
+    <string name="trade_new">Nouveau</string>
+    <string name="trade_i_give">Je donne</string>
+    <string name="trade_i_receive">Je reçois</string>
+    <string name="trade_add_card">Ajouter une carte</string>
+    <string name="trade_pick_give">Carte que je donne</string>
+    <string name="trade_pick_receive">Carte que je reçois</string>
+    <string name="trade_verdict_empty">Ajoute des cartes des deux côtés</string>
+    <string name="trade_verdict_balanced">✓ Échange équilibré</string>
+    <string name="trade_verdict_win">Tu gagnes %1$s</string>
+    <string name="trade_verdict_lose">Tu donnes %1$s de plus</string>
+    <string name="trade_show_qr">Montrer le QR à l\'autre</string>
+    <string name="trade_validate">Valider l\'échange</string>
+    <string name="trade_validate_q">Valider l\'échange ?</string>
+    <plurals name="trade_validate_received">
+        <item quantity="one">%d carte reçue sera ajoutée à ta collection.</item>
+        <item quantity="many">%d cartes reçues seront ajoutées à ta collection.</item>
+        <item quantity="other">%d cartes reçues seront ajoutées à ta collection.</item>
+    </plurals>
+    <plurals name="trade_validate_given">
+        <item quantity="one">%d carte donnée en sera retirée.</item>
+        <item quantity="many">%d cartes données en seront retirées.</item>
+        <item quantity="other">%d cartes données en seront retirées.</item>
+    </plurals>
+    <string name="trade_how_title">Comment ça marche</string>
+    <string name="trade_how_1">Ajoute les cartes que tu donnes, puis celles que tu reçois : la balance dit tout de suite si c\'est équitable.</string>
+    <string name="trade_how_2">Montre le QR à l\'autre : il le scanne avec le scanner de Pépite et voit le même échange, de son côté.</string>
+    <string name="trade_how_3">Chacun valide sur son téléphone : les cartes changent de collection.</string>
+    <string name="trade_recent">Derniers échanges</string>
+    <string name="trade_qr_title">Fais scanner ce code</string>
+    <string name="trade_qr_help">L\'autre ouvre Pépite, touche Scanner et vise ce code : il retrouve le même échange, ce que tu donnes de son côté « Je reçois ».</string>
 </resources>

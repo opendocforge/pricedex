@@ -19,7 +19,7 @@ struct CloudSyncSheetView: View {
                             .font(.title2)
                             .foregroundStyle(store.isCloudLoggedIn ? Obsidian.gain : Obsidian.textSecondary)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("PriceDex Cloud")
+                            Text("Pépite Cloud")
                                 .font(.headline)
                                 .foregroundStyle(Obsidian.textPrimary)
                             Text("Synchro multi-appareils (Render)")

@@ -7,7 +7,7 @@ import UIKit
 final class CodeScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     private let session = AVCaptureSession()
     private let metadataOutput = AVCaptureMetadataOutput()
-    private let sessionQueue = DispatchQueue(label: "fr.pricedex.camera.codes")
+    private let sessionQueue = DispatchQueue(label: "fr.pepite.camera.codes")
     private var previewLayer: AVCaptureVideoPreviewLayer?
 
     var onCodeDetected: ((String) -> Void)?

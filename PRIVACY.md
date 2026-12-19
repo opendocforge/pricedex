@@ -1,8 +1,8 @@
-# Politique de confidentialité de PriceDex
+# Politique de confidentialité de Pépite
 
 Dernière mise à jour : 17 décembre 2026
 
-Cette politique décrit les données que l'application PriceDex (Android et iOS) et son serveur
+Cette politique décrit les données que l'application Pépite (Android et iOS) et son serveur
 traitent, pourquoi, et comment les supprimer. Elle est aussi servie par le serveur à l'adresse
 `/privacy`.
 
@@ -38,7 +38,7 @@ déclencher.
 
 ## Compte et synchronisation cloud (facultatif)
 
-Si vous créez un compte pour synchroniser plusieurs appareils, le serveur PriceDex conserve :
+Si vous créez un compte pour synchroniser plusieurs appareils, le serveur Pépite conserve :
 
 - votre adresse e-mail ;
 - une empreinte de votre mot de passe (Argon2) : le mot de passe lui-même n'est jamais conservé ;
@@ -93,7 +93,7 @@ toute autre demande, écrivez à l'adresse de contact. Vous pouvez aussi saisir 
 
 ## Enfants
 
-PriceDex ne demande pas l'âge et ne vise pas spécialement les enfants. La création d'un compte
+Pépite ne demande pas l'âge et ne vise pas spécialement les enfants. La création d'un compte
 cloud est réservée aux personnes de 15 ans ou plus, ou autorisées par un parent.
 
 ## Modifications

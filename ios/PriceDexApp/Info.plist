@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDisplayName</key>
-    <string>PriceDex</string>
+    <string>Pépite</string>
     <key>NSCameraUsageDescription</key>
-    <string>PriceDex utilise la caméra pour scanner tes cartes TCG, mesurer le centrage de pré-gradation (PSA/BGS) et lire les codes-barres de produits scellés ou certificats de slabs.</string>
+    <string>Pépite utilise la caméra pour scanner tes cartes TCG, mesurer le centrage de pré-gradation (PSA/BGS) et lire les codes-barres de produits scellés ou certificats de slabs.</string>
 </dict>
 </plist>

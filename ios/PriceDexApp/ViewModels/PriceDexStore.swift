@@ -4,7 +4,7 @@ import WidgetKit
 
 /// User-Agent des appels réseau : suit MARKETING_VERSION (ios/project.yml).
 private let pricedexUserAgent =
-    "PriceDex-iOS/\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")"
+    "Pepite-iOS/\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")"
 
 @MainActor
 final class PriceDexStore: ObservableObject {

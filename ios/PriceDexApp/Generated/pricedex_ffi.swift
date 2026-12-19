@@ -676,6 +676,10 @@ public protocol PriceDexEngineProtocol : AnyObject {
     
     func importCsv(csvContent: String, binderId: String?) throws  -> UInt32
     
+    /**
+     * Importe la table scannée sur le téléphone de l'autre, vue de mon côté : ce qu'il donne,
+     * je le reçois.
+     */
     func importTradeQrUri(qrUri: String) throws  -> FfiTradeBalance
     
     func listBinders() throws  -> [FfiBinder]
@@ -706,6 +710,11 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func listSetsByGame(game: String?) throws  -> [FfiCardSet]
     
     func listTradeHistory() throws  -> [FfiTradeRecord]
+    
+    /**
+     * Les cartes posées sur la table, des deux côtés, avec leur image.
+     */
+    func listTradeItems(sessionId: String) throws  -> [FfiTradeItem]
     
     func listWishlist() throws  -> [FfiWishlistItem]
     
@@ -740,6 +749,11 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func priceFeedUpdatedAt()  -> String?
     
     func removeCollectionEntry(entryId: String) throws  -> Bool
+    
+    /**
+     * Retire une carte de la table.
+     */
+    func removeTradeItem(sessionId: String, itemId: String) throws  -> FfiTradeBalance
     
     func renameBinder(binderId: String, newName: String) throws  -> Bool
     
@@ -1164,6 +1178,10 @@ open func importCsv(csvContent: String, binderId: String?)throws  -> UInt32 {
 })
 }
     
+    /**
+     * Importe la table scannée sur le téléphone de l'autre, vue de mon côté : ce qu'il donne,
+     * je le reçois.
+     */
 open func importTradeQrUri(qrUri: String)throws  -> FfiTradeBalance {
     return try  FfiConverterTypeFfiTradeBalance.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_import_trade_qr_uri(self.uniffiClonePointer(),
@@ -1244,6 +1262,17 @@ open func listSetsByGame(game: String?)throws  -> [FfiCardSet] {
 open func listTradeHistory()throws  -> [FfiTradeRecord] {
     return try  FfiConverterSequenceTypeFfiTradeRecord.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_list_trade_history(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Les cartes posées sur la table, des deux côtés, avec leur image.
+     */
+open func listTradeItems(sessionId: String)throws  -> [FfiTradeItem] {
+    return try  FfiConverterSequenceTypeFfiTradeItem.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_list_trade_items(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
     )
 })
 }
@@ -1340,6 +1369,18 @@ open func removeCollectionEntry(entryId: String)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_remove_collection_entry(self.uniffiClonePointer(),
         FfiConverterString.lower(entryId),$0
+    )
+})
+}
+    
+    /**
+     * Retire une carte de la table.
+     */
+open func removeTradeItem(sessionId: String, itemId: String)throws  -> FfiTradeBalance {
+    return try  FfiConverterTypeFfiTradeBalance.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_remove_trade_item(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(itemId),$0
     )
 })
 }
@@ -3974,10 +4015,17 @@ public struct FfiPortfolioEntry {
     public var unrealizedPnlCents: Int64?
     public var liquidityLabel: String
     public var liquidityScore: UInt8
+    /**
+     * Date d'ajout à la collection, en secondes Unix (tri « Ajout récent »).
+     */
+    public var addedAtUnix: Int64
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(entryId: String, catalogId: String, itemKind: String, quantity: UInt32, unitMarketValueCents: Int64, totalMarketValueCents: Int64, unrealizedPnlCents: Int64?, liquidityLabel: String, liquidityScore: UInt8) {
+    public init(entryId: String, catalogId: String, itemKind: String, quantity: UInt32, unitMarketValueCents: Int64, totalMarketValueCents: Int64, unrealizedPnlCents: Int64?, liquidityLabel: String, liquidityScore: UInt8, 
+        /**
+         * Date d'ajout à la collection, en secondes Unix (tri « Ajout récent »).
+         */addedAtUnix: Int64) {
         self.entryId = entryId
         self.catalogId = catalogId
         self.itemKind = itemKind
@@ -3987,6 +4035,7 @@ public struct FfiPortfolioEntry {
         self.unrealizedPnlCents = unrealizedPnlCents
         self.liquidityLabel = liquidityLabel
         self.liquidityScore = liquidityScore
+        self.addedAtUnix = addedAtUnix
     }
 }
 
@@ -4021,6 +4070,9 @@ extension FfiPortfolioEntry: Equatable, Hashable {
         if lhs.liquidityScore != rhs.liquidityScore {
             return false
         }
+        if lhs.addedAtUnix != rhs.addedAtUnix {
+            return false
+        }
         return true
     }
 
@@ -4034,6 +4086,7 @@ extension FfiPortfolioEntry: Equatable, Hashable {
         hasher.combine(unrealizedPnlCents)
         hasher.combine(liquidityLabel)
         hasher.combine(liquidityScore)
+        hasher.combine(addedAtUnix)
     }
 }
 
@@ -4053,7 +4106,8 @@ public struct FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer {
                 totalMarketValueCents: FfiConverterInt64.read(from: &buf), 
                 unrealizedPnlCents: FfiConverterOptionInt64.read(from: &buf), 
                 liquidityLabel: FfiConverterString.read(from: &buf), 
-                liquidityScore: FfiConverterUInt8.read(from: &buf)
+                liquidityScore: FfiConverterUInt8.read(from: &buf), 
+                addedAtUnix: FfiConverterInt64.read(from: &buf)
         )
     }
 
@@ -4067,6 +4121,7 @@ public struct FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer {
         FfiConverterOptionInt64.write(value.unrealizedPnlCents, into: &buf)
         FfiConverterString.write(value.liquidityLabel, into: &buf)
         FfiConverterUInt8.write(value.liquidityScore, into: &buf)
+        FfiConverterInt64.write(value.addedAtUnix, into: &buf)
     }
 }
 
@@ -4987,6 +5042,121 @@ public func FfiConverterTypeFfiTradeBalance_lift(_ buf: RustBuffer) throws -> Ff
 #endif
 public func FfiConverterTypeFfiTradeBalance_lower(_ value: FfiTradeBalance) -> RustBuffer {
     return FfiConverterTypeFfiTradeBalance.lower(value)
+}
+
+
+/**
+ * Une carte posée sur la table d'échange, d'un côté ou de l'autre.
+ */
+public struct FfiTradeItem {
+    public var itemId: String
+    /**
+     * « mine » : je la donne ; « partner » : je la reçois.
+     */
+    public var side: String
+    public var catalogId: String
+    public var displayName: String
+    public var imageUrl: String?
+    public var unitValueCents: Int64
+    public var quantity: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(itemId: String, 
+        /**
+         * « mine » : je la donne ; « partner » : je la reçois.
+         */side: String, catalogId: String, displayName: String, imageUrl: String?, unitValueCents: Int64, quantity: UInt32) {
+        self.itemId = itemId
+        self.side = side
+        self.catalogId = catalogId
+        self.displayName = displayName
+        self.imageUrl = imageUrl
+        self.unitValueCents = unitValueCents
+        self.quantity = quantity
+    }
+}
+
+
+
+extension FfiTradeItem: Equatable, Hashable {
+    public static func ==(lhs: FfiTradeItem, rhs: FfiTradeItem) -> Bool {
+        if lhs.itemId != rhs.itemId {
+            return false
+        }
+        if lhs.side != rhs.side {
+            return false
+        }
+        if lhs.catalogId != rhs.catalogId {
+            return false
+        }
+        if lhs.displayName != rhs.displayName {
+            return false
+        }
+        if lhs.imageUrl != rhs.imageUrl {
+            return false
+        }
+        if lhs.unitValueCents != rhs.unitValueCents {
+            return false
+        }
+        if lhs.quantity != rhs.quantity {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(itemId)
+        hasher.combine(side)
+        hasher.combine(catalogId)
+        hasher.combine(displayName)
+        hasher.combine(imageUrl)
+        hasher.combine(unitValueCents)
+        hasher.combine(quantity)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiTradeItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiTradeItem {
+        return
+            try FfiTradeItem(
+                itemId: FfiConverterString.read(from: &buf), 
+                side: FfiConverterString.read(from: &buf), 
+                catalogId: FfiConverterString.read(from: &buf), 
+                displayName: FfiConverterString.read(from: &buf), 
+                imageUrl: FfiConverterOptionString.read(from: &buf), 
+                unitValueCents: FfiConverterInt64.read(from: &buf), 
+                quantity: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiTradeItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.itemId, into: &buf)
+        FfiConverterString.write(value.side, into: &buf)
+        FfiConverterString.write(value.catalogId, into: &buf)
+        FfiConverterString.write(value.displayName, into: &buf)
+        FfiConverterOptionString.write(value.imageUrl, into: &buf)
+        FfiConverterInt64.write(value.unitValueCents, into: &buf)
+        FfiConverterUInt32.write(value.quantity, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiTradeItem_lift(_ buf: RustBuffer) throws -> FfiTradeItem {
+    return try FfiConverterTypeFfiTradeItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiTradeItem_lower(_ value: FfiTradeItem) -> RustBuffer {
+    return FfiConverterTypeFfiTradeItem.lower(value)
 }
 
 
@@ -6086,6 +6256,31 @@ fileprivate struct FfiConverterSequenceTypeFfiSoldEntry: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiTradeItem: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiTradeItem]
+
+    public static func write(_ value: [FfiTradeItem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiTradeItem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiTradeItem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiTradeItem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiTradeItem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiTradeRecord: FfiConverterRustBuffer {
     typealias SwiftType = [FfiTradeRecord]
 
@@ -6323,7 +6518,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_import_csv() != 28122) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_import_trade_qr_uri() != 29489) {
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_import_trade_qr_uri() != 18477) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_binders() != 37367) {
@@ -6351,6 +6546,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_trade_history() != 31293) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_trade_items() != 21369) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_wishlist() != 2298) {
@@ -6381,6 +6579,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry() != 1370) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_trade_item() != 5956) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_rename_binder() != 58081) {

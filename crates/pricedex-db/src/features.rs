@@ -537,45 +537,64 @@ impl PriceDexDb {
             let mut invested_sum = 0i64;
 
             for entry in &entries {
+                // Mêmes replis que la valeur affichée : langue de l'exemplaire, puis FR, puis EN ;
+                // pour une carte gradée sans cote à sa note, cote brute × coefficient de la note.
                 let gkey = entry
                     .graded
                     .as_ref()
                     .map(pricedex_domain::format_graded_key);
-                let raw_cents: Option<i64> = quote_stmt
-                    .query_row(
-                        params![
-                            entry.item_kind.as_str(),
-                            entry.catalog_id,
-                            entry.language.as_str(),
-                            gkey,
-                            cutoff_str
-                        ],
-                        |r| r.get(0),
-                    )
-                    .optional()?
-                    .or_else(|| {
-                        earliest_stmt
+                let mut langs = vec![entry.language];
+                for lang in [CardLanguage::Fr, CardLanguage::En] {
+                    if !langs.contains(&lang) {
+                        langs.push(lang);
+                    }
+                }
+                let raw_multiplier = match (&entry.graded, entry.item_kind) {
+                    (Some(g), ItemKind::Card) => {
+                        pricedex_domain::graded_value_multiplier(g.company, g.grade)
+                    }
+                    (None, ItemKind::Card) => entry.condition.price_multiplier(),
+                    _ => 1.0,
+                };
+                let mut candidates: Vec<(CardLanguage, Option<&str>, f64)> = Vec::new();
+                if let Some(key) = gkey.as_deref() {
+                    candidates.extend(langs.iter().map(|l| (*l, Some(key), 1.0)));
+                }
+                candidates.extend(langs.iter().map(|l| (*l, None, raw_multiplier)));
+
+                let mut unit = 0i64;
+                for (lang, key, multiplier) in candidates {
+                    let at_cutoff: Option<i64> = quote_stmt
+                        .query_row(
+                            params![
+                                entry.item_kind.as_str(),
+                                entry.catalog_id,
+                                lang.as_str(),
+                                key,
+                                cutoff_str
+                            ],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
+                    let cents = match at_cutoff {
+                        Some(c) => Some(c),
+                        None => earliest_stmt
                             .query_row(
                                 params![
                                     entry.item_kind.as_str(),
                                     entry.catalog_id,
-                                    entry.language.as_str(),
-                                    gkey
+                                    lang.as_str(),
+                                    key
                                 ],
                                 |r| r.get(0),
                             )
-                            .optional()
-                            .ok()
-                            .flatten()
-                    });
-
-                let unit = match raw_cents {
-                    Some(c) if entry.item_kind == ItemKind::Card && entry.graded.is_none() => {
-                        (c as f64 * entry.condition.price_multiplier()).round() as i64
+                            .optional()?,
+                    };
+                    if let Some(c) = cents {
+                        unit = (c as f64 * multiplier).round() as i64;
+                        break;
                     }
-                    Some(c) => c,
-                    None => 0,
-                };
+                }
                 market_sum += unit * entry.quantity as i64;
                 if let Some(cost) = entry.purchase_price_cents {
                     invested_sum += cost * entry.quantity as i64;
