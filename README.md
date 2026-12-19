@@ -1,6 +1,6 @@
 # Pépite
 
-> Anciennement **PriceDex**. Seul le nom visible a changé : l'identifiant `fr.pricedex.app`, le dépôt et les noms internes du code (`pricedex-*`, `PriceDexEngine`) restent les mêmes, pour que les installations existantes continuent de se mettre à jour.
+> Anciennement **PriceDex**. L'app s'appelle Pépite et a pour identifiant `fr.pepite.app` (Android et iOS). Le dépôt et les noms internes du code (`pricedex-*`, `PriceDexEngine`) gardent l'ancien nom.
 
 Application TCG nouvelle génération (Pokémon TCG FR/EN/JP + architecture multi-TCG) avec **cœur 100 % Rust** partagé sur **Android (Jetpack Compose)** et **iOS (SwiftUI)** via **Mozilla UniFFI**, plus un **backend Rust Axum**.
 
@@ -61,7 +61,7 @@ Les jetons de session expirent après 90 jours et ne sont stockés que sous form
 
 ## Application iOS
 
-`ios/project.yml` décrit le projet Xcode : l'app `fr.pricedex.app` et son widget `fr.pricedex.app.widget`. Les deux partagent l'App Group `group.fr.pricedex.app`, par lequel l'app transmet la valeur de la collection au widget. Avant la première compilation sur un appareil :
+`ios/project.yml` décrit le projet Xcode : l'app `fr.pepite.app` et son widget `fr.pepite.app.widget`. Les deux partagent l'App Group `group.fr.pepite.app`, par lequel l'app transmet la valeur de la collection au widget. Avant la première compilation sur un appareil :
 
 1. renseigner `DEVELOPMENT_TEAM` dans `ios/project.yml` (ou dans Xcode, Signing & Capabilities) ;
 2. déclarer les deux identifiants et l'App Group dans le compte Apple Developer ;

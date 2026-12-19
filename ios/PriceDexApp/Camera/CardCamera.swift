@@ -10,8 +10,8 @@ final class CardCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
     let session = AVCaptureSession()
     private let photoOutput = AVCapturePhotoOutput()
     private let videoOutput = AVCaptureVideoDataOutput()
-    private let sessionQueue = DispatchQueue(label: "fr.pricedex.camera.session")
-    private let frameQueue = DispatchQueue(label: "fr.pricedex.camera.frames")
+    private let sessionQueue = DispatchQueue(label: "fr.pepite.camera.session")
+    private let frameQueue = DispatchQueue(label: "fr.pepite.camera.frames")
     private var device: AVCaptureDevice?
     private var configured = false
 

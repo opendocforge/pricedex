@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "fr.pricedex.app"
+    namespace = "fr.pepite.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "fr.pricedex.app"
+        applicationId = "fr.pepite.app"
         minSdk = 26
         targetSdk = 35
         // Toujours croissant pour que chaque APK s'installe par-dessus le précédent : la CI le

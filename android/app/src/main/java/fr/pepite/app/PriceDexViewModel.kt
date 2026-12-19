@@ -1,0 +1,376 @@
+package fr.pepite.app
+
+import android.app.Application
+import android.content.Context
+import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import fr.pepite.app.ui.formatMoney
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uniffi.pricedex_ffi.FfiAddCardRequest
+import uniffi.pricedex_ffi.FfiAddSealedRequest
+import uniffi.pricedex_ffi.FfiCard
+import uniffi.pricedex_ffi.FfiCardSet
+import uniffi.pricedex_ffi.FfiCatalogStats
+import uniffi.pricedex_ffi.FfiPortfolioAnalytics
+import uniffi.pricedex_ffi.FfiPortfolioSummary
+import uniffi.pricedex_ffi.FfiPriceAlert
+import uniffi.pricedex_ffi.FfiSealedProduct
+import uniffi.pricedex_ffi.FfiTradeBalance
+import uniffi.pricedex_ffi.FfiTradeRecord
+import uniffi.pricedex_ffi.PriceDexEngine
+
+/** An error shown to the user, with the action that failed so it can be retried. */
+data class UserError(val message: String, val retry: (() -> Unit)? = null)
+
+/**
+ * State of the main screens and every engine call they make. The Rust engine is blocking
+ * (SQLite), so each call runs on [Dispatchers.IO]; results are published on the main thread.
+ */
+class PriceDexViewModel(
+    application: Application,
+    private val engine: PriceDexEngine
+) : AndroidViewModel(application) {
+
+    private val context: Context get() = getApplication()
+    private val prefs = application.getSharedPreferences("pricedex_prefs", Context.MODE_PRIVATE)
+
+    var selectedCurrency by mutableStateOf(prefs.getString("currency", "EUR") ?: "EUR")
+        private set
+    var privacyMode by mutableStateOf(prefs.getBoolean("privacy_mode", false))
+        private set
+    var selectedCatalogGame by mutableStateOf<String?>(null)
+        private set
+    var query by mutableStateOf("")
+        private set
+
+    var portfolio by mutableStateOf(emptyPortfolio(selectedCurrency))
+        private set
+    var analytics by mutableStateOf(FfiPortfolioAnalytics(0L, 0u, 1025u, 0u, 0u, emptyList(), emptyList()))
+        private set
+    var sets by mutableStateOf<List<FfiCardSet>>(emptyList())
+        private set
+    var ownedBySet by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
+    /** Catalogue data of every owned card, keyed by card id. */
+    var ownedCards by mutableStateOf<Map<String, FfiCard>>(emptyMap())
+        private set
+    var allAlerts by mutableStateOf<List<FfiPriceAlert>>(emptyList())
+        private set
+    var cards by mutableStateOf<List<FfiCard>>(emptyList())
+        private set
+    var sealedProducts by mutableStateOf<List<FfiSealedProduct>>(emptyList())
+        private set
+    var catalogStats by mutableStateOf(FfiCatalogStats(0u, 0u, 0u, 0u))
+        private set
+    // In-memory session (no SQLite access): cheap enough to create on the main thread.
+    var trade by mutableStateOf<FfiTradeBalance>(engine.createTradeSession("EUR"))
+        private set
+    var tradeQrUri by mutableStateOf<String?>(null)
+        private set
+    var tradeHistory by mutableStateOf<List<FfiTradeRecord>>(emptyList())
+        private set
+    var priceFeedUpdatedAt by mutableStateOf<String?>(null)
+        private set
+    var isSyncingPrices by mutableStateOf(false)
+        private set
+    var syncErrorMsg by mutableStateOf<String?>(null)
+        private set
+    var cloudSession by mutableStateOf(CloudSyncClient.loadSession(application))
+    /** Incremented after each reload so that screens holding their own queries reload too. */
+    var historyRevision by mutableIntStateOf(0)
+        private set
+    /** True while the bundled catalogue (57 757 cards) is being installed on first launch. */
+    var isInstallingCatalog by mutableStateOf(EngineHolder.needsBundledData(application))
+        private set
+    var error by mutableStateOf<UserError?>(null)
+        private set
+
+    private var searchJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            refreshAll()
+            if (isInstallingCatalog) {
+                val installed = runCatching { io { EngineHolder.installBundledData(context, engine) } }
+                isInstallingCatalog = false
+                installed.onFailure {
+                    error = UserError(text(R.string.err_catalog_install, it.describe()))
+                }
+                refreshAll()
+            }
+            syncPricesNow()
+            if (cloudSession.isLoggedIn) {
+                val out = CloudSyncClient.syncCollection(context, engine, cloudSession)
+                cloudSession = out.session
+                if (out.ok && out.mergedLocal > 0) refreshAll()
+            }
+        }
+    }
+
+    fun clearError() {
+        error = null
+    }
+
+    /** Reloads every list shown by the main screens. */
+    fun refreshAll() {
+        viewModelScope.launch { reload() }
+    }
+
+    private suspend fun reload() {
+        val cur = selectedCurrency
+        val game = selectedCatalogGame
+        val q = query
+        val snapshot = runCatching {
+            io {
+                Snapshot(
+                    portfolio = engine.getPortfolioSummary(cur, null),
+                    analytics = engine.getPortfolioAnalytics(),
+                    updatedAt = engine.priceFeedUpdatedAt(),
+                    catalogStats = engine.getCatalogStats(),
+                    sets = engine.listSets(),
+                    ownedBySet = engine.ownedCardCountBySet().mapValues { it.value.toInt() },
+                    ownedCards = engine.listOwnedCards().associateBy { it.id },
+                    alerts = engine.listPriceAlerts(),
+                    cards = engine.searchCardsByGame(q, game, 300u),
+                    sealed = engine.listSealedProducts(),
+                    tradeHistory = engine.listTradeHistory()
+                )
+            }
+        }.getOrElse {
+            error = UserError(text(R.string.err_load_collection, it.describe()), retry = ::refreshAll)
+            return
+        }
+        portfolio = snapshot.portfolio
+        analytics = snapshot.analytics
+        priceFeedUpdatedAt = snapshot.updatedAt
+        catalogStats = snapshot.catalogStats
+        sets = snapshot.sets
+        ownedBySet = snapshot.ownedBySet
+        ownedCards = snapshot.ownedCards
+        allAlerts = snapshot.alerts
+        cards = snapshot.cards
+        sealedProducts = snapshot.sealed
+        tradeHistory = snapshot.tradeHistory
+        historyRevision++
+        pushWidgetSnapshot()
+    }
+
+    fun syncPricesNow() {
+        if (isSyncingPrices || isInstallingCatalog) return
+        viewModelScope.launch {
+            isSyncingPrices = true
+            syncErrorMsg = null
+            try {
+                val res = PriceFeedClient.syncFromNetwork(engine)
+                priceFeedUpdatedAt = res.updatedAt
+                syncErrorMsg = res.error
+                if (res.updatedCards > 0) reload()
+            } finally {
+                isSyncingPrices = false
+            }
+        }
+    }
+
+    fun updateQuery(value: String) {
+        query = value
+        searchCards()
+    }
+
+    fun selectCatalogGame(game: String?) {
+        selectedCatalogGame = game
+        searchCards()
+    }
+
+    /** Full-text search, debounced so that typing does not queue one query per keystroke. */
+    private fun searchCards() {
+        searchJob?.cancel()
+        val q = query
+        val game = selectedCatalogGame
+        searchJob = viewModelScope.launch {
+            delay(150)
+            runCatching { io { engine.searchCardsByGame(q, game, 300u) } }
+                .onSuccess { cards = it }
+                .onFailure {
+                    // Une frappe de plus annule la recherche en cours : ce n'est pas une erreur.
+                    if (it is CancellationException) throw it
+                    error = UserError(text(R.string.err_search, it.describe()), retry = ::searchCards)
+                }
+        }
+    }
+
+    fun changeCurrency(currency: String) {
+        selectedCurrency = currency
+        prefs.edit().putString("currency", currency).apply()
+        refreshAll()
+    }
+
+    fun togglePrivacy() {
+        privacyMode = !privacyMode
+        prefs.edit().putBoolean("privacy_mode", privacyMode).apply()
+        pushWidgetSnapshot()
+    }
+
+    fun removeEntry(entryId: String) = mutate(R.string.err_remove) {
+        engine.removeCollectionEntry(entryId)
+    }
+
+    /**
+     * One-tap add (search results, binders): the card is recorded under its catalogue finish
+     * (`holo`, `alt_art`…), as the card sheet proposes, so that it is valued at its own price
+     * rather than as a `normal` copy. Quick adds go in no binder.
+     */
+    fun quickAddCard(
+        cardId: String,
+        language: String,
+        condition: String,
+        quantity: UInt,
+        purchasePriceCents: Long?,
+        notes: String?
+    ) = mutate(R.string.err_add) {
+        engine.addCardToCollection(
+            FfiAddCardRequest(
+                catalogId = cardId,
+                binderId = null,
+                language = language,
+                finish = engine.getCardDetail(cardId).defaultFinish,
+                condition = condition,
+                gradedCompany = null,
+                gradedScore = null,
+                gradedCert = null,
+                quantity = quantity,
+                purchasePriceCents = purchasePriceCents,
+                purchaseCurrency = "EUR",
+                notes = notes
+            )
+        )
+    }
+
+    fun addSealed(request: FfiAddSealedRequest) = mutate(R.string.err_add) {
+        engine.addSealedToCollection(request)
+    }
+
+    fun importTradeQr(uri: String, onImported: () -> Unit) {
+        viewModelScope.launch {
+            runCatching { io { engine.importTradeQrUri(uri) } }
+                .onSuccess {
+                    trade = it
+                    tradeQrUri = uri
+                    onImported()
+                }
+                .onFailure { error = UserError(text(R.string.err_trade_qr, it.describe())) }
+        }
+    }
+
+    fun addTradeItem(side: String, card: FfiCard) {
+        val session = trade
+        viewModelScope.launch {
+            runCatching {
+                io {
+                    val next = engine.addTradeItem(
+                        sessionId = session.sessionId,
+                        side = side,
+                        catalogId = card.id,
+                        displayName = "${card.nameFr} (${card.number})",
+                        unitValueCents = card.marketPriceEurCents ?: 1000L,
+                        quantity = 1u
+                    )
+                    next to engine.getTradeQrUri(next.sessionId)
+                }
+            }.onSuccess { (next, uri) ->
+                trade = next
+                tradeQrUri = uri
+            }.onFailure { error = UserError(text(R.string.err_trade_add, it.describe())) }
+        }
+    }
+
+    fun completeTrade() {
+        val session = trade
+        viewModelScope.launch {
+            runCatching { io { engine.completeTradeSession(session.sessionId) } }
+                .onSuccess {
+                    newTradeSession()
+                    reload()
+                }
+                .onFailure { error = UserError(text(R.string.err_trade_complete, it.describe()), retry = ::completeTrade) }
+        }
+    }
+
+    fun resetTrade() {
+        viewModelScope.launch { newTradeSession() }
+    }
+
+    private suspend fun newTradeSession() {
+        runCatching { io { engine.createTradeSession("EUR") } }
+            .onSuccess {
+                trade = it
+                tradeQrUri = null
+            }
+            .onFailure { error = UserError(text(R.string.err_trade_unavailable, it.describe())) }
+    }
+
+    /** Runs a collection change off the main thread, then reloads; reports a failure with a retry. */
+    private fun mutate(@StringRes failure: Int, block: () -> Unit) {
+        viewModelScope.launch {
+            runCatching { io(block) }
+                .onSuccess { reload() }
+                .onFailure { error = UserError(text(failure, it.describe()), retry = { mutate(failure, block) }) }
+        }
+    }
+
+    private fun pushWidgetSnapshot() {
+        val summary = portfolio
+        val positive = summary.unrealizedPnlCents >= 0L
+        PriceDexWidgetProvider.updateSnapshot(
+            context = context,
+            valueText = formatMoney(summary.totalMarketValueCents, selectedCurrency, false),
+            roiText = "${if (positive) "+" else ""}${String.format("%.1f", summary.roiPercent)} %",
+            roiPositive = positive,
+            pokedexText = text(R.string.widget_pokedex, analytics.pokedexOwned.toInt(), analytics.pokedexTotal.toInt()),
+            updatedText = text(R.string.widget_prices_date, PriceFeedClient.formatShortDate(priceFeedUpdatedAt)),
+            privacyMode = privacyMode
+        )
+    }
+
+    private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+
+    private fun text(@StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
+
+    private class Snapshot(
+        val portfolio: FfiPortfolioSummary,
+        val analytics: FfiPortfolioAnalytics,
+        val updatedAt: String?,
+        val catalogStats: FfiCatalogStats,
+        val sets: List<FfiCardSet>,
+        val ownedBySet: Map<String, Int>,
+        val ownedCards: Map<String, FfiCard>,
+        val alerts: List<FfiPriceAlert>,
+        val cards: List<FfiCard>,
+        val sealed: List<FfiSealedProduct>,
+        val tradeHistory: List<FfiTradeRecord>
+    )
+
+    companion object {
+        private fun emptyPortfolio(currency: String) =
+            FfiPortfolioSummary(currency, 0u, 0u, 0L, 0L, 0L, 0f, 0L, 0L, 0L, 0u, emptyList())
+
+        private fun Throwable.describe(): String = message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName
+
+        fun factory(application: Application, engine: PriceDexEngine) = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                PriceDexViewModel(application, engine) as T
+        }
+    }
+}
