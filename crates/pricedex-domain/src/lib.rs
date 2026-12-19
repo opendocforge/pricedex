@@ -576,3 +576,27 @@ pub struct BinderProgress {
 pub fn format_graded_key(info: &GradedInfo) -> String {
     format!("{}:{:.1}", info.company.as_str(), info.grade)
 }
+
+/// Coefficient appliqué à la cote brute (NM) d'une carte quand le flux ne donne pas de cote
+/// pour cette note : c'est l'estimation affichée sur la fiche de la carte.
+pub fn graded_value_multiplier(company: GradingCompany, grade: f32) -> f64 {
+    // (note 10, note 9.5, note 9) par société ; en dessous de 9, la note pèse peu sur le prix.
+    let (ten, nine_half, nine) = match company {
+        GradingCompany::Psa => (3.40, 2.20, 1.75),
+        GradingCompany::Bgs => (3.20, 2.40, 1.50),
+        GradingCompany::Cgc => (2.75, 1.90, 1.40),
+        GradingCompany::Pca => (2.40, 1.95, 1.50),
+        GradingCompany::CollectAura | GradingCompany::Ace => (2.20, 1.70, 1.35),
+    };
+    if grade >= 10.0 {
+        ten
+    } else if grade >= 9.5 {
+        nine_half
+    } else if grade >= 9.0 {
+        nine
+    } else if grade >= 8.0 {
+        1.20
+    } else {
+        1.0
+    }
+}

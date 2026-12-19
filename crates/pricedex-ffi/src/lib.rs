@@ -1119,17 +1119,20 @@ impl PriceDexEngine {
                 .collect(),
         };
 
+        // Même coefficient que la valeur d'un exemplaire gradé dans la collection.
         let graded_defs = [
-            ("PSA 9", "PSA", 9.0f32, 1.75f64),
-            ("PSA 10", "PSA", 10.0, 3.40),
-            ("PCA 9.5", "PCA", 9.5, 1.95),
-            ("BGS 9.5", "BGS", 9.5, 2.40),
-            ("CGC 10", "CGC", 10.0, 2.75),
+            ("PSA 9", GradingCompany::Psa, 9.0f32),
+            ("PSA 10", GradingCompany::Psa, 10.0),
+            ("PCA 9.5", GradingCompany::Pca, 9.5),
+            ("BGS 9.5", GradingCompany::Bgs, 9.5),
+            ("CGC 10", GradingCompany::Cgc, 10.0),
         ];
         let graded_estimates: Vec<FfiGradedEstimate> = graded_defs
             .iter()
-            .map(|(label, company, grade, mult)| {
-                let gkey = format!("{company}:{grade:.1}");
+            .map(|(label, company, grade)| {
+                let company_code = company.as_str();
+                let mult = pricedex_domain::graded_value_multiplier(*company, *grade);
+                let gkey = format!("{company_code}:{grade:.1}");
                 let real_quote = self
                     .db
                     .latest_price_quote(ItemKind::Card, &card.id, CardLanguage::Fr, card.default_finish, Some(&gkey))
@@ -1138,7 +1141,7 @@ impl PriceDexEngine {
                     .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
                 FfiGradedEstimate {
                     label: (*label).to_string(),
-                    company: (*company).to_string(),
+                    company: company_code.to_string(),
                     grade: *grade,
                     estimated_eur_cents: real_quote.unwrap_or_else(|| (base_nm as f64 * mult).round() as i64),
                 }
