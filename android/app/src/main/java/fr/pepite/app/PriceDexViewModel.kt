@@ -28,6 +28,7 @@ import uniffi.pricedex_ffi.FfiPortfolioSummary
 import uniffi.pricedex_ffi.FfiPriceAlert
 import uniffi.pricedex_ffi.FfiSealedProduct
 import uniffi.pricedex_ffi.FfiTradeBalance
+import uniffi.pricedex_ffi.FfiTradeItem
 import uniffi.pricedex_ffi.FfiTradeRecord
 import uniffi.pricedex_ffi.PriceDexEngine
 
@@ -78,6 +79,9 @@ class PriceDexViewModel(
     var trade by mutableStateOf<FfiTradeBalance>(engine.createTradeSession("EUR"))
         private set
     var tradeQrUri by mutableStateOf<String?>(null)
+        private set
+    /** Cartes posées sur la table d'échange, des deux côtés. */
+    var tradeItems by mutableStateOf<List<FfiTradeItem>>(emptyList())
         private set
     var tradeHistory by mutableStateOf<List<FfiTradeRecord>>(emptyList())
         private set
@@ -266,7 +270,8 @@ class PriceDexViewModel(
             runCatching { io { engine.importTradeQrUri(uri) } }
                 .onSuccess {
                     trade = it
-                    tradeQrUri = uri
+                    tradeItems = io { engine.listTradeItems(it.sessionId) }
+                    tradeQrUri = io { engine.getTradeQrUri(it.sessionId) }
                     onImported()
                 }
                 .onFailure { error = UserError(text(R.string.err_trade_qr, it.describe())) }
@@ -286,11 +291,28 @@ class PriceDexViewModel(
                         unitValueCents = card.marketPriceEurCents ?: 1000L,
                         quantity = 1u
                     )
-                    next to engine.getTradeQrUri(next.sessionId)
+                    Triple(next, engine.getTradeQrUri(next.sessionId), engine.listTradeItems(next.sessionId))
                 }
-            }.onSuccess { (next, uri) ->
+            }.onSuccess { (next, uri, items) ->
                 trade = next
                 tradeQrUri = uri
+                tradeItems = items
+            }.onFailure { error = UserError(text(R.string.err_trade_add, it.describe())) }
+        }
+    }
+
+    fun removeTradeItem(itemId: String) {
+        val session = trade
+        viewModelScope.launch {
+            runCatching {
+                io {
+                    val next = engine.removeTradeItem(session.sessionId, itemId)
+                    Triple(next, engine.getTradeQrUri(next.sessionId), engine.listTradeItems(next.sessionId))
+                }
+            }.onSuccess { (next, uri, items) ->
+                trade = next
+                tradeQrUri = uri.takeIf { items.isNotEmpty() }
+                tradeItems = items
             }.onFailure { error = UserError(text(R.string.err_trade_add, it.describe())) }
         }
     }
@@ -316,6 +338,7 @@ class PriceDexViewModel(
             .onSuccess {
                 trade = it
                 tradeQrUri = null
+                tradeItems = emptyList()
             }
             .onFailure { error = UserError(text(R.string.err_trade_unavailable, it.describe())) }
     }

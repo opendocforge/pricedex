@@ -55,6 +55,7 @@ import kotlinx.coroutines.delay
 import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiCatalogStats
 import uniffi.pricedex_ffi.FfiTradeBalance
+import uniffi.pricedex_ffi.FfiTradeItem
 import uniffi.pricedex_ffi.FfiTradeRecord
 import uniffi.pricedex_ffi.PriceDexEngine
 
@@ -72,10 +73,12 @@ fun ToolsAndSettingsScreen(
     showTradeRoom: Boolean,
     tradeBalance: FfiTradeBalance,
     tradeQrUri: String?,
+    tradeItems: List<FfiTradeItem>,
     tradeCards: List<FfiCard>,
     tradeHistory: List<FfiTradeRecord>,
     onToggleTradeRoom: (Boolean) -> Unit,
     onAddTradeItem: (String, FfiCard) -> Unit,
+    onRemoveTradeItem: (String) -> Unit,
     onCompleteTrade: () -> Unit,
     onResetTrade: () -> Unit,
     onCurrencyChange: (String) -> Unit,
@@ -95,14 +98,16 @@ fun ToolsAndSettingsScreen(
     }
 
     if (showTradeRoom) {
-        TradeRoomDetailScreen(
+        TradeRoomScreen(
             engine = engine,
             balance = tradeBalance,
+            items = tradeItems,
             qrUri = tradeQrUri,
             defaultCards = tradeCards,
             history = tradeHistory,
             onBack = { onToggleTradeRoom(false) },
             onAddItem = onAddTradeItem,
+            onRemoveItem = onRemoveTradeItem,
             onCompleteTrade = onCompleteTrade,
             onReset = onResetTrade
         )
@@ -492,227 +497,6 @@ private fun SettingsRow(
     }
 }
 
-@Composable
-private fun TradeRoomDetailScreen(
-    engine: PriceDexEngine,
-    balance: FfiTradeBalance,
-    qrUri: String?,
-    defaultCards: List<FfiCard>,
-    history: List<FfiTradeRecord>,
-    onBack: () -> Unit,
-    onAddItem: (String, FfiCard) -> Unit,
-    onCompleteTrade: () -> Unit,
-    onReset: () -> Unit
-) {
-    val isBalanced = balance.imbalancePercent <= 5f
-    val hasItems = balance.myTotalCents > 0L || balance.partnerTotalCents > 0L
-    var confirmArmed by remember(balance.sessionId) { mutableStateOf(false) }
-    var tradeQuery by remember { mutableStateOf("") }
-    var visibleCards by remember(defaultCards) { mutableStateOf(defaultCards.take(30)) }
-    LaunchedEffect(tradeQuery, defaultCards) {
-        val q = tradeQuery.trim()
-        visibleCards = if (q.isEmpty()) {
-            defaultCards.take(30)
-        } else {
-            delay(150)
-            onEngine { runCatching { engine.searchCards(q, 25u) }.getOrDefault(emptyList()) }
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ObsidianPalette.Background)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    onClick = onBack,
-                    shape = RoundedCornerShape(10.dp),
-                    color = ObsidianPalette.Surface,
-                    border = BorderStroke(1.dp, ObsidianPalette.Border)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.back),
-                        tint = ObsidianPalette.TextPrimary,
-                        modifier = Modifier.padding(8.dp).size(18.dp)
-                    )
-                }
-                Column {
-                    Text(stringResource(R.string.trade_mode_caps), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
-                    Text(stringResource(R.string.trade_room, balance.roomCode), style = MaterialTheme.typography.titleLarge, color = ObsidianPalette.TextPrimary)
-                }
-            }
-            Surface(
-                onClick = onReset,
-                shape = RoundedCornerShape(10.dp),
-                color = ObsidianPalette.Surface,
-                border = BorderStroke(1.dp, ObsidianPalette.Border)
-            ) {
-                Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null, tint = ObsidianPalette.TextSecondary, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.reset), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextSecondary)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        HairlineCard(
-            cornerRadius = 18.dp,
-            borderColor = if (isBalanced) ObsidianPalette.Gain.copy(alpha = 0.6f) else ObsidianPalette.Accent.copy(alpha = 0.6f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(stringResource(R.string.trade_my_side, fmtEur(balance.myTotalCents)), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
-                        Text(stringResource(R.string.trade_partner_side, fmtEur(balance.partnerTotalCents)), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
-                        Text(
-                            stringResource(R.string.trade_gap, fmtEur(balance.deltaForMeCents), String.format("%.1f", balance.imbalancePercent)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ObsidianPalette.TextMuted
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        StatusPill(
-                            text = balance.verdict,
-                            textColor = if (isBalanced) ObsidianPalette.Gain else ObsidianPalette.Accent,
-                            backgroundColor = if (isBalanced) ObsidianPalette.GainTint else ObsidianPalette.AccentTint
-                        )
-                    }
-                    qrUri?.let { uri ->
-                        Spacer(Modifier.width(12.dp))
-                        QrCodeView(content = uri, size = 100.dp)
-                    }
-                }
-
-                if (hasItems) {
-                    Button(
-                        onClick = {
-                            if (confirmArmed) {
-                                confirmArmed = false
-                                onCompleteTrade()
-                            } else {
-                                confirmArmed = true
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().height(44.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (confirmArmed) ObsidianPalette.Gain else ObsidianPalette.Accent,
-                            contentColor = ObsidianPalette.Background
-                        )
-                    ) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(if (confirmArmed) R.string.trade_confirm_transfer else R.string.trade_finalize),
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        OutlinedTextField(
-            value = tradeQuery,
-            onValueChange = { tradeQuery = it },
-            placeholder = { Text(stringResource(R.string.search_trade_card_hint), color = ObsidianPalette.TextMuted, fontSize = 13.sp) },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted, modifier = Modifier.size(19.dp)) },
-            trailingIcon = if (tradeQuery.isNotEmpty()) {
-                {
-                    IconButton(onClick = { tradeQuery = "" }) {
-                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.clear), tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
-                    }
-                }
-            } else null,
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = ObsidianPalette.Surface,
-                unfocusedContainerColor = ObsidianPalette.Surface,
-                focusedBorderColor = ObsidianPalette.Accent,
-                unfocusedBorderColor = ObsidianPalette.Border,
-                focusedTextColor = ObsidianPalette.TextPrimary,
-                unfocusedTextColor = ObsidianPalette.TextPrimary
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(Modifier.height(10.dp))
-
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-            if (history.isNotEmpty() && tradeQuery.isBlank()) {
-                item {
-                    SectionTitle(stringResource(R.string.trade_history_title, history.size))
-                }
-                items(history.take(3), key = { it.id }) { rec ->
-                    HairlineCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(stringResource(R.string.trade_room, rec.roomCode), style = MaterialTheme.typography.labelMedium, color = ObsidianPalette.Accent)
-                                Text("${fmtEur(rec.myTotalCents)} ⇄ ${fmtEur(rec.partnerTotalCents)}", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.Gain)
-                            }
-                            Text(stringResource(R.string.trade_received, rec.partnerSummary), style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
-
-            item {
-                Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.add_card_to_table), style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
-            }
-
-            items(visibleCards, key = { it.id }) { card ->
-                HairlineCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("${card.nameFr} · #${card.number}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(formatCompactEuroCents(card.marketPriceEurCents ?: 0L), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = ObsidianPalette.Gain)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Surface(
-                                onClick = { onAddItem("mine", card) },
-                                shape = RoundedCornerShape(8.dp),
-                                color = ObsidianPalette.Accent
-                            ) {
-                                Text(stringResource(R.string.me), modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = ObsidianPalette.OnAccent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            }
-                            Surface(
-                                onClick = { onAddItem("partner", card) },
-                                shape = RoundedCornerShape(8.dp),
-                                color = ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, ObsidianPalette.Border)
-                            ) {
-                                Text(stringResource(R.string.them), modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = ObsidianPalette.TextPrimary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun fmtEur(cents: Long): String = String.format("%.2f €", cents / 100.0)
 
 @Composable
 private fun appVersion(): String {

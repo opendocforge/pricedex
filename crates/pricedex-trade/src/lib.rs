@@ -154,6 +154,17 @@ impl TradeSession {
         Ok(format!("pricedex://trade/{encoded}"))
     }
 
+    /// La même table vue depuis le téléphone de l'autre : ce que l'un donne, l'autre le reçoit.
+    pub fn mirrored(mut self) -> Self {
+        for item in &mut self.items {
+            item.side = match item.side {
+                TradeSide::Mine => TradeSide::Partner,
+                TradeSide::Partner => TradeSide::Mine,
+            };
+        }
+        self
+    }
+
     /// Decodes a partner's `pricedex://trade/<b64>` QR code offline.
     pub fn from_qr_uri(uri: &str) -> Result<Self, TradeError> {
         let payload = uri
@@ -232,5 +243,30 @@ mod tests {
         let decoded = TradeSession::from_qr_uri(&qr).unwrap();
         assert_eq!(decoded.room_code, session.room_code);
         assert_eq!(decoded.items.len(), 3);
+    }
+
+    #[test]
+    fn scanning_a_partner_qr_swaps_the_sides() {
+        let mut session = TradeSession::new(Currency::Eur);
+        session
+            .add_item(TradeLineItem {
+                id: "1".into(),
+                side: TradeSide::Mine,
+                item_kind: ItemKind::Card,
+                catalog_id: "pkmn-sv3pt5-199".into(),
+                display_name: "Dracaufeu ex".into(),
+                language: CardLanguage::Fr,
+                finish: CardFinish::AltArt,
+                condition: CardCondition::NM,
+                graded: None,
+                quantity: 1,
+                unit_value_cents: 19800,
+            })
+            .unwrap();
+        let theirs = TradeSession::from_qr_uri(&session.to_qr_uri().unwrap()).unwrap().mirrored();
+        assert_eq!(theirs.items[0].side, TradeSide::Partner);
+        let balance = theirs.compute_balance();
+        assert_eq!(balance.partner_total_cents, 19800);
+        assert_eq!(balance.my_total_cents, 0);
     }
 }

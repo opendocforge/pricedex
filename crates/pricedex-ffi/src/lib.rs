@@ -769,9 +769,65 @@ impl PriceDexEngine {
             .map_err(|e| FfiError::Trade { msg: e.to_string() })
     }
 
+    /// Les cartes posées sur la table, des deux côtés, avec leur image.
+    pub fn list_trade_items(&self, session_id: String) -> Result<Vec<FfiTradeItem>, FfiError> {
+        let items: Vec<TradeLineItem> = {
+            let guard = self.trades.lock().map_err(|_| FfiError::Trade {
+                msg: "trade lock poisoned".into(),
+            })?;
+            let session = guard.get(&session_id).ok_or_else(|| FfiError::Trade {
+                msg: format!("trade session not found: {session_id}"),
+            })?;
+            session.items.clone()
+        };
+        Ok(items
+            .into_iter()
+            .map(|item| {
+                let image_url = if item.item_kind == ItemKind::Card {
+                    self.db
+                        .get_card_by_id(&item.catalog_id)
+                        .ok()
+                        .flatten()
+                        .and_then(|c| c.image_url)
+                } else {
+                    None
+                };
+                FfiTradeItem {
+                    item_id: item.id,
+                    side: match item.side {
+                        TradeSide::Mine => "mine".into(),
+                        TradeSide::Partner => "partner".into(),
+                    },
+                    catalog_id: item.catalog_id,
+                    display_name: item.display_name,
+                    image_url,
+                    unit_value_cents: item.unit_value_cents,
+                    quantity: item.quantity,
+                }
+            })
+            .collect())
+    }
+
+    /// Retire une carte de la table.
+    pub fn remove_trade_item(&self, session_id: String, item_id: String) -> Result<FfiTradeBalance, FfiError> {
+        let mut guard = self.trades.lock().map_err(|_| FfiError::Trade {
+            msg: "trade lock poisoned".into(),
+        })?;
+        let session = guard.get_mut(&session_id).ok_or_else(|| FfiError::Trade {
+            msg: format!("trade session not found: {session_id}"),
+        })?;
+        session
+            .remove_item(&item_id)
+            .map_err(|e| FfiError::Trade { msg: e.to_string() })?;
+        Ok(session_to_ffi_balance(session))
+    }
+
+    /// Importe la table scannée sur le téléphone de l'autre, vue de mon côté : ce qu'il donne,
+    /// je le reçois.
     pub fn import_trade_qr_uri(&self, qr_uri: String) -> Result<FfiTradeBalance, FfiError> {
         let session = TradeSession::from_qr_uri(&qr_uri)
-            .map_err(|e| FfiError::Trade { msg: e.to_string() })?;
+            .map_err(|e| FfiError::Trade { msg: e.to_string() })?
+            .mirrored();
         let balance = session_to_ffi_balance(&session);
         let mut guard = self.trades.lock().map_err(|_| FfiError::Trade {
             msg: "trade lock poisoned".into(),
@@ -1923,9 +1979,18 @@ mod tests {
             )
             .unwrap();
         assert_eq!(updated.my_total_cents, 19800);
-        let qr = engine.get_trade_qr_uri(trade.session_id).unwrap();
+        let items = engine.list_trade_items(trade.session_id.clone()).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].side, "mine");
+        let qr = engine.get_trade_qr_uri(trade.session_id.clone()).unwrap();
+        // Chez l'autre, ce que je donne arrive dans « Je reçois ».
         let imported = engine.import_trade_qr_uri(qr).unwrap();
-        assert_eq!(imported.my_total_cents, 19800);
+        assert_eq!(imported.my_total_cents, 0);
+        assert_eq!(imported.partner_total_cents, 19800);
+        let cleared = engine
+            .remove_trade_item(trade.session_id, items[0].item_id.clone())
+            .unwrap();
+        assert_eq!(cleared.my_total_cents, 0);
     }
 
     #[test]

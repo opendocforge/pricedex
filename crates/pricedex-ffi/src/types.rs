@@ -252,6 +252,19 @@ pub struct FfiTradeBalance {
     pub verdict: String,
 }
 
+/// Une carte posée sur la table d'échange, d'un côté ou de l'autre.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiTradeItem {
+    pub item_id: String,
+    /// « mine » : je la donne ; « partner » : je la reçois.
+    pub side: String,
+    pub catalog_id: String,
+    pub display_name: String,
+    pub image_url: Option<String>,
+    pub unit_value_cents: i64,
+    pub quantity: u32,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiPortfolioPoint {
     pub date_label: String,

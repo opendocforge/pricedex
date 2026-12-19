@@ -610,4 +610,33 @@
         <item quantity="one">%1$d product · %2$d set(s)</item>
         <item quantity="other">%1$d products · %2$d set(s)</item>
     </plurals>
+    <string name="trade_title">Trade</string>
+    <string name="trade_new">New</string>
+    <string name="trade_i_give">I give</string>
+    <string name="trade_i_receive">I get</string>
+    <string name="trade_add_card">Add a card</string>
+    <string name="trade_pick_give">Card I give</string>
+    <string name="trade_pick_receive">Card I get</string>
+    <string name="trade_verdict_empty">Add cards on both sides</string>
+    <string name="trade_verdict_balanced">✓ Fair trade</string>
+    <string name="trade_verdict_win">You gain %1$s</string>
+    <string name="trade_verdict_lose">You give %1$s more</string>
+    <string name="trade_show_qr">Show the QR to the other person</string>
+    <string name="trade_validate">Confirm the trade</string>
+    <string name="trade_validate_q">Confirm the trade?</string>
+    <plurals name="trade_validate_received">
+        <item quantity="one">%d card you get will be added to your collection.</item>
+        <item quantity="other">%d cards you get will be added to your collection.</item>
+    </plurals>
+    <plurals name="trade_validate_given">
+        <item quantity="one">%d card you give will be removed from it.</item>
+        <item quantity="other">%d cards you give will be removed from it.</item>
+    </plurals>
+    <string name="trade_how_title">How it works</string>
+    <string name="trade_how_1">Add the cards you give, then the ones you get: the balance tells you right away if it is fair.</string>
+    <string name="trade_how_2">Show the QR: the other person scans it with the Pépite scanner and sees the same trade, from their side.</string>
+    <string name="trade_how_3">Each of you confirms on your phone: the cards change collections.</string>
+    <string name="trade_recent">Recent trades</string>
+    <string name="trade_qr_title">Have this code scanned</string>
+    <string name="trade_qr_help">The other person opens Pépite, taps Scanner and aims at this code: they get the same trade, with what you give under “I get”.</string>
 </resources>
