@@ -611,4 +611,18 @@
     <string name="reveal_burst_desc">La carte jaillit avec un rebond, une onde dorée part de son centre et des confettis retombent.</string>
     <string name="reveal_scan">Révélation</string>
     <string name="reveal_scan_desc">Un trait lumineux balaie la carte et la dévoile, puis le viseur se referme sur elle.</string>
+    <string name="family_section_main">Séries principales</string>
+    <string name="family_section_special">Spéciales</string>
+    <string name="family_section_japan">Japon</string>
+    <string name="family_section_other">Autres jeux</string>
+    <plurals name="family_owned_cards">
+        <item quantity="one">%d carte</item>
+        <item quantity="many">%d cartes</item>
+        <item quantity="other">%d cartes</item>
+    </plurals>
+    <plurals name="sealed_family_count">
+        <item quantity="one">%1$d produit · %2$d extension(s)</item>
+        <item quantity="many">%1$d produits · %2$d extension(s)</item>
+        <item quantity="other">%1$d produits · %2$d extension(s)</item>
+    </plurals>
 </resources>

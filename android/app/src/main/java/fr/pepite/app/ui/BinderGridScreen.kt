@@ -69,6 +69,7 @@ enum class CollectionQuickJump { POKEDEX, WISHLIST, DUPLICATES, MASTER }
 private sealed interface CollectionDest {
     data object Hub : CollectionDest
     data class SetDetail(val set: FfiCardSet) : CollectionDest
+    data class Family(val family: SeriesFamily) : CollectionDest
     data class CustomBinderDetail(val binderId: String) : CollectionDest
     data object MasterSet : CollectionDest
     data object Pokedex : CollectionDest
@@ -124,7 +125,8 @@ fun BinderGridScreen(
         listMode = !listMode
         viewPrefs.edit().putBoolean("grid_list", listMode).apply()
     }
-    var collapsedSeries by remember { mutableStateOf(emptySet<String>()) }
+    // Famille d'où l'on a ouvert une extension : le retour y ramène.
+    var familyOrigin by remember { mutableStateOf<SeriesFamily?>(null) }
     var pinnedBinderId by remember { mutableStateOf(viewPrefs.getString(PINNED_BINDER_KEY, null)) }
     val setListState = rememberLazyListState()
     var selectedGame by remember { mutableStateOf<String?>(null) }
@@ -160,6 +162,7 @@ fun BinderGridScreen(
             is CollectionDest.SetDetail -> {
                 setSlots = onEngine { engine.getBinderGrid(current.set.id) }
             }
+            is CollectionDest.Family -> Unit
             is CollectionDest.CustomBinderDetail -> {
                 customSlots = onEngine { runCatching { engine.getCustomBinderGrid(current.binderId) }.getOrDefault(emptyList()) }
             }
@@ -195,17 +198,8 @@ fun BinderGridScreen(
     }
     val otherSetsLabel = stringResource(R.string.other_sets)
     val allGamesLabel = stringResource(R.string.filter_all_games)
-    // Séries de la plus récente à la plus ancienne (date médiane de leurs extensions, pour qu'une
-    // série de promos étalée sur 20 ans ne passe pas devant l'époque en cours) ; japonaises ensuite.
-    val groupedSets = remember(filteredSets, otherSetsLabel) {
-        filteredSets.groupBy { it.series.ifBlank { otherSetsLabel } }
-            .entries
-            .sortedWith(
-                compareBy<Map.Entry<String, List<FfiCardSet>>> { e -> if (e.value.all { it.id.startsWith("pkmn-jp-") }) 1 else 0 }
-                    .thenByDescending { e -> e.value.mapNotNull { it.releaseDate }.sorted().let { d -> d.getOrNull(d.size / 2) }.orEmpty() }
-            )
-            .associate { it.key to it.value }
-    }
+    // Extensions rangées par famille (XY, McDonald's, Wizards…) : un tap ouvre la famille.
+    val familyGroups = remember(filteredSets, otherSetsLabel) { groupSetsByFamily(filteredSets, otherSetsLabel) }
 
     // Extensions entamées, mises en avant en grand en tête de liste (les plus avancées d'abord).
     val inProgressSets = remember(filteredSets, ownedBySet) {
@@ -218,8 +212,14 @@ fun BinderGridScreen(
     var showAllInProgress by remember { mutableStateOf(false) }
     val showInProgress = setSearch.isBlank() && inProgressSets.isNotEmpty()
 
+    fun backFromDetail() {
+        val origin = familyOrigin
+        dest = if (dest is CollectionDest.SetDetail && origin != null) CollectionDest.Family(origin) else CollectionDest.Hub
+        if (dest == CollectionDest.Hub) familyOrigin = null
+    }
+
     BackHandler(enabled = dest != CollectionDest.Hub) {
-        dest = CollectionDest.Hub
+        backFromDetail()
     }
 
     Column(
@@ -325,37 +325,6 @@ fun BinderGridScreen(
                         }
                     }
 
-                    // Accès direct à une époque : la liste défile jusqu'à sa série.
-                    if (groupedSets.size > 1) {
-                        Spacer(Modifier.height(6.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(groupedSets.keys.toList()) { seriesName ->
-                                Surface(
-                                    onClick = {
-                                        collapsedSeries = collapsedSeries - seriesName
-                                        var index = if (showInProgress) 1 else 0
-                                        for ((name, list) in groupedSets) {
-                                            if (name == seriesName) break
-                                            index += 1 + if (name in collapsedSeries) 0 else list.size
-                                        }
-                                        scope.launch { setListState.animateScrollToItem(index) }
-                                    },
-                                    shape = RoundedCornerShape(50),
-                                    color = ObsidianPalette.Surface,
-                                    border = BorderStroke(1.dp, ObsidianPalette.BorderSubtle)
-                                ) {
-                                    Text(
-                                        text = seriesName,
-                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ObsidianPalette.TextSecondary,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-
                     Spacer(Modifier.height(10.dp))
 
                     // Liste verticale d'extensions groupées par Bloc / Série, repliables
@@ -374,136 +343,35 @@ fun BinderGridScreen(
                                     onToggleShowAll = { showAllInProgress = !showAllInProgress },
                                     onOpenSet = { set ->
                                         onlyMissing = false
+                                        familyOrigin = null
                                         dest = CollectionDest.SetDetail(set)
                                     }
                                 )
                             }
                         }
-                        groupedSets.forEach { (seriesName, seriesSets) ->
-                            val collapsed = seriesName in collapsedSeries
-                            item(key = "hdr_$seriesName") {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable {
-                                            collapsedSeries = if (collapsed) collapsedSeries - seriesName else collapsedSeries + seriesName
-                                        }
-                                        .padding(top = 6.dp, bottom = 2.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
+                        if (setSearch.isNotBlank()) {
+                            // Recherche : les extensions trouvées, à plat, de la plus récente à la plus ancienne.
+                            items(filteredSets.sortedByDescending { it.releaseDate.orEmpty() }, key = { it.id }) { set ->
+                                SetListRow(set, ownedBySet[set.id] ?: 0) {
+                                    onlyMissing = false
+                                    familyOrigin = null
+                                    dest = CollectionDest.SetDetail(set)
+                                }
+                            }
+                        } else {
+                            familyGroups.groupBy { it.family.section }.forEach { (section, groups) ->
+                                item(key = "section_${section.name}") {
                                     Text(
-                                        text = seriesName.uppercase(),
+                                        text = stringResource(section.titleRes).uppercase(),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ObsidianPalette.Accent,
                                         letterSpacing = 1.1.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = pluralStringResource(R.plurals.series_set_count, seriesSets.size, seriesSets.size),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ObsidianPalette.TextMuted
-                                    )
-                                    Icon(
-                                        imageVector = if (collapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
-                                        contentDescription = stringResource(if (collapsed) R.string.section_expand else R.string.section_collapse),
-                                        tint = ObsidianPalette.TextMuted,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
                                     )
                                 }
-                            }
-                            if (!collapsed) items(seriesSets, key = { it.id }) { set ->
-                                val ownedInSet = ownedBySet[set.id] ?: 0
-                                val totalInSet = set.totalCards.toInt().coerceAtLeast(1)
-                                val pct = (ownedInSet.toFloat() / totalInSet.toFloat()).coerceIn(0f, 1f)
-                                HairlineCard(
-                                    cornerRadius = 14.dp,
-                                    borderColor = if (ownedInSet > 0) ObsidianPalette.Accent.copy(alpha = 0.45f) else ObsidianPalette.Border,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            onlyMissing = false
-                                            dest = CollectionDest.SetDetail(set)
-                                        }
-                                ) {
-                                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            SetLogo(set)
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = set.nameFr,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = ObsidianPalette.TextPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Row(
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text(
-                                                        text = set.code.take(8),
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = ObsidianPalette.TextSecondary,
-                                                        modifier = Modifier
-                                                            .border(1.dp, ObsidianPalette.Border, RoundedCornerShape(4.dp))
-                                                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                                                    )
-                                                    val details = listOfNotNull(
-                                                        pluralStringResource(R.plurals.set_card_count, set.totalCards.toInt(), set.totalCards.toInt()),
-                                                        formatReleaseMonth(set.releaseDate),
-                                                        if (set.id.startsWith("pkmn-jp-")) "🇯🇵" else null
-                                                    ).joinToString(" · ")
-                                                    Text(
-                                                        text = details,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = ObsidianPalette.TextMuted,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-                                            if (ownedInSet > 0) {
-                                                StatusPill(
-                                                    text = "$ownedInSet/${set.totalCards}",
-                                                    textColor = ObsidianPalette.Gain,
-                                                    backgroundColor = ObsidianPalette.GainTint
-                                                )
-                                            }
-                                            Icon(
-                                                imageVector = Icons.Rounded.ChevronRight,
-                                                contentDescription = null,
-                                                tint = ObsidianPalette.TextMuted,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                        if (ownedInSet > 0) {
-                                            Spacer(Modifier.height(7.dp))
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(3.dp)
-                                                    .clip(RoundedCornerShape(50))
-                                                    .background(ObsidianPalette.SurfaceElevated)
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth(pct)
-                                                        .fillMaxHeight()
-                                                        .clip(RoundedCornerShape(50))
-                                                        .background(ObsidianPalette.Accent)
-                                                )
-                                            }
-                                        }
-                                    }
+                                items(groups, key = { "family_${it.family.section.name}_${it.family.name}" }) { group ->
+                                    FamilyRow(group, ownedBySet) { dest = CollectionDest.Family(group.family) }
                                 }
                             }
                         }
@@ -652,6 +520,63 @@ fun BinderGridScreen(
             }
 
             // ================= NIVEAU 2 : GRILLE D'UNE EXTENSION =================
+            is CollectionDest.Family -> {
+                val group = familyGroups.firstOrNull { it.family == current.family }
+                val familySets = group?.sets.orEmpty()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Surface(
+                        onClick = { backFromDetail() },
+                        shape = RoundedCornerShape(10.dp),
+                        color = ObsidianPalette.Surface,
+                        border = BorderStroke(1.dp, ObsidianPalette.Border)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.back),
+                            tint = ObsidianPalette.TextPrimary,
+                            modifier = Modifier.padding(8.dp).size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = listOfNotNull(
+                                pluralStringResource(R.plurals.series_set_count, familySets.size, familySets.size),
+                                familyYears(familySets),
+                                if (current.family.section == FamilySection.JAPAN) stringResource(R.string.family_section_japan) else null
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ObsidianPalette.TextMuted
+                        )
+                        Text(
+                            text = current.family.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = ObsidianPalette.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    items(familySets, key = { it.id }) { set ->
+                        SetListRow(set, ownedBySet[set.id] ?: 0) {
+                            onlyMissing = false
+                            familyOrigin = current.family
+                            dest = CollectionDest.SetDetail(set)
+                        }
+                    }
+                }
+            }
+
             is CollectionDest.SetDetail -> {
                 val ownedCount = setSlots.count { it.ownedQuantity > 0u }
                 val progress = ownedCount.toFloat() / setSlots.size.coerceAtLeast(1).toFloat()
@@ -665,7 +590,7 @@ fun BinderGridScreen(
                     onToggleList = { toggleListMode() },
                     gridCols = gridCols,
                     onToggleCols = { cycleGridCols() },
-                    onBack = { dest = CollectionDest.Hub }
+                    onBack = { backFromDetail() }
                 )
 
                 Spacer(Modifier.height(8.dp))
@@ -1600,6 +1525,169 @@ private fun BinderCardRow(slot: FfiBinderSlot, onOpenDetail: () -> Unit, onQuick
                     border = BorderStroke(1.dp, ObsidianPalette.Border)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.quick_add), tint = ObsidianPalette.Accent, modifier = Modifier.padding(5.dp).size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+/** Une extension dans une liste : logo, nom, code, nombre de cartes, date, progression. */
+@Composable
+private fun SetListRow(set: FfiCardSet, ownedInSet: Int, onClick: () -> Unit) {
+    val totalInSet = set.totalCards.toInt().coerceAtLeast(1)
+    val pct = (ownedInSet.toFloat() / totalInSet.toFloat()).coerceIn(0f, 1f)
+    HairlineCard(
+        cornerRadius = 14.dp,
+        borderColor = if (ownedInSet > 0) ObsidianPalette.Accent.copy(alpha = 0.45f) else ObsidianPalette.Border,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SetLogo(set)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = set.nameFr,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ObsidianPalette.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = set.code.take(8),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ObsidianPalette.TextSecondary,
+                            modifier = Modifier
+                                .border(1.dp, ObsidianPalette.Border, RoundedCornerShape(4.dp))
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                        val details = listOfNotNull(
+                            pluralStringResource(R.plurals.set_card_count, set.totalCards.toInt(), set.totalCards.toInt()),
+                            formatReleaseMonth(set.releaseDate),
+                            if (set.id.startsWith("pkmn-jp-")) "🇯🇵" else null
+                        ).joinToString(" · ")
+                        Text(
+                            text = details,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ObsidianPalette.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (ownedInSet > 0) {
+                    StatusPill(
+                        text = "$ownedInSet/${set.totalCards}",
+                        textColor = ObsidianPalette.Gain,
+                        backgroundColor = ObsidianPalette.GainTint
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = ObsidianPalette.TextMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            if (ownedInSet > 0) {
+                Spacer(Modifier.height(7.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(ObsidianPalette.SurfaceElevated)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(pct)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(50))
+                            .background(ObsidianPalette.Accent)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Une famille d'extensions (XY, McDonald's…) : logo de sa dernière extension, nombre, années, progression. */
+@Composable
+private fun FamilyRow(group: FamilyGroup, ownedBySet: Map<String, Int>, onClick: () -> Unit) {
+    val owned = group.sets.sumOf { ownedBySet[it.id] ?: 0 }
+    val total = group.sets.sumOf { it.totalCards.toInt() }.coerceAtLeast(1)
+    HairlineCard(
+        cornerRadius = 16.dp,
+        borderColor = if (owned > 0) ObsidianPalette.Accent.copy(alpha = 0.45f) else ObsidianPalette.Border,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SetLogo(group.sets.first(), Modifier.width(84.dp).height(46.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = group.family.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ObsidianPalette.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = listOfNotNull(
+                            pluralStringResource(R.plurals.series_set_count, group.sets.size, group.sets.size),
+                            familyYears(group.sets)
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ObsidianPalette.TextMuted,
+                        maxLines = 1
+                    )
+                }
+                if (owned > 0) {
+                    StatusPill(
+                        text = pluralStringResource(R.plurals.family_owned_cards, owned, owned),
+                        textColor = ObsidianPalette.Gain,
+                        backgroundColor = ObsidianPalette.GainTint
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = ObsidianPalette.TextMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            if (owned > 0) {
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(ObsidianPalette.SurfaceElevated)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth((owned.toFloat() / total).coerceIn(0.01f, 1f))
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(50))
+                            .background(ObsidianPalette.Accent)
+                    )
                 }
             }
         }

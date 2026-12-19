@@ -598,4 +598,16 @@
     <string name="reveal_burst_desc">The card pops out with a bounce, a golden shockwave spreads and confetti rains down.</string>
     <string name="reveal_scan">Reveal</string>
     <string name="reveal_scan_desc">A light beam sweeps down the card to reveal it, then the viewfinder closes in.</string>
+    <string name="family_section_main">Main series</string>
+    <string name="family_section_special">Specials</string>
+    <string name="family_section_japan">Japan</string>
+    <string name="family_section_other">Other games</string>
+    <plurals name="family_owned_cards">
+        <item quantity="one">%d card</item>
+        <item quantity="other">%d cards</item>
+    </plurals>
+    <plurals name="sealed_family_count">
+        <item quantity="one">%1$d product · %2$d set(s)</item>
+        <item quantity="other">%1$d products · %2$d set(s)</item>
+    </plurals>
 </resources>

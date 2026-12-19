@@ -9,6 +9,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -54,6 +56,7 @@ internal fun ObsidianSearchScreen(
 ) {
     val context = LocalContext.current
     var sealedBySeries by remember { mutableStateOf(false) } // Scellés : par type (catégories) ou par série
+    var expandedSealedFamilies by remember { mutableStateOf(emptySet<String>()) }
     var searchScope by remember { mutableIntStateOf(0) } // 0 = Tout (Cartes + Scellés), 1 = Cartes, 2 = Scellés
     var selectedSealedCategory by remember { mutableStateOf<String?>(null) }
     var pendingAddSealed by remember { mutableStateOf<FfiSealedProduct?>(null) }
@@ -400,37 +403,89 @@ internal fun ObsidianSearchScreen(
                     val groups by produceState(initialValue = emptyList<SealedGroup>(), filteredSealed, sets, otherLabel) {
                         value = withContext(Dispatchers.Default) { groupSealedBySet(filteredSealed, sets, otherLabel) }
                     }
+                    // Par famille (XY, McDonald's…) puis par extension : les familles sont repliées,
+                    // un tap les ouvre ; pendant une recherche, tout est ouvert.
+                    val japanLabel = stringResource(R.string.family_section_japan)
+                    val familyOfSet = remember(sets, otherLabel, japanLabel) {
+                        sets.associate { set ->
+                            val family = seriesFamily(set.series, set.id, otherLabel)
+                            set.id to if (family.section == FamilySection.JAPAN) "${family.name} · $japanLabel" else family.name
+                        }
+                    }
+                    val byFamily = remember(groups, familyOfSet) { groups.groupBy { familyOfSet[it.key] ?: otherLabel } }
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 24.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        groups.forEach { group ->
-                            item(key = "sg_${group.key}") {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                        byFamily.forEach { (familyName, familyGroups) ->
+                            val expanded = query.isNotBlank() || familyName in expandedSealedFamilies
+                            val productCount = familyGroups.sumOf { it.products.size }
+                            item(key = "sf_$familyName") {
+                                HairlineCard(
+                                    cornerRadius = 14.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            expandedSealedFamilies = if (familyName in expandedSealedFamilies) expandedSealedFamilies - familyName else expandedSealedFamilies + familyName
+                                        }
                                 ) {
-                                    Text(
-                                        text = group.title.uppercase(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ObsidianPalette.Accent,
-                                        fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = 1.1.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = listOfNotNull(group.subtitle, group.products.size.toString()).joinToString(" · "),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ObsidianPalette.TextMuted
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = familyName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = ObsidianPalette.TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = pluralStringResource(R.plurals.sealed_family_count, productCount, productCount, familyGroups.size),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ObsidianPalette.TextMuted
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                            contentDescription = stringResource(if (expanded) R.string.section_collapse else R.string.section_expand),
+                                            tint = ObsidianPalette.TextMuted,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
-                            items(group.products, key = { "sg_${group.key}_${it.id}" }) { product ->
-                                SearchSealedRow(product = product, onOpen = { onOpenSealed(product.id) }, onAdd = { openAddSealedDialog(product) })
+                            if (expanded) familyGroups.forEach { group ->
+                                item(key = "sg_${group.key}") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = group.title.uppercase(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianPalette.Accent,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 1.1.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = listOfNotNull(group.subtitle, group.products.size.toString()).joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianPalette.TextMuted
+                                        )
+                                    }
+                                }
+                                items(group.products, key = { "sg_${group.key}_${it.id}" }) { product ->
+                                    SearchSealedRow(product = product, onOpen = { onOpenSealed(product.id) }, onAdd = { openAddSealedDialog(product) })
+                                }
                             }
                         }
                     }
