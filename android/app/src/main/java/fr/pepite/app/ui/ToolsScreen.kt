@@ -75,6 +75,7 @@ fun ToolsAndSettingsScreen(
     tradeQrUri: String?,
     tradeItems: List<FfiTradeItem>,
     tradeCards: List<FfiCard>,
+    myTradeCards: List<FfiCard>,
     tradeHistory: List<FfiTradeRecord>,
     onToggleTradeRoom: (Boolean) -> Unit,
     onAddTradeItem: (String, FfiCard) -> Unit,
@@ -104,6 +105,7 @@ fun ToolsAndSettingsScreen(
             items = tradeItems,
             qrUri = tradeQrUri,
             defaultCards = tradeCards,
+            myCards = myTradeCards,
             history = tradeHistory,
             onBack = { onToggleTradeRoom(false) },
             onAddItem = onAddTradeItem,
@@ -391,7 +393,7 @@ fun ToolsAndSettingsScreen(
     if (showRevealPreview) {
         RevealPreviewDialog(
             initial = revealStyle,
-            sampleCard = remember(tradeCards) { tradeCards.maxByOrNull { it.marketPriceEurCents ?: 0L } },
+            sampleCard = remember(myTradeCards, tradeCards) { (myTradeCards.firstOrNull() ?: tradeCards.maxByOrNull { it.marketPriceEurCents ?: 0L }) },
             onKeep = {
                 revealStyle = it
                 saveRevealStyle(themeContext, it)

@@ -400,7 +400,8 @@ internal fun ObsidianSearchScreen(
                     }
                 } else if (sealedBySeries) {
                     val otherLabel = stringResource(R.string.sealed_other_products)
-                    val groups by produceState(initialValue = emptyList<SealedGroup>(), filteredSealed, sets, otherLabel) {
+                    // null tant que le rangement n'est pas prêt : on affiche un indicateur plutôt qu'un écran vide.
+                    val groups by produceState<List<SealedGroup>?>(initialValue = null, filteredSealed, sets, otherLabel) {
                         value = withContext(Dispatchers.Default) { groupSealedBySet(filteredSealed, sets, otherLabel) }
                     }
                     // Par famille (XY, McDonald's…) puis par extension : les familles sont repliées,
@@ -412,8 +413,12 @@ internal fun ObsidianSearchScreen(
                             set.id to if (family.section == FamilySection.JAPAN) "${family.name} · $japanLabel" else family.name
                         }
                     }
-                    val byFamily = remember(groups, familyOfSet) { groups.groupBy { familyOfSet[it.key] ?: otherLabel } }
-                    LazyColumn(
+                    val byFamily = remember(groups, familyOfSet) { groups.orEmpty().groupBy { familyOfSet[it.key] ?: otherLabel } }
+                    if (groups == null) {
+                        Box(modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 48.dp), contentAlignment = Alignment.TopCenter) {
+                            CircularProgressIndicator(color = ObsidianPalette.Accent, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+                        }
+                    } else LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 24.dp),
                         modifier = Modifier.weight(1f)
@@ -775,20 +780,41 @@ private fun normalizeForMatch(text: String): String =
 
 /**
  * Range les produits scellés sous l'extension dont le nom (FR ou EN) apparaît dans leur nom,
- * de la plus récente à la plus ancienne ; le reste va dans « Autres produits ».
+ * de la plus récente à la plus ancienne ; le reste va dans « Autres produits ». Quand plusieurs
+ * noms conviennent, le plus long l'emporte (« Évolutions à Paldea » avant « Paldea »).
+ *
+ * Les noms d'extension sont rangés dans un index par suite de mots : pour chaque produit, on ne
+ * cherche que les suites de mots de son propre nom, au lieu de comparer ses deux noms aux ~900
+ * noms d'extension (4 000 produits × 900 noms laissaient l'écran vide plusieurs secondes).
  */
 internal fun groupSealedBySet(products: List<FfiSealedProduct>, sets: List<FfiCardSet>, otherLabel: String): List<SealedGroup> {
-    val names = sets.flatMap { set ->
+    val ranked = sets.flatMap { set ->
         listOf(set.nameFr, set.nameEn).distinct()
             .filter { it.length >= 4 || (it.length >= 3 && it.any(Char::isDigit)) }
-            .map { normalizeForMatch(it) to set }
-    }.sortedByDescending { it.first.length }
+            .map { normalizeForMatch(it).trim() to set }
+    }.filter { it.first.isNotEmpty() }.sortedByDescending { it.first.length }
+    // Suite de mots -> (rang, extension) ; le rang le plus petit est le nom le plus long.
+    val index = HashMap<String, Pair<Int, FfiCardSet>>(ranked.size * 2)
+    ranked.forEachIndexed { rank, (name, set) -> index.putIfAbsent(name, rank to set) }
+    val maxWords = ranked.maxOfOrNull { (name, _) -> name.count { it == ' ' } + 1 } ?: 0
     val bySet = LinkedHashMap<String, MutableList<FfiSealedProduct>>()
     val others = mutableListOf<FfiSealedProduct>()
     val setById = sets.associateBy { it.id }
     for (product in products) {
-        val haystacks = listOf(normalizeForMatch(product.nameFr), normalizeForMatch(product.nameEn))
-        val match = names.firstOrNull { (name, _) -> haystacks.any { name in it } }?.second
+        var best: Pair<Int, FfiCardSet>? = null
+        for (text in listOf(product.nameFr, product.nameEn).distinct()) {
+            val words = normalizeForMatch(text).trim().split(' ').filter { it.isNotEmpty() }
+            for (start in words.indices) {
+                val phrase = StringBuilder()
+                for (end in start until minOf(words.size, start + maxWords)) {
+                    if (end > start) phrase.append(' ')
+                    phrase.append(words[end])
+                    val hit = index[phrase.toString()] ?: continue
+                    if (best == null || hit.first < best.first) best = hit
+                }
+            }
+        }
+        val match = best?.second
         if (match == null) others += product else bySet.getOrPut(match.id) { mutableListOf() } += product
     }
     val groups = bySet.entries

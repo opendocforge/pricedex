@@ -397,6 +397,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     tradeQrUri = vm.tradeQrUri,
                     tradeItems = vm.tradeItems,
                     tradeCards = cards,
+                    myTradeCards = remember(ownedCards) { ownedCards.values.sortedByDescending { it.marketPriceEurCents ?: 0L } },
                     tradeHistory = vm.tradeHistory,
                     onToggleTradeRoom = { showTradeRoom = it },
                     onAddTradeItem = { side, card -> vm.addTradeItem(side, card) },

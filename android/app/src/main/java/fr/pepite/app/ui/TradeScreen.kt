@@ -92,6 +92,7 @@ internal fun TradeRoomScreen(
     items: List<FfiTradeItem>,
     qrUri: String?,
     defaultCards: List<FfiCard>,
+    myCards: List<FfiCard>,
     history: List<FfiTradeRecord>,
     onBack: () -> Unit,
     onAddItem: (String, FfiCard) -> Unit,
@@ -188,7 +189,8 @@ internal fun TradeRoomScreen(
         TradeCardPicker(
             engine = engine,
             title = stringResource(if (side == SIDE_MINE) R.string.trade_pick_give else R.string.trade_pick_receive),
-            defaultCards = defaultCards,
+            // « Je donne » part de ma collection ; « Je reçois » du catalogue. La recherche couvre tout.
+            defaultCards = if (side == SIDE_MINE && myCards.isNotEmpty()) myCards else defaultCards,
             onPick = { card ->
                 onAddItem(side, card)
                 pickerSide = null
