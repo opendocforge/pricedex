@@ -64,6 +64,12 @@ internal fun ObsidianSearchScreen(
     var sealedQty by remember { mutableIntStateOf(1) }
     var sealedPriceText by remember { mutableStateOf("") }
 
+    // Table produit scellé -> extension, calculée une fois dès l'ouverture de Recherche (en tâche
+    // de fond) : la vue « Par série » est prête quand on la choisit, et la frappe reste fluide.
+    val sealedSetOf by produceState<Map<String, String>?>(initialValue = null, sealedProducts, sets) {
+        value = withContext(Dispatchers.Default) { matchSealedSets(sealedProducts, sets) }
+    }
+
     val filteredSealed = remember(sealedProducts, query, selectedGame, selectedSealedCategory, searchScope, sealedBySeries) {
         val terms = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         val activeCategory = if (searchScope == 2 && !sealedBySeries) selectedSealedCategory else null
@@ -400,9 +406,9 @@ internal fun ObsidianSearchScreen(
                     }
                 } else if (sealedBySeries) {
                     val otherLabel = stringResource(R.string.sealed_other_products)
-                    // null tant que le rangement n'est pas prêt : on affiche un indicateur plutôt qu'un écran vide.
-                    val groups by produceState<List<SealedGroup>?>(initialValue = null, filteredSealed, sets, otherLabel) {
-                        value = withContext(Dispatchers.Default) { groupSealedBySet(filteredSealed, sets, otherLabel) }
+                    // null tant que la table produit -> extension n'est pas prête : indicateur plutôt qu'écran vide.
+                    val groups = remember(filteredSealed, sealedSetOf, sets, otherLabel) {
+                        sealedSetOf?.let { groupSealedBySet(filteredSealed, it, sets, otherLabel) }
                     }
                     // Par famille (XY, McDonald's…) puis par extension : les familles sont repliées,
                     // un tap les ouvre ; pendant une recherche, tout est ouvert.
@@ -779,43 +785,70 @@ private fun normalizeForMatch(text: String): String =
     " " + text.lowercase().replace(Regex("[^\\p{L}\\p{N}&]+"), " ").trim() + " "
 
 /**
- * Range les produits scellés sous l'extension dont le nom (FR ou EN) apparaît dans leur nom,
- * de la plus récente à la plus ancienne ; le reste va dans « Autres produits ». Quand plusieurs
- * noms conviennent, le plus long l'emporte (« Évolutions à Paldea » avant « Paldea »).
+ * Associe chaque produit scellé à l'extension dont le nom (FR ou EN) apparaît dans son nom ;
+ * quand plusieurs noms conviennent, le plus long l'emporte (« Évolutions à Paldea » avant
+ * « Paldea »). Les produits sans extension reconnue sont absents de la table.
  *
- * Les noms d'extension sont rangés dans un index par suite de mots : pour chaque produit, on ne
- * cherche que les suites de mots de son propre nom, au lieu de comparer ses deux noms aux ~900
- * noms d'extension (4 000 produits × 900 noms laissaient l'écran vide plusieurs secondes).
+ * Les noms d'extension sont rangés par suite de mots, avec tous leurs débuts : pour chaque mot du
+ * nom du produit, on prolonge la suite tant qu'elle peut encore devenir un nom d'extension. On ne
+ * compare donc plus chaque produit aux ~900 noms (4 000 produits × 900 noms laissaient l'écran
+ * vide plusieurs secondes).
  */
-internal fun groupSealedBySet(products: List<FfiSealedProduct>, sets: List<FfiCardSet>, otherLabel: String): List<SealedGroup> {
+internal fun matchSealedSets(products: List<FfiSealedProduct>, sets: List<FfiCardSet>): Map<String, String> {
     val ranked = sets.flatMap { set ->
         listOf(set.nameFr, set.nameEn).distinct()
             .filter { it.length >= 4 || (it.length >= 3 && it.any(Char::isDigit)) }
-            .map { normalizeForMatch(it).trim() to set }
+            .map { normalizeForMatch(it).trim() to set.id }
     }.filter { it.first.isNotEmpty() }.sortedByDescending { it.first.length }
-    // Suite de mots -> (rang, extension) ; le rang le plus petit est le nom le plus long.
-    val index = HashMap<String, Pair<Int, FfiCardSet>>(ranked.size * 2)
-    ranked.forEachIndexed { rank, (name, set) -> index.putIfAbsent(name, rank to set) }
-    val maxWords = ranked.maxOfOrNull { (name, _) -> name.count { it == ' ' } + 1 } ?: 0
-    val bySet = LinkedHashMap<String, MutableList<FfiSealedProduct>>()
-    val others = mutableListOf<FfiSealedProduct>()
-    val setById = sets.associateBy { it.id }
+    // Nom complet -> (rang, extension) ; le rang le plus petit est le nom le plus long.
+    val names = HashMap<String, Pair<Int, String>>(ranked.size * 2)
+    val prefixes = HashSet<String>(ranked.size * 4)
+    ranked.forEachIndexed { rank, (name, setId) ->
+        names.putIfAbsent(name, rank to setId)
+        var cut = name.indexOf(' ')
+        while (cut > 0) {
+            prefixes += name.substring(0, cut)
+            cut = name.indexOf(' ', cut + 1)
+        }
+    }
+    val result = HashMap<String, String>(products.size * 2)
     for (product in products) {
-        var best: Pair<Int, FfiCardSet>? = null
+        var best: Pair<Int, String>? = null
         for (text in listOf(product.nameFr, product.nameEn).distinct()) {
             val words = normalizeForMatch(text).trim().split(' ').filter { it.isNotEmpty() }
             for (start in words.indices) {
                 val phrase = StringBuilder()
-                for (end in start until minOf(words.size, start + maxWords)) {
+                for (end in start until words.size) {
                     if (end > start) phrase.append(' ')
                     phrase.append(words[end])
-                    val hit = index[phrase.toString()] ?: continue
-                    if (best == null || hit.first < best.first) best = hit
+                    val key = phrase.toString()
+                    val hit = names[key]
+                    if (hit != null && (best == null || hit.first < best.first)) best = hit
+                    if (key !in prefixes) break
                 }
             }
         }
-        val match = best?.second
-        if (match == null) others += product else bySet.getOrPut(match.id) { mutableListOf() } += product
+        best?.let { result[product.id] = it.second }
+    }
+    return result
+}
+
+/**
+ * Range les produits sous leur extension (table de [matchSealedSets]), de la plus récente à la
+ * plus ancienne ; le reste va dans « Autres produits ».
+ */
+internal fun groupSealedBySet(
+    products: List<FfiSealedProduct>,
+    setOfProduct: Map<String, String>,
+    sets: List<FfiCardSet>,
+    otherLabel: String
+): List<SealedGroup> {
+    val setById = sets.associateBy { it.id }
+    val bySet = LinkedHashMap<String, MutableList<FfiSealedProduct>>()
+    val others = mutableListOf<FfiSealedProduct>()
+    for (product in products) {
+        val setId = setOfProduct[product.id]?.takeIf { it in setById }
+        if (setId == null) others += product else bySet.getOrPut(setId) { mutableListOf() } += product
     }
     val groups = bySet.entries
         .sortedByDescending { setById[it.key]?.releaseDate.orEmpty() }
