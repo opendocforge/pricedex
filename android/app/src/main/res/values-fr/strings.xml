@@ -600,4 +600,15 @@
     <string name="in_progress_show_all">Voir tout (%1$d)</string>
     <string name="in_progress_show_less">Voir moins</string>
     <string name="in_progress_percent">%1$d %%</string>
+    <string name="reveal_setting">Animation du scanner</string>
+    <string name="reveal_try">Tester</string>
+    <string name="reveal_title">Quand le scanner trouve une carte</string>
+    <string name="reveal_replay">Rejouer</string>
+    <string name="reveal_keep">Garder celle-ci</string>
+    <string name="reveal_holo">Holo</string>
+    <string name="reveal_holo_desc">La carte monte en 3D, un halo arc-en-ciel tourne autour et un reflet holographique la traverse.</string>
+    <string name="reveal_burst">Éclat</string>
+    <string name="reveal_burst_desc">La carte jaillit avec un rebond, une onde dorée part de son centre et des confettis retombent.</string>
+    <string name="reveal_scan">Révélation</string>
+    <string name="reveal_scan_desc">Un trait lumineux balaie la carte et la dévoile, puis le viseur se referme sur elle.</string>
 </resources>

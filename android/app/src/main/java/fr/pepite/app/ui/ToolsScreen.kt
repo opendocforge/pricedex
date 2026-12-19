@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -111,6 +112,8 @@ fun ToolsAndSettingsScreen(
     val currencies = listOf("EUR", "USD", "CHF", "GBP", "JPY", "CAD")
     var toolQuery by rememberSaveable { mutableStateOf("") }
     val themeContext = LocalContext.current
+    var revealStyle by remember { mutableStateOf(loadRevealStyle(themeContext)) }
+    var showRevealPreview by remember { mutableStateOf(false) }
 
     // Le menu est une liste d'entrées : la recherche filtre sur le titre, le sous-titre et des mots-clés.
     val entries = listOf(
@@ -203,6 +206,38 @@ fun ToolsAndSettingsScreen(
                             }
                         }
                     }
+                }
+            }
+        },
+        // Animation quand le scanner trouve une carte : trois styles, avec un aperçu sans scanner.
+        ToolEntry(ToolSection.ACCOUNT, stringResource(R.string.reveal_setting), "", "animation scanner carte trouvée effet holo éclat révélation", null) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.reveal_setting),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ObsidianPalette.TextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(
+                        onClick = { showRevealPreview = true },
+                        shape = RoundedCornerShape(50),
+                        color = ObsidianPalette.AccentTint
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = ObsidianPalette.Accent, modifier = Modifier.size(16.dp))
+                            Text(stringResource(R.string.reveal_try), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = ObsidianPalette.Accent)
+                        }
+                    }
+                }
+                RevealStylePicker(selected = revealStyle) {
+                    revealStyle = it
+                    saveRevealStyle(themeContext, it)
                 }
             }
         },
@@ -346,6 +381,18 @@ fun ToolsAndSettingsScreen(
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
         }
+    }
+
+    if (showRevealPreview) {
+        RevealPreviewDialog(
+            initial = revealStyle,
+            sampleCard = remember(tradeCards) { tradeCards.maxByOrNull { it.marketPriceEurCents ?: 0L } },
+            onKeep = {
+                revealStyle = it
+                saveRevealStyle(themeContext, it)
+            },
+            onDismiss = { showRevealPreview = false }
+        )
     }
 }
 

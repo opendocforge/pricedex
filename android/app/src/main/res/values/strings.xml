@@ -587,4 +587,15 @@
     <string name="in_progress_show_all">Show all (%1$d)</string>
     <string name="in_progress_show_less">Show less</string>
     <string name="in_progress_percent">%1$d%%</string>
+    <string name="reveal_setting">Scanner animation</string>
+    <string name="reveal_try">Try it</string>
+    <string name="reveal_title">When the scanner finds a card</string>
+    <string name="reveal_replay">Replay</string>
+    <string name="reveal_keep">Keep this one</string>
+    <string name="reveal_holo">Holo</string>
+    <string name="reveal_holo_desc">The card rises in 3D, a rainbow halo spins around it and a holo shine sweeps across.</string>
+    <string name="reveal_burst">Burst</string>
+    <string name="reveal_burst_desc">The card pops out with a bounce, a golden shockwave spreads and confetti rains down.</string>
+    <string name="reveal_scan">Reveal</string>
+    <string name="reveal_scan_desc">A light beam sweeps down the card to reveal it, then the viewfinder closes in.</string>
 </resources>

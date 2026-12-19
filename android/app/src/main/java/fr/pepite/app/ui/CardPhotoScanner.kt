@@ -797,13 +797,15 @@ private fun ScanResultPanel(
     val card = detail?.card
     val owned = detail?.ownedCopies?.sumOf { it.quantity.toInt() } ?: 0
     val language = if (card?.setId?.startsWith("pkmn-jp-") == true) "JP" else outcome.signals.detectedLang
+    val revealStyle = remember { loadRevealStyle(context) }
 
     ResultSheet(modifier) {
         val marketCents = card?.marketPriceEurCents
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            // La carte se retourne, brille et lance des étincelles ; rejoué si on en choisit une autre.
+            // Animation choisie dans Plus (Holo, Éclat ou Révélation) ; rejouée si on choisit une autre carte.
             CardReveal(
                 revealKey = chosen.id,
+                style = revealStyle,
                 modifier = Modifier.width(168.dp).aspectRatio(63f / 88f)
             ) {
                 CardArtworkImage(
@@ -820,6 +822,7 @@ private fun ScanResultPanel(
             if (marketCents != null && marketCents >= PEPITE_THRESHOLD_CENTS) {
                 PepiteBadge(
                     revealKey = chosen.id,
+                    delayMillis = revealStyle.badgeDelayMillis(),
                     modifier = Modifier.align(Alignment.TopCenter).offset(x = 64.dp, y = (-6).dp)
                 )
             }
@@ -864,7 +867,7 @@ private fun ScanResultPanel(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val shownCents = animatedCents(marketCents, chosen.id)
+            val shownCents = animatedCents(marketCents, chosen.id, revealStyle.priceDelayMillis())
             Text(
                 text = shownCents?.let { formatCents(it) } ?: stringResource(R.string.scan_no_price),
                 style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
