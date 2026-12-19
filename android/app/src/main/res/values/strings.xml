@@ -322,6 +322,7 @@
     <string name="allocation_sealed">Sealed</string>
     <string name="allocation_raw">Raw</string>
     <string name="allocation_realized">Realised</string>
+    <string name="allocation_title">Breakdown</string>
     <string name="since_purchase">since purchase</string>
     <plurals name="tools_active_alerts">
         <item quantity="one">%d active alert · auto check every 6 h</item>

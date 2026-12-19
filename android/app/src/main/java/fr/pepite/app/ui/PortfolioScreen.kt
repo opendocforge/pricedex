@@ -43,6 +43,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pepite.app.R
@@ -298,11 +301,13 @@ internal fun ObsidianPortfolioScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
+                    // Bord à bord : la courbe déborde des marges de l'écran des deux côtés.
                     PortfolioSparkline(
                         points = curveByRange,
                         lineColor = ObsidianPalette.Accent,
                         baselineColor = ObsidianPalette.Border,
-                        modifier = Modifier.fillMaxWidth().height(96.dp)
+                        endInset = 18.dp,
+                        modifier = Modifier.bleedHorizontally(16.dp).height(112.dp)
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(
@@ -329,29 +334,6 @@ internal fun ObsidianPortfolioScreen(
                     }
                 }
 
-                Spacer(Modifier.height(14.dp))
-                HorizontalDivider(thickness = 1.dp, color = ObsidianPalette.BorderSubtle)
-
-                // Répartition, à plat ; un tap ouvre l'analyse.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenAnalytics)
-                        .padding(vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AllocationColumn(stringResource(R.string.allocation_raw), formatMoney(summary.singlesValueCents, selectedCurrency, privacyMode), ObsidianPalette.TextPrimary)
-                    AllocationColumn(stringResource(R.string.allocation_graded), formatMoney(summary.gradedValueCents, selectedCurrency, privacyMode), ObsidianPalette.TextPrimary)
-                    AllocationColumn(stringResource(R.string.allocation_sealed), formatMoney(summary.sealedValueCents, selectedCurrency, privacyMode), ObsidianPalette.TextPrimary)
-                    val rpPos = realizedInCurrency >= 0L
-                    AllocationColumn(
-                        stringResource(R.string.allocation_realized),
-                        if (privacyMode) "••••" else "${if (rpPos) "+" else ""}${formatMoney(realizedInCurrency, selectedCurrency, false)}",
-                        if (privacyMode) ObsidianPalette.TextSecondary else if (rpPos) ObsidianPalette.Gain else ObsidianPalette.Danger
-                    )
-                }
-                HorizontalDivider(thickness = 1.dp, color = ObsidianPalette.BorderSubtle)
             }
         }
 
@@ -690,7 +672,22 @@ internal fun ObsidianPortfolioScreen(
             }
         }
 
-        // 6. Raccourcis (Wishlist, Doublons, Alertes…) sous les cartes
+        // 6. Répartition (brutes, gradées, scellé, réalisé), sous les cartes, en une barre épurée
+        if (summary.totalItems > 0u) {
+            item {
+                AllocationSection(
+                    rawCents = summary.singlesValueCents,
+                    gradedCents = summary.gradedValueCents,
+                    sealedCents = summary.sealedValueCents,
+                    realizedCents = realizedInCurrency,
+                    currency = selectedCurrency,
+                    privacyMode = privacyMode,
+                    onClick = onOpenAnalytics
+                )
+            }
+        }
+
+        // 7. Raccourcis (Wishlist, Doublons, Alertes…) sous les cartes
         item {
             Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -754,18 +751,97 @@ private fun formatGalleryPrice(minorUnits: Long, currency: String): String {
     }
 }
 
+/** Élargit un élément au-delà des marges horizontales de son parent (courbe bord à bord). */
+private fun Modifier.bleedHorizontally(bleed: Dp): Modifier = layout { measurable, constraints ->
+    val extra = bleed.roundToPx()
+    val width = constraints.maxWidth + extra * 2
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
+}
+
 @Composable
-private fun AllocationColumn(label: String, value: String, valueColor: Color) {
-    Column {
-        Text(text = label, fontSize = 11.sp, color = ObsidianPalette.TextMuted)
-        Spacer(Modifier.height(1.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-            color = valueColor,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
-        )
+private fun AllocationSection(
+    rawCents: Long,
+    gradedCents: Long,
+    sealedCents: Long,
+    realizedCents: Long,
+    currency: String,
+    privacyMode: Boolean,
+    onClick: () -> Unit
+) {
+    val parts = listOf(
+        Triple(R.string.allocation_raw, rawCents, ObsidianPalette.Accent),
+        Triple(R.string.allocation_graded, gradedCents, ObsidianPalette.Accent.copy(alpha = 0.55f)),
+        Triple(R.string.allocation_sealed, sealedCents, ObsidianPalette.Accent.copy(alpha = 0.25f))
+    )
+    val total = parts.sumOf { it.second.coerceAtLeast(0L) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.allocation_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = ObsidianPalette.TextSecondary,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            val rpPos = realizedCents >= 0L
+            Text(
+                text = stringResource(R.string.allocation_realized) + "  ",
+                style = MaterialTheme.typography.labelMedium,
+                color = ObsidianPalette.TextMuted
+            )
+            Text(
+                text = if (privacyMode) "••••" else "${if (rpPos) "+" else ""}${formatMoney(realizedCents, currency, false)}",
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                color = if (privacyMode) ObsidianPalette.TextSecondary else if (rpPos) ObsidianPalette.Gain else ObsidianPalette.Danger
+            )
+        }
+        // Une seule barre fine, segmentée par part de valeur.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(50))
+                .background(ObsidianPalette.BorderSubtle),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (total > 0L) {
+                parts.filter { it.second > 0L }.forEach { (_, cents, color) ->
+                    Box(
+                        modifier = Modifier
+                            .weight(cents.toFloat() / total)
+                            .fillMaxHeight()
+                            .background(color)
+                    )
+                }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            parts.forEach { (label, cents, color) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+                    Column {
+                        Text(text = stringResource(label), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
+                        Text(
+                            text = formatMoney(cents, currency, privacyMode),
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            color = ObsidianPalette.TextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

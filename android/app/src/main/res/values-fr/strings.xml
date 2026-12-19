@@ -326,6 +326,7 @@
     <string name="allocation_sealed">Scellé</string>
     <string name="allocation_raw">Brutes</string>
     <string name="allocation_realized">Réalisé</string>
+    <string name="allocation_title">Répartition</string>
     <string name="since_purchase">depuis l\'achat</string>
     <plurals name="tools_active_alerts">
         <item quantity="one">%d alerte active · vérif. auto toutes les 6 h</item>

@@ -302,6 +302,8 @@ fun StatusPill(
 
 /**
  * Courbe lissée, sans aplat, terminée par un point ; ligne de départ pointillée en option.
+ * Avec [endInset], le dernier point s'arrête un peu avant le bord droit et la ligne se prolonge,
+ * plus pâle, jusqu'au bord : la courbe touche les deux côtés sans couper le point.
  */
 @Composable
 fun PortfolioSparkline(
@@ -309,7 +311,8 @@ fun PortfolioSparkline(
     lineColor: Color = ObsidianPalette.Accent,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
-    baselineColor: Color? = null
+    baselineColor: Color? = null,
+    endInset: Dp = 0.dp
 ) {
     // Moins de 2 points : rien à tracer (pas de courbe de démonstration inventée).
     if (points.size < 2) return
@@ -326,7 +329,8 @@ fun PortfolioSparkline(
         val padTop = (if (compact) 4.dp else 8.dp).toPx()
         val padBottom = (if (compact) 3.dp else 6.dp).toPx()
         val usableH = (h - padTop - padBottom).coerceAtLeast(1f)
-        val stepX = w / (safePoints.size - 1).coerceAtLeast(1)
+        val endPx = endInset.toPx().coerceIn(0f, w / 3f)
+        val stepX = (w - endPx) / (safePoints.size - 1).coerceAtLeast(1)
 
         val coords = safePoints.mapIndexed { idx, value ->
             val x = idx * stepX
@@ -368,6 +372,15 @@ fun PortfolioSparkline(
         )
 
         val last = coords.last()
+        if (endPx > 0f) {
+            drawLine(
+                color = lineColor.copy(alpha = 0.35f),
+                start = last,
+                end = Offset(w, last.y),
+                strokeWidth = (if (compact) 1.7.dp else 2.4.dp).toPx(),
+                cap = StrokeCap.Round
+            )
+        }
         drawCircle(color = lineColor.copy(alpha = 0.25f), radius = (if (compact) 4.8.dp else 7.dp).toPx(), center = last)
         drawCircle(color = lineColor, radius = (if (compact) 2.5.dp else 3.5.dp).toPx(), center = last)
     }
