@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Captures des écrans principaux de Pépite dans l'émulateur, pour les fiches des stores.
+# Lancé par .github/workflows/screenshots.yml, depuis la racine du dépôt, une fois l'émulateur
+# démarré. Il faut : l'APK debug, demo.db (collection de démonstration) et demo-first-card.txt.
+#
+# Usage : take-shots.sh <locale> <dossier de sortie>     (ex. fr-FR shots/fr-FR)
+set -uo pipefail
+LOCALE="$1"
+OUT="$2"
+PKG=fr.pepite.app
+mkdir -p "$OUT"
+
+case "$LOCALE" in
+  fr*) T_COLLECTION="Collection"; T_TRENDS="Tendances"; T_MORE="Plus"; T_HOME="Accueil"; FIRST=$(sed -n 1p demo-first-card.txt) ;;
+  *)   T_COLLECTION="Collection"; T_TRENDS="Trends";    T_MORE="More"; T_HOME="Home";    FIRST=$(sed -n 2p demo-first-card.txt) ;;
+esac
+
+find_node() {
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  adb pull /sdcard/ui.xml ui.xml > /dev/null 2>&1
+  python3 - "$@" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+try:
+    root = ET.parse("ui.xml").getroot()
+except Exception:
+    sys.exit(0)
+mode, keys = sys.argv[1], sys.argv[2:]
+for n in root.iter("node"):
+    t, c = n.get("text") or "", n.get("content-desc") or ""
+    hit = (t in keys or c in keys) if mode == "exact" else any(k in t or k in c for k in keys)
+    if hit:
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
+PY
+}
+shot() { adb exec-out screencap -p > "$OUT/$1.png"; echo "capture $LOCALE/$1"; }
+tap() {
+  local P
+  P=$(find_node "$@")
+  echo "tap $* -> ${P:-introuvable}"
+  [ -n "$P" ] && adb shell input tap $P
+  [ -n "$P" ]
+}
+dismiss() {
+  for _ in 1 2 3; do
+    P=$(find_node exact "Close app" "Fermer l'application" "Wait" "Attendre")
+    [ -z "$P" ] && return 0
+    adb shell input tap $P
+    sleep 2
+  done
+}
+install_state() {  # <thème sombre : true/false>
+  adb shell am force-stop "$PKG"
+  adb shell "cat /data/local/tmp/pricedex.db | run-as $PKG sh -c 'mkdir -p files && cat > files/pricedex.db && echo ok > files/.catalog_v0111_dhash_merged && echo ok > files/.prices_v0111_applied'"
+  printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="onboarding_done" value="true" />\n    <boolean name="theme_dark" value="%s" />\n</map>\n' "$1" > prefs.xml
+  adb push prefs.xml /data/local/tmp/prefs.xml > /dev/null
+  adb shell "cat /data/local/tmp/prefs.xml | run-as $PKG sh -c 'mkdir -p shared_prefs && cat > shared_prefs/pricedex_prefs.xml'"
+  adb shell am start -W -n "$PKG/.MainActivity" > /dev/null
+  sleep 25
+  dismiss
+}
+
+adb shell cmd locale set-app-locales "$PKG" --locales "$LOCALE" || true
+adb push demo.db /data/local/tmp/pricedex.db > /dev/null
+
+install_state false
+shot 01-accueil
+tap exact "$FIRST" && { sleep 6; shot 02-fiche; adb shell input swipe 540 1500 540 600 400; sleep 2; shot 03-fiche-courbe; adb shell input keyevent 4; sleep 2; }
+tap exact "$T_COLLECTION" && { sleep 5; dismiss; shot 04-collection; }
+tap exact "$T_TRENDS" && { sleep 5; dismiss; shot 05-tendances; }
+tap exact "$T_MORE" && { sleep 3; shot 06-plus; }
+
+install_state true
+tap exact "$T_HOME" || true
+sleep 2
+shot 07-accueil-sombre
+
+echo "=== Plantages ($LOCALE)"
+adb logcat -d -b crash | tail -40
+if adb shell pidof "$PKG" > /dev/null; then echo "APP EN VIE"; else echo "APP ARRÊTÉE"; exit 1; fi

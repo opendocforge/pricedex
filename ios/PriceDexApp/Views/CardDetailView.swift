@@ -148,7 +148,9 @@ struct CardDetailSheetView: View {
                             ForEach(d.gradedEstimates, id: \.label) { g in
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(g.label).font(.caption2.bold()).foregroundStyle(Obsidian.accent)
-                                    Text(formatEuro(g.estimatedEurCents)).font(.caption.bold()).foregroundStyle(Obsidian.textPrimary)
+                                    Text(g.isEstimate ? "≈ \(formatEuro(g.estimatedEurCents))" : formatEuro(g.estimatedEurCents))
+                                        .font(.caption.bold())
+                                        .foregroundStyle(g.isEstimate ? Obsidian.textSecondary : Obsidian.textPrimary)
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 7)
@@ -157,6 +159,11 @@ struct CardDetailSheetView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 9))
                             }
                         }
+                    }
+                    if d.gradedEstimates.contains(where: { $0.isEstimate }) {
+                        Text("≈ estimation : prix brut × un coefficient selon la note. Les autres prix sont des ventes gradées relevées.")
+                            .font(.caption2)
+                            .foregroundStyle(Obsidian.textMuted)
                     }
                 }
             }
@@ -317,19 +324,8 @@ struct CardDetailSheetView: View {
                     .font(.caption)
                     .foregroundStyle(provenance.stale ? Obsidian.danger : Obsidian.textMuted)
             }
-            if d.history.count >= 2 {
-                PortfolioSparkline(points: d.history.map { Double($0.priceCents) / 100.0 })
-                    .frame(height: 64)
-                HStack {
-                    Text(d.history.first?.dateLabel ?? "")
-                    Spacer()
-                    Text("Historique Cardmarket")
-                    Spacer()
-                    Text(d.history.last?.dateLabel ?? "")
-                }
-                .font(.caption2)
-                .foregroundStyle(Obsidian.textMuted)
-            }
+            // Courbe de la cote, ventes du jour et prix le plus bas (historique publié chaque jour).
+            MarketPriceChartView(itemKind: "card", catalogId: d.card.id)
             if !sources.isEmpty {
                 Divider().overlay(Obsidian.borderSubtle)
                 ForEach(sources, id: \.0) { row in
@@ -403,24 +399,13 @@ struct CardDetailSheetView: View {
         .accessibilityLabel(label)
     }
 
-    /// Liens directs vers les marchés (routés selon le jeu).
+    /// Liens directs vers les marchés : Cardmarket et TCGplayer (moteur), eBay et Vinted (recherche).
     private func marketLinks(_ d: FfiCardDetail) -> some View {
         let query = "\(d.card.nameFr) \(d.card.number.split(separator: "/").first.map(String.init) ?? d.card.number)"
         let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        let cmGame: String = switch d.card.game {
-        case "one_piece": "OnePiece"
-        case "lorcana": "Lorcana"
-        default: "Pokemon"
-        }
         return VStack(spacing: 8) {
-            Button {
-                open("https://www.cardmarket.com/fr/\(cmGame)/Products/Search?searchString=\(encoded)")
-            } label: {
-                Label("Acheter sur Cardmarket", systemImage: "cart")
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(PrimaryButtonStyle())
+            // Fiche Cardmarket exacte quand l'identifiant du produit est connu, sinon une recherche.
+            MarketLinkButtons(itemKind: "card", catalogId: d.card.id)
             HStack(spacing: 6) {
                 linkChip("eBay", color: Obsidian.textSecondary) {
                     open("https://www.ebay.fr/sch/i.html?_nkw=\(encoded)")

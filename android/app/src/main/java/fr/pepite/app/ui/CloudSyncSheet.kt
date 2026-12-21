@@ -219,6 +219,47 @@ fun CloudSyncSheet(
                 }
 
                 TextButton(
+                    onClick = {
+                        scope.launch {
+                            isBusy = true
+                            statusIsError = false
+                            statusMessage = context.getString(R.string.export_account_progress)
+                            val result = CloudSyncClient.exportRemoteAccount(session)
+                            if (result != null && result.first == 200) {
+                                runCatching {
+                                    val dir = java.io.File(context.cacheDir, "exports").apply { mkdirs() }
+                                    val file = java.io.File(dir, "pepite-compte.json").apply { writeText(result.second, Charsets.UTF_8) }
+                                    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        type = "application/json"
+                                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(android.content.Intent.createChooser(send, context.getString(R.string.export_account)))
+                                }.onSuccess {
+                                    statusMessage = context.getString(R.string.export_account_done)
+                                }.onFailure {
+                                    statusIsError = true
+                                    statusMessage = context.getString(R.string.export_account_failed, -1)
+                                }
+                            } else {
+                                statusIsError = true
+                                statusMessage = if (result == null) {
+                                    context.getString(R.string.delete_account_unreachable)
+                                } else {
+                                    context.getString(R.string.export_account_failed, result.first)
+                                }
+                            }
+                            isBusy = false
+                        }
+                    },
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.export_account), color = ObsidianPalette.TextSecondary)
+                }
+
+                TextButton(
                     onClick = { confirmAccountDeletion = true },
                     enabled = !isBusy,
                     modifier = Modifier.fillMaxWidth()

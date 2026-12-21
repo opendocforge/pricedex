@@ -327,6 +327,9 @@ pub struct FfiGradedEstimate {
     pub company: String,
     pub grade: f32,
     pub estimated_eur_cents: i64,
+    /// Vrai quand aucune vente gradée n'est relevée : le prix est la cote brute multipliée par
+    /// le coefficient de la note. Faux pour une cote gradée réelle.
+    pub is_estimate: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

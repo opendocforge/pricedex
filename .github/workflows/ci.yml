@@ -1,10 +1,19 @@
-name: PriceDex CI
+name: Pépite CI
 
 on:
   push:
-    branches: [main]
+    # main, et les branches de travail : elles sont vérifiées dès le premier envoi, sans attendre
+    # l'ouverture d'une pull request.
+    branches: [main, "claude/**"]
   pull_request:
     branches: [main]
+  # Lancement à la main (onglet Actions, « Run workflow »), sur n'importe quelle branche.
+  workflow_dispatch:
+
+# Un nouvel envoi sur une branche de travail annule la vérification précédente, devenue inutile.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -13,6 +22,8 @@ jobs:
   rust-workspace:
     name: Rust Core Tests, Clippy & UniFFI Bindings
     runs-on: ubuntu-latest
+    # Les pull requests des branches claude/… sont déjà vérifiées par l'envoi sur la branche.
+    if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'claude/')
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,6 +35,15 @@ jobs:
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
+
+      - name: Card catalog (release asset, SHA-256 checked)
+        run: scripts/fetch-catalog.sh
+
+      - name: Same version number everywhere (Cargo, Android, iOS)
+        run: scripts/bump-version.sh --check
+
+      - name: Store listing texts within the store limits
+        run: scripts/check-store-texts.sh
 
       - name: Run Clippy across workspace
         run: cargo clippy --workspace --all-targets -- -D warnings
@@ -52,7 +72,7 @@ jobs:
             ios/PriceDexApp/Generated/
 
   android-apk:
-    name: Build Android APK (arm64-v8a Rust + Jetpack Compose)
+    name: Build Android APK and AAB (arm64-v8a Rust + Jetpack Compose)
     runs-on: ubuntu-latest
     needs: rust-workspace
     steps:
@@ -81,6 +101,9 @@ jobs:
 
       - name: Install Android NDK 27
         run: yes | sdkmanager "ndk;27.2.12479018"
+
+      - name: Card catalog (release asset, SHA-256 checked)
+        run: scripts/fetch-catalog.sh
 
       - name: Cross-compile libpricedex_ffi.so (arm64-v8a)
         run: |
@@ -114,18 +137,34 @@ jobs:
       - name: Compute versionCode
         run: echo "PRICEDEX_VERSION_CODE=$(( ($(git log -1 --format=%ct) - 1700000000) / 60 ))" >> "$GITHUB_ENV"
 
-      - name: Assemble release APK
+      - name: Android unit tests (JVM)
+        run: gradle -p android :app:testDebugUnitTest --no-daemon
+
+      # APK pour installer directement sur un téléphone, AAB (Android App Bundle) pour le Play Store.
+      # Les deux sont signés avec la même clé ; sans les secrets, avec la clé de debug.
+      - name: Assemble release APK and AAB
         env:
           PRICEDEX_KEYSTORE_PASSWORD: ${{ secrets.PRICEDEX_KEYSTORE_PASSWORD }}
           PRICEDEX_KEY_ALIAS: ${{ secrets.PRICEDEX_KEY_ALIAS }}
           PRICEDEX_KEY_PASSWORD: ${{ secrets.PRICEDEX_KEY_PASSWORD }}
-        run: gradle -p android :app:assembleRelease --no-daemon
+        run: gradle -p android :app:assembleRelease :app:bundleRelease --no-daemon
 
-      - name: Upload PriceDex Android APK
+      - name: Warn when the release is signed with the debug key
+        if: env.PRICEDEX_KEYSTORE_PATH == ''
+        run: |
+          echo "::warning title=Signature::Secrets PRICEDEX_KEYSTORE_* absents : APK et AAB signés avec la clé de debug, refusés par le Play Store."
+
+      - name: Upload Pépite Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: pricedex-android-apk
+          name: pepite-android-apk
           path: android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload Pépite Android App Bundle (Play Store)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pepite-android-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
 
   ios-xcframework:
     name: Build iOS XCFramework (aarch64-apple-ios + Simulator)
@@ -142,6 +181,9 @@ jobs:
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
+
+      - name: Card catalog (release asset, SHA-256 checked)
+        run: scripts/fetch-catalog.sh
 
       - name: Build static libraries and generate Swift bindings
         env:
@@ -175,7 +217,7 @@ jobs:
       - name: Upload iOS XCFramework artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pricedex-ios-xcframework
+          name: pepite-ios-xcframework
           path: |
             ios/Frameworks/PriceDexCoreFFI.xcframework
             ios/PriceDexApp/Generated/pricedex_ffi.swift

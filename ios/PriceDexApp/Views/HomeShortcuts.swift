@@ -52,7 +52,7 @@ struct HomeShortcuts: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
-                Text(label).font(.subheadline.weight(.medium)).lineLimit(1)
+                uiText(label).font(.subheadline.weight(.medium)).lineLimit(1)
             }
             .foregroundStyle(Obsidian.textPrimary)
             .padding(.horizontal, 12)

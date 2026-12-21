@@ -1,0 +1,310 @@
+import SwiftUI
+
+/// Familles de l'onglet Tendances (mêmes codes que `trends.json`).
+private let trendFamilies: [(code: String, label: String)] = [
+    ("cards", "Cartes"),
+    ("etb", "ETB"),
+    ("displays", "Displays"),
+    ("sealed", "Autres scellés"),
+]
+
+/// Onglet « Tendances » : les plus fortes hausses et baisses de prix des 7 ou 30 derniers jours,
+/// par famille (cartes, ETB, displays, autres scellés). Le fichier `trends.json` est calculé
+/// chaque jour par le flux de prix à partir de l'historique des cotes Cardmarket.
+struct TrendsView: View {
+    @EnvironmentObject var store: PriceDexStore
+
+    @State private var groups: [FfiTrendGroup]?
+    @State private var loading = true
+    @State private var family = "cards"
+    @State private var windowDays: UInt32 = 7
+    @State private var showRisers = true
+    @State private var selectedCard: CardRef?
+    @State private var selectedSealed: SealedRef?
+
+    private var items: [FfiTrendItem] {
+        let group = groups?.first { $0.family == family && $0.windowDays == windowDays }
+        return (showRisers ? group?.risers : group?.fallers) ?? []
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Les plus fortes variations de prix, mises à jour chaque jour.")
+                        .font(.caption)
+                        .foregroundStyle(Obsidian.textMuted)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(trendFamilies, id: \.code) { f in
+                                FilterChip(label: f.label, active: family == f.code, filled: true) { family = f.code }
+                            }
+                        }
+                    }
+
+                    HStack(spacing: 8) {
+                        Picker("Sens", selection: $showRisers) {
+                            Text("Hausses").tag(true)
+                            Text("Baisses").tag(false)
+                        }
+                        .pickerStyle(.segmented)
+                        Picker("Période", selection: $windowDays) {
+                            Text("7 j").tag(UInt32(7))
+                            Text("30 j").tag(UInt32(30))
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 130)
+                    }
+
+                    if groups == nil && loading {
+                        ProgressView("Chargement des tendances…")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 40)
+                    } else if groups == nil {
+                        emptyState("Tendances indisponibles hors ligne. Elles sont publiées chaque jour avec les prix.", retry: true)
+                    } else if items.isEmpty {
+                        emptyState("Pas encore assez d'historique pour cette famille : les tendances s'étoffent chaque jour.", retry: false)
+                    } else {
+                        LazyVStack(spacing: 8) {
+                            ForEach(items, id: \.catalogId) { item in
+                                Button {
+                                    if item.itemKind == "sealed" {
+                                        selectedSealed = SealedRef(id: item.catalogId)
+                                    } else {
+                                        selectedCard = CardRef(id: item.catalogId)
+                                    }
+                                } label: {
+                                    TrendRow(item: item)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        Text("Variations de la cote Cardmarket, en euros. Information, pas un conseil en investissement : les variations passées ne présagent pas des prix futurs.")
+                            .font(.caption2)
+                            .foregroundStyle(Obsidian.textMuted)
+                            .padding(.top, 4)
+                    }
+                }
+                .padding(16)
+            }
+            .background(Obsidian.background)
+            .navigationTitle("Tendances")
+            .refreshable { await load(force: true) }
+            .task { if groups == nil { await load(force: false) } }
+            .sheet(item: $selectedCard) { ref in
+                CardDetailSheetView(cardId: ref.id).environmentObject(store)
+            }
+            .sheet(item: $selectedSealed) { ref in
+                SealedDetailSheetView(sealedId: ref.id).environmentObject(store)
+            }
+        }
+    }
+
+    private func emptyState(_ message: String, retry: Bool) -> some View {
+        VStack(spacing: 12) {
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(Obsidian.textSecondary)
+                .multilineTextAlignment(.center)
+            if retry {
+                Button("Réessayer") { Task { await load(force: true) } }
+                    .buttonStyle(GhostButtonStyle())
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+    }
+
+    @MainActor
+    private func load(force: Bool) async {
+        loading = true
+        defer { loading = false }
+        guard let json = await PriceFeedClient.shared.fetch("trends.json", maxAge: force ? 0 : 30 * 60) else { return }
+        let ref = EngineRef(engine: store.engine)
+        if let parsed = await runInBackground({ try? ref.engine.parseTrends(json: json) }) {
+            groups = parsed
+        }
+    }
+}
+
+/// Ligne d'une tendance : visuel, nom, extension, cote de départ → cote actuelle, variation.
+private struct TrendRow: View {
+    let item: FfiTrendItem
+
+    var body: some View {
+        let up = item.deltaPercent >= 0
+        let color = up ? Obsidian.gain : Obsidian.danger
+        let sealed = item.itemKind == "sealed"
+        let subtitle = sealed ? item.sealedCategory.map { sealedCategoryLabel($0) } ?? "" : item.subtitle
+
+        HStack(spacing: 12) {
+            if sealed {
+                SealedThumb(sealedId: item.catalogId)
+            } else {
+                CardThumb(url: item.imageUrl)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Obsidian.textPrimary)
+                    .lineLimit(2)
+                if !subtitle.isEmpty {
+                    Text(subtitle).font(.caption2).foregroundStyle(Obsidian.textMuted).lineLimit(1)
+                }
+                Text("\(formatEuro(item.fromCents)) → \(formatEuro(item.toCents))")
+                    .font(.caption2)
+                    .monospacedDigit()
+                    .foregroundStyle(Obsidian.textSecondary)
+                if !item.fromHistory {
+                    Text("Estimation : moyenne des ventes sur 7 j comparée à 30 j")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Obsidian.textMuted)
+                }
+            }
+            Spacer(minLength: 4)
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(formatEuro(item.toCents))
+                    .font(.subheadline.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Obsidian.textPrimary)
+                HStack(spacing: 3) {
+                    Image(systemName: up ? "arrow.up.right" : "arrow.down.right").font(.system(size: 10, weight: .bold))
+                    Text("\(up ? "+" : "−")\(String(format: "%.1f", abs(item.deltaPercent))) %")
+                        .font(.caption2.weight(.bold))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(color)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(up ? Obsidian.gainTint : Obsidian.dangerTint)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+        }
+        .padding(10)
+        .background(Obsidian.surface)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Obsidian.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Visuel d'un produit scellé (image TCGplayer quand on la connaît).
+struct SealedThumb: View {
+    let sealedId: String
+    var size: CGFloat = 52
+
+    var body: some View {
+        ZStack {
+            Obsidian.surfaceElevated
+            if let s = sealedImageUrl(sealedId), let u = URL(string: s) {
+                AsyncImage(url: u) { phase in
+                    if case .success(let img) = phase {
+                        img.resizable().scaledToFit()
+                    } else {
+                        Image(systemName: "shippingbox").foregroundStyle(Obsidian.textMuted)
+                    }
+                }
+            } else {
+                Image(systemName: "shippingbox").foregroundStyle(Obsidian.textMuted)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .accessibilityHidden(true)
+    }
+}
+
+/// Produit scellé à montrer dans une feuille.
+struct SealedRef: Identifiable, Hashable {
+    let id: String
+}
+
+/// Fiche d'un produit scellé : visuel, cote, courbe de prix, liens et ajout à la collection.
+struct SealedDetailSheetView: View {
+    @EnvironmentObject var store: PriceDexStore
+    @Environment(\.dismiss) private var dismiss
+    let sealedId: String
+
+    @State private var product: FfiSealedProduct?
+    @State private var feedback: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let p = product {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(alignment: .top, spacing: 14) {
+                            SealedThumb(sealedId: p.id, size: 96)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(p.nameFr)
+                                    .font(.headline)
+                                    .foregroundStyle(Obsidian.textPrimary)
+                                Text("\(languageFlag(p.language)) \(sealedCategoryLabel(p.category))")
+                                    .font(.caption)
+                                    .foregroundStyle(Obsidian.textMuted)
+                                if let price = p.marketPriceEurCents {
+                                    Text(p.marketPriceIsEstimate ? "≈ \(formatEuro(price))" : formatEuro(price))
+                                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                                        .monospacedDigit()
+                                        .foregroundStyle(p.marketPriceIsEstimate ? Obsidian.textSecondary : Obsidian.gain)
+                                }
+                            }
+                        }
+                        if let fb = feedback {
+                            Text(fb).font(.caption.weight(.semibold)).foregroundStyle(Obsidian.gain)
+                        }
+                        HairlineCard {
+                            SectionLabel(text: "Évolution du prix")
+                            MarketPriceChartView(itemKind: "sealed", catalogId: p.id)
+                        }
+                        MarketLinkButtons(itemKind: "sealed", catalogId: p.id)
+                        Button {
+                            add(p)
+                        } label: {
+                            Label("Ajouter à ma collection", systemImage: "plus").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(GhostButtonStyle())
+                    }
+                    .padding(16)
+                } else {
+                    Text("Produit introuvable dans le catalogue.")
+                        .font(.subheadline)
+                        .foregroundStyle(Obsidian.textSecondary)
+                        .padding(.vertical, 40)
+                }
+            }
+            .background(Obsidian.background)
+            .navigationTitle("Produit scellé")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Fermer") { dismiss() }
+                }
+            }
+            .onAppear {
+                if store.sealedIndex.isEmpty { store.refreshPortfolio() }
+                product = store.sealedIndex[sealedId]
+            }
+        }
+    }
+
+    private func add(_ p: FfiSealedProduct) {
+        let req = FfiAddSealedRequest(
+            catalogId: p.id,
+            language: p.language,
+            quantity: 1,
+            purchasePriceCents: p.marketPriceEurCents,
+            purchaseCurrency: "EUR",
+            notes: nil
+        )
+        do {
+            _ = try store.engine.addSealedToCollection(input: req)
+            feedback = "✓ \(p.nameFr) ajouté à ta collection"
+            store.refreshPortfolio()
+        } catch {
+            store.addCardError = "\(p.nameFr) n'a pas été ajouté à la collection : \(PriceDexStore.describe(error))"
+        }
+    }
+}

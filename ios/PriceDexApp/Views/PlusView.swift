@@ -11,6 +11,8 @@ struct PlusView: View {
     @State private var query = ""
     @State private var stats: FfiCatalogStats?
     @State private var activeAlerts = 0
+    @State private var csvFile: URL?
+    @State private var csvError: String?
 
     private enum ToolSection: String, CaseIterable {
         case collection = "Ma collection"
@@ -50,6 +52,10 @@ struct PlusView: View {
                   keywords: "souhaits wishlist envies", symbol: "heart", tint: Obsidian.danger, kind: .route(.wishlist)),
             Entry(id: "duplicates", section: .collection, title: "Doublons", subtitle: "Cartes possédées en 2+ exemplaires",
                   keywords: "doublons duplicates double", symbol: "square.on.square", tint: Obsidian.sky, kind: .route(.duplicates)),
+            Entry(id: "csv", section: .collection, title: "Exporter ma collection (CSV)",
+                  subtitle: "Un tableau à ouvrir dans Numbers, Excel ou une autre app",
+                  keywords: "export csv tableau sauvegarde excel numbers fichier", symbol: "square.and.arrow.up",
+                  kind: .action({ exportCsv() })),
             Entry(id: "trade", section: .collection, title: "Mode Échange (P2P · QR)", subtitle: "Compare un échange en direct avec QR code",
                   keywords: "échange trade qr", symbol: "arrow.left.arrow.right", kind: .route(.trade)),
             Entry(id: "alerts", section: .market, title: "Alertes de prix",
@@ -149,6 +155,11 @@ struct PlusView: View {
                         .foregroundStyle(Obsidian.textMuted)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 4)
+                    Text("Pépite est une application indépendante, ni affiliée ni approuvée par Nintendo, Creatures, GAME FREAK ou The Pokémon Company. Les noms et images des cartes appartiennent à leurs détenteurs.")
+                        .font(.caption2)
+                        .foregroundStyle(Obsidian.textMuted)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
                 }
                 .padding(16)
             }
@@ -161,6 +172,27 @@ struct PlusView: View {
                 consumeJump()
             }
             .onChange(of: nav.plusJump) { _, _ in consumeJump() }
+            .sheet(isPresented: Binding(get: { csvFile != nil }, set: { if !$0 { csvFile = nil } })) {
+                if let csvFile { ShareFileSheet(url: csvFile) }
+            }
+            .alert("Export impossible", isPresented: Binding(get: { csvError != nil }, set: { if !$0 { csvError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(csvError ?? "")
+            }
+        }
+    }
+
+    /// Export CSV de la collection (même format que sur Android, réimportable), partagé par la
+    /// feuille système : Fichiers, Mail, AirDrop…
+    private func exportCsv() {
+        do {
+            let csv = try store.engine.exportCsv()
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("pepite-collection.csv")
+            try csv.write(to: file, atomically: true, encoding: .utf8)
+            csvFile = file
+        } catch {
+            csvError = PriceDexStore.describe(error)
         }
     }
 
@@ -236,11 +268,11 @@ struct PlusView: View {
                 .foregroundStyle(entry.tint)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.title)
+                uiText(entry.title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Obsidian.textPrimary)
                 if !entry.subtitle.isEmpty {
-                    Text(entry.subtitle)
+                    uiText(entry.subtitle)
                         .font(.caption)
                         .foregroundStyle(Obsidian.textMuted)
                         .lineLimit(2)
@@ -448,7 +480,7 @@ private struct TradeColumn: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Circle().fill(accent).frame(width: 8, height: 8)
-                Text(title).font(.subheadline.bold()).foregroundStyle(Obsidian.textPrimary)
+                uiText(title).font(.subheadline.bold()).foregroundStyle(Obsidian.textPrimary)
                 if !items.isEmpty {
                     Text("\(items.reduce(0) { $0 + Int($1.quantity) })")
                         .font(.caption).foregroundStyle(Obsidian.textMuted)

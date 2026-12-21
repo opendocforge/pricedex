@@ -1,6 +1,6 @@
 # Politique de confidentialité de Pépite
 
-Dernière mise à jour : 17 décembre 2026
+Dernière mise à jour : 21 décembre 2026
 
 Cette politique décrit les données que l'application Pépite (Android et iOS) et son serveur
 traitent, pourquoi, et comment les supprimer. Elle est aussi servie par le serveur à l'adresse
@@ -73,7 +73,8 @@ politique de confidentialité.
 ## Rapports de plantage
 
 Si l'application se ferme de façon inattendue, un rapport est enregistré sur le téléphone : détail
-de l'erreur, version de l'application, modèle et version du système. Au lancement suivant, vous
+de l'erreur, version de l'application, modèle et version du système. Sur iOS, ce rapport est
+fourni par le service de diagnostic intégré à iOS (MetricKit). Au lancement suivant, vous
 choisissez de l'envoyer (par l'application de votre choix) ou de le supprimer. Il ne contient
 aucune donnée de collection et n'est jamais envoyé sans votre action.
 
@@ -87,8 +88,9 @@ longtemps, selon sa propre politique.
 ## Vos droits
 
 Conformément au RGPD, vous pouvez accéder à vos données, les rectifier, les exporter ou les
-supprimer. L'application permet l'export CSV de la collection et la suppression du compte. Pour
-toute autre demande, écrivez à l'adresse de contact. Vous pouvez aussi saisir la CNIL
+supprimer. L'application permet l'export CSV de la collection et, dans la synchronisation cloud,
+l'export de toutes les données du compte (« Exporter mes données », fichier JSON) et la suppression
+du compte. Pour toute autre demande, écrivez à l'adresse de contact. Vous pouvez aussi saisir la CNIL
 (www.cnil.fr).
 
 ## Enfants

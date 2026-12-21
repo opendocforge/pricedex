@@ -97,6 +97,33 @@ object CloudSyncClient {
         }.getOrNull()
     }
 
+    /**
+     * Télécharge toutes les données du compte (export RGPD, en JSON).
+     * Renvoie le code HTTP et le contenu, ou null si le serveur est injoignable.
+     */
+    suspend fun exportRemoteAccount(session: CloudSession): Pair<Int, String>? = withContext(Dispatchers.IO) {
+        val token = session.bearerToken ?: return@withContext null
+        runCatching {
+            val conn = (URL("${session.serverUrl.trim().trimEnd('/')}/api/v1/auth/account").openConnection() as HttpURLConnection).apply {
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", PRICEDEX_USER_AGENT)
+                setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                val code = conn.responseCode
+                val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    .orEmpty()
+                code to body
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
+
     suspend fun checkHealth(context: Context, serverUrl: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         val base = serverUrl.trim().trimEnd('/')
         try {

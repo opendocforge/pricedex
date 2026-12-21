@@ -1,0 +1,1 @@
+Nouveau : graphique des prix sur chaque carte et chaque scellé, et un onglet Tendances pour repérer les plus fortes hausses du marché.

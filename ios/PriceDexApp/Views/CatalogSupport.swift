@@ -31,7 +31,7 @@ enum CardGoal: String, CaseIterable, Identifiable {
 
     var hint: String {
         switch self {
-        case .collect: "Compléter mes séries et mon Pokédex"
+        case .collect: "Compléter mes séries et toutes les espèces"
         case .play: "Gérer mes doublons et mes échanges"
         case .invest: "Suivre la valeur et les cotes"
         case .sell: "Être alerté au bon prix"
@@ -117,7 +117,7 @@ struct RarityBadge: View {
             if tier == .top {
                 Image(systemName: "sparkles").font(.system(size: 11, weight: .semibold))
             }
-            Text(label).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+            uiText(label).font(.system(size: 11, weight: .semibold)).lineLimit(1)
         }
         .foregroundStyle(style.fg)
         .padding(.horizontal, 10)
@@ -243,7 +243,7 @@ struct FilterChip: View {
 
     var body: some View {
         Button(action: action) {
-            Text(label)
+            uiText(label)
                 .font(.caption.weight(active ? .semibold : .regular))
                 .lineLimit(1)
                 .foregroundStyle(active ? (filled ? Obsidian.onAccent : Obsidian.accent) : Obsidian.textSecondary)

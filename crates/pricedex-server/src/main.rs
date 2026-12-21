@@ -11,7 +11,7 @@ use axum::{
     extract::{Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse},
-    routing::{delete, get, post},
+    routing::{get, post},
     Json, Router,
 };
 use pricedex_db::{seed::seed_pokemon_starter_catalog, PriceDexDb};
@@ -97,7 +97,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/google", post(login_google))
         .route("/api/v1/auth/logout", post(logout))
-        .route("/api/v1/auth/account", delete(delete_account))
+        .route(
+            "/api/v1/auth/account",
+            get(export_account).delete(delete_account),
+        )
         .route("/api/v1/sync/collection", post(sync_collection))
         .route("/api/v1/share", post(create_public_share))
         .route("/api/v1/share/{share_id}", get(get_public_share_json))
@@ -142,8 +145,9 @@ ul{{list-style:none;padding:0;margin:0 0 28px;border-top:1px solid var(--line)}}
 li{{display:flex;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--line);font-size:15px}}
 li span:last-child{{font-weight:600;font-variant-numeric:tabular-nums}}
 nav{{font-size:13px;color:var(--muted)}}
+.legal{{font-size:12px;color:var(--muted);margin-top:28px}}
 nav a{{color:var(--fg);text-decoration:none;border-bottom:1px solid var(--line)}}
-</style></head><body><main><div class="mark">{mark}</div><h1>Pépite</h1><div class="status"><span class="dot"></span>API en ligne · v{version}</div><p>Suivi de patrimoine TCG : cartes Pokémon FR, EN et JP, scellés, scanner hors ligne et cotes du marché.</p><ul><li><span>Cartes Pokémon</span><span>57 757+</span></li><li><span>Produits scellés</span><span>4 210+</span></li><li><span>Stockage</span><span>{storage}</span></li></ul><nav><a href="/health">/health</a> · <a href="/api/v1/sets">/api/v1/sets</a> · <a href="/api/v1/sync/prices">/api/v1/sync/prices</a> · <a href="/privacy">Confidentialité</a></nav></main></body></html>"#,
+</style></head><body><main><div class="mark">{mark}</div><h1>Pépite</h1><div class="status"><span class="dot"></span>API en ligne · v{version}</div><p>Suivi de patrimoine TCG : cartes Pokémon FR, EN et JP, scellés, scanner hors ligne et cotes du marché.</p><ul><li><span>Cartes Pokémon</span><span>57 757+</span></li><li><span>Produits scellés</span><span>4 210+</span></li><li><span>Stockage</span><span>{storage}</span></li></ul><nav><a href="/health">/health</a> · <a href="/api/v1/sets">/api/v1/sets</a> · <a href="/api/v1/sync/prices">/api/v1/sync/prices</a> · <a href="/privacy">Confidentialité</a></nav><p class="legal">Pépite est une application indépendante, ni affiliée ni approuvée par Nintendo, Creatures, GAME FREAK ou The Pokémon Company.</p></main></body></html>"#,
         css = PEPITE_PAGE_CSS,
         mark = PEPITE_MARK_SVG,
     ))
@@ -392,6 +396,27 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Sta
 }
 
 /// Suppression du compte lié au jeton : compte, collection en ligne et toutes ses sessions.
+/// Export RGPD : toutes les données du compte en JSON, à télécharger.
+async fn export_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, ApiError> {
+    require_accounts(&state)?;
+    let token = bearer_token(&headers)
+        .ok_or_else(|| (StatusCode::UNAUTHORIZED, "missing Bearer token".into()))?;
+    match state.sync_store.export_account(token).await {
+        Ok(export) => Ok((
+            [(
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"pepite-compte.json\"",
+            )],
+            Json(export),
+        )),
+        Err(e) if e == "unauthorized" => Err((StatusCode::UNAUTHORIZED, e)),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e)),
+    }
+}
+
 async fn delete_account(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -629,7 +654,7 @@ h1{{margin:4px 0 2px;font-size:26px;letter-spacing:-.4px}}
 .sub{{font-size:11px;color:var(--muted)}}
 .price{{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}}
 footer{{text-align:center;color:var(--muted);font-size:12px;margin-top:32px}}
-</style></head><body><div class="wrap"><div class="hero"><div class="brand"><div class="mark">{mark}</div><div><div class="eyebrow">Pépite · {kind}</div><h1>{title}</h1><div class="owner">Partagé par {owner} · {count} carte(s)</div></div></div><div class="total">{total}</div></div><div class="grid">{cards}</div><footer>Généré gratuitement avec Pépite — Portfolio TCG hors ligne</footer></div></body></html>"#,
+</style></head><body><div class="wrap"><div class="hero"><div class="brand"><div class="mark">{mark}</div><div><div class="eyebrow">Pépite · {kind}</div><h1>{title}</h1><div class="owner">Partagé par {owner} · {count} carte(s)</div></div></div><div class="total">{total}</div></div><div class="grid">{cards}</div><footer>Généré gratuitement avec Pépite — Portfolio TCG hors ligne<br>Pépite est une application indépendante, ni affiliée ni approuvée par Nintendo, Creatures, GAME FREAK ou The Pokémon Company.</footer></div></body></html>"#,
         title = html_escape(&share.title),
         kind = html_escape(&share.kind.to_uppercase()),
         owner = html_escape(&share.owner_label),

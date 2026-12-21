@@ -18,7 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Analytics
-import androidx.compose.material.icons.rounded.CatchingPokemon
+import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.School
@@ -126,7 +126,7 @@ fun ToolsAndSettingsScreen(
     val entries = listOf(
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.wishlist), stringResource(R.string.tools_wishlist_subtitle), "souhaits wishlist envies", Icons.Rounded.FavoriteBorder, onClick = onOpenWishlist),
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.duplicates), stringResource(R.string.duplicates_subtitle), "doublons duplicates double", Icons.Rounded.ContentCopy, onClick = onOpenDuplicates),
-        ToolEntry(ToolSection.COLLECTION, stringResource(R.string.national_pokedex), stringResource(R.string.tools_pokedex_subtitle), "pokedex espèces species", Icons.Rounded.CatchingPokemon, onClick = onOpenPokedex),
+        ToolEntry(ToolSection.COLLECTION, stringResource(R.string.national_pokedex), stringResource(R.string.tools_pokedex_subtitle), "pokedex espèces species", Icons.Rounded.Pets, onClick = onOpenPokedex),
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.trade_mode_title), stringResource(R.string.trade_mode_subtitle), "échange trade qr", Icons.Rounded.SwapHoriz, onClick = { onToggleTradeRoom(true) }),
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.analytics_tool_title), stringResource(R.string.analytics_tool_subtitle), "analyse csv export import plus-value pnl", Icons.Rounded.Analytics, onClick = onOpenAnalytics),
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.share_collection), stringResource(R.string.share_tool_subtitle), "partager share lien", Icons.Rounded.Share, ObsidianPalette.Sky, onClick = onOpenShare),
@@ -383,6 +383,14 @@ fun ToolsAndSettingsScreen(
         item {
             Text(
                 text = stringResource(R.string.tools_footer, appVersion(), catalogStats.hashedCards.toInt()),
+                style = MaterialTheme.typography.labelSmall,
+                color = ObsidianPalette.TextMuted,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+        item {
+            Text(
+                text = stringResource(R.string.trademark_notice),
                 style = MaterialTheme.typography.labelSmall,
                 color = ObsidianPalette.TextMuted,
                 modifier = Modifier.padding(horizontal = 4.dp)

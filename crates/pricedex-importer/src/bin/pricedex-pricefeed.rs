@@ -27,7 +27,7 @@ use pricedex_db::market::{
 use pricedex_db::PriceDexDb;
 use pricedex_domain::{Card, ItemKind, SealedCategory, SealedProduct};
 use pricedex_importer::market_sources::{
-    map_sets_to_ptcg, match_sealed_to_cardmarket, ptcg_number, CmPriceGuide, CmProductList,
+    is_digital_only_set, map_sets_to_ptcg, match_sealed_to_cardmarket, ptcg_number, CmPriceGuide, CmProductList,
     PtcgCard, PtcgList, PtcgSet, SealedRef, SetRef, TcgcsvGroup, TcgcsvList, TcgcsvPrice,
     CARDMARKET_NONSINGLES_URL, CARDMARKET_PRICE_GUIDE_URL, PTCG_API, TCGCSV_API,
     TCGCSV_CATEGORIES,
@@ -393,9 +393,12 @@ async fn ptcg_ids(
         }
     };
     let mapping = map_sets_to_ptcg(sets, &theirs.data);
-    let eligible = sets.iter().filter(|s| !s.id.starts_with("pkmn-jp")).count();
+    let eligible = sets
+        .iter()
+        .filter(|s| !s.id.starts_with("pkmn-jp") && !is_digital_only_set(&s.id))
+        .count();
     eprintln!(
-        "pokemontcg.io : {} extensions sur {eligible} (hors japonaises) reliées",
+        "pokemontcg.io : {} extensions sur {eligible} (hors japonaises et Pocket) reliées",
         mapping.len()
     );
     let mut by_set: HashMap<&str, Vec<&Card>> = HashMap::new();

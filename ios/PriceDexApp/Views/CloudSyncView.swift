@@ -9,6 +9,7 @@ struct CloudSyncSheetView: View {
     @State private var password = ""
     @State private var showServerUrl = false
     @State private var confirmAccountDeletion = false
+    @State private var exportedFile: URL?
 
     var body: some View {
         NavigationStack {
@@ -66,6 +67,24 @@ struct CloudSyncSheetView: View {
                         }
                         .buttonStyle(GhostButtonStyle())
                         .disabled(store.isCloudBusy)
+
+                        Button {
+                            Task { exportedFile = await store.cloudExportAccount() }
+                        } label: {
+                            Text("Exporter mes données")
+                                .font(.subheadline)
+                                .foregroundStyle(Obsidian.textSecondary)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .disabled(store.isCloudBusy)
+                        .sheet(isPresented: Binding(
+                            get: { exportedFile != nil },
+                            set: { if !$0 { exportedFile = nil } }
+                        )) {
+                            if let exportedFile {
+                                ShareFileSheet(url: exportedFile)
+                            }
+                        }
 
                         Button(role: .destructive) {
                             confirmAccountDeletion = true

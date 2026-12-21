@@ -21,6 +21,14 @@ Application TCG nouvelle génération (Pokémon TCG FR/EN/JP + architecture mult
 ## Commandes rapides
 
 ```bash
+# Catalogue des cartes embarqué dans les apps (release GitHub décrite par catalog/catalog.lock,
+# empreinte SHA-256 vérifiée) : à lancer une fois avant de construire l'app iOS.
+# Le build Android et la CI le récupèrent seuls.
+make catalog
+
+# Changer le numéro de version partout (Cargo, Android, iOS)
+scripts/bump-version.sh 0.14.0
+
 # Lancer tous les tests unitaires & d'intégration Rust
 make test
 
@@ -42,6 +50,10 @@ make ios-xcframework
 # Générer le projet Xcode (app + widget) depuis ios/project.yml (nécessite XcodeGen)
 make ios-project
 ```
+
+## Sources de prix
+
+Voir [docs/sources-de-prix.md](docs/sources-de-prix.md) : d'où viennent les cotes, les extensions sans lien Cardmarket exact et le point sur les cotes japonaises.
 
 ## Configuration du serveur
 

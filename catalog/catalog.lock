@@ -1,0 +1,8 @@
+# Catalogue des cartes embarqué dans les apps (SQLite, ~26 Mo) : trop gros pour le dépôt, il est
+# publié en pièce jointe d'une release GitHub et téléchargé à la construction, empreinte vérifiée.
+# Ne pas modifier à la main : scripts/publish-catalog.sh met ce fichier à jour.
+repo=opendocforge/pricedex
+tag=catalog-2026-12-21
+file=pricedex-catalog.db
+sha256=c80f63f84501b3c3ce169965dbb1857fa24920417a0c1dc055e426feabfdbb14
+size=25636864

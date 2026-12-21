@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  issues: write # ouvrir un ticket quand le flux échoue
 
 concurrency:
   group: price-feed
@@ -32,6 +33,7 @@ jobs:
         run: |
           mkdir -p feed
           if git fetch --depth 1 origin price-feed; then
+            git show FETCH_HEAD:status.json > /tmp/prev-status.json 2>/dev/null || true
             for dir in history refs; do
               git archive FETCH_HEAD "$dir" 2>/dev/null | tar -x -C feed || echo "pas encore de $dir/"
             done
@@ -40,12 +42,29 @@ jobs:
 
       - name: Générer prix, historique et tendances
         run: |
-          cp android/app/src/main/assets/pricedex-catalog.db /tmp/catalog.db
+          scripts/fetch-catalog.sh --out /tmp/catalog.db
           cargo run --release -p pricedex-importer --bin pricedex-pricefeed -- \
             --catalog /tmp/catalog.db --out feed/prices.json --concurrency 16 \
             --history-dir feed/history --trends-out feed/trends.json \
             --ptcg-cache feed/refs/ptcg-ids.json
           jq '{generated_at, source, cards: (.entries | length)}' feed/prices.json | tee feed/status.json
+
+      # Garde-fou : une source qui change de format ou tombe en panne ne doit pas remplacer
+      # le flux de la veille par un flux à moitié vide. Le job échoue alors sans rien publier.
+      - name: Vérifier le flux avant publication
+        run: |
+          new=$(jq -r '.cards // 0' feed/status.json)
+          prev=$(jq -r '.cards // 0' /tmp/prev-status.json 2>/dev/null || echo 0)
+          echo "produits cotés : $new (veille : $prev)"
+          if [ "$new" -eq 0 ]; then
+            echo "::error::Aucun produit coté : flux non publié."
+            exit 1
+          fi
+          if [ "$prev" -gt 0 ] && [ $(( new * 100 )) -lt $(( prev * 80 )) ]; then
+            echo "::error::Le nombre de produits cotés chute de $prev à $new (plus de 20 %) : flux non publié."
+            exit 1
+          fi
+          test -s feed/trends.json || { echo "::error::trends.json manquant."; exit 1; }
 
       - name: Publier sur la branche price-feed
         run: |
@@ -56,3 +75,20 @@ jobs:
           git add prices.json status.json trends.json history refs
           git commit -q -m "prix du $(date -u +%Y-%m-%d)"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" price-feed
+
+      # Alerte visible : un ticket « Flux de prix en échec » est ouvert (ou complété) sur le dépôt.
+      - name: Signaler l'échec
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Flux de prix en échec"
+          body="Le flux de prix du $(date -u +%Y-%m-%d) n'a pas été publié : l'app garde celui de la veille. Journal : $RUN_URL"
+          num=$(gh api "repos/${{ github.repository }}/issues?state=open&per_page=100" \
+            --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          if [ -n "$num" ]; then
+            gh api "repos/${{ github.repository }}/issues/$num/comments" -f body="$body" > /dev/null
+          else
+            gh api "repos/${{ github.repository }}/issues" -f title="$title" -f body="$body" > /dev/null
+          fi
