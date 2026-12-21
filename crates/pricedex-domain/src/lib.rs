@@ -483,6 +483,9 @@ pub struct Binder {
 pub enum PriceSource {
     CardmarketFloorNm,
     CardmarketTrend,
+    /// Moyenne des ventes Cardmarket sur 30 ou 7 jours, placée à J-30 / J-7 pour amorcer la
+    /// courbe d'une carte tant qu'aucun relevé quotidien n'existe à ces dates.
+    CardmarketAverage,
     EbaySoldAvg,
     TcgPlayerMarket,
     MercariJp,
@@ -493,6 +496,7 @@ impl PriceSource {
         match self {
             Self::CardmarketFloorNm => "cardmarket_floor_nm",
             Self::CardmarketTrend => "cardmarket_trend",
+            Self::CardmarketAverage => "cardmarket_avg",
             Self::EbaySoldAvg => "ebay_sold_avg",
             Self::TcgPlayerMarket => "tcgplayer_market",
             Self::MercariJp => "mercari_jp",
@@ -503,6 +507,7 @@ impl PriceSource {
         match code.to_ascii_lowercase().as_str() {
             "cardmarket_floor_nm" => Some(Self::CardmarketFloorNm),
             "cardmarket_trend" => Some(Self::CardmarketTrend),
+            "cardmarket_avg" => Some(Self::CardmarketAverage),
             "ebay_sold_avg" => Some(Self::EbaySoldAvg),
             "tcgplayer_market" => Some(Self::TcgPlayerMarket),
             "mercari_jp" => Some(Self::MercariJp),
@@ -573,6 +578,63 @@ pub struct BinderProgress {
 }
 
 /// Formats a `GradedInfo` into a stable lookup key like `"PSA:10.0"`.
+/// Rang de rareté d'une carte (plus haut = plus rare), pour classer une extension « les plus
+/// rares d'abord ». Les libellés du catalogue mêlent français et anglais ; une carte au libellé
+/// inconnu dont le numéro dépasse le total imprimé de l'extension est une secrète.
+pub fn rarity_tier(rarity: &str, number: &str, printed_total: u32) -> u8 {
+    let r = rarity.to_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|n| r.contains(n));
+    let tier = if has(&["hyper", "secret", "secrète", "gold", "mega ultra", "méga ultra", "crown", "couronne"]) {
+        10
+    } else if has(&["illustration spéciale", "special illustration", "special art", "magnifique"]) {
+        9
+    } else if has(&[
+        "ultra", "full art", "ace spec", "rare ace", "ace rare", "amazing", "radiant", "radieux",
+        "prism", "shining", "kagayaku", "lv.x", "legend", "break", "vmax", "vstar", "high-tech",
+    ]) {
+        8
+    } else if has(&["illustration rare", "art rare", "shiny", "chromatique", "super rare", "triple"]) {
+        7
+    } else if has(&["double rare", "holo rare v", "rare holo v"]) {
+        6
+    } else if has(&["holo"]) {
+        5
+    } else if has(&["peu commune", "uncommon"]) {
+        2
+    } else if has(&["commune", "common"]) {
+        1
+    } else if has(&["rare", "promo"]) {
+        4
+    } else {
+        0
+    };
+    if tier < 9 && printed_total > 0 {
+        let head = number.split('/').next().unwrap_or(number);
+        if let Ok(n) = head.trim().parse::<u32>() {
+            if n > printed_total {
+                return tier.max(9);
+            }
+        }
+    }
+    tier
+}
+
+/// Langues de cotation essayées pour valoriser un exemplaire, dans l'ordre.
+///
+/// La cote Cardmarket (rangée sous la langue FR, commune à toutes les langues d'une même
+/// carte) passe en premier : c'est le prix affiché sur la fiche et sur Cardmarket. La cote
+/// propre à la langue de l'exemplaire vient ensuite, puis l'anglais (TCGplayer, en dollars),
+/// qui n'est qu'un dernier recours : il s'écarte souvent de plus de 30 % du prix européen.
+pub fn valuation_languages(own: CardLanguage) -> Vec<CardLanguage> {
+    let mut langs = vec![CardLanguage::Fr];
+    for lang in [own, CardLanguage::En] {
+        if !langs.contains(&lang) {
+            langs.push(lang);
+        }
+    }
+    langs
+}
+
 pub fn format_graded_key(info: &GradedInfo) -> String {
     format!("{}:{:.1}", info.company.as_str(), info.grade)
 }
@@ -598,5 +660,23 @@ pub fn graded_value_multiplier(company: GradingCompany, grade: f32) -> f64 {
         1.20
     } else {
         1.0
+    }
+}
+
+#[cfg(test)]
+mod rarity_tests {
+    use super::*;
+
+    #[test]
+    fn rarity_tiers_rank_the_rarest_first() {
+        assert!(rarity_tier("Hyper Rare", "230/193", 193) > rarity_tier("Illustration spéciale rare", "203/193", 193));
+        assert!(rarity_tier("Illustration spéciale rare", "203/193", 193) > rarity_tier("Ultra Rare", "180/193", 193));
+        assert!(rarity_tier("Ultra Rare", "180/193", 193) > rarity_tier("Illustration rare", "150/193", 193));
+        assert!(rarity_tier("Double rare", "50/193", 193) > rarity_tier("Holo Rare", "4/102", 102));
+        assert!(rarity_tier("Rare", "10/102", 102) > rarity_tier("Peu Commune", "40/102", 102));
+        assert!(rarity_tier("Uncommon", "40/102", 102) > rarity_tier("Common", "60/102", 102));
+        // Libellé inconnu au-delà du total imprimé : une secrète.
+        assert_eq!(rarity_tier("Inconnue", "105/102", 102), 9);
+        assert_eq!(rarity_tier("Inconnue", "5/102", 102), 0);
     }
 }

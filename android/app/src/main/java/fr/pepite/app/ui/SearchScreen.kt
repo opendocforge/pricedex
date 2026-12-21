@@ -52,7 +52,10 @@ internal fun ObsidianSearchScreen(
     onOpenSealed: (String) -> Unit,
     onQuickAddCard: (FfiCard) -> Unit,
     onAddSealed: (FfiSealedProduct, String, UInt, Long?) -> Unit,
-    sets: List<FfiCardSet> = emptyList()
+    sets: List<FfiCardSet> = emptyList(),
+    /** Intégré à Collection : le champ de recherche et le titre sont ceux de Collection. */
+    embedded: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var sealedBySeries by remember { mutableStateOf(false) } // Scellés : par type (catégories) ou par série
@@ -111,11 +114,12 @@ internal fun ObsidianSearchScreen(
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(ObsidianPalette.Background)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .then(if (embedded) Modifier else Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
     ) {
+        if (!embedded) {
         Text(stringResource(R.string.tab_search), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary)
         Spacer(Modifier.height(10.dp))
 
@@ -154,6 +158,7 @@ internal fun ObsidianSearchScreen(
         )
 
         Spacer(Modifier.height(10.dp))
+        }
 
         // Switch 3 modes : Tout (Cartes + Scellés en même temps) / Cartes / Scellés
         HairlineCard(cornerRadius = 11.dp, modifier = Modifier.fillMaxWidth()) {

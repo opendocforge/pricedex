@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -97,7 +98,11 @@ fun BinderGridScreen(
         notes: String?
     ) -> Unit,
     onOpenTrade: () -> Unit = {},
-    onOpenAlerts: () -> Unit = {}
+    onOpenAlerts: () -> Unit = {},
+    /** Recherche du catalogue (cartes et scellés), fusionnée dans Collection. */
+    catalogQuery: String = "",
+    onCatalogQueryChange: (String) -> Unit = {},
+    catalogResults: (@Composable (Modifier) -> Unit)? = null
 ) {
     var hubTab by remember { mutableIntStateOf(0) } // 0 = Extensions, 1 = Mes Listes
     var dest by remember(initialCustomBinderId, initialQuickJump) {
@@ -130,8 +135,16 @@ fun BinderGridScreen(
     var pinnedBinderId by remember { mutableStateOf(viewPrefs.getString(PINNED_BINDER_KEY, null)) }
     val setListState = rememberLazyListState()
     var selectedGame by remember { mutableStateOf<String?>(null) }
-    var setSearch by remember { mutableStateOf("") }
+    var setSearch by remember { mutableStateOf(catalogQuery) }
+    fun updateSearch(value: String) {
+        setSearch = value
+        onCatalogQueryChange(value)
+    }
+    val searchingCatalog = catalogResults != null && setSearch.isNotBlank()
     var onlyMissing by remember { mutableStateOf(false) }
+    // Ordre des cartes d'une extension : les plus rares et les plus chères d'abord (par défaut),
+    // ou l'ordre des numéros. Mémorisé entre deux ouvertures.
+    var sortByRarity by remember { mutableStateOf(viewPrefs.getBoolean("set_sort_rarity", true)) }
 
     var customBinders by remember { mutableStateOf<List<FfiBinder>>(emptyList()) }
     var setSlots by remember { mutableStateOf<List<FfiBinderSlot>>(emptyList()) }
@@ -273,12 +286,18 @@ fun BinderGridScreen(
                     // Recherche d'extension + filtre jeu propre
                     OutlinedTextField(
                         value = setSearch,
-                        onValueChange = { setSearch = it },
-                        placeholder = { Text(stringResource(R.string.filter_set_hint), color = ObsidianPalette.TextMuted, fontSize = 13.sp) },
+                        onValueChange = { updateSearch(it) },
+                        placeholder = {
+                            Text(
+                                stringResource(if (catalogResults != null) R.string.collection_search_hint else R.string.filter_set_hint),
+                                color = ObsidianPalette.TextMuted,
+                                fontSize = 13.sp
+                            )
+                        },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted, modifier = Modifier.size(19.dp)) },
                         trailingIcon = if (setSearch.isNotEmpty()) {
                             {
-                                IconButton(onClick = { setSearch = "" }) {
+                                IconButton(onClick = { updateSearch("") }) {
                                     Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.clear), tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
                                 }
                             }
@@ -297,6 +316,43 @@ fun BinderGridScreen(
                     )
                     Spacer(Modifier.height(8.dp))
 
+                    if (searchingCatalog) {
+                        // Recherche fusionnée : les extensions trouvées en tête, puis les cartes et
+                        // les scellés du catalogue (avec leurs filtres Tout / Cartes / Scellés et jeu).
+                        if (filteredSets.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                                items(filteredSets.sortedByDescending { it.releaseDate.orEmpty() }.take(20), key = { "found_${it.id}" }) { set ->
+                                    Surface(
+                                        onClick = {
+                                            onlyMissing = false
+                                            familyOrigin = null
+                                            dest = CollectionDest.SetDetail(set)
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = ObsidianPalette.Surface,
+                                        border = BorderStroke(1.dp, ObsidianPalette.Border)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            SetLogo(set, Modifier.width(44.dp).height(24.dp))
+                                            Text(
+                                                text = set.nameFr,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = ObsidianPalette.TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.widthIn(max = 160.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        catalogResults?.invoke(Modifier.weight(1f))
+                    } else {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(
                             listOf<Pair<String?, String>>(
@@ -375,6 +431,7 @@ fun BinderGridScreen(
                                 }
                             }
                         }
+                    }
                     }
                 } else {
                     // Onglet "Mes Listes" : 4 grandes tuiles 2×2 + Mes Classeurs personnalisés
@@ -613,6 +670,34 @@ fun BinderGridScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = ObsidianPalette.TextMuted
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = {
+                            sortByRarity = !sortByRarity
+                            viewPrefs.edit().putBoolean("set_sort_rarity", sortByRarity).apply()
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        color = ObsidianPalette.Surface,
+                        border = BorderStroke(1.dp, ObsidianPalette.Border)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                contentDescription = null,
+                                tint = ObsidianPalette.TextMuted,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                stringResource(if (sortByRarity) R.string.sort_rarity else R.string.sort_number),
+                                fontSize = 11.sp,
+                                color = ObsidianPalette.TextSecondary
+                            )
+                        }
+                    }
                     Surface(
                         onClick = { onlyMissing = !onlyMissing },
                         shape = RoundedCornerShape(8.dp),
@@ -633,11 +718,22 @@ fun BinderGridScreen(
                             Text(stringResource(R.string.missing_label), fontSize = 11.sp, color = if (onlyMissing) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
                         }
                     }
+                    }
                 }
 
                 Spacer(Modifier.height(10.dp))
                 var pendingQuickAddSlot by remember { mutableStateOf<FfiBinderSlot?>(null) }
-                val visibleSlots = if (onlyMissing) setSlots.filter { it.ownedQuantity == 0u } else setSlots
+                val orderedSlots = remember(setSlots, sortByRarity) {
+                    if (sortByRarity) {
+                        setSlots.sortedWith(
+                            compareByDescending<FfiBinderSlot> { it.rarityTier.toInt() }
+                                .thenByDescending { it.marketPriceEurCents ?: -1L }
+                        )
+                    } else {
+                        setSlots
+                    }
+                }
+                val visibleSlots = if (onlyMissing) orderedSlots.filter { it.ownedQuantity == 0u } else orderedSlots
                 SlotCollection(
                     slots = visibleSlots,
                     gridCols = gridCols,

@@ -70,32 +70,37 @@ object EngineHolder {
     private const val CATALOG_MARKER = ".catalog_v0111_dhash_merged"
     private const val PRICES_MARKER = ".prices_v0111_applied"
 
+    /**
+     * Les erreurs remontent à l'appelant ([PriceDexViewModel]) qui les affiche dans le bandeau :
+     * sans ce catalogue, l'app ne connaît que les quelques cartes de départ, l'utilisateur doit
+     * le savoir. Le marqueur n'est écrit qu'après une fusion réussie, l'essai reprend au lancement suivant.
+     */
     private fun mergeBundledCatalogOnce(ctx: Context, engine: PriceDexEngine) {
         val marker = File(ctx.filesDir, CATALOG_MARKER)
         if (marker.exists()) return
+        val tmpSnapshot = File(ctx.cacheDir, "pricedex-catalog.db")
         try {
-            val tmpSnapshot = File(ctx.cacheDir, "pricedex-catalog.db")
             ctx.assets.open("pricedex-catalog.db").use { input ->
                 tmpSnapshot.outputStream().use { output -> input.copyTo(output) }
             }
             engine.mergeCatalogSnapshot(tmpSnapshot.absolutePath)
-            tmpSnapshot.delete()
             marker.writeText("ok")
-        } catch (_: Exception) {
-            // Starter seed catalog remains active even if bundled asset is absent.
+        } finally {
+            tmpSnapshot.delete()
         }
     }
 
     private fun applyBundledPricesIfNewer(ctx: Context, engine: PriceDexEngine) {
         val marker = File(ctx.filesDir, PRICES_MARKER)
         if (marker.exists()) return
-        try {
-            val json = ctx.assets.open("prices.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
-            engine.applyPriceFeedJson(json)
-            marker.writeText("ok")
-        } catch (_: Exception) {
-            // Live network sync will populate prices when online.
+        val json = try {
+            ctx.assets.open("prices.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (_: java.io.FileNotFoundException) {
+            // Pas de cotes embarquées dans ce build : la synchro réseau les apportera.
+            return
         }
+        engine.applyPriceFeedJson(json)
+        marker.writeText("ok")
     }
 }
 

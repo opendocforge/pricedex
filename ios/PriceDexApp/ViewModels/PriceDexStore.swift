@@ -6,6 +6,11 @@ import WidgetKit
 private let pricedexUserAgent =
     "Pepite-iOS/\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")"
 
+/// Le moteur Rust protège lui-même sa base (verrou interne) : on peut l'appeler hors du fil principal.
+private struct EngineBox: @unchecked Sendable {
+    let engine: PriceDexEngine
+}
+
 @MainActor
 final class PriceDexStore: ObservableObject {
     let engine: PriceDexEngine
@@ -34,6 +39,15 @@ final class PriceDexStore: ObservableObject {
     /// Fiches des cartes et coffrets possédés, pour les visuels de la galerie d'accueil.
     @Published var ownedCardIndex: [String: FfiCard] = [:]
     @Published var sealedIndex: [String: FfiSealedProduct] = [:]
+    /// Cartes posées sur la table d'échange, des deux côtés.
+    @Published var tradeItems: [FfiTradeItem] = []
+    /// Vrai pendant l'installation du catalogue embarqué (premier lancement, nouveau catalogue).
+    @Published var isInstallingCatalog: Bool = false
+    /// Échec de l'installation du catalogue, affiché avec « Réessayer ».
+    @Published var catalogError: String?
+
+    /// À changer à chaque nouveau catalogue embarqué, comme CATALOG_MARKER sur Android.
+    static let catalogMarker = "pricedex_catalog_v0111_dhash_merged"
 
     // Cloud sync (Render API)
     @Published var cloudServerUrl: String
@@ -62,28 +76,62 @@ final class PriceDexStore: ObservableObject {
         let dbPath = docs.appendingPathComponent("pricedex.db").path
         self.engine = try! PriceDexEngine(dbPath: dbPath)
 
-        // Fusion du catalogue embarqué, une fois par version du catalogue (et non à chaque
-        // lancement). Changer la clé à chaque nouveau catalogue, comme CATALOG_MARKER sur Android.
-        let catalogMarker = "pricedex_catalog_v0111_dhash_merged"
-        if !defaults.bool(forKey: catalogMarker),
-           let bundleSnapshot = Bundle.main.path(forResource: "pricedex-catalog", ofType: "db"),
-           (try? engine.mergeCatalogSnapshot(snapshotPath: bundleSnapshot)) != nil {
-            defaults.set(true, forKey: catalogMarker)
-        }
-
-        // Apply bundled prices.json once so all cards have real quotes even offline
-        if engine.priceFeedUpdatedAt() == nil,
-           let bundlePrices = Bundle.main.path(forResource: "prices", ofType: "json"),
-           let json = try? String(contentsOfFile: bundlePrices, encoding: .utf8) {
-            _ = try? engine.applyPriceFeedJson(json: json)
-        }
+        // Le catalogue embarqué (57 757 cartes) et ses cotes s'installent en tâche de fond après
+        // l'ouverture : quelques secondes sur un téléphone, que l'app ne doit pas passer figée.
+        let needsCatalog = !defaults.bool(forKey: Self.catalogMarker)
+            && Bundle.main.path(forResource: "pricedex-catalog", ofType: "db") != nil
 
         self.portfolio = try! engine.getPortfolioSummary(currency: savedCurrency, binderId: nil)
         self.sets = (try? engine.listSets()) ?? []
         self.alerts = (try? engine.checkTriggeredAlerts()) ?? []
         self.cards = (try? engine.searchCardsByGame(query: "", game: nil, limit: 300)) ?? []
-        self.trade = try! engine.createTradeSession(currency: "EUR")
+        self.trade = try! engine.createTradeSession(currency: savedCurrency)
         self.priceFeedUpdatedAt = engine.priceFeedUpdatedAt()
+        self.isInstallingCatalog = needsCatalog
+        Task { await self.installBundledData(needsCatalog: needsCatalog) }
+    }
+
+    /// Fusionne le catalogue embarqué puis applique les cotes embarquées, hors du fil principal.
+    /// Le marqueur n'est posé qu'après une fusion réussie : en cas d'échec, l'essai reprend.
+    func installBundledData(needsCatalog: Bool) async {
+        let box = EngineBox(engine: engine)
+        let snapshot = Bundle.main.path(forResource: "pricedex-catalog", ofType: "db")
+        let pricesPath = Bundle.main.path(forResource: "prices", ofType: "json")
+        let result = await Task.detached(priority: .userInitiated) { () -> Result<Void, Error> in
+            do {
+                if needsCatalog, let snapshot {
+                    _ = try box.engine.mergeCatalogSnapshot(snapshotPath: snapshot)
+                }
+                if box.engine.priceFeedUpdatedAt() == nil, let pricesPath,
+                   let json = try? String(contentsOfFile: pricesPath, encoding: .utf8) {
+                    _ = try box.engine.applyPriceFeedJson(json: json)
+                }
+                return .success(())
+            } catch {
+                return .failure(error)
+            }
+        }.value
+        isInstallingCatalog = false
+        switch result {
+        case .success:
+            if needsCatalog { UserDefaults.standard.set(true, forKey: Self.catalogMarker) }
+            catalogError = nil
+        case .failure(let error):
+            catalogError = "Installation du catalogue incomplète : \(Self.describe(error))"
+        }
+        sets = (try? engine.listSets()) ?? sets
+        cards = (try? engine.searchCardsByGame(query: searchQuery, game: selectedGame, limit: 300)) ?? cards
+        sealedIndex = [:]
+        priceFeedUpdatedAt = engine.priceFeedUpdatedAt()
+        refreshPortfolio()
+    }
+
+    func retryCatalogInstall() {
+        guard !isInstallingCatalog else { return }
+        isInstallingCatalog = true
+        catalogError = nil
+        let needsCatalog = !UserDefaults.standard.bool(forKey: Self.catalogMarker)
+        Task { await installBundledData(needsCatalog: needsCatalog) }
     }
 
     var shortPriceFeedDate: String {
@@ -283,6 +331,10 @@ final class PriceDexStore: ObservableObject {
     func setCurrency(_ currency: String) {
         selectedCurrency = currency
         UserDefaults.standard.set(currency, forKey: "pricedex_currency")
+        // Une table d'échange vide suit la devise choisie ; une table garnie la garde jusqu'au bout.
+        if tradeItems.isEmpty, trade.currency != currency {
+            resetTrade()
+        }
         refreshPortfolio()
     }
 
@@ -405,30 +457,53 @@ final class PriceDexStore: ObservableObject {
 
     func completeCurrentTrade() {
         if (try? engine.completeTradeSession(sessionId: trade.sessionId)) != nil {
-            trade = try! engine.createTradeSession(currency: "EUR")
-            tradeQrUri = nil
+            resetTrade()
             refreshPortfolio()
         }
     }
 
-    func addTradeItem(side: String, catalogId: String, name: String, cents: Int64) {
+    /// Nouvelle table d'échange vide, dans la devise choisie.
+    func resetTrade() {
+        if let fresh = try? engine.createTradeSession(currency: selectedCurrency) {
+            trade = fresh
+            tradeQrUri = nil
+            tradeItems = []
+        }
+    }
+
+    /// Pose une carte sur la table : sa cote convertie dans la devise de l'échange, ou 0
+    /// (« sans cote ») si elle n'en a pas, plutôt qu'un prix inventé.
+    func addTradeItem(side: String, card: FfiCard) {
+        let value = card.marketPriceEurCents.map {
+            engine.convertEurCents(amountEurCents: $0, toCurrency: trade.currency)
+        } ?? 0
         if let updated = try? engine.addTradeItem(
             sessionId: trade.sessionId,
             side: side,
-            catalogId: catalogId,
-            displayName: name,
-            unitValueCents: cents,
+            catalogId: card.id,
+            displayName: "\(card.nameFr) (\(card.number))",
+            unitValueCents: value,
             quantity: 1
         ) {
-            trade = updated
-            tradeQrUri = try? engine.getTradeQrUri(sessionId: trade.sessionId)
+            applyTrade(updated)
         }
+    }
+
+    func removeTradeItem(_ itemId: String) {
+        if let updated = try? engine.removeTradeItem(sessionId: trade.sessionId, itemId: itemId) {
+            applyTrade(updated)
+        }
+    }
+
+    private func applyTrade(_ updated: FfiTradeBalance) {
+        trade = updated
+        tradeItems = (try? engine.listTradeItems(sessionId: updated.sessionId)) ?? []
+        tradeQrUri = tradeItems.isEmpty ? nil : try? engine.getTradeQrUri(sessionId: updated.sessionId)
     }
 
     func importTradeQr(_ uri: String) {
         if let imported = try? engine.importTradeQrUri(qrUri: uri) {
-            trade = imported
-            tradeQrUri = uri
+            applyTrade(imported)
         }
     }
 }

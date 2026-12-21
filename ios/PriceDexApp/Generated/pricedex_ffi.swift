@@ -664,6 +664,13 @@ public protocol PriceDexEngineProtocol : AnyObject {
     
     func getPortfolioSummary(currency: String, binderId: String?) throws  -> FfiPortfolioSummary
     
+    /**
+     * Courbe de prix d'une carte ou d'un scellé : la cote de chaque jour (ligne) et la moyenne
+     * des ventes réelles du jour (points), depuis l'historique publié chaque jour
+     * (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone.
+     */
+    func getPriceChart(itemKind: String, catalogId: String, historyJson: String?) throws  -> FfiPriceChart
+    
     func getPriceHistory(catalogId: String, language: String) throws  -> [FfiPricePoint]
     
     func getTradeQrUri(sessionId: String) throws  -> String
@@ -730,6 +737,11 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func markEntrySoldWithFees(entryId: String, soldPriceCents: Int64, feesCents: Int64, currency: String) throws  -> FfiSoldEntry
     
     /**
+     * Liens vers la fiche du produit sur Cardmarket (exacte quand on la connaît) et TCGplayer.
+     */
+    func marketLinks(itemKind: String, catalogId: String)  -> FfiMarketLinks
+    
+    /**
      * Merges a bundled offline SQLite catalog snapshot (e.g., TCGdex FR/EN/JP) into the user DB.
      */
     func mergeCatalogSnapshot(snapshotPath: String) throws  -> UInt32
@@ -744,9 +756,20 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func parseSlabQr(rawQr: String)  -> FfiParsedSlab?
     
     /**
+     * Tendances du marché (`trends.json` publié chaque jour), avec nom et image de chaque produit.
+     */
+    func parseTrends(json: String) throws  -> [FfiTrendGroup]
+    
+    /**
      * Date (RFC 3339) du dernier flux de prix appliqué, pour afficher « Prix du … ».
      */
     func priceFeedUpdatedAt()  -> String?
+    
+    /**
+     * Chemin du fichier d'historique d'un produit sur la branche `price-feed`
+     * (`history/pkmn-sv03.5.json`), à télécharger pour [`Self::get_price_chart`].
+     */
+    func priceHistoryPath(itemKind: String, catalogId: String)  -> String
     
     func removeCollectionEntry(entryId: String) throws  -> Bool
     
@@ -1138,6 +1161,21 @@ open func getPortfolioSummary(currency: String, binderId: String?)throws  -> Ffi
 })
 }
     
+    /**
+     * Courbe de prix d'une carte ou d'un scellé : la cote de chaque jour (ligne) et la moyenne
+     * des ventes réelles du jour (points), depuis l'historique publié chaque jour
+     * (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone.
+     */
+open func getPriceChart(itemKind: String, catalogId: String, historyJson: String?)throws  -> FfiPriceChart {
+    return try  FfiConverterTypeFfiPriceChart.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_get_price_chart(self.uniffiClonePointer(),
+        FfiConverterString.lower(itemKind),
+        FfiConverterString.lower(catalogId),
+        FfiConverterOptionString.lower(historyJson),$0
+    )
+})
+}
+    
 open func getPriceHistory(catalogId: String, language: String)throws  -> [FfiPricePoint] {
     return try  FfiConverterSequenceTypeFfiPricePoint.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_get_price_history(self.uniffiClonePointer(),
@@ -1319,6 +1357,18 @@ open func markEntrySoldWithFees(entryId: String, soldPriceCents: Int64, feesCent
 }
     
     /**
+     * Liens vers la fiche du produit sur Cardmarket (exacte quand on la connaît) et TCGplayer.
+     */
+open func marketLinks(itemKind: String, catalogId: String) -> FfiMarketLinks {
+    return try!  FfiConverterTypeFfiMarketLinks.lift(try! rustCall() {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_market_links(self.uniffiClonePointer(),
+        FfiConverterString.lower(itemKind),
+        FfiConverterString.lower(catalogId),$0
+    )
+})
+}
+    
+    /**
      * Merges a bundled offline SQLite catalog snapshot (e.g., TCGdex FR/EN/JP) into the user DB.
      */
 open func mergeCatalogSnapshot(snapshotPath: String)throws  -> UInt32 {
@@ -1356,11 +1406,35 @@ open func parseSlabQr(rawQr: String) -> FfiParsedSlab? {
 }
     
     /**
+     * Tendances du marché (`trends.json` publié chaque jour), avec nom et image de chaque produit.
+     */
+open func parseTrends(json: String)throws  -> [FfiTrendGroup] {
+    return try  FfiConverterSequenceTypeFfiTrendGroup.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_parse_trends(self.uniffiClonePointer(),
+        FfiConverterString.lower(json),$0
+    )
+})
+}
+    
+    /**
      * Date (RFC 3339) du dernier flux de prix appliqué, pour afficher « Prix du … ».
      */
 open func priceFeedUpdatedAt() -> String? {
     return try!  FfiConverterOptionString.lift(try! rustCall() {
     uniffi_pricedex_ffi_fn_method_pricedexengine_price_feed_updated_at(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Chemin du fichier d'historique d'un produit sur la branche `price-feed`
+     * (`history/pkmn-sv03.5.json`), à télécharger pour [`Self::get_price_chart`].
+     */
+open func priceHistoryPath(itemKind: String, catalogId: String) -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_price_history_path(self.uniffiClonePointer(),
+        FfiConverterString.lower(itemKind),
+        FfiConverterString.lower(catalogId),$0
     )
 })
 }
@@ -1979,10 +2053,17 @@ public struct FfiBinderSlot {
     public var imageUrl: String?
     public var ownedQuantity: UInt32
     public var marketPriceEurCents: Int64?
+    /**
+     * Rang de rareté (plus haut = plus rare), pour classer « les plus rares d'abord ».
+     */
+    public var rarityTier: UInt8
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(cardId: String, number: String, nameFr: String, rarity: String, imageUrl: String?, ownedQuantity: UInt32, marketPriceEurCents: Int64?) {
+    public init(cardId: String, number: String, nameFr: String, rarity: String, imageUrl: String?, ownedQuantity: UInt32, marketPriceEurCents: Int64?, 
+        /**
+         * Rang de rareté (plus haut = plus rare), pour classer « les plus rares d'abord ».
+         */rarityTier: UInt8) {
         self.cardId = cardId
         self.number = number
         self.nameFr = nameFr
@@ -1990,6 +2071,7 @@ public struct FfiBinderSlot {
         self.imageUrl = imageUrl
         self.ownedQuantity = ownedQuantity
         self.marketPriceEurCents = marketPriceEurCents
+        self.rarityTier = rarityTier
     }
 }
 
@@ -2018,6 +2100,9 @@ extension FfiBinderSlot: Equatable, Hashable {
         if lhs.marketPriceEurCents != rhs.marketPriceEurCents {
             return false
         }
+        if lhs.rarityTier != rhs.rarityTier {
+            return false
+        }
         return true
     }
 
@@ -2029,6 +2114,7 @@ extension FfiBinderSlot: Equatable, Hashable {
         hasher.combine(imageUrl)
         hasher.combine(ownedQuantity)
         hasher.combine(marketPriceEurCents)
+        hasher.combine(rarityTier)
     }
 }
 
@@ -2046,7 +2132,8 @@ public struct FfiConverterTypeFfiBinderSlot: FfiConverterRustBuffer {
                 rarity: FfiConverterString.read(from: &buf), 
                 imageUrl: FfiConverterOptionString.read(from: &buf), 
                 ownedQuantity: FfiConverterUInt32.read(from: &buf), 
-                marketPriceEurCents: FfiConverterOptionInt64.read(from: &buf)
+                marketPriceEurCents: FfiConverterOptionInt64.read(from: &buf), 
+                rarityTier: FfiConverterUInt8.read(from: &buf)
         )
     }
 
@@ -2058,6 +2145,7 @@ public struct FfiConverterTypeFfiBinderSlot: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.imageUrl, into: &buf)
         FfiConverterUInt32.write(value.ownedQuantity, into: &buf)
         FfiConverterOptionInt64.write(value.marketPriceEurCents, into: &buf)
+        FfiConverterUInt8.write(value.rarityTier, into: &buf)
     }
 }
 
@@ -3039,6 +3127,129 @@ public func FfiConverterTypeFfiCenteringReport_lower(_ value: FfiCenteringReport
 }
 
 
+/**
+ * Un jour de la courbe de prix d'un produit.
+ */
+public struct FfiChartPoint {
+    /**
+     * Jour (AAAA-MM-JJ).
+     */
+    public var day: String
+    /**
+     * Jours écoulés depuis le 1er janvier 1970, pour placer le point sur l'axe du temps.
+     */
+    public var epochDay: Int64
+    /**
+     * Cote du jour, en centimes d'euro (la ligne).
+     */
+    public var priceCents: Int64?
+    /**
+     * Moyenne des ventes réelles du jour sur Cardmarket, en centimes d'euro (les points).
+     */
+    public var salesCents: Int64?
+    /**
+     * Point d'amorce : moyenne des ventes sur 30 ou 7 jours, pas un relevé du jour.
+     */
+    public var estimated: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Jour (AAAA-MM-JJ).
+         */day: String, 
+        /**
+         * Jours écoulés depuis le 1er janvier 1970, pour placer le point sur l'axe du temps.
+         */epochDay: Int64, 
+        /**
+         * Cote du jour, en centimes d'euro (la ligne).
+         */priceCents: Int64?, 
+        /**
+         * Moyenne des ventes réelles du jour sur Cardmarket, en centimes d'euro (les points).
+         */salesCents: Int64?, 
+        /**
+         * Point d'amorce : moyenne des ventes sur 30 ou 7 jours, pas un relevé du jour.
+         */estimated: Bool) {
+        self.day = day
+        self.epochDay = epochDay
+        self.priceCents = priceCents
+        self.salesCents = salesCents
+        self.estimated = estimated
+    }
+}
+
+
+
+extension FfiChartPoint: Equatable, Hashable {
+    public static func ==(lhs: FfiChartPoint, rhs: FfiChartPoint) -> Bool {
+        if lhs.day != rhs.day {
+            return false
+        }
+        if lhs.epochDay != rhs.epochDay {
+            return false
+        }
+        if lhs.priceCents != rhs.priceCents {
+            return false
+        }
+        if lhs.salesCents != rhs.salesCents {
+            return false
+        }
+        if lhs.estimated != rhs.estimated {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(day)
+        hasher.combine(epochDay)
+        hasher.combine(priceCents)
+        hasher.combine(salesCents)
+        hasher.combine(estimated)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiChartPoint: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiChartPoint {
+        return
+            try FfiChartPoint(
+                day: FfiConverterString.read(from: &buf), 
+                epochDay: FfiConverterInt64.read(from: &buf), 
+                priceCents: FfiConverterOptionInt64.read(from: &buf), 
+                salesCents: FfiConverterOptionInt64.read(from: &buf), 
+                estimated: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiChartPoint, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.day, into: &buf)
+        FfiConverterInt64.write(value.epochDay, into: &buf)
+        FfiConverterOptionInt64.write(value.priceCents, into: &buf)
+        FfiConverterOptionInt64.write(value.salesCents, into: &buf)
+        FfiConverterBool.write(value.estimated, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiChartPoint_lift(_ buf: RustBuffer) throws -> FfiChartPoint {
+    return try FfiConverterTypeFfiChartPoint.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiChartPoint_lower(_ value: FfiChartPoint) -> RustBuffer {
+    return FfiConverterTypeFfiChartPoint.lower(value)
+}
+
+
 public struct FfiConditionPrice {
     public var condition: String
     public var label: String
@@ -3528,6 +3739,89 @@ public func FfiConverterTypeFfiLocatedCard_lift(_ buf: RustBuffer) throws -> Ffi
 #endif
 public func FfiConverterTypeFfiLocatedCard_lower(_ value: FfiLocatedCard) -> RustBuffer {
     return FfiConverterTypeFfiLocatedCard.lower(value)
+}
+
+
+/**
+ * Liens vers les places de marché.
+ */
+public struct FfiMarketLinks {
+    public var cardmarketUrl: String
+    /**
+     * `true` : le lien ouvre la fiche exacte du produit ; `false` : une recherche.
+     */
+    public var cardmarketExact: Bool
+    public var tcgplayerUrl: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(cardmarketUrl: String, 
+        /**
+         * `true` : le lien ouvre la fiche exacte du produit ; `false` : une recherche.
+         */cardmarketExact: Bool, tcgplayerUrl: String?) {
+        self.cardmarketUrl = cardmarketUrl
+        self.cardmarketExact = cardmarketExact
+        self.tcgplayerUrl = tcgplayerUrl
+    }
+}
+
+
+
+extension FfiMarketLinks: Equatable, Hashable {
+    public static func ==(lhs: FfiMarketLinks, rhs: FfiMarketLinks) -> Bool {
+        if lhs.cardmarketUrl != rhs.cardmarketUrl {
+            return false
+        }
+        if lhs.cardmarketExact != rhs.cardmarketExact {
+            return false
+        }
+        if lhs.tcgplayerUrl != rhs.tcgplayerUrl {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(cardmarketUrl)
+        hasher.combine(cardmarketExact)
+        hasher.combine(tcgplayerUrl)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiMarketLinks: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiMarketLinks {
+        return
+            try FfiMarketLinks(
+                cardmarketUrl: FfiConverterString.read(from: &buf), 
+                cardmarketExact: FfiConverterBool.read(from: &buf), 
+                tcgplayerUrl: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiMarketLinks, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.cardmarketUrl, into: &buf)
+        FfiConverterBool.write(value.cardmarketExact, into: &buf)
+        FfiConverterOptionString.write(value.tcgplayerUrl, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiMarketLinks_lift(_ buf: RustBuffer) throws -> FfiMarketLinks {
+    return try FfiConverterTypeFfiMarketLinks.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiMarketLinks_lower(_ value: FfiMarketLinks) -> RustBuffer {
+    return FfiConverterTypeFfiMarketLinks.lower(value)
 }
 
 
@@ -4483,6 +4777,131 @@ public func FfiConverterTypeFfiPriceAlert_lower(_ value: FfiPriceAlert) -> RustB
 }
 
 
+/**
+ * Courbe de prix et cotes du jour d'une carte ou d'un scellé.
+ */
+public struct FfiPriceChart {
+    public var points: [FfiChartPoint]
+    /**
+     * Cote du jour en centimes d'euro.
+     */
+    public var currentCents: Int64?
+    /**
+     * Prix le plus bas proposé sur Cardmarket (« à partir de »).
+     */
+    public var lowCents: Int64?
+    /**
+     * Prix TCGplayer converti en euros, à titre indicatif.
+     */
+    public var usdMarketEurCents: Int64?
+    /**
+     * `cardmarket`, `tcgplayer`, `catalog` (valeur figée du catalogue) ou `none`.
+     */
+    public var source: String
+    public var recordedAtIso: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(points: [FfiChartPoint], 
+        /**
+         * Cote du jour en centimes d'euro.
+         */currentCents: Int64?, 
+        /**
+         * Prix le plus bas proposé sur Cardmarket (« à partir de »).
+         */lowCents: Int64?, 
+        /**
+         * Prix TCGplayer converti en euros, à titre indicatif.
+         */usdMarketEurCents: Int64?, 
+        /**
+         * `cardmarket`, `tcgplayer`, `catalog` (valeur figée du catalogue) ou `none`.
+         */source: String, recordedAtIso: String?) {
+        self.points = points
+        self.currentCents = currentCents
+        self.lowCents = lowCents
+        self.usdMarketEurCents = usdMarketEurCents
+        self.source = source
+        self.recordedAtIso = recordedAtIso
+    }
+}
+
+
+
+extension FfiPriceChart: Equatable, Hashable {
+    public static func ==(lhs: FfiPriceChart, rhs: FfiPriceChart) -> Bool {
+        if lhs.points != rhs.points {
+            return false
+        }
+        if lhs.currentCents != rhs.currentCents {
+            return false
+        }
+        if lhs.lowCents != rhs.lowCents {
+            return false
+        }
+        if lhs.usdMarketEurCents != rhs.usdMarketEurCents {
+            return false
+        }
+        if lhs.source != rhs.source {
+            return false
+        }
+        if lhs.recordedAtIso != rhs.recordedAtIso {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(points)
+        hasher.combine(currentCents)
+        hasher.combine(lowCents)
+        hasher.combine(usdMarketEurCents)
+        hasher.combine(source)
+        hasher.combine(recordedAtIso)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiPriceChart: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiPriceChart {
+        return
+            try FfiPriceChart(
+                points: FfiConverterSequenceTypeFfiChartPoint.read(from: &buf), 
+                currentCents: FfiConverterOptionInt64.read(from: &buf), 
+                lowCents: FfiConverterOptionInt64.read(from: &buf), 
+                usdMarketEurCents: FfiConverterOptionInt64.read(from: &buf), 
+                source: FfiConverterString.read(from: &buf), 
+                recordedAtIso: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiPriceChart, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeFfiChartPoint.write(value.points, into: &buf)
+        FfiConverterOptionInt64.write(value.currentCents, into: &buf)
+        FfiConverterOptionInt64.write(value.lowCents, into: &buf)
+        FfiConverterOptionInt64.write(value.usdMarketEurCents, into: &buf)
+        FfiConverterString.write(value.source, into: &buf)
+        FfiConverterOptionString.write(value.recordedAtIso, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPriceChart_lift(_ buf: RustBuffer) throws -> FfiPriceChart {
+    return try FfiConverterTypeFfiPriceChart.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPriceChart_lower(_ value: FfiPriceChart) -> RustBuffer {
+    return FfiConverterTypeFfiPriceChart.lower(value)
+}
+
+
 public struct FfiPricePoint {
     public var recordedAtIso: String
     public var priceCents: Int64
@@ -5168,10 +5587,11 @@ public struct FfiTradeRecord {
     public var mySummary: String
     public var partnerSummary: String
     public var completedAt: String
+    public var currency: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, roomCode: String, myTotalCents: Int64, partnerTotalCents: Int64, mySummary: String, partnerSummary: String, completedAt: String) {
+    public init(id: String, roomCode: String, myTotalCents: Int64, partnerTotalCents: Int64, mySummary: String, partnerSummary: String, completedAt: String, currency: String) {
         self.id = id
         self.roomCode = roomCode
         self.myTotalCents = myTotalCents
@@ -5179,6 +5599,7 @@ public struct FfiTradeRecord {
         self.mySummary = mySummary
         self.partnerSummary = partnerSummary
         self.completedAt = completedAt
+        self.currency = currency
     }
 }
 
@@ -5207,6 +5628,9 @@ extension FfiTradeRecord: Equatable, Hashable {
         if lhs.completedAt != rhs.completedAt {
             return false
         }
+        if lhs.currency != rhs.currency {
+            return false
+        }
         return true
     }
 
@@ -5218,6 +5642,7 @@ extension FfiTradeRecord: Equatable, Hashable {
         hasher.combine(mySummary)
         hasher.combine(partnerSummary)
         hasher.combine(completedAt)
+        hasher.combine(currency)
     }
 }
 
@@ -5235,7 +5660,8 @@ public struct FfiConverterTypeFfiTradeRecord: FfiConverterRustBuffer {
                 partnerTotalCents: FfiConverterInt64.read(from: &buf), 
                 mySummary: FfiConverterString.read(from: &buf), 
                 partnerSummary: FfiConverterString.read(from: &buf), 
-                completedAt: FfiConverterString.read(from: &buf)
+                completedAt: FfiConverterString.read(from: &buf), 
+                currency: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -5247,6 +5673,7 @@ public struct FfiConverterTypeFfiTradeRecord: FfiConverterRustBuffer {
         FfiConverterString.write(value.mySummary, into: &buf)
         FfiConverterString.write(value.partnerSummary, into: &buf)
         FfiConverterString.write(value.completedAt, into: &buf)
+        FfiConverterString.write(value.currency, into: &buf)
     }
 }
 
@@ -5263,6 +5690,250 @@ public func FfiConverterTypeFfiTradeRecord_lift(_ buf: RustBuffer) throws -> Ffi
 #endif
 public func FfiConverterTypeFfiTradeRecord_lower(_ value: FfiTradeRecord) -> RustBuffer {
     return FfiConverterTypeFfiTradeRecord.lower(value)
+}
+
+
+public struct FfiTrendGroup {
+    /**
+     * `cards`, `etb`, `displays` ou `sealed`.
+     */
+    public var family: String
+    public var windowDays: UInt32
+    public var risers: [FfiTrendItem]
+    public var fallers: [FfiTrendItem]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * `cards`, `etb`, `displays` ou `sealed`.
+         */family: String, windowDays: UInt32, risers: [FfiTrendItem], fallers: [FfiTrendItem]) {
+        self.family = family
+        self.windowDays = windowDays
+        self.risers = risers
+        self.fallers = fallers
+    }
+}
+
+
+
+extension FfiTrendGroup: Equatable, Hashable {
+    public static func ==(lhs: FfiTrendGroup, rhs: FfiTrendGroup) -> Bool {
+        if lhs.family != rhs.family {
+            return false
+        }
+        if lhs.windowDays != rhs.windowDays {
+            return false
+        }
+        if lhs.risers != rhs.risers {
+            return false
+        }
+        if lhs.fallers != rhs.fallers {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(family)
+        hasher.combine(windowDays)
+        hasher.combine(risers)
+        hasher.combine(fallers)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiTrendGroup: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiTrendGroup {
+        return
+            try FfiTrendGroup(
+                family: FfiConverterString.read(from: &buf), 
+                windowDays: FfiConverterUInt32.read(from: &buf), 
+                risers: FfiConverterSequenceTypeFfiTrendItem.read(from: &buf), 
+                fallers: FfiConverterSequenceTypeFfiTrendItem.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiTrendGroup, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.family, into: &buf)
+        FfiConverterUInt32.write(value.windowDays, into: &buf)
+        FfiConverterSequenceTypeFfiTrendItem.write(value.risers, into: &buf)
+        FfiConverterSequenceTypeFfiTrendItem.write(value.fallers, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiTrendGroup_lift(_ buf: RustBuffer) throws -> FfiTrendGroup {
+    return try FfiConverterTypeFfiTrendGroup.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiTrendGroup_lower(_ value: FfiTrendGroup) -> RustBuffer {
+    return FfiConverterTypeFfiTrendGroup.lower(value)
+}
+
+
+public struct FfiTrendItem {
+    /**
+     * `card` ou `sealed`.
+     */
+    public var itemKind: String
+    public var catalogId: String
+    public var name: String
+    /**
+     * Extension et numéro d'une carte ; vide pour un scellé.
+     */
+    public var subtitle: String
+    public var imageUrl: String?
+    /**
+     * Catégorie d'un scellé (`booster_box`, `elite_trainer_box`…).
+     */
+    public var sealedCategory: String?
+    public var fromCents: Int64
+    public var toCents: Int64
+    public var deltaPercent: Float
+    /**
+     * `true` : variation relevée jour après jour ; `false` : moyenne des ventes 7 jours
+     * comparée à celle sur 30 jours (en attendant assez d'historique).
+     */
+    public var fromHistory: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * `card` ou `sealed`.
+         */itemKind: String, catalogId: String, name: String, 
+        /**
+         * Extension et numéro d'une carte ; vide pour un scellé.
+         */subtitle: String, imageUrl: String?, 
+        /**
+         * Catégorie d'un scellé (`booster_box`, `elite_trainer_box`…).
+         */sealedCategory: String?, fromCents: Int64, toCents: Int64, deltaPercent: Float, 
+        /**
+         * `true` : variation relevée jour après jour ; `false` : moyenne des ventes 7 jours
+         * comparée à celle sur 30 jours (en attendant assez d'historique).
+         */fromHistory: Bool) {
+        self.itemKind = itemKind
+        self.catalogId = catalogId
+        self.name = name
+        self.subtitle = subtitle
+        self.imageUrl = imageUrl
+        self.sealedCategory = sealedCategory
+        self.fromCents = fromCents
+        self.toCents = toCents
+        self.deltaPercent = deltaPercent
+        self.fromHistory = fromHistory
+    }
+}
+
+
+
+extension FfiTrendItem: Equatable, Hashable {
+    public static func ==(lhs: FfiTrendItem, rhs: FfiTrendItem) -> Bool {
+        if lhs.itemKind != rhs.itemKind {
+            return false
+        }
+        if lhs.catalogId != rhs.catalogId {
+            return false
+        }
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.subtitle != rhs.subtitle {
+            return false
+        }
+        if lhs.imageUrl != rhs.imageUrl {
+            return false
+        }
+        if lhs.sealedCategory != rhs.sealedCategory {
+            return false
+        }
+        if lhs.fromCents != rhs.fromCents {
+            return false
+        }
+        if lhs.toCents != rhs.toCents {
+            return false
+        }
+        if lhs.deltaPercent != rhs.deltaPercent {
+            return false
+        }
+        if lhs.fromHistory != rhs.fromHistory {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(itemKind)
+        hasher.combine(catalogId)
+        hasher.combine(name)
+        hasher.combine(subtitle)
+        hasher.combine(imageUrl)
+        hasher.combine(sealedCategory)
+        hasher.combine(fromCents)
+        hasher.combine(toCents)
+        hasher.combine(deltaPercent)
+        hasher.combine(fromHistory)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiTrendItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiTrendItem {
+        return
+            try FfiTrendItem(
+                itemKind: FfiConverterString.read(from: &buf), 
+                catalogId: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                subtitle: FfiConverterString.read(from: &buf), 
+                imageUrl: FfiConverterOptionString.read(from: &buf), 
+                sealedCategory: FfiConverterOptionString.read(from: &buf), 
+                fromCents: FfiConverterInt64.read(from: &buf), 
+                toCents: FfiConverterInt64.read(from: &buf), 
+                deltaPercent: FfiConverterFloat.read(from: &buf), 
+                fromHistory: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiTrendItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.itemKind, into: &buf)
+        FfiConverterString.write(value.catalogId, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.subtitle, into: &buf)
+        FfiConverterOptionString.write(value.imageUrl, into: &buf)
+        FfiConverterOptionString.write(value.sealedCategory, into: &buf)
+        FfiConverterInt64.write(value.fromCents, into: &buf)
+        FfiConverterInt64.write(value.toCents, into: &buf)
+        FfiConverterFloat.write(value.deltaPercent, into: &buf)
+        FfiConverterBool.write(value.fromHistory, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiTrendItem_lift(_ buf: RustBuffer) throws -> FfiTrendItem {
+    return try FfiConverterTypeFfiTrendItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiTrendItem_lower(_ value: FfiTrendItem) -> RustBuffer {
+    return FfiConverterTypeFfiTrendItem.lower(value)
 }
 
 
@@ -5981,6 +6652,31 @@ fileprivate struct FfiConverterSequenceTypeFfiCardSet: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiChartPoint: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiChartPoint]
+
+    public static func write(_ value: [FfiChartPoint], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiChartPoint.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiChartPoint] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiChartPoint]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiChartPoint.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiConditionPrice: FfiConverterRustBuffer {
     typealias SwiftType = [FfiConditionPrice]
 
@@ -6306,6 +7002,56 @@ fileprivate struct FfiConverterSequenceTypeFfiTradeRecord: FfiConverterRustBuffe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiTrendGroup: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiTrendGroup]
+
+    public static func write(_ value: [FfiTrendGroup], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiTrendGroup.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiTrendGroup] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiTrendGroup]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiTrendGroup.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiTrendItem: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiTrendItem]
+
+    public static func write(_ value: [FfiTrendItem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiTrendItem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiTrendItem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiTrendItem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiTrendItem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiTriggeredAlert: FfiConverterRustBuffer {
     typealias SwiftType = [FfiTriggeredAlert]
 
@@ -6506,6 +7252,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_summary() != 19864) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_price_chart() != 7360) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_price_history() != 12605) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6563,6 +7312,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_mark_entry_sold_with_fees() != 27060) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_market_links() != 47179) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_merge_catalog_snapshot() != 60859) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6575,7 +7327,13 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_parse_slab_qr() != 2974) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_parse_trends() != 8699) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_price_feed_updated_at() != 53045) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_price_history_path() != 52417) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry() != 1370) {

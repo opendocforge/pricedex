@@ -76,7 +76,7 @@ class PriceDexViewModel(
     var catalogStats by mutableStateOf(FfiCatalogStats(0u, 0u, 0u, 0u))
         private set
     // In-memory session (no SQLite access): cheap enough to create on the main thread.
-    var trade by mutableStateOf<FfiTradeBalance>(engine.createTradeSession("EUR"))
+    var trade by mutableStateOf<FfiTradeBalance>(engine.createTradeSession(selectedCurrency))
         private set
     var tradeQrUri by mutableStateOf<String?>(null)
         private set
@@ -106,14 +106,7 @@ class PriceDexViewModel(
     init {
         viewModelScope.launch {
             refreshAll()
-            if (isInstallingCatalog) {
-                val installed = runCatching { io { EngineHolder.installBundledData(context, engine) } }
-                isInstallingCatalog = false
-                installed.onFailure {
-                    error = UserError(text(R.string.err_catalog_install, it.describe()))
-                }
-                refreshAll()
-            }
+            if (isInstallingCatalog) installBundledCatalog()
             syncPricesNow()
             if (cloudSession.isLoggedIn) {
                 val out = CloudSyncClient.syncCollection(context, engine, cloudSession)
@@ -125,6 +118,25 @@ class PriceDexViewModel(
 
     fun clearError() {
         error = null
+    }
+
+    /** Installe le catalogue embarqué ; en cas d'échec, le bandeau propose de réessayer. */
+    private suspend fun installBundledCatalog() {
+        isInstallingCatalog = true
+        val installed = runCatching { io { EngineHolder.installBundledData(context, engine) } }
+        isInstallingCatalog = false
+        installed.onFailure {
+            error = UserError(text(R.string.err_catalog_install, it.describe()), retry = ::retryCatalogInstall)
+        }
+        reload()
+    }
+
+    private fun retryCatalogInstall() {
+        if (isInstallingCatalog) return
+        viewModelScope.launch {
+            installBundledCatalog()
+            syncPricesNow()
+        }
     }
 
     /** Reloads every list shown by the main screens. */
@@ -217,6 +229,11 @@ class PriceDexViewModel(
     fun changeCurrency(currency: String) {
         selectedCurrency = currency
         prefs.edit().putString("currency", currency).apply()
+        // Une table d'échange vide suit la devise choisie ; une table déjà garnie la garde
+        // jusqu'à la fin de l'échange, pour que les deux côtés restent comparables.
+        if (tradeItems.isEmpty() && trade.currency != currency) {
+            viewModelScope.launch { newTradeSession() }
+        }
         refreshAll()
     }
 
@@ -283,12 +300,15 @@ class PriceDexViewModel(
         viewModelScope.launch {
             runCatching {
                 io {
+                    // Cote du marché convertie dans la devise de la table ; une carte sans cote
+                    // vaut 0 et s'affiche « sans cote » plutôt qu'avec un prix inventé.
+                    val value = card.marketPriceEurCents?.let { engine.convertEurCents(it, session.currency) } ?: 0L
                     val next = engine.addTradeItem(
                         sessionId = session.sessionId,
                         side = side,
                         catalogId = card.id,
                         displayName = "${card.nameFr} (${card.number})",
-                        unitValueCents = card.marketPriceEurCents ?: 1000L,
+                        unitValueCents = value,
                         quantity = 1u
                     )
                     Triple(next, engine.getTradeQrUri(next.sessionId), engine.listTradeItems(next.sessionId))
@@ -334,7 +354,7 @@ class PriceDexViewModel(
     }
 
     private suspend fun newTradeSession() {
-        runCatching { io { engine.createTradeSession("EUR") } }
+        runCatching { io { engine.createTradeSession(selectedCurrency) } }
             .onSuccess {
                 trade = it
                 tradeQrUri = null

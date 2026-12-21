@@ -37,16 +37,40 @@ pub fn bearer_token(headers: &HeaderMap) -> Option<&str> {
         .filter(|t| !t.is_empty())
 }
 
-/// Adresse du client : premier maillon de `X-Forwarded-For` (posé par Render et les autres
-/// hébergeurs derrière un proxy), sinon une clé commune.
-pub fn client_ip(headers: &HeaderMap) -> String {
-    headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .map(|s| s.trim().to_string())
+/// Nombre de proxys de confiance devant le serveur, chacun ajoutant à droite de
+/// `X-Forwarded-For` l'adresse qui s'est connectée à lui (Render : 1). Variable
+/// `TRUSTED_PROXY_HOPS`.
+pub fn trusted_proxy_hops() -> usize {
+    std::env::var("TRUSTED_PROXY_HOPS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(1)
+}
+
+/// Adresse du client, lue dans `X-Forwarded-For` en partant de la droite.
+///
+/// Les maillons de gauche viennent de l'appelant, qui peut écrire n'importe quoi : prendre le
+/// premier permettrait de contourner la limite d'essais par adresse en changeant d'en-tête à
+/// chaque requête. Seuls les maillons ajoutés par nos `hops` proxys sont fiables : on prend le
+/// `hops`-ième en partant de la droite (le plus à gauche disponible si la liste est plus courte).
+pub fn client_ip_with_hops(headers: &HeaderMap, hops: usize) -> String {
+    let chain: Vec<&str> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|s| s.split(','))
+        .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "unknown".into())
+        .collect();
+    if chain.is_empty() || hops == 0 {
+        return "unknown".into();
+    }
+    let idx = chain.len().saturating_sub(hops);
+    chain[idx].to_string()
+}
+
+pub fn client_ip(headers: &HeaderMap) -> String {
+    client_ip_with_hops(headers, trusted_proxy_hops())
 }
 
 /// Compteur à fenêtre fixe : au plus `max` évènements par clé et par fenêtre.
@@ -166,13 +190,22 @@ mod tests {
     }
 
     #[test]
-    fn client_ip_uses_the_first_forwarded_address() {
+    fn client_ip_ignores_addresses_written_by_the_caller() {
         let mut headers = HeaderMap::new();
-        assert_eq!(client_ip(&headers), "unknown");
+        assert_eq!(client_ip_with_hops(&headers, 1), "unknown");
+        // L'appelant invente « 1.2.3.4 » ; le proxy ajoute la vraie adresse à droite.
         headers.insert(
             "x-forwarded-for",
-            HeaderValue::from_static("203.0.113.7, 10.0.0.1"),
+            HeaderValue::from_static("1.2.3.4, 203.0.113.7"),
         );
-        assert_eq!(client_ip(&headers), "203.0.113.7");
+        assert_eq!(client_ip_with_hops(&headers, 1), "203.0.113.7");
+        // Deux proxys de confiance (CDN puis répartiteur) : l'avant-dernier maillon.
+        headers.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("1.2.3.4, 203.0.113.7, 10.0.0.1"),
+        );
+        assert_eq!(client_ip_with_hops(&headers, 2), "203.0.113.7");
+        // Liste plus courte que prévu : le maillon le plus à gauche.
+        assert_eq!(client_ip_with_hops(&headers, 9), "1.2.3.4");
     }
 }

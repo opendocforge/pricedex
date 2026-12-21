@@ -150,18 +150,6 @@ pub struct TriggeredAlert {
     pub currency: Currency,
 }
 
-/// Langues essayées pour coter un exemplaire : la sienne, puis le français (cote Cardmarket,
-/// commune à toutes les langues), puis l'anglais.
-fn quote_languages(own: CardLanguage) -> Vec<CardLanguage> {
-    let mut langs = vec![own];
-    for lang in [CardLanguage::Fr, CardLanguage::En] {
-        if !langs.contains(&lang) {
-            langs.push(lang);
-        }
-    }
-    langs
-}
-
 /// Cote de marché d'un exemplaire et coefficient à lui appliquer.
 ///
 /// Un exemplaire sans cote dans sa langue ou pour sa note ne vaut pas 0 : la fiche de la carte
@@ -171,7 +159,7 @@ pub fn market_quote_for_entry(
     db: &PriceDexDb,
     entry: &CollectionEntry,
 ) -> Result<Option<(PriceQuote, f64)>, PricingError> {
-    let langs = quote_languages(entry.language);
+    let langs = pricedex_domain::valuation_languages(entry.language);
 
     if let Some(graded) = entry.graded.as_ref() {
         let key = format_graded_key(graded);
@@ -744,4 +732,51 @@ mod tests {
         let history = db.compute_portfolio_history(7).unwrap();
         assert_eq!(history.last().map(|p| p.market_value_cents), Some(82_500));
     }
+
+    #[test]
+    fn english_copies_are_valued_at_the_cardmarket_price() {
+        use pricedex_db::feed::{PriceFeed, PriceFeedEntry};
+
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        // Cardmarket 100 € et TCGplayer 216 $ (= 200 €) : deux marchés qui divergent souvent.
+        db.apply_price_feed(&PriceFeed {
+            version: 1,
+            generated_at: Utc::now(),
+            source: "test".into(),
+            entries: vec![PriceFeedEntry {
+                catalog_id: "pkmn-base1-4".into(),
+                cm_trend: Some(10_000),
+                tp_market_usd: Some(21_600),
+                ..Default::default()
+            }],
+        })
+        .unwrap();
+        let now = Utc::now();
+        let entry = CollectionEntry {
+            id: "en".into(),
+            binder_id: None,
+            item_kind: ItemKind::Card,
+            catalog_id: "pkmn-base1-4".into(),
+            language: CardLanguage::En,
+            finish: CardFinish::Holo,
+            condition: CardCondition::NM,
+            graded: None,
+            quantity: 1,
+            purchase_price_cents: None,
+            purchase_currency: Currency::Eur,
+            acquired_at: None,
+            notes: None,
+            created_at: now,
+            updated_at: now,
+        };
+        db.upsert_collection_entry(&entry).unwrap();
+
+        // Même prix que la fiche et que Cardmarket, quelle que soit la langue de l'exemplaire.
+        let valued = value_entry(&db, &entry, Currency::Eur, &FxRates::default()).unwrap();
+        assert_eq!(valued.unit_market_value_cents, 10_000);
+        let history = db.compute_portfolio_history(7).unwrap();
+        assert_eq!(history.last().map(|p| p.market_value_cents), Some(10_000));
+    }
+
 }

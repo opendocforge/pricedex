@@ -26,6 +26,16 @@ use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 
 const LOGO_V4_PNG: &[u8] = include_bytes!("../assets/logo-128.png");
+/// Logo Pépite en traits (hexagone, carte, flèche montante), teinté par `currentColor` :
+/// le même tracé que `ic_pricedex_mark.xml` côté Android.
+const PEPITE_MARK_SVG: &str = r#"<svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke-width="7" d="M60 10 103.3 35v50L60 110 16.7 85V35Z"/><path stroke-width="4.5" stroke-opacity=".75" d="M41 55V39a6 6 0 0 1 6-6h26a6 6 0 0 1 6 6v2m0 24v16a6 6 0 0 1-6 6H47a6 6 0 0 1-6-6v-2"/><path stroke-width="7.5" d="M26 82 49 59l12 12 30-30M76 41h15v15"/></svg>"#;
+
+/// Palette commune des pages web : monochrome comme l'application (blanc par défaut,
+/// noir si le système est en mode sombre), le vert et le rouge réservés aux variations.
+const PEPITE_PAGE_CSS: &str = ":root{--bg:#FFFFFF;--fg:#0A0A0A;--muted:#6B6B6B;--line:#E6E6E6;--soft:#F4F4F4;--up:#0E9F6E}\
+@media (prefers-color-scheme:dark){:root{--bg:#000000;--fg:#FAFAFA;--muted:#9A9A9A;--line:#1F1F1F;--soft:#0F0F0F;--up:#34D399}}\
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;-webkit-font-smoothing:antialiased}\
+.mark{display:inline-flex;color:var(--fg)}.mark svg{width:100%;height:100%}";
 const FAVICON_V4_PNG: &[u8] = include_bytes!("../assets/favicon-48.png");
 /// Politique de confidentialité, servie sur `/privacy` (source unique : `PRIVACY.md`).
 const PRIVACY_MD: &str = include_str!("../../../PRIVACY.md");
@@ -120,18 +130,22 @@ async fn render_home_html(State(state): State<AppState>) -> Html<String> {
     let storage = state.sync_store.storage_kind();
     let version = env!("CARGO_PKG_VERSION");
     Html(format!(
-        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pépite — Portfolio &amp; Scanner TCG</title><link rel="icon" type="image/png" href="/favicon.ico"><style>
-body{{margin:0;min-height:100vh;background:radial-gradient(circle at 20% 0%,#13203d 0%,#09090B 55%);color:#FAFAFA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}}
-.card{{max-width:560px;width:100%;background:#111115;border:1px solid #23232C;border-radius:20px;padding:32px;text-align:center;box-shadow:0 24px 64px rgba(0,0,0,.55)}}
-.logo{{width:96px;height:96px;border-radius:22px;border:1px solid rgba(59,130,246,.35);box-shadow:0 12px 32px rgba(244,63,94,.22);margin-bottom:16px}}
-h1{{margin:0 0 6px;font-size:30px;letter-spacing:-.5px}}
-.tag{{display:inline-block;padding:4px 12px;border-radius:999px;background:rgba(52,211,153,.12);color:#34D399;border:1px solid rgba(52,211,153,.35);font-size:12px;font-weight:600;margin-bottom:14px}}
-p{{color:#A1A1AA;font-size:14px;line-height:1.6;margin:0 0 22px}}
-.pills{{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:20px}}
-.pill{{background:#18181E;border:1px solid #27272A;border-radius:10px;padding:6px 12px;font-size:12px;color:#E4E4E7}}
-.meta{{font-size:12px;color:#71717A}}
-.meta a{{color:#60A5FA;text-decoration:none}}
-</style></head><body><main class="card"><img class="logo" src="/logo.png" alt="Logo Pépite"><h1>Pépite</h1><div class="tag">API en ligne · v{version}</div><p>Suivi de patrimoine TCG (Pokémon FR/EN/JP, scellés, scanner caméra hors-ligne et cotes marché en temps réel).</p><div class="pills"><span class="pill">57 757+ cartes Pokémon</span><span class="pill">4 210+ produits scellés</span><span class="pill">Stockage : {storage}</span></div><div class="meta"><a href="/health">/health</a> · <a href="/api/v1/sets">/api/v1/sets</a> · <a href="/api/v1/sync/prices">/api/v1/sync/prices</a> · <a href="/privacy">Confidentialité</a></div></main></body></html>"#
+        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Pépite — Portfolio &amp; Scanner TCG</title><link rel="icon" type="image/png" href="/favicon.ico"><style>{css}
+body{{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}}
+main{{max-width:520px;width:100%}}
+.mark{{width:56px;height:56px;margin-bottom:28px}}
+h1{{margin:0 0 8px;font-size:40px;font-weight:700;letter-spacing:-1px}}
+.status{{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin-bottom:24px}}
+.dot{{width:8px;height:8px;border-radius:50%;background:var(--up)}}
+p{{color:var(--muted);font-size:16px;line-height:1.6;margin:0 0 28px}}
+ul{{list-style:none;padding:0;margin:0 0 28px;border-top:1px solid var(--line)}}
+li{{display:flex;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--line);font-size:15px}}
+li span:last-child{{font-weight:600;font-variant-numeric:tabular-nums}}
+nav{{font-size:13px;color:var(--muted)}}
+nav a{{color:var(--fg);text-decoration:none;border-bottom:1px solid var(--line)}}
+</style></head><body><main><div class="mark">{mark}</div><h1>Pépite</h1><div class="status"><span class="dot"></span>API en ligne · v{version}</div><p>Suivi de patrimoine TCG : cartes Pokémon FR, EN et JP, scellés, scanner hors ligne et cotes du marché.</p><ul><li><span>Cartes Pokémon</span><span>57 757+</span></li><li><span>Produits scellés</span><span>4 210+</span></li><li><span>Stockage</span><span>{storage}</span></li></ul><nav><a href="/health">/health</a> · <a href="/api/v1/sets">/api/v1/sets</a> · <a href="/api/v1/sync/prices">/api/v1/sync/prices</a> · <a href="/privacy">Confidentialité</a></nav></main></body></html>"#,
+        css = PEPITE_PAGE_CSS,
+        mark = PEPITE_MARK_SVG,
     ))
 }
 
@@ -598,45 +612,50 @@ async fn render_public_share_html(
     }
 
     let html = format!(
-        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} — Pépite</title><link rel="icon" type="image/png" href="/favicon.ico"><style>
-body{{margin:0;background:#09090B;color:#FAFAFA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:20px}}
+        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>{title} — Pépite</title><link rel="icon" type="image/png" href="/favicon.ico"><style>{css}
+body{{padding:24px 20px}}
 .wrap{{max-width:960px;margin:0 auto}}
-.hero{{background:#111115;border:1px solid #23232C;border-radius:16px;padding:20px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}}
+.hero{{padding:8px 0 24px;margin-bottom:24px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:16px}}
 .brand{{display:flex;align-items:center;gap:14px}}
-.brand-logo{{width:48px;height:48px;border-radius:12px;border:1px solid rgba(59,130,246,.35);flex-shrink:0}}
-.eyebrow{{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#EAB308;font-weight:700}}
-h1{{margin:4px 0 2px;font-size:24px}}
-.owner{{color:#A1A1AA;font-size:13px}}
-.total{{font-size:28px;font-weight:700;color:#34D399;font-variant-numeric:tabular-nums}}
-.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}}
-.card{{background:#111115;border:1px solid #23232C;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}}
-.card img,.ph{{width:100%;aspect-ratio:63/88;object-fit:cover;border-radius:8px;background:#18181E;display:flex;align-items:center;justify-content:center;color:#71717A;font-weight:700}}
+.mark{{width:40px;height:40px;flex-shrink:0}}
+.eyebrow{{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted);font-weight:600}}
+h1{{margin:4px 0 2px;font-size:26px;letter-spacing:-.4px}}
+.owner{{color:var(--muted);font-size:13px}}
+.total{{font-size:32px;font-weight:700;letter-spacing:-.5px;font-variant-numeric:tabular-nums}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px}}
+.card{{display:flex;flex-direction:column;gap:8px}}
+.card img,.ph{{width:100%;aspect-ratio:63/88;object-fit:cover;border-radius:10px;background:var(--soft);display:flex;align-items:center;justify-content:center;color:var(--muted);font-weight:700}}
 .name{{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
-.sub{{font-size:11px;color:#A1A1AA}}
-.price{{font-size:13px;font-weight:700;color:#34D399;font-variant-numeric:tabular-nums}}
-footer{{text-align:center;color:#71717A;font-size:12px;margin-top:28px}}
-</style></head><body><div class="wrap"><div class="hero"><div class="brand"><img class="brand-logo" src="/logo.png" alt="Pépite"><div><div class="eyebrow">PÉPITE · {kind}</div><h1>{title}</h1><div class="owner">Partagé par {owner} · {count} carte(s)</div></div></div><div class="total">{total}</div></div><div class="grid">{cards}</div><footer>Généré gratuitement avec Pépite — Portfolio TCG hors-ligne</footer></div></body></html>"#,
+.sub{{font-size:11px;color:var(--muted)}}
+.price{{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}}
+footer{{text-align:center;color:var(--muted);font-size:12px;margin-top:32px}}
+</style></head><body><div class="wrap"><div class="hero"><div class="brand"><div class="mark">{mark}</div><div><div class="eyebrow">Pépite · {kind}</div><h1>{title}</h1><div class="owner">Partagé par {owner} · {count} carte(s)</div></div></div><div class="total">{total}</div></div><div class="grid">{cards}</div><footer>Généré gratuitement avec Pépite — Portfolio TCG hors ligne</footer></div></body></html>"#,
         title = html_escape(&share.title),
         kind = html_escape(&share.kind.to_uppercase()),
         owner = html_escape(&share.owner_label),
         count = share.items.len(),
         total = fmt_val(share.total_cents),
         cards = cards_html,
+        css = PEPITE_PAGE_CSS,
+        mark = PEPITE_MARK_SVG,
     );
     Ok(Html(html))
 }
 
 async fn render_privacy_html() -> Html<String> {
     Html(format!(
-        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pépite — Confidentialité</title><link rel="icon" type="image/png" href="/favicon.ico"><style>
-body{{margin:0;background:#09090B;color:#E4E4E7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.6;padding:32px 20px}}
+        r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Pépite — Confidentialité</title><link rel="icon" type="image/png" href="/favicon.ico"><style>{css}
+body{{line-height:1.6;padding:32px 20px}}
 main{{max-width:720px;margin:0 auto}}
-h1{{color:#FAFAFA;font-size:28px;letter-spacing:-.4px}}
-h2{{color:#D4AF6A;font-size:18px;margin-top:32px}}
-p,li{{color:#A1A1AA;font-size:15px}}
-code{{background:#18181E;border-radius:6px;padding:1px 6px;color:#E4E4E7}}
-</style></head><body><main>{body}</main></body></html>"#,
-        body = markdown_to_html(PRIVACY_MD)
+.mark{{width:40px;height:40px}}
+h1{{font-size:30px;letter-spacing:-.5px}}
+h2{{font-size:18px;margin-top:32px}}
+p,li{{color:var(--muted);font-size:15px}}
+code{{background:var(--soft);border-radius:6px;padding:1px 6px;color:var(--fg)}}
+</style></head><body><main><div class="mark">{mark}</div>{body}</main></body></html>"#,
+        body = markdown_to_html(PRIVACY_MD),
+        css = PEPITE_PAGE_CSS,
+        mark = PEPITE_MARK_SVG,
     ))
 }
 

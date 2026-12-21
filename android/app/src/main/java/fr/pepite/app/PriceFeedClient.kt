@@ -7,8 +7,41 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object PriceFeedClient {
-    const val DEFAULT_FEED_URL =
-        "https://raw.githubusercontent.com/opendocforge/pricedex/price-feed/prices.json"
+    /** Branche publiée chaque jour par le workflow « prices » : cotes, historique, tendances. */
+    const val FEED_BASE_URL = "https://raw.githubusercontent.com/opendocforge/pricedex/price-feed/"
+    const val DEFAULT_FEED_URL = FEED_BASE_URL + "prices.json"
+
+    private data class CachedText(val fetchedAtMs: Long, val body: String)
+    private val textCache = java.util.concurrent.ConcurrentHashMap<String, CachedText>()
+
+    /**
+     * Lit un fichier du flux (`trends.json`, `history/sv03.5.json`…), gardé 30 minutes en mémoire.
+     * Renvoie `null` hors ligne ou si le fichier n'existe pas encore (premiers jours du flux).
+     */
+    suspend fun fetchFeedFile(path: String, maxAgeMs: Long = 30 * 60_000L): String? = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val cached = textCache[path]
+        if (cached != null && now - cached.fetchedAtMs < maxAgeMs) return@withContext cached.body
+        try {
+            val conn = (URL(FEED_BASE_URL + path).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 15_000
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", PRICEDEX_USER_AGENT)
+            }
+            try {
+                if (conn.responseCode !in 200..299) return@withContext cached?.body
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                textCache[path] = CachedText(now, body)
+                body
+            } finally {
+                conn.disconnect()
+            }
+        } catch (_: Exception) {
+            cached?.body
+        }
+    }
 
     data class SyncResult(
         val updatedCards: Int,

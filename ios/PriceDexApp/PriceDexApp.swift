@@ -67,6 +67,32 @@ struct ContentView: View {
                 .tabItem { Label("Plus", systemImage: "slider.horizontal.3") }
                 .tag(4)
         }
+        .overlay(alignment: .top) {
+            if store.isInstallingCatalog {
+                // Premier lancement : le catalogue complet s'installe pendant que l'app est utilisable.
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Installation du catalogue (57 757 cartes)…")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Obsidian.textPrimary)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(Obsidian.surfaceElevated))
+                .overlay(Capsule().stroke(Obsidian.border, lineWidth: 1))
+                .padding(.top, 4)
+                .transition(.opacity)
+            }
+        }
+        .alert("Catalogue", isPresented: Binding(
+            get: { store.catalogError != nil },
+            set: { if !$0 { store.catalogError = nil } }
+        )) {
+            Button("Réessayer") { store.retryCatalogInstall() }
+            Button("Plus tard", role: .cancel) {}
+        } message: {
+            Text(store.catalogError ?? "")
+        }
         .alert("Ajout impossible", isPresented: Binding(
             get: { store.addCardError != nil },
             set: { if !$0 { store.addCardError = nil } }

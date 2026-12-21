@@ -221,8 +221,15 @@ impl PriceDexEngine {
             }
         }
 
+        let printed_total = self
+            .db
+            .get_set(&set_id)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?
+            .map(|s| s.total_cards)
+            .unwrap_or(0);
         let mut slots = Vec::with_capacity(cards.len());
         for c in cards {
+            let rarity_tier = pricedex_domain::rarity_tier(&c.rarity, &c.number, printed_total);
             let price_eur = self
                 .db
                 .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
@@ -237,6 +244,7 @@ impl PriceDexEngine {
                 image_url: c.image_url,
                 owned_quantity: qty,
                 market_price_eur_cents: price_eur,
+                rarity_tier,
             });
         }
         Ok(slots)
@@ -249,11 +257,20 @@ impl PriceDexEngine {
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         let quote_map = self
             .db
-            .list_latest_sealed_prices_eur()
+            .list_latest_sealed_prices(Currency::Eur)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        // Scellé absent de Cardmarket : prix TCGplayer converti.
+        let usd_map = self
+            .db
+            .list_latest_sealed_prices(Currency::Usd)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         let mut out = Vec::with_capacity(products.len());
         for p in products {
-            let quoted = quote_map.get(&p.id).copied();
+            let quoted = quote_map.get(&p.id).copied().or_else(|| {
+                usd_map
+                    .get(&p.id)
+                    .map(|usd| self.fx.convert_minor(*usd, Currency::Usd, Currency::Eur))
+            });
             out.push(FfiSealedProduct {
                 id: p.id,
                 name_fr: p.name_fr,
@@ -733,6 +750,15 @@ impl PriceDexEngine {
                 })
             }
         };
+        // Finition du catalogue (holo, alt art, secrète…) : une carte reçue entre dans la
+        // collection telle qu'elle est, avec sa cote, et non comme une « normale ».
+        let (item_kind, finish) = match self.db.get_card_by_id(&catalog_id) {
+            Ok(Some(card)) => (ItemKind::Card, card.default_finish),
+            _ => match self.db.get_sealed_product(&catalog_id) {
+                Ok(Some(_)) => (ItemKind::Sealed, CardFinish::Normal),
+                _ => (ItemKind::Card, CardFinish::Normal),
+            },
+        };
         let mut guard = self.trades.lock().map_err(|_| FfiError::Trade {
             msg: "trade lock poisoned".into(),
         })?;
@@ -743,11 +769,11 @@ impl PriceDexEngine {
             .add_item(TradeLineItem {
                 id: Uuid::new_v4().to_string(),
                 side: parsed_side,
-                item_kind: ItemKind::Card,
+                item_kind,
                 catalog_id,
                 display_name,
                 language: CardLanguage::Fr,
-                finish: CardFinish::Normal,
+                finish,
                 condition: CardCondition::NM,
                 graded: None,
                 quantity: quantity.max(1),
@@ -838,7 +864,7 @@ impl PriceDexEngine {
 
     /// Valide l'échange : transfère les cartes dans la collection et enregistre dans le journal.
     pub fn complete_trade_session(&self, session_id: String) -> Result<FfiTradeRecord, FfiError> {
-        let (room_code, my_total, partner_total, my_items, partner_items) = {
+        let (room_code, currency, my_total, partner_total, my_items, partner_items) = {
             let mut guard = self.trades.lock().map_err(|_| FfiError::Trade {
                 msg: "trade lock poisoned".into(),
             })?;
@@ -861,6 +887,7 @@ impl PriceDexEngine {
                 .collect();
             (
                 session.room_code.clone(),
+                session.currency,
                 bal.my_total_cents,
                 bal.partner_total_cents,
                 mine,
@@ -882,8 +909,10 @@ impl PriceDexEngine {
                     condition: item.condition,
                     graded: item.graded.clone(),
                     quantity: item.quantity,
-                    purchase_price_cents: Some(item.unit_value_cents),
-                    purchase_currency: Currency::Eur,
+                    // Valeur retenue dans l'échange, dans la devise de la session ; sans
+                    // valeur (carte sans cote), aucun prix d'achat n'est inventé.
+                    purchase_price_cents: Some(item.unit_value_cents).filter(|v| *v > 0),
+                    purchase_currency: currency,
                     acquired_at: Some(now.date_naive()),
                     notes: Some(format!("Échange {room_code}")),
                     created_at: now,
@@ -929,7 +958,14 @@ impl PriceDexEngine {
 
         let rec = self
             .db
-            .record_trade_history(&room_code, my_total, partner_total, &my_summary, &partner_summary)
+            .record_trade_history(
+                &room_code,
+                my_total,
+                partner_total,
+                &my_summary,
+                &partner_summary,
+                currency.as_str(),
+            )
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         Ok(FfiTradeRecord {
             id: rec.id,
@@ -939,6 +975,7 @@ impl PriceDexEngine {
             my_summary: rec.my_summary,
             partner_summary: rec.partner_summary,
             completed_at: rec.completed_at,
+            currency: rec.currency,
         })
     }
 
@@ -957,6 +994,7 @@ impl PriceDexEngine {
                 my_summary: r.my_summary,
                 partner_summary: r.partner_summary,
                 completed_at: r.completed_at,
+                currency: r.currency,
             })
             .collect())
     }
@@ -1271,6 +1309,257 @@ impl PriceDexEngine {
         })
     }
 
+    /// Chemin du fichier d'historique d'un produit sur la branche `price-feed`
+    /// (`history/pkmn-sv03.5.json`), à télécharger pour [`Self::get_price_chart`].
+    pub fn price_history_path(&self, item_kind: String, catalog_id: String) -> String {
+        let kind = ItemKind::from_str_code(&item_kind).unwrap_or(ItemKind::Card);
+        let set_id = match kind {
+            ItemKind::Card => self
+                .db
+                .get_card_by_id(&catalog_id)
+                .ok()
+                .flatten()
+                .map(|c| c.set_id),
+            ItemKind::Sealed => None,
+        };
+        format!(
+            "history/{}.json",
+            pricedex_db::market::history_bucket(kind, &catalog_id, set_id.as_deref())
+        )
+    }
+
+    /// Courbe de prix d'une carte ou d'un scellé : la cote de chaque jour (ligne) et la moyenne
+    /// des ventes réelles du jour (points), depuis l'historique publié chaque jour
+    /// (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone.
+    pub fn get_price_chart(
+        &self,
+        item_kind: String,
+        catalog_id: String,
+        history_json: Option<String>,
+    ) -> Result<FfiPriceChart, FfiError> {
+        use std::collections::BTreeMap;
+        let kind = ItemKind::from_str_code(&item_kind).unwrap_or(ItemKind::Card);
+        let db_err = |e: pricedex_db::DbError| FfiError::Database { msg: e.to_string() };
+        let fr = self
+            .db
+            .price_history(kind, &catalog_id, CardLanguage::Fr, None)
+            .map_err(db_err)?;
+        let en = self
+            .db
+            .price_history(kind, &catalog_id, CardLanguage::En, None)
+            .map_err(db_err)?;
+        let remote: Vec<pricedex_db::market::HistoryPoint> = history_json
+            .as_deref()
+            .and_then(|j| serde_json::from_str::<pricedex_db::market::HistoryFile>(j).ok())
+            .map(|h| h.points(&catalog_id))
+            .unwrap_or_default();
+        let eur = |q: &PriceQuote| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur);
+
+        #[derive(Default, Clone, Copy)]
+        struct Day {
+            price: Option<i64>,
+            sales: Option<i64>,
+            estimated: bool,
+        }
+        let mut days: BTreeMap<chrono::NaiveDate, Day> = BTreeMap::new();
+        let mut current: Option<&PriceQuote> = None;
+        let mut low: Option<&PriceQuote> = None;
+        for q in &fr {
+            let day = days.entry(q.recorded_at.date_naive()).or_default();
+            match q.source {
+                PriceSource::CardmarketTrend => {
+                    day.price = Some(eur(q));
+                    day.estimated = false;
+                    current = Some(q);
+                }
+                PriceSource::CardmarketAverage if day.price.is_none() => {
+                    day.price = Some(eur(q));
+                    day.estimated = true;
+                }
+                PriceSource::CardmarketFloorNm => low = Some(q),
+                _ => {}
+            }
+        }
+        // L'historique publié fait foi pour les jours qu'il couvre.
+        for p in &remote {
+            let day = days.entry(p.day).or_default();
+            if let Some(t) = p.trend_cents {
+                day.price = Some(t);
+                day.estimated = false;
+            }
+            if p.sales_cents.is_some() {
+                day.sales = p.sales_cents;
+            }
+        }
+        days.retain(|_, d| d.price.is_some() || d.sales.is_some());
+
+        let usd_latest = en
+            .iter()
+            .rev()
+            .find(|q| q.source == PriceSource::TcgPlayerMarket);
+        let mut source = if current.is_some() || !days.is_empty() {
+            "cardmarket"
+        } else {
+            "none"
+        };
+        // Sans cote Cardmarket : prix TCGplayer (relevés du téléphone et historique publié).
+        if source == "none" {
+            for q in en.iter().filter(|q| q.source == PriceSource::TcgPlayerMarket) {
+                days.entry(q.recorded_at.date_naive()).or_default().price = Some(eur(q));
+            }
+            for p in &remote {
+                if let Some(u) = p.usd_cents {
+                    days.entry(p.day).or_default().price =
+                        Some(self.fx.convert_minor(u, Currency::Usd, Currency::Eur));
+                }
+            }
+            if usd_latest.is_some() || !days.is_empty() {
+                source = "tcgplayer";
+            }
+        }
+
+        let epoch = chrono::NaiveDate::from_ymd_opt(1970, 1, 1).expect("date valide");
+        let points: Vec<FfiChartPoint> = days
+            .iter()
+            .map(|(d, v)| FfiChartPoint {
+                day: d.format("%Y-%m-%d").to_string(),
+                epoch_day: (*d - epoch).num_days(),
+                price_cents: v.price,
+                sales_cents: v.sales,
+                estimated: v.estimated,
+            })
+            .collect();
+
+        let mut current_cents = match source {
+            "cardmarket" => current.map(eur),
+            "tcgplayer" => usd_latest.map(eur),
+            _ => None,
+        }
+        .or_else(|| points.iter().rev().find_map(|p| p.price_cents));
+        let recorded_at_iso = match source {
+            "cardmarket" => current.map(|q| q.recorded_at.to_rfc3339()),
+            "tcgplayer" => usd_latest.map(|q| q.recorded_at.to_rfc3339()),
+            _ => None,
+        };
+        if current_cents.is_none() && kind == ItemKind::Sealed {
+            current_cents = self
+                .db
+                .get_sealed_product(&catalog_id)
+                .map_err(db_err)?
+                .and_then(|p| p.msrp_eur_cents);
+            if current_cents.is_some() {
+                source = "catalog";
+            }
+        }
+        Ok(FfiPriceChart {
+            points,
+            current_cents,
+            low_cents: low.map(eur),
+            usd_market_eur_cents: usd_latest.map(eur).filter(|_| source == "cardmarket"),
+            source: source.to_string(),
+            recorded_at_iso,
+        })
+    }
+
+    /// Liens vers la fiche du produit sur Cardmarket (exacte quand on la connaît) et TCGplayer.
+    pub fn market_links(&self, item_kind: String, catalog_id: String) -> FfiMarketLinks {
+        use pricedex_db::market::{cardmarket_link, sealed_tcgplayer_id, tcgplayer_link};
+        let kind = ItemKind::from_str_code(&item_kind).unwrap_or(ItemKind::Card);
+        let refs = self.db.market_refs(&catalog_id).unwrap_or_default();
+        let (game, name_en) = match kind {
+            ItemKind::Card => self
+                .db
+                .get_card_by_id(&catalog_id)
+                .ok()
+                .flatten()
+                .map(|c| (c.game, c.name_en)),
+            ItemKind::Sealed => self
+                .db
+                .get_sealed_product(&catalog_id)
+                .ok()
+                .flatten()
+                .map(|p| (p.game, p.name_en.replace("(JP)", "").trim().to_string())),
+        }
+        .unwrap_or((TcgGame::Pokemon, String::new()));
+        let cm = cardmarket_link(game, &refs, &name_en);
+        let tcgplayer_id = refs.tcgplayer_product_id.or(match kind {
+            ItemKind::Sealed => sealed_tcgplayer_id(&catalog_id),
+            ItemKind::Card => None,
+        });
+        FfiMarketLinks {
+            cardmarket_url: cm.url,
+            cardmarket_exact: cm.exact,
+            tcgplayer_url: tcgplayer_id.map(tcgplayer_link),
+        }
+    }
+
+    /// Tendances du marché (`trends.json` publié chaque jour), avec nom et image de chaque produit.
+    pub fn parse_trends(&self, json: String) -> Result<Vec<FfiTrendGroup>, FfiError> {
+        let file: pricedex_db::market::TrendsFile =
+            serde_json::from_str(&json).map_err(|e| FfiError::InvalidArgument {
+                msg: format!("tendances illisibles : {e}"),
+            })?;
+        let mut set_names: HashMap<String, String> = HashMap::new();
+        let mut resolve = |t: &pricedex_db::market::TrendItem| -> Option<FfiTrendItem> {
+            let from_history = t.basis == pricedex_db::market::TrendBasis::History;
+            if let Ok(Some(c)) = self.db.get_card_by_id(&t.catalog_id) {
+                let set_name = match set_names.get(&c.set_id) {
+                    Some(n) => n.clone(),
+                    None => {
+                        let n = self
+                            .db
+                            .get_set(&c.set_id)
+                            .ok()
+                            .flatten()
+                            .map(|s| s.name_fr)
+                            .unwrap_or_default();
+                        set_names.insert(c.set_id.clone(), n.clone());
+                        n
+                    }
+                };
+                return Some(FfiTrendItem {
+                    item_kind: "card".into(),
+                    catalog_id: c.id,
+                    name: c.name_fr,
+                    subtitle: [set_name, c.number]
+                        .into_iter()
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" · "),
+                    image_url: c.image_url,
+                    sealed_category: None,
+                    from_cents: t.from,
+                    to_cents: t.to,
+                    delta_percent: t.pct,
+                    from_history,
+                });
+            }
+            let p = self.db.get_sealed_product(&t.catalog_id).ok().flatten()?;
+            Some(FfiTrendItem {
+                item_kind: "sealed".into(),
+                catalog_id: p.id,
+                name: p.name_fr,
+                subtitle: String::new(),
+                image_url: None,
+                sealed_category: Some(p.category.as_str().to_string()),
+                from_cents: t.from,
+                to_cents: t.to,
+                delta_percent: t.pct,
+                from_history,
+            })
+        };
+        Ok(file
+            .groups
+            .iter()
+            .map(|g| FfiTrendGroup {
+                family: g.family.as_str().to_string(),
+                window_days: g.window_days,
+                risers: g.risers.iter().filter_map(&mut resolve).collect(),
+                fallers: g.fallers.iter().filter_map(&mut resolve).collect(),
+            })
+            .collect())
+    }
+
     pub fn toggle_wishlist(
         &self,
         card_id: String,
@@ -1332,6 +1621,7 @@ impl PriceDexEngine {
             .db
             .list_duplicate_card_ids()
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let totals = self.set_totals();
         let mut out = Vec::new();
         for (card_id, qty) in dups {
             if let Ok(Some(c)) = self.db.get_card_by_id(&card_id) {
@@ -1342,6 +1632,7 @@ impl PriceDexEngine {
                     .flatten();
                 let price_eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
                 out.push(FfiBinderSlot {
+                    rarity_tier: self.rarity_tier_of(&c, &totals),
                     card_id: c.id,
                     number: c.number,
                     name_fr: c.name_fr,
@@ -1516,6 +1807,7 @@ impl PriceDexEngine {
                 *owned_by_card.entry(e.catalog_id).or_insert(0) += e.quantity;
             }
         }
+        let totals = self.set_totals();
         let mut out = Vec::with_capacity(cards.len());
         for c in cards {
             let owned = owned_by_card.get(&c.id).copied().unwrap_or(0);
@@ -1526,6 +1818,7 @@ impl PriceDexEngine {
                 .flatten();
             let price_eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
             out.push(FfiBinderSlot {
+                rarity_tier: self.rarity_tier_of(&c, &totals),
                 card_id: c.id,
                 number: c.number,
                 name_fr: c.name_fr,
@@ -1672,6 +1965,7 @@ impl PriceDexEngine {
             .db
             .list_custom_binder_slots(&binder_id)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let totals = self.set_totals();
         let mut out = Vec::with_capacity(rows.len());
         for (c, qty) in rows {
             let quote = self
@@ -1681,6 +1975,7 @@ impl PriceDexEngine {
                 .flatten();
             let price_eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
             out.push(FfiBinderSlot {
+                rarity_tier: self.rarity_tier_of(&c, &totals),
                 card_id: c.id,
                 number: c.number,
                 name_fr: c.name_fr,
@@ -1879,6 +2174,24 @@ fn set_logo_url(card_image_url: &str, set_id: &str) -> Option<String> {
         return None;
     }
     Some(format!("{set_base}/logo.webp"))
+}
+
+impl PriceDexEngine {
+    /// Total imprimé de chaque extension, pour repérer les secrètes.
+    fn set_totals(&self) -> HashMap<String, u32> {
+        self.db
+            .list_sets(None)
+            .map(|sets| sets.into_iter().map(|s| (s.id, s.total_cards)).collect())
+            .unwrap_or_default()
+    }
+
+    fn rarity_tier_of(&self, card: &Card, totals: &HashMap<String, u32>) -> u8 {
+        pricedex_domain::rarity_tier(
+            &card.rarity,
+            &card.number,
+            totals.get(&card.set_id).copied().unwrap_or(0),
+        )
+    }
 }
 
 #[cfg(test)]
@@ -2224,6 +2537,133 @@ mod tests {
         if let Some(f) = frame {
             assert_eq!((f.frame_width, f.frame_height), (h, w));
         }
+    }
+
+
+    #[test]
+    fn price_chart_merges_published_history_with_local_quotes() {
+        use pricedex_db::feed::{PriceFeed, PriceFeedEntry};
+        use pricedex_db::market::{
+            compute_trends, DayValue, HistoryFile, TrendCandidate, TrendFamily,
+        };
+
+        let engine = PriceDexEngine::open_in_memory().unwrap();
+        // Une minute plus tard que les cotes d'exemple du catalogue de départ.
+        let now = Utc::now() + chrono::Duration::minutes(1);
+        engine
+            .db
+            .apply_price_feed(&PriceFeed {
+                version: 1,
+                generated_at: now,
+                source: "test".into(),
+                entries: vec![PriceFeedEntry {
+                    catalog_id: "pkmn-base1-4".into(),
+                    cm_trend: Some(30_000),
+                    cm_low: Some(25_000),
+                    cm_avg30: Some(28_000),
+                    tp_market_usd: Some(54_000),
+                    ptcg_id: Some("base1-4".into()),
+                    tcgplayer_id: Some(42_382),
+                    ..Default::default()
+                }],
+            })
+            .unwrap();
+
+        // Historique publié : deux jours passés, avec la moyenne des ventes du jour.
+        let mut history = HistoryFile::new();
+        for (ago, trend, sales) in [(3, 29_000, 29_500), (2, 29_400, 31_000)] {
+            history.record_day(
+                (now - chrono::Duration::days(ago)).date_naive(),
+                &[DayValue {
+                    catalog_id: "pkmn-base1-4".into(),
+                    trend_cents: Some(trend),
+                    sales_cents: Some(sales),
+                    usd_cents: None,
+                }],
+            );
+        }
+        let json = serde_json::to_string(&history).unwrap();
+        let chart = engine
+            .get_price_chart("card".into(), "pkmn-base1-4".into(), Some(json))
+            .unwrap();
+        assert_eq!(chart.source, "cardmarket");
+        assert_eq!(chart.current_cents, Some(30_000));
+        assert_eq!(chart.low_cents, Some(25_000));
+        assert_eq!(chart.usd_market_eur_cents, Some(50_000));
+        // J-30 (amorce), J-3, J-2, aujourd'hui.
+        assert_eq!(chart.points.len(), 4);
+        assert!(chart.points[0].estimated);
+        assert_eq!(chart.points[1].sales_cents, Some(29_500));
+        assert!(!chart.points[3].estimated);
+        assert_eq!(chart.points.last().unwrap().price_cents, Some(30_000));
+        assert!(chart.points.windows(2).all(|w| w[0].epoch_day < w[1].epoch_day));
+        assert_eq!(
+            engine.price_history_path("card".into(), "pkmn-base1-4".into()),
+            "history/pkmn-base1.json"
+        );
+
+        let links = engine.market_links("card".into(), "pkmn-base1-4".into());
+        assert!(links.cardmarket_exact);
+        assert_eq!(
+            links.cardmarket_url,
+            "https://prices.pokemontcg.io/cardmarket/base1-4"
+        );
+        assert_eq!(
+            links.tcgplayer_url.as_deref(),
+            Some("https://www.tcgplayer.com/product/42382")
+        );
+
+        let trends = compute_trends(
+            &[TrendCandidate {
+                catalog_id: "pkmn-base1-4".into(),
+                family: TrendFamily::Cards,
+                history: vec![
+                    ((now - chrono::Duration::days(7)).date_naive(), 20_000),
+                    (now.date_naive(), 30_000),
+                ],
+                avg7: None,
+                avg30: None,
+            }],
+            now,
+            10,
+        );
+        let groups = engine
+            .parse_trends(serde_json::to_string(&trends).unwrap())
+            .unwrap();
+        let cards7 = groups
+            .iter()
+            .find(|g| g.family == "cards" && g.window_days == 7)
+            .unwrap();
+        assert_eq!(cards7.risers[0].catalog_id, "pkmn-base1-4");
+        assert!(cards7.risers[0].from_history);
+        assert!(!cards7.risers[0].name.is_empty());
+    }
+
+
+    #[test]
+    fn cards_received_in_a_trade_keep_their_finish_and_value() {
+        let engine = PriceDexEngine::open_in_memory().unwrap();
+        let card = engine.db.get_card_by_id("pkmn-sv3pt5-199").unwrap().unwrap();
+        assert_ne!(card.default_finish, CardFinish::Normal);
+        let session = engine.create_trade_session("USD".into()).unwrap();
+        engine
+            .add_trade_item(
+                session.session_id.clone(),
+                "partner".into(),
+                card.id.clone(),
+                card.name_fr.clone(),
+                20_000,
+                1,
+            )
+            .unwrap();
+        engine.complete_trade_session(session.session_id).unwrap();
+
+        let received = engine.db.list_entries_for_card(&card.id).unwrap();
+        assert_eq!(received.len(), 1);
+        assert_eq!(received[0].finish, card.default_finish);
+        assert_eq!(received[0].purchase_currency, Currency::Usd);
+        let summary = engine.get_portfolio_summary("EUR".into(), None).unwrap();
+        assert!(summary.total_market_value_cents > 0);
     }
 
 }

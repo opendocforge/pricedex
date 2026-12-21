@@ -15,7 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,6 +45,7 @@ import fr.pepite.app.ui.ScannerScreen
 import fr.pepite.app.ui.SealedDetailSheet
 import fr.pepite.app.ui.ShareCollectionSheet
 import fr.pepite.app.ui.ToolsAndSettingsScreen
+import fr.pepite.app.ui.TrendsScreen
 import fr.pepite.app.ui.formatMoney
 import fr.pepite.app.ui.theme.ObsidianPalette
 import kotlinx.coroutines.launch
@@ -74,6 +75,8 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     var collectionBinderId by remember { mutableStateOf<String?>(null) }
     var selectedCardIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSealedIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
+    // Ajout rapide depuis les résultats de recherche de Collection.
+    var pendingAddCard by remember { mutableStateOf<FfiCard?>(null) }
 
     // Données : lues dans le ViewModel, qui interroge le moteur hors du thread principal.
     val portfolio = vm.portfolio
@@ -116,7 +119,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
             NavDestination(R.string.tab_home, Icons.AutoMirrored.Rounded.ShowChart),
             NavDestination(R.string.tab_collection, Icons.Rounded.GridView),
             NavDestination(R.string.tab_scanner, Icons.Rounded.QrCodeScanner),
-            NavDestination(R.string.tab_search, Icons.Rounded.Search),
+            NavDestination(R.string.tab_trends, Icons.AutoMirrored.Rounded.TrendingUp),
             NavDestination(R.string.tab_more, Icons.Rounded.Tune)
         )
     }
@@ -151,7 +154,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
             showOnboarding = false
             when (exit) {
                 OnboardingExit.SCANNER -> goToTab(2)
-                OnboardingExit.SEARCH -> goToTab(3)
+                OnboardingExit.SEARCH -> goToTab(1)
                 OnboardingExit.HOME -> Unit
             }
         }
@@ -289,7 +292,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
                     onOpenSealed = { sealedId -> selectedSealedIdForDetail = sealedId },
                     onRemoveEntry = { entryId -> vm.removeEntry(entryId) },
-                    onGoToSearch = { goToTab(3) },
+                    onGoToSearch = { goToTab(1) },
                     goals = homeGoals,
                     onOpenWishlist = {
                         goToTab(1)
@@ -327,6 +330,39 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                     onOpenAlerts = {
                         alertCardId = null
                         showAlertsSheet = true
+                    },
+                    // Recherche fusionnée dans Collection : un seul champ pour les extensions,
+                    // les cartes et les scellés du catalogue.
+                    catalogQuery = vm.query,
+                    onCatalogQueryChange = { vm.updateQuery(it) },
+                    catalogResults = { resultsModifier ->
+                        ObsidianSearchScreen(
+                            query = vm.query,
+                            selectedGame = vm.selectedCatalogGame,
+                            catalogStats = vm.catalogStats,
+                            cards = cards,
+                            sealedProducts = sealedProducts,
+                            sets = vm.sets,
+                            onGameChange = { nextGame -> vm.selectCatalogGame(nextGame) },
+                            onQueryChange = { vm.updateQuery(it) },
+                            onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
+                            onOpenSealed = { sealedId -> selectedSealedIdForDetail = sealedId },
+                            onQuickAddCard = { card -> pendingAddCard = card },
+                            onAddSealed = { product, lang, qty, purchasePriceCents ->
+                                vm.addSealed(
+                                    FfiAddSealedRequest(
+                                        catalogId = product.id,
+                                        language = lang,
+                                        quantity = qty,
+                                        purchasePriceCents = purchasePriceCents,
+                                        purchaseCurrency = "EUR",
+                                        notes = null
+                                    )
+                                )
+                            },
+                            embedded = true,
+                            modifier = resultsModifier
+                        )
                     }
                 )
                 2 -> ScannerScreen(
@@ -341,47 +377,11 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                         }
                     }
                 )
-                3 -> {
-                    var pendingAddCard by remember { mutableStateOf<FfiCard?>(null) }
-                    ObsidianSearchScreen(
-                        query = vm.query,
-                        selectedGame = vm.selectedCatalogGame,
-                        catalogStats = vm.catalogStats,
-                        cards = cards,
-                        sealedProducts = sealedProducts,
-                        sets = vm.sets,
-                        onGameChange = { nextGame -> vm.selectCatalogGame(nextGame) },
-                        onQueryChange = { vm.updateQuery(it) },
-                        onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
-                        onOpenSealed = { sealedId -> selectedSealedIdForDetail = sealedId },
-                        onQuickAddCard = { card -> pendingAddCard = card },
-                        onAddSealed = { product, lang, qty, purchasePriceCents ->
-                            vm.addSealed(
-                                FfiAddSealedRequest(
-                                    catalogId = product.id,
-                                    language = lang,
-                                    quantity = qty,
-                                    purchasePriceCents = purchasePriceCents,
-                                    purchaseCurrency = "EUR",
-                                    notes = null
-                                )
-                            )
-                        }
-                    )
-                    pendingAddCard?.let { card ->
-                        QuickAddCardDialog(
-                            cardName = card.nameFr,
-                            cardNumber = card.number,
-                            defaultLanguage = if (card.setId.startsWith("pkmn-jp-")) "JP" else preferredCardLanguage(),
-                            marketPriceEurCents = card.marketPriceEurCents,
-                            onDismiss = { pendingAddCard = null },
-                            onConfirm = { lang, cond, qty, paidCents ->
-                                vm.quickAddCard(card.id, lang, cond, qty, paidCents, notes = null)
-                                pendingAddCard = null
-                            }
-                        )
-                    }
-                }
+                3 -> TrendsScreen(
+                    engine = engine,
+                    onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
+                    onOpenSealed = { sealedId -> selectedSealedIdForDetail = sealedId }
+                )
                 4 -> ToolsAndSettingsScreen(
                     engine = engine,
                     selectedCurrency = selectedCurrency,
@@ -427,6 +427,20 @@ fun PriceDexRoot(engine: PriceDexEngine) {
                         collectionJump = CollectionQuickJump.POKEDEX
                     },
                     onReplayTutorial = { showOnboarding = true }
+                )
+            }
+
+            pendingAddCard?.let { card ->
+                QuickAddCardDialog(
+                    cardName = card.nameFr,
+                    cardNumber = card.number,
+                    defaultLanguage = if (card.setId.startsWith("pkmn-jp-")) "JP" else preferredCardLanguage(),
+                    marketPriceEurCents = card.marketPriceEurCents,
+                    onDismiss = { pendingAddCard = null },
+                    onConfirm = { lang, cond, qty, paidCents ->
+                        vm.quickAddCard(card.id, lang, cond, qty, paidCents, notes = null)
+                        pendingAddCard = null
+                    }
                 )
             }
 
