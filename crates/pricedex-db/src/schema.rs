@@ -131,6 +131,16 @@ CREATE TABLE IF NOT EXISTS finish_quotes (
     PRIMARY KEY (item_kind, catalog_id, language, finish, source)
 );
 
+-- Identifiants d'un produit chez les places de marché (venus du flux de prix) : liens exacts
+-- vers Cardmarket et TCGplayer.
+CREATE TABLE IF NOT EXISTS market_refs (
+    catalog_id TEXT PRIMARY KEY,
+    ptcg_id TEXT,
+    cm_product_id INTEGER,
+    cm_name TEXT,
+    tcgplayer_id INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS price_alerts (
     id TEXT PRIMARY KEY,
     item_kind TEXT NOT NULL,

@@ -5,6 +5,7 @@ struct PlusView: View {
     @EnvironmentObject var store: PriceDexStore
     @EnvironmentObject var nav: AppNavigation
     @AppStorage(themeDarkKey) private var themeDark = false
+    @AppStorage(RevealStyle.storageKey) private var revealStyleRaw = RevealStyle.holo.rawValue
 
     @State private var path: [AppRoute] = []
     @State private var query = ""
@@ -23,6 +24,7 @@ struct PlusView: View {
         case currency
         case appearance
         case privacy
+        case reveal
     }
 
     private struct Entry: Identifiable {
@@ -69,6 +71,9 @@ struct PlusView: View {
                   kind: .action({ nav.showCloudSheet = true })),
             Entry(id: "appearance", section: .account, title: "Apparence", subtitle: "",
                   keywords: "apparence thème sombre clair dark light mode", symbol: "circle.lefthalf.filled", kind: .appearance),
+            Entry(id: "reveal", section: .account, title: "Animation du scanner",
+                  subtitle: (RevealStyle(rawValue: revealStyleRaw) ?? .holo).summary,
+                  keywords: "animation scanner holo éclat révélation effet carte trouvée", symbol: "sparkles", kind: .reveal),
             Entry(id: "privacy", section: .account, title: "Mode discret", subtitle: "Masque la valeur sur l'app et le widget",
                   keywords: "discret masquer valeur privacy", symbol: "eye.slash", kind: .privacy),
             Entry(id: "tutorial", section: .account, title: "Revoir le tuto", subtitle: "Les écrans de prise en main",
@@ -203,6 +208,18 @@ struct PlusView: View {
                 .frame(width: 150)
                 .padding(.trailing, 14)
             }
+        case .reveal:
+            HStack {
+                rowLabel(entry, chevron: false)
+                Picker("Animation du scanner", selection: $revealStyleRaw) {
+                    ForEach(RevealStyle.allCases) { style in
+                        Text(style.label).tag(style.rawValue)
+                    }
+                }
+                .pickerStyle(.menu)
+                .tint(Obsidian.textPrimary)
+                .padding(.trailing, 6)
+            }
         case .privacy:
             Toggle(isOn: Binding(get: { store.privacyMode }, set: { _ in store.togglePrivacy() })) {
                 rowLabel(entry, chevron: false)
@@ -247,11 +264,12 @@ struct PlusView: View {
 
 struct TradeRoomView: View {
     @EnvironmentObject var store: PriceDexStore
+    @State private var pickerSide: String?
 
     var body: some View {
-        let mine = store.trade.myTotalCents
-        let partner = store.trade.partnerTotalCents
-        let delta = partner - mine
+        let mine = store.tradeItems.filter { $0.side == "mine" }
+        let theirs = store.tradeItems.filter { $0.side != "mine" }
+        let currency = store.trade.currency
 
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -261,48 +279,48 @@ struct TradeRoomView: View {
                     StatusPill(text: store.trade.roomCode, color: Obsidian.textPrimary)
                 }
 
-                HairlineCard {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            TradeSide(label: "Mon côté", cents: mine)
-                            TradeSide(label: "Partenaire", cents: partner)
-                        }
-                        Spacer()
-                        if let qr = store.tradeQrUri {
+                TradeBalanceCard(balance: store.trade, hasMine: !mine.isEmpty, hasTheirs: !theirs.isEmpty)
+
+                // La table : ce que je donne à gauche, ce que je reçois à droite.
+                HStack(alignment: .top, spacing: 10) {
+                    TradeColumn(title: "Je donne", items: mine, currency: currency, accent: Obsidian.accent,
+                                onAdd: { pickerSide = "mine" }, onRemove: { store.removeTradeItem($0) })
+                    TradeColumn(title: "Je reçois", items: theirs, currency: currency, accent: Obsidian.sky,
+                                onAdd: { pickerSide = "partner" }, onRemove: { store.removeTradeItem($0) })
+                }
+
+                if let qr = store.tradeQrUri {
+                    HairlineCard {
+                        HStack(spacing: 14) {
                             QrCodeImageView(content: qr, size: 104)
                                 .padding(6)
                                 .background(Color.white)
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Montre ce QR à ton partenaire")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Obsidian.textPrimary)
+                                Text("Il le scanne avec Pépite et voit la même table, côtés inversés.")
+                                    .font(.caption)
+                                    .foregroundStyle(Obsidian.textSecondary)
+                            }
                         }
-                    }
-                    Divider().overlay(Obsidian.border)
-                    HStack {
-                        Image(systemName: delta >= 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .foregroundStyle(delta >= 0 ? Obsidian.gain : Obsidian.danger)
-                        Text(store.trade.verdict)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Obsidian.textPrimary)
-                    }
-                    if mine > 0 || partner > 0 {
-                        Button {
-                            store.completeCurrentTrade()
-                        } label: {
-                            Label("Finaliser & transférer", systemImage: "checkmark.seal.fill")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(PrimaryButtonStyle())
                     }
                 }
 
-                HStack(spacing: 10) {
+                if !store.tradeItems.isEmpty {
                     Button {
-                        store.addTradeItem(side: "mine", catalogId: "pkmn-sv03.5-199", name: "Dracaufeu ex", cents: 19800)
-                    } label: { Label("Ma carte", systemImage: "plus").frame(maxWidth: .infinity) }
+                        store.completeCurrentTrade()
+                    } label: {
+                        Label("Valider l'échange", systemImage: "checkmark.seal.fill")
+                            .frame(maxWidth: .infinity)
+                    }
                     .buttonStyle(PrimaryButtonStyle())
-
                     Button {
-                        store.addTradeItem(side: "partner", catalogId: "sealed-sv3pt5-etb-fr", name: "ETB 151 FR", cents: 13200)
-                    } label: { Label("Partenaire", systemImage: "plus").frame(maxWidth: .infinity) }
+                        store.resetTrade()
+                    } label: {
+                        Text("Vider la table").frame(maxWidth: .infinity)
+                    }
                     .buttonStyle(GhostButtonStyle())
                 }
 
@@ -313,7 +331,7 @@ struct TradeRoomView: View {
                             HStack {
                                 Text(rec.roomCode).font(.caption.bold()).foregroundStyle(Obsidian.textPrimary)
                                 Spacer()
-                                Text("\(formatEuro(rec.myTotalCents)) ⇄ \(formatEuro(rec.partnerTotalCents))")
+                                Text("\(formatMoney(rec.myTotalCents, currency: rec.currency)) ⇄ \(formatMoney(rec.partnerTotalCents, currency: rec.currency))")
                                     .font(.caption).foregroundStyle(Obsidian.textSecondary)
                             }
                             Text("Reçu : \(rec.partnerSummary)")
@@ -327,18 +345,210 @@ struct TradeRoomView: View {
         .background(Obsidian.background)
         .navigationTitle("Échange")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: Binding(
+            get: { pickerSide.map { TradePickerSide(side: $0) } },
+            set: { pickerSide = $0?.side }
+        )) { target in
+            TradeCardPicker(side: target.side) { card in
+                store.addTradeItem(side: target.side, card: card)
+                pickerSide = nil
+            }
+            .environmentObject(store)
+        }
     }
 }
 
-private struct TradeSide: View {
+private struct TradePickerSide: Identifiable {
+    let side: String
+    var id: String { side }
+}
+
+/// Les deux totaux face à face, une barre qui penche du côté le plus lourd et le verdict en clair.
+private struct TradeBalanceCard: View {
+    let balance: FfiTradeBalance
+    let hasMine: Bool
+    let hasTheirs: Bool
+
+    var body: some View {
+        let give = balance.myTotalCents
+        let receive = balance.partnerTotalCents
+        let total = max(1, give + receive)
+        let giveShare = give + receive == 0 ? 0.5 : Double(give) / Double(total)
+        let delta = balance.deltaForMeCents
+        let balanced = balance.imbalancePercent <= 5
+        let verdict: (String, Color) = {
+            if !hasMine || !hasTheirs { return ("Pose des cartes des deux côtés pour comparer.", Obsidian.textMuted) }
+            if balanced { return ("Échange équilibré", Obsidian.gain) }
+            if delta > 0 { return ("Tu gagnes \(formatMoney(abs(delta), currency: balance.currency))", Obsidian.gain) }
+            return ("Tu donnes \(formatMoney(abs(delta), currency: balance.currency)) de plus", Obsidian.danger)
+        }()
+        HairlineCard {
+            HStack {
+                TradeAmount(label: "Je donne", cents: give, currency: balance.currency, accent: Obsidian.accent, alignment: .leading)
+                Spacer()
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Obsidian.textPrimary)
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(Obsidian.surfaceElevated))
+                Spacer()
+                TradeAmount(label: "Je reçois", cents: receive, currency: balance.currency, accent: Obsidian.sky, alignment: .trailing)
+            }
+            GeometryReader { geo in
+                HStack(spacing: 3) {
+                    Capsule().fill(Obsidian.accent)
+                        .frame(width: max(4, (geo.size.width - 3) * CGFloat(giveShare)))
+                    Capsule().fill(Obsidian.sky)
+                }
+                .animation(.easeOut(duration: 0.5), value: giveShare)
+            }
+            .frame(height: 8)
+            Text(verdict.0)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(verdict.1)
+        }
+    }
+}
+
+private struct TradeAmount: View {
     let label: String
     let cents: Int64
+    let currency: String
+    let accent: Color
+    let alignment: HorizontalAlignment
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(Obsidian.textMuted)
-            Text(formatEuro(cents))
-                .font(.system(size: 22, weight: .semibold, design: .rounded)).monospacedDigit()
+        VStack(alignment: alignment, spacing: 2) {
+            HStack(spacing: 5) {
+                Circle().fill(accent).frame(width: 8, height: 8)
+                Text(label.uppercased())
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(1)
+                    .foregroundStyle(Obsidian.textMuted)
+            }
+            Text(formatMoney(cents, currency: currency))
+                .font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit()
                 .foregroundStyle(Obsidian.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+    }
+}
+
+/// Un côté de la table : ses cartes (image, nom, valeur, retrait) et une tuile « Ajouter ».
+private struct TradeColumn: View {
+    let title: String
+    let items: [FfiTradeItem]
+    let currency: String
+    let accent: Color
+    let onAdd: () -> Void
+    let onRemove: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Circle().fill(accent).frame(width: 8, height: 8)
+                Text(title).font(.subheadline.bold()).foregroundStyle(Obsidian.textPrimary)
+                if !items.isEmpty {
+                    Text("\(items.reduce(0) { $0 + Int($1.quantity) })")
+                        .font(.caption).foregroundStyle(Obsidian.textMuted)
+                }
+            }
+            ForEach(items, id: \.itemId) { item in
+                HStack(spacing: 8) {
+                    CardArtwork(url: item.imageUrl, name: item.displayName, cornerRadius: 4)
+                        .frame(width: 34)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.displayName)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Obsidian.textPrimary)
+                            .lineLimit(2)
+                        Text(item.unitValueCents > 0
+                             ? formatMoney(item.unitValueCents * Int64(item.quantity), currency: currency)
+                             : "Sans cote")
+                            .font(.caption2).monospacedDigit()
+                            .foregroundStyle(item.unitValueCents > 0 ? Obsidian.textSecondary : Obsidian.danger)
+                    }
+                    Spacer(minLength: 0)
+                    Button { onRemove(item.itemId) } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Obsidian.textMuted)
+                            .frame(width: 26, height: 26)
+                    }
+                    .accessibilityLabel("Retirer")
+                }
+                .padding(6)
+                .background(Obsidian.surface)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.35), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+            Button(action: onAdd) {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus")
+                    Text("Ajouter")
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(accent)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+}
+
+/// Choix d'une carte à poser : ma collection (les plus chères d'abord) ou tout le catalogue.
+private struct TradeCardPicker: View {
+    @EnvironmentObject var store: PriceDexStore
+    @Environment(\.dismiss) private var dismiss
+    let side: String
+    let onPick: (FfiCard) -> Void
+    @State private var query = ""
+    @State private var results: [FfiCard] = []
+
+    private var ownedSorted: [FfiCard] {
+        store.ownedCardIndex.values.sorted { ($0.marketPriceEurCents ?? 0) > ($1.marketPriceEurCents ?? 0) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                let shown = query.trimmingCharacters(in: .whitespaces).isEmpty
+                    ? (side == "mine" ? ownedSorted : store.cards)
+                    : results
+                ForEach(shown, id: \.id) { card in
+                    Button { onPick(card) } label: {
+                        HStack(spacing: 12) {
+                            CardArtwork(url: card.imageUrl, name: card.nameFr, cornerRadius: 5)
+                                .frame(width: 38)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(card.nameFr).font(.subheadline.weight(.semibold)).foregroundStyle(Obsidian.textPrimary)
+                                Text("#\(card.number)").font(.caption).foregroundStyle(Obsidian.textMuted)
+                            }
+                            Spacer()
+                            Text(card.marketPriceEurCents.map { formatEuro($0) } ?? "Sans cote")
+                                .font(.subheadline.weight(.semibold)).monospacedDigit()
+                                .foregroundStyle(card.marketPriceEurCents == nil ? Obsidian.danger : Obsidian.textPrimary)
+                            Image(systemName: "plus.circle.fill").foregroundStyle(Obsidian.accent)
+                        }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .searchable(text: $query, prompt: side == "mine" ? "Une carte de ma collection" : "Une carte du catalogue")
+            .onChange(of: query) { _, newValue in
+                let q = newValue.trimmingCharacters(in: .whitespaces)
+                results = q.isEmpty ? [] : ((try? store.engine.searchCardsByGame(query: q, game: nil, limit: 60)) ?? [])
+            }
+            .navigationTitle(side == "mine" ? "Je donne" : "Je reçois")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Fermer") { dismiss() }
+                }
+            }
         }
     }
 }

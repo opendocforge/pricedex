@@ -844,6 +844,14 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -929,6 +937,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_portfolio_summary(`ptr`: Pointer,`currency`: RustBuffer.ByValue,`binderId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_price_chart(`ptr`: Pointer,`itemKind`: RustBuffer.ByValue,`catalogId`: RustBuffer.ByValue,`historyJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_price_history(`ptr`: Pointer,`catalogId`: RustBuffer.ByValue,`language`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_trade_qr_uri(`ptr`: Pointer,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -967,6 +977,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_mark_entry_sold_with_fees(`ptr`: Pointer,`entryId`: RustBuffer.ByValue,`soldPriceCents`: Long,`feesCents`: Long,`currency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_market_links(`ptr`: Pointer,`itemKind`: RustBuffer.ByValue,`catalogId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_merge_catalog_snapshot(`ptr`: Pointer,`snapshotPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_merge_sync_json(`ptr`: Pointer,`payloadJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -975,7 +987,11 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_parse_slab_qr(`ptr`: Pointer,`rawQr`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_parse_trends(`ptr`: Pointer,`json`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_price_feed_updated_at(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_price_history_path(`ptr`: Pointer,`itemKind`: RustBuffer.ByValue,`catalogId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_remove_collection_entry(`ptr`: Pointer,`entryId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -1167,6 +1183,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_summary(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_price_chart(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_price_history(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_get_trade_qr_uri(
@@ -1205,6 +1223,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_mark_entry_sold_with_fees(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_market_links(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_merge_catalog_snapshot(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_merge_sync_json(
@@ -1213,7 +1233,11 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_parse_slab_qr(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_parse_trends(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_price_feed_updated_at(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_price_history_path(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry(
     ): Short
@@ -1343,6 +1367,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_summary() != 19864.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_price_chart() != 7360.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_price_history() != 12605.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1400,6 +1427,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_mark_entry_sold_with_fees() != 27060.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_market_links() != 47179.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_merge_catalog_snapshot() != 60859.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1412,7 +1442,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_parse_slab_qr() != 2974.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_parse_trends() != 8699.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_price_feed_updated_at() != 53045.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_price_history_path() != 52417.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry() != 1370.toShort()) {
@@ -1976,6 +2012,13 @@ public interface PriceDexEngineInterface {
     
     fun `getPortfolioSummary`(`currency`: kotlin.String, `binderId`: kotlin.String?): FfiPortfolioSummary
     
+    /**
+     * Courbe de prix d'une carte ou d'un scellé : la cote de chaque jour (ligne) et la moyenne
+     * des ventes réelles du jour (points), depuis l'historique publié chaque jour
+     * (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone.
+     */
+    fun `getPriceChart`(`itemKind`: kotlin.String, `catalogId`: kotlin.String, `historyJson`: kotlin.String?): FfiPriceChart
+    
     fun `getPriceHistory`(`catalogId`: kotlin.String, `language`: kotlin.String): List<FfiPricePoint>
     
     fun `getTradeQrUri`(`sessionId`: kotlin.String): kotlin.String
@@ -2042,6 +2085,11 @@ public interface PriceDexEngineInterface {
     fun `markEntrySoldWithFees`(`entryId`: kotlin.String, `soldPriceCents`: kotlin.Long, `feesCents`: kotlin.Long, `currency`: kotlin.String): FfiSoldEntry
     
     /**
+     * Liens vers la fiche du produit sur Cardmarket (exacte quand on la connaît) et TCGplayer.
+     */
+    fun `marketLinks`(`itemKind`: kotlin.String, `catalogId`: kotlin.String): FfiMarketLinks
+    
+    /**
      * Merges a bundled offline SQLite catalog snapshot (e.g., TCGdex FR/EN/JP) into the user DB.
      */
     fun `mergeCatalogSnapshot`(`snapshotPath`: kotlin.String): kotlin.UInt
@@ -2056,9 +2104,20 @@ public interface PriceDexEngineInterface {
     fun `parseSlabQr`(`rawQr`: kotlin.String): FfiParsedSlab?
     
     /**
+     * Tendances du marché (`trends.json` publié chaque jour), avec nom et image de chaque produit.
+     */
+    fun `parseTrends`(`json`: kotlin.String): List<FfiTrendGroup>
+    
+    /**
      * Date (RFC 3339) du dernier flux de prix appliqué, pour afficher « Prix du … ».
      */
     fun `priceFeedUpdatedAt`(): kotlin.String?
+    
+    /**
+     * Chemin du fichier d'historique d'un produit sur la branche `price-feed`
+     * (`history/pkmn-sv03.5.json`), à télécharger pour [`Self::get_price_chart`].
+     */
+    fun `priceHistoryPath`(`itemKind`: kotlin.String, `catalogId`: kotlin.String): kotlin.String
     
     fun `removeCollectionEntry`(`entryId`: kotlin.String): kotlin.Boolean
     
@@ -2601,6 +2660,24 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     
 
     
+    /**
+     * Courbe de prix d'une carte ou d'un scellé : la cote de chaque jour (ligne) et la moyenne
+     * des ventes réelles du jour (points), depuis l'historique publié chaque jour
+     * (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone.
+     */
+    @Throws(FfiException::class)override fun `getPriceChart`(`itemKind`: kotlin.String, `catalogId`: kotlin.String, `historyJson`: kotlin.String?): FfiPriceChart {
+            return FfiConverterTypeFfiPriceChart.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_get_price_chart(
+        it, FfiConverterString.lower(`itemKind`),FfiConverterString.lower(`catalogId`),FfiConverterOptionalString.lower(`historyJson`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(FfiException::class)override fun `getPriceHistory`(`catalogId`: kotlin.String, `language`: kotlin.String): List<FfiPricePoint> {
             return FfiConverterSequenceTypeFfiPricePoint.lift(
     callWithPointer {
@@ -2876,6 +2953,21 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
 
     
     /**
+     * Liens vers la fiche du produit sur Cardmarket (exacte quand on la connaît) et TCGplayer.
+     */override fun `marketLinks`(`itemKind`: kotlin.String, `catalogId`: kotlin.String): FfiMarketLinks {
+            return FfiConverterTypeFfiMarketLinks.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_market_links(
+        it, FfiConverterString.lower(`itemKind`),FfiConverterString.lower(`catalogId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Merges a bundled offline SQLite catalog snapshot (e.g., TCGdex FR/EN/JP) into the user DB.
      */
     @Throws(FfiException::class)override fun `mergeCatalogSnapshot`(`snapshotPath`: kotlin.String): kotlin.UInt {
@@ -2933,6 +3025,22 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
 
     
     /**
+     * Tendances du marché (`trends.json` publié chaque jour), avec nom et image de chaque produit.
+     */
+    @Throws(FfiException::class)override fun `parseTrends`(`json`: kotlin.String): List<FfiTrendGroup> {
+            return FfiConverterSequenceTypeFfiTrendGroup.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_parse_trends(
+        it, FfiConverterString.lower(`json`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Date (RFC 3339) du dernier flux de prix appliqué, pour afficher « Prix du … ».
      */override fun `priceFeedUpdatedAt`(): kotlin.String? {
             return FfiConverterOptionalString.lift(
@@ -2940,6 +3048,22 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_price_feed_updated_at(
         it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Chemin du fichier d'historique d'un produit sur la branche `price-feed`
+     * (`history/pkmn-sv03.5.json`), à télécharger pour [`Self::get_price_chart`].
+     */override fun `priceHistoryPath`(`itemKind`: kotlin.String, `catalogId`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_price_history_path(
+        it, FfiConverterString.lower(`itemKind`),FfiConverterString.lower(`catalogId`),_status)
 }
     }
     )
@@ -3366,7 +3490,11 @@ data class FfiBinderSlot (
     var `rarity`: kotlin.String, 
     var `imageUrl`: kotlin.String?, 
     var `ownedQuantity`: kotlin.UInt, 
-    var `marketPriceEurCents`: kotlin.Long?
+    var `marketPriceEurCents`: kotlin.Long?, 
+    /**
+     * Rang de rareté (plus haut = plus rare), pour classer « les plus rares d'abord ».
+     */
+    var `rarityTier`: kotlin.UByte
 ) {
     
     companion object
@@ -3385,6 +3513,7 @@ public object FfiConverterTypeFfiBinderSlot: FfiConverterRustBuffer<FfiBinderSlo
             FfiConverterOptionalString.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterOptionalLong.read(buf),
+            FfiConverterUByte.read(buf),
         )
     }
 
@@ -3395,7 +3524,8 @@ public object FfiConverterTypeFfiBinderSlot: FfiConverterRustBuffer<FfiBinderSlo
             FfiConverterString.allocationSize(value.`rarity`) +
             FfiConverterOptionalString.allocationSize(value.`imageUrl`) +
             FfiConverterUInt.allocationSize(value.`ownedQuantity`) +
-            FfiConverterOptionalLong.allocationSize(value.`marketPriceEurCents`)
+            FfiConverterOptionalLong.allocationSize(value.`marketPriceEurCents`) +
+            FfiConverterUByte.allocationSize(value.`rarityTier`)
     )
 
     override fun write(value: FfiBinderSlot, buf: ByteBuffer) {
@@ -3406,6 +3536,7 @@ public object FfiConverterTypeFfiBinderSlot: FfiConverterRustBuffer<FfiBinderSlo
             FfiConverterOptionalString.write(value.`imageUrl`, buf)
             FfiConverterUInt.write(value.`ownedQuantity`, buf)
             FfiConverterOptionalLong.write(value.`marketPriceEurCents`, buf)
+            FfiConverterUByte.write(value.`rarityTier`, buf)
     }
 }
 
@@ -3886,6 +4017,68 @@ public object FfiConverterTypeFfiCenteringReport: FfiConverterRustBuffer<FfiCent
 
 
 
+/**
+ * Un jour de la courbe de prix d'un produit.
+ */
+data class FfiChartPoint (
+    /**
+     * Jour (AAAA-MM-JJ).
+     */
+    var `day`: kotlin.String, 
+    /**
+     * Jours écoulés depuis le 1er janvier 1970, pour placer le point sur l'axe du temps.
+     */
+    var `epochDay`: kotlin.Long, 
+    /**
+     * Cote du jour, en centimes d'euro (la ligne).
+     */
+    var `priceCents`: kotlin.Long?, 
+    /**
+     * Moyenne des ventes réelles du jour sur Cardmarket, en centimes d'euro (les points).
+     */
+    var `salesCents`: kotlin.Long?, 
+    /**
+     * Point d'amorce : moyenne des ventes sur 30 ou 7 jours, pas un relevé du jour.
+     */
+    var `estimated`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiChartPoint: FfiConverterRustBuffer<FfiChartPoint> {
+    override fun read(buf: ByteBuffer): FfiChartPoint {
+        return FfiChartPoint(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiChartPoint) = (
+            FfiConverterString.allocationSize(value.`day`) +
+            FfiConverterLong.allocationSize(value.`epochDay`) +
+            FfiConverterOptionalLong.allocationSize(value.`priceCents`) +
+            FfiConverterOptionalLong.allocationSize(value.`salesCents`) +
+            FfiConverterBoolean.allocationSize(value.`estimated`)
+    )
+
+    override fun write(value: FfiChartPoint, buf: ByteBuffer) {
+            FfiConverterString.write(value.`day`, buf)
+            FfiConverterLong.write(value.`epochDay`, buf)
+            FfiConverterOptionalLong.write(value.`priceCents`, buf)
+            FfiConverterOptionalLong.write(value.`salesCents`, buf)
+            FfiConverterBoolean.write(value.`estimated`, buf)
+    }
+}
+
+
+
 data class FfiConditionPrice (
     var `condition`: kotlin.String, 
     var `label`: kotlin.String, 
@@ -4125,6 +4318,48 @@ public object FfiConverterTypeFfiLocatedCard: FfiConverterRustBuffer<FfiLocatedC
             FfiConverterBoolean.write(value.`detected`, buf)
             FfiConverterFloat.write(value.`confidence`, buf)
             FfiConverterSequenceULong.write(value.`visualHashes`, buf)
+    }
+}
+
+
+
+/**
+ * Liens vers les places de marché.
+ */
+data class FfiMarketLinks (
+    var `cardmarketUrl`: kotlin.String, 
+    /**
+     * `true` : le lien ouvre la fiche exacte du produit ; `false` : une recherche.
+     */
+    var `cardmarketExact`: kotlin.Boolean, 
+    var `tcgplayerUrl`: kotlin.String?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiMarketLinks: FfiConverterRustBuffer<FfiMarketLinks> {
+    override fun read(buf: ByteBuffer): FfiMarketLinks {
+        return FfiMarketLinks(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiMarketLinks) = (
+            FfiConverterString.allocationSize(value.`cardmarketUrl`) +
+            FfiConverterBoolean.allocationSize(value.`cardmarketExact`) +
+            FfiConverterOptionalString.allocationSize(value.`tcgplayerUrl`)
+    )
+
+    override fun write(value: FfiMarketLinks, buf: ByteBuffer) {
+            FfiConverterString.write(value.`cardmarketUrl`, buf)
+            FfiConverterBoolean.write(value.`cardmarketExact`, buf)
+            FfiConverterOptionalString.write(value.`tcgplayerUrl`, buf)
     }
 }
 
@@ -4597,6 +4832,69 @@ public object FfiConverterTypeFfiPriceAlert: FfiConverterRustBuffer<FfiPriceAler
 
 
 
+/**
+ * Courbe de prix et cotes du jour d'une carte ou d'un scellé.
+ */
+data class FfiPriceChart (
+    var `points`: List<FfiChartPoint>, 
+    /**
+     * Cote du jour en centimes d'euro.
+     */
+    var `currentCents`: kotlin.Long?, 
+    /**
+     * Prix le plus bas proposé sur Cardmarket (« à partir de »).
+     */
+    var `lowCents`: kotlin.Long?, 
+    /**
+     * Prix TCGplayer converti en euros, à titre indicatif.
+     */
+    var `usdMarketEurCents`: kotlin.Long?, 
+    /**
+     * `cardmarket`, `tcgplayer`, `catalog` (valeur figée du catalogue) ou `none`.
+     */
+    var `source`: kotlin.String, 
+    var `recordedAtIso`: kotlin.String?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiPriceChart: FfiConverterRustBuffer<FfiPriceChart> {
+    override fun read(buf: ByteBuffer): FfiPriceChart {
+        return FfiPriceChart(
+            FfiConverterSequenceTypeFfiChartPoint.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiPriceChart) = (
+            FfiConverterSequenceTypeFfiChartPoint.allocationSize(value.`points`) +
+            FfiConverterOptionalLong.allocationSize(value.`currentCents`) +
+            FfiConverterOptionalLong.allocationSize(value.`lowCents`) +
+            FfiConverterOptionalLong.allocationSize(value.`usdMarketEurCents`) +
+            FfiConverterString.allocationSize(value.`source`) +
+            FfiConverterOptionalString.allocationSize(value.`recordedAtIso`)
+    )
+
+    override fun write(value: FfiPriceChart, buf: ByteBuffer) {
+            FfiConverterSequenceTypeFfiChartPoint.write(value.`points`, buf)
+            FfiConverterOptionalLong.write(value.`currentCents`, buf)
+            FfiConverterOptionalLong.write(value.`lowCents`, buf)
+            FfiConverterOptionalLong.write(value.`usdMarketEurCents`, buf)
+            FfiConverterString.write(value.`source`, buf)
+            FfiConverterOptionalString.write(value.`recordedAtIso`, buf)
+    }
+}
+
+
+
 data class FfiPricePoint (
     var `recordedAtIso`: kotlin.String, 
     var `priceCents`: kotlin.Long, 
@@ -4938,7 +5236,8 @@ data class FfiTradeRecord (
     var `partnerTotalCents`: kotlin.Long, 
     var `mySummary`: kotlin.String, 
     var `partnerSummary`: kotlin.String, 
-    var `completedAt`: kotlin.String
+    var `completedAt`: kotlin.String, 
+    var `currency`: kotlin.String
 ) {
     
     companion object
@@ -4957,6 +5256,7 @@ public object FfiConverterTypeFfiTradeRecord: FfiConverterRustBuffer<FfiTradeRec
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -4967,7 +5267,8 @@ public object FfiConverterTypeFfiTradeRecord: FfiConverterRustBuffer<FfiTradeRec
             FfiConverterLong.allocationSize(value.`partnerTotalCents`) +
             FfiConverterString.allocationSize(value.`mySummary`) +
             FfiConverterString.allocationSize(value.`partnerSummary`) +
-            FfiConverterString.allocationSize(value.`completedAt`)
+            FfiConverterString.allocationSize(value.`completedAt`) +
+            FfiConverterString.allocationSize(value.`currency`)
     )
 
     override fun write(value: FfiTradeRecord, buf: ByteBuffer) {
@@ -4978,6 +5279,127 @@ public object FfiConverterTypeFfiTradeRecord: FfiConverterRustBuffer<FfiTradeRec
             FfiConverterString.write(value.`mySummary`, buf)
             FfiConverterString.write(value.`partnerSummary`, buf)
             FfiConverterString.write(value.`completedAt`, buf)
+            FfiConverterString.write(value.`currency`, buf)
+    }
+}
+
+
+
+data class FfiTrendGroup (
+    /**
+     * `cards`, `etb`, `displays` ou `sealed`.
+     */
+    var `family`: kotlin.String, 
+    var `windowDays`: kotlin.UInt, 
+    var `risers`: List<FfiTrendItem>, 
+    var `fallers`: List<FfiTrendItem>
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiTrendGroup: FfiConverterRustBuffer<FfiTrendGroup> {
+    override fun read(buf: ByteBuffer): FfiTrendGroup {
+        return FfiTrendGroup(
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterSequenceTypeFfiTrendItem.read(buf),
+            FfiConverterSequenceTypeFfiTrendItem.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiTrendGroup) = (
+            FfiConverterString.allocationSize(value.`family`) +
+            FfiConverterUInt.allocationSize(value.`windowDays`) +
+            FfiConverterSequenceTypeFfiTrendItem.allocationSize(value.`risers`) +
+            FfiConverterSequenceTypeFfiTrendItem.allocationSize(value.`fallers`)
+    )
+
+    override fun write(value: FfiTrendGroup, buf: ByteBuffer) {
+            FfiConverterString.write(value.`family`, buf)
+            FfiConverterUInt.write(value.`windowDays`, buf)
+            FfiConverterSequenceTypeFfiTrendItem.write(value.`risers`, buf)
+            FfiConverterSequenceTypeFfiTrendItem.write(value.`fallers`, buf)
+    }
+}
+
+
+
+data class FfiTrendItem (
+    /**
+     * `card` ou `sealed`.
+     */
+    var `itemKind`: kotlin.String, 
+    var `catalogId`: kotlin.String, 
+    var `name`: kotlin.String, 
+    /**
+     * Extension et numéro d'une carte ; vide pour un scellé.
+     */
+    var `subtitle`: kotlin.String, 
+    var `imageUrl`: kotlin.String?, 
+    /**
+     * Catégorie d'un scellé (`booster_box`, `elite_trainer_box`…).
+     */
+    var `sealedCategory`: kotlin.String?, 
+    var `fromCents`: kotlin.Long, 
+    var `toCents`: kotlin.Long, 
+    var `deltaPercent`: kotlin.Float, 
+    /**
+     * `true` : variation relevée jour après jour ; `false` : moyenne des ventes 7 jours
+     * comparée à celle sur 30 jours (en attendant assez d'historique).
+     */
+    var `fromHistory`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiTrendItem: FfiConverterRustBuffer<FfiTrendItem> {
+    override fun read(buf: ByteBuffer): FfiTrendItem {
+        return FfiTrendItem(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiTrendItem) = (
+            FfiConverterString.allocationSize(value.`itemKind`) +
+            FfiConverterString.allocationSize(value.`catalogId`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`subtitle`) +
+            FfiConverterOptionalString.allocationSize(value.`imageUrl`) +
+            FfiConverterOptionalString.allocationSize(value.`sealedCategory`) +
+            FfiConverterLong.allocationSize(value.`fromCents`) +
+            FfiConverterLong.allocationSize(value.`toCents`) +
+            FfiConverterFloat.allocationSize(value.`deltaPercent`) +
+            FfiConverterBoolean.allocationSize(value.`fromHistory`)
+    )
+
+    override fun write(value: FfiTrendItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`itemKind`, buf)
+            FfiConverterString.write(value.`catalogId`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`subtitle`, buf)
+            FfiConverterOptionalString.write(value.`imageUrl`, buf)
+            FfiConverterOptionalString.write(value.`sealedCategory`, buf)
+            FfiConverterLong.write(value.`fromCents`, buf)
+            FfiConverterLong.write(value.`toCents`, buf)
+            FfiConverterFloat.write(value.`deltaPercent`, buf)
+            FfiConverterBoolean.write(value.`fromHistory`, buf)
     }
 }
 
@@ -5684,6 +6106,34 @@ public object FfiConverterSequenceTypeFfiCardSet: FfiConverterRustBuffer<List<Ff
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFfiChartPoint: FfiConverterRustBuffer<List<FfiChartPoint>> {
+    override fun read(buf: ByteBuffer): List<FfiChartPoint> {
+        val len = buf.getInt()
+        return List<FfiChartPoint>(len) {
+            FfiConverterTypeFfiChartPoint.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiChartPoint>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiChartPoint.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiChartPoint>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiChartPoint.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFfiConditionPrice: FfiConverterRustBuffer<List<FfiConditionPrice>> {
     override fun read(buf: ByteBuffer): List<FfiConditionPrice> {
         val len = buf.getInt()
@@ -6038,6 +6488,62 @@ public object FfiConverterSequenceTypeFfiTradeRecord: FfiConverterRustBuffer<Lis
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiTradeRecord.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiTrendGroup: FfiConverterRustBuffer<List<FfiTrendGroup>> {
+    override fun read(buf: ByteBuffer): List<FfiTrendGroup> {
+        val len = buf.getInt()
+        return List<FfiTrendGroup>(len) {
+            FfiConverterTypeFfiTrendGroup.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiTrendGroup>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiTrendGroup.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiTrendGroup>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiTrendGroup.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiTrendItem: FfiConverterRustBuffer<List<FfiTrendItem>> {
+    override fun read(buf: ByteBuffer): List<FfiTrendItem> {
+        val len = buf.getInt()
+        return List<FfiTrendItem>(len) {
+            FfiConverterTypeFfiTrendItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiTrendItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiTrendItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiTrendItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiTrendItem.write(it, buf)
         }
     }
 }

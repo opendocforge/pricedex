@@ -57,6 +57,8 @@ pub struct TradeHistoryRecord {
     pub my_summary: String,
     pub partner_summary: String,
     pub completed_at: String,
+    /// Devise des deux totaux (code ISO, « EUR » pour les échanges d'avant v0.13).
+    pub currency: String,
 }
 
 #[derive(Debug, Clone)]
@@ -437,6 +439,7 @@ impl PriceDexDb {
         partner_total_cents: i64,
         my_summary: &str,
         partner_summary: &str,
+        currency: &str,
     ) -> Result<TradeHistoryRecord, DbError> {
         let conn = self.lock()?;
         let id = Uuid::new_v4().to_string();
@@ -445,9 +448,9 @@ impl PriceDexDb {
             r#"
             INSERT INTO trade_history (
                 id, room_code, my_total_cents, partner_total_cents,
-                my_summary, partner_summary, completed_at
+                my_summary, partner_summary, completed_at, currency
             )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
             "#,
             params![
                 id,
@@ -457,6 +460,7 @@ impl PriceDexDb {
                 my_summary,
                 partner_summary,
                 completed_at,
+                currency,
             ],
         )?;
         Ok(TradeHistoryRecord {
@@ -467,13 +471,14 @@ impl PriceDexDb {
             my_summary: my_summary.to_string(),
             partner_summary: partner_summary.to_string(),
             completed_at,
+            currency: currency.to_string(),
         })
     }
 
     pub fn list_trade_history(&self) -> Result<Vec<TradeHistoryRecord>, DbError> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
-            "SELECT id, room_code, my_total_cents, partner_total_cents, my_summary, partner_summary, completed_at \
+            "SELECT id, room_code, my_total_cents, partner_total_cents, my_summary, partner_summary, completed_at, currency \
              FROM trade_history ORDER BY completed_at DESC LIMIT 50",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -485,6 +490,7 @@ impl PriceDexDb {
                 my_summary: r.get(4)?,
                 partner_summary: r.get(5)?,
                 completed_at: r.get(6)?,
+                currency: r.get(7)?,
             })
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
@@ -537,18 +543,14 @@ impl PriceDexDb {
             let mut invested_sum = 0i64;
 
             for entry in &entries {
-                // Mêmes replis que la valeur affichée : langue de l'exemplaire, puis FR, puis EN ;
-                // pour une carte gradée sans cote à sa note, cote brute × coefficient de la note.
+                // Mêmes replis que la valeur affichée : cote Cardmarket, puis langue de
+                // l'exemplaire, puis EN ; pour une carte gradée sans cote à sa note, cote brute
+                // × coefficient de la note.
                 let gkey = entry
                     .graded
                     .as_ref()
                     .map(pricedex_domain::format_graded_key);
-                let mut langs = vec![entry.language];
-                for lang in [CardLanguage::Fr, CardLanguage::En] {
-                    if !langs.contains(&lang) {
-                        langs.push(lang);
-                    }
-                }
+                let langs = pricedex_domain::valuation_languages(entry.language);
                 let raw_multiplier = match (&entry.graded, entry.item_kind) {
                     (Some(g), ItemKind::Card) => {
                         pricedex_domain::graded_value_multiplier(g.company, g.grade)
@@ -780,7 +782,7 @@ mod tests {
         assert!(hist.last().unwrap().market_value_cents > 0);
 
         let tr = db
-            .record_trade_history("PDX-42", 19800, 19500, "Dracaufeu ex", "Noctali")
+            .record_trade_history("PDX-42", 19800, 19500, "Dracaufeu ex", "Noctali", "EUR")
             .unwrap();
         assert_eq!(tr.room_code, "PDX-42");
         assert_eq!(db.list_trade_history().unwrap().len(), 1);

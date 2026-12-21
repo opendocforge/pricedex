@@ -157,7 +157,7 @@ internal fun ObsidianPortfolioScreen(
         contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. En-tête : Discret à gauche, logo Pépite au centre, Alertes à droite ; date des cotes dessous
+        // 1. En-tête : Discret à gauche, logo Pépite au centre, Alertes à droite
         item {
             Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -190,22 +190,6 @@ internal fun ObsidianPortfolioScreen(
                         }
                     }
                 }
-                // Un tap sur la date relance l'actualisation des cotes.
-                Text(
-                    text = when {
-                        isSyncingPrices -> stringResource(R.string.prices_refreshing)
-                        syncErrorMsg != null -> stringResource(R.string.prices_offline_since, priceFeedDate)
-                        else -> stringResource(R.string.prices_last_sync, priceFeedDate)
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (syncErrorMsg != null && !isSyncingPrices) ObsidianPalette.Danger else ObsidianPalette.TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onSyncPrices)
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                )
             }
         }
 
@@ -268,6 +252,7 @@ internal fun ObsidianPortfolioScreen(
                             )
                         }
                     }
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(
                         onClick = onOpenPokedex,
                         shape = RoundedCornerShape(50),
@@ -287,6 +272,23 @@ internal fun ObsidianPortfolioScreen(
                                 color = ObsidianPalette.TextPrimary
                             )
                         }
+                    }
+                    // Date des cotes, en petit à côté de la courbe ; un tap relance l'actualisation.
+                    Text(
+                        text = when {
+                            isSyncingPrices -> stringResource(R.string.prices_sync_running_short)
+                            syncErrorMsg != null -> stringResource(R.string.prices_offline_short, priceFeedDate)
+                            else -> stringResource(R.string.prices_sync_short, priceFeedDate)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        color = if (syncErrorMsg != null && !isSyncingPrices) ObsidianPalette.Danger else ObsidianPalette.TextMuted,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onSyncPrices)
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
                     }
                 }
 

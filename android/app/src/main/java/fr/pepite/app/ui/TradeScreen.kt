@@ -125,6 +125,7 @@ internal fun TradeRoomScreen(
                     TradeSideColumn(
                         title = stringResource(R.string.trade_i_give),
                         items = mine,
+                        currency = balance.currency,
                         accent = ObsidianPalette.Accent,
                         onAdd = { pickerSide = SIDE_MINE },
                         onRemove = onRemoveItem,
@@ -133,6 +134,7 @@ internal fun TradeRoomScreen(
                     TradeSideColumn(
                         title = stringResource(R.string.trade_i_receive),
                         items = theirs,
+                        currency = balance.currency,
                         accent = ObsidianPalette.Sky,
                         onAdd = { pickerSide = SIDE_PARTNER },
                         onRemove = onRemoveItem,
@@ -274,20 +276,20 @@ private fun TradeBalanceCard(balance: FfiTradeBalance, hasMine: Boolean, hasThei
     val (verdict, verdictColor) = when {
         !hasMine || !hasTheirs -> stringResource(R.string.trade_verdict_empty) to ObsidianPalette.TextMuted
         balanced -> stringResource(R.string.trade_verdict_balanced) to ObsidianPalette.Gain
-        delta > 0 -> stringResource(R.string.trade_verdict_win, formatMoney(abs(delta), "EUR")) to ObsidianPalette.Gain
-        else -> stringResource(R.string.trade_verdict_lose, formatMoney(abs(delta), "EUR")) to ObsidianPalette.Danger
+        delta > 0 -> stringResource(R.string.trade_verdict_win, formatMoney(abs(delta), balance.currency)) to ObsidianPalette.Gain
+        else -> stringResource(R.string.trade_verdict_lose, formatMoney(abs(delta), balance.currency)) to ObsidianPalette.Danger
     }
     HairlineCard(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                BalanceAmount(stringResource(R.string.trade_i_give), give, ObsidianPalette.Accent, Alignment.Start, Modifier.weight(1f))
+                BalanceAmount(stringResource(R.string.trade_i_give), give, balance.currency, ObsidianPalette.Accent, Alignment.Start, Modifier.weight(1f))
                 Box(
                     modifier = Modifier.size(40.dp).clip(CircleShape).background(ObsidianPalette.SurfaceElevated),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = ObsidianPalette.TextPrimary, modifier = Modifier.size(22.dp))
                 }
-                BalanceAmount(stringResource(R.string.trade_i_receive), receive, ObsidianPalette.Sky, Alignment.End, Modifier.weight(1f))
+                BalanceAmount(stringResource(R.string.trade_i_receive), receive, balance.currency, ObsidianPalette.Sky, Alignment.End, Modifier.weight(1f))
             }
             // Barre de balance : chaque côté prend la part de sa valeur ; le trait central marque l'équilibre.
             Box(modifier = Modifier.fillMaxWidth().height(12.dp)) {
@@ -336,14 +338,14 @@ private fun TradeBalanceCard(balance: FfiTradeBalance, hasMine: Boolean, hasThei
 }
 
 @Composable
-private fun BalanceAmount(label: String, cents: Long, accent: Color, align: Alignment.Horizontal, modifier: Modifier) {
+private fun BalanceAmount(label: String, cents: Long, currency: String, accent: Color, align: Alignment.Horizontal, modifier: Modifier) {
     Column(modifier = modifier, horizontalAlignment = align) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
             Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
         }
         Text(
-            text = formatMoney(cents, "EUR"),
+            text = formatMoney(cents, currency),
             style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
             color = ObsidianPalette.TextPrimary,
@@ -357,6 +359,7 @@ private fun BalanceAmount(label: String, cents: Long, accent: Color, align: Alig
 private fun TradeSideColumn(
     title: String,
     items: List<FfiTradeItem>,
+    currency: String,
     accent: Color,
     onAdd: () -> Unit,
     onRemove: (String) -> Unit,
@@ -396,9 +399,13 @@ private fun TradeSideColumn(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = formatMoney(item.unitValueCents * item.quantity.toLong(), "EUR"),
+                            text = if (item.unitValueCents > 0) {
+                                formatMoney(item.unitValueCents * item.quantity.toLong(), currency)
+                            } else {
+                                stringResource(R.string.trade_no_price)
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = ObsidianPalette.TextSecondary
+                            color = if (item.unitValueCents > 0) ObsidianPalette.TextSecondary else ObsidianPalette.Danger
                         )
                     }
                     Icon(
@@ -461,7 +468,7 @@ private fun TradeHistoryRow(rec: FfiTradeRecord) {
                 Text(stringResource(R.string.trade_room, rec.roomCode), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
             }
             Text(
-                "${formatMoney(rec.myTotalCents, "EUR")} ⇄ ${formatMoney(rec.partnerTotalCents, "EUR")}",
+                "${formatMoney(rec.myTotalCents, rec.currency)} ⇄ ${formatMoney(rec.partnerTotalCents, rec.currency)}",
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = ObsidianPalette.TextSecondary
             )
@@ -575,7 +582,7 @@ private fun TradeCardPicker(
                             Text("#${card.number}", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
                         }
                         Text(
-                            formatMoney(card.marketPriceEurCents ?: 0L, "EUR"),
+                            card.marketPriceEurCents?.let { formatMoney(it, "EUR") } ?: stringResource(R.string.trade_no_price),
                             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.SemiBold,
                             color = ObsidianPalette.TextPrimary

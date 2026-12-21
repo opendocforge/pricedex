@@ -36,12 +36,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.pepite.app.ui.theme.HairlineCard
 import fr.pepite.app.ui.theme.ObsidianPalette
-import fr.pepite.app.ui.theme.PortfolioSparkline
 import fr.pepite.app.ui.theme.StatusPill
 import kotlinx.coroutines.launch
 import uniffi.pricedex_ffi.FfiAddSealedRequest
 import uniffi.pricedex_ffi.FfiPortfolioEntry
-import uniffi.pricedex_ffi.FfiPricePoint
+import uniffi.pricedex_ffi.FfiPriceChart
 import uniffi.pricedex_ffi.FfiSealedProduct
 import uniffi.pricedex_ffi.PriceDexEngine
 
@@ -69,13 +68,9 @@ fun SealedDetailSheet(
 
     val imageUrl = remember(product.id) { buildSealedArtworkUrl(product.id) }
     val categoryLabel = remember(product.category) { sealedCategoryLabel(context, product.category) }
-    var priceHistory by remember(product.id, product.language) { mutableStateOf<List<FfiPricePoint>>(emptyList()) }
-    LaunchedEffect(product.id, product.language) {
-        priceHistory = onEngine {
-            runCatching { engine.getPriceHistory(product.id, product.language.ifBlank { "FR" }) }
-                .getOrDefault(emptyList())
-        }
-    }
+    // Courbe et cote du jour (Cardmarket, sinon TCGplayer converti, sinon valeur figée du catalogue).
+    var chartInfo by remember(product.id) { mutableStateOf<FfiPriceChart?>(null) }
+    val marketLinks = rememberMarketLinks(engine, "sealed", product.id)
     val scope = rememberCoroutineScope()
 
     var activeTab by remember { mutableIntStateOf(0) }
@@ -94,17 +89,15 @@ fun SealedDetailSheet(
     var pendingRemoveEntry by remember { mutableStateOf<FfiPortfolioEntry?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
 
-    val marketCents = product.marketPriceEurCents
+    val chartSource = chartInfo?.source
+    val liveCents = chartInfo?.currentCents?.takeIf { it > 0L && (chartSource == "cardmarket" || chartSource == "tcgplayer") }
+    val marketCents = liveCents
+        ?: product.marketPriceEurCents
         ?: ownedEntries.firstOrNull()?.unitMarketValueCents?.takeIf { it > 0L }
         ?: 0L
-    // Sans cote, le prix affiché est la valeur relevée à l'import du catalogue.
-    val isEstimate = product.marketPriceIsEstimate
+    // Sans cote de marché, le prix affiché est la valeur figée relevée à l'import du catalogue.
+    val isEstimate = if (liveCents != null) false else product.marketPriceIsEstimate
     val ownedTotal = ownedEntries.sumOf { it.quantity.toInt() }
-
-    // Courbe seulement sur un vrai historique : pas de tendance inventée.
-    val sparklinePoints = remember(priceHistory) {
-        if (priceHistory.size >= 2) priceHistory.map { it.priceCents / 100f } else emptyList()
-    }
 
     fun openExternalUrl(url: String) {
         runCatching {
@@ -291,6 +284,14 @@ fun SealedDetailSheet(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ObsidianPalette.TextMuted
                                         )
+                                    } else if (liveCents != null) {
+                                        Text(
+                                            text = stringResource(
+                                                if (chartSource == "tcgplayer") R.string.sealed_source_tcgplayer else R.string.sealed_source_cardmarket
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianPalette.TextMuted
+                                        )
                                     }
                                 }
                                 StatusPill(
@@ -300,47 +301,21 @@ fun SealedDetailSheet(
                                 )
                             }
 
-                            if (sparklinePoints.size >= 2) {
-                                PortfolioSparkline(
-                                    points = sparklinePoints,
-                                    modifier = Modifier.fillMaxWidth().height(64.dp),
-                                    lineColor = ObsidianPalette.Accent
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = formatIsoShortDate(priceHistory.first().recordedAtIso),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ObsidianPalette.TextMuted
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.market_trend),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ObsidianPalette.TextMuted
-                                    )
-                                    Text(
-                                        text = formatIsoShortDate(priceHistory.last().recordedAtIso),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ObsidianPalette.TextMuted
-                                    )
-                                }
-                            }
+                            MarketPriceChart(
+                                engine = engine,
+                                itemKind = "sealed",
+                                catalogId = product.id,
+                                modifier = Modifier.fillMaxWidth(),
+                                onChart = { chartInfo = it }
+                            )
                         }
                     }
 
                     // Liens directs marchés (Cardmarket, eBay Vendus, Vinted)
                     val encodedQuery = Uri.encode(product.nameFr)
-                    val cmGameSegment = when {
-                        product.id.startsWith("op-sealed-") || product.id.startsWith("sealed-op") -> "OnePiece"
-                        product.id.startsWith("lorcana-sealed-") || product.id.startsWith("sealed-lorcana") -> "Lorcana"
-                        else -> "Pokemon"
-                    }
+                    // Cardmarket : fiche exacte du produit quand le flux de prix l'a reliée, sinon recherche.
+                    MarketLinkButtons(marketLinks)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SealedMarketLinkChip("Cardmarket", ObsidianPalette.Accent, Modifier.weight(1f)) {
-                            openExternalUrl("https://www.cardmarket.com/fr/$cmGameSegment/Products/Search?searchString=$encodedQuery")
-                        }
                         SealedMarketLinkChip("eBay Vendus", ObsidianPalette.Accent, Modifier.weight(1f)) {
                             openExternalUrl("https://www.ebay.fr/sch/i.html?_nkw=$encodedQuery&LH_Sold=1&LH_Complete=1")
                         }
@@ -796,7 +771,7 @@ private fun SealedInfoRow(label: String, value: String) {
     }
 }
 
-private fun buildSealedArtworkUrl(sealedId: String): String? {
+internal fun buildSealedArtworkUrl(sealedId: String): String? {
     val tail = sealedId.substringAfterLast('-', "")
     return if (tail.length >= 4 && tail.all { it.isDigit() }) {
         "https://tcgplayer-cdn.tcgplayer.com/product/${tail}_in_400x400.jpg"
@@ -805,8 +780,3 @@ private fun buildSealedArtworkUrl(sealedId: String): String? {
 
 private fun formatSealedEuroCents(cents: Long): String = String.format("%.2f €", cents / 100.0)
 
-private fun formatIsoShortDate(iso: String): String {
-    val datePart = iso.substringBefore('T')
-    val parts = datePart.split('-')
-    return if (parts.size == 3) "${parts[2]}/${parts[1]}" else datePart.take(10)
-}

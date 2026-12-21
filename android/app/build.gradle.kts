@@ -15,7 +15,7 @@ android {
         // Toujours croissant pour que chaque APK s'installe par-dessus le précédent : la CI le
         // calcule à partir de la date du commit (PRICEDEX_VERSION_CODE) ; 22 en build local.
         versionCode = providers.environmentVariable("PRICEDEX_VERSION_CODE").orNull?.toIntOrNull() ?: 22
-        versionName = "0.12.0" // keep equal to [workspace.package] version in Cargo.toml
+        versionName = "0.13.0" // keep equal to [workspace.package] version in Cargo.toml
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

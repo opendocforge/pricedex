@@ -737,6 +737,7 @@ private struct ScanResultPanel: View {
     @State private var showAlternatives: Bool
     @State private var language: String
     @State private var addedMessage: String? = nil
+    @AppStorage(RevealStyle.storageKey) private var revealStyleRaw = RevealStyle.holo.rawValue
 
     init(
         scan: IdentifiedScan,
@@ -767,10 +768,14 @@ private struct ScanResultPanel: View {
         let owned = ownedCount
         VStack(spacing: 0) {
             ZStack(alignment: .bottomLeading) {
-                CardArtwork(url: card?.imageUrl, name: chosen.name, cornerRadius: 10)
-                    .frame(width: 168)
-                    .shadow(color: Color(hex: 0x38BDF8).opacity(0.35), radius: 14)
-                    .frame(maxWidth: .infinity)
+                // Apparition animée de la carte trouvée (Holo, Éclat ou Révélation, au choix dans Plus).
+                CardReveal(style: RevealStyle(rawValue: revealStyleRaw) ?? .holo, cornerRadius: 10, seed: chosen.id) {
+                    CardArtwork(url: card?.imageUrl, name: chosen.name, cornerRadius: 10)
+                }
+                .id(chosen.id)
+                .frame(width: 168)
+                .shadow(color: Color(hex: 0x38BDF8).opacity(0.35), radius: 14)
+                .frame(maxWidth: .infinity)
                 // La photo redressée, pour comparer d'un coup d'œil.
                 VStack(spacing: 2) {
                     Image(uiImage: scan.card)

@@ -1,25 +1,46 @@
-//! Génère le flux de prix quotidien `prices.json` à partir de TCGdex (Cardmarket + TCGplayer).
+//! Génère chaque jour le flux de prix `prices.json`, l'historique des cotes et les tendances.
 //!
-//! Exécuté gratuitement chaque jour par GitHub Actions (`.github/workflows/prices.yml`),
-//! le résultat est publié sur la branche `price-feed` et téléchargé par l'app au démarrage.
+//! Sources, toutes publiques et gratuites :
+//! - TCGdex : cotes Cardmarket et TCGplayer de chaque carte, identifiants des produits ;
+//! - Cardmarket (fichiers publics) : cotes des scellés, au prix affiché sur Cardmarket ;
+//! - pokemontcg.io : identifiants dont la redirection ouvre la fiche exacte sur Cardmarket ;
+//! - tcgcsv.com : prix TCGplayer des scellés absents de Cardmarket.
 //!
-//! Usage : `pricedex-pricefeed --catalog pricedex-catalog.db --out prices.json`
+//! Exécuté par GitHub Actions (`.github/workflows/prices.yml`) ; le résultat est publié sur la
+//! branche `price-feed` et téléchargé par l'app.
+//!
+//! Usage : `pricedex-pricefeed --catalog pricedex-catalog.db --out feed/prices.json \
+//!          --history-dir feed/history --trends-out feed/trends.json`
 
-use std::path::PathBuf;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use chrono::Utc;
 use clap::Parser;
 use pricedex_db::feed::{PriceFeed, PriceFeedEntry, PRICE_FEED_VERSION};
+use pricedex_db::market::{
+    compute_trends, history_bucket, sealed_tcgplayer_id, DayValue, HistoryFile, TrendCandidate,
+    TrendFamily,
+};
 use pricedex_db::PriceDexDb;
+use pricedex_domain::{Card, ItemKind, SealedCategory, SealedProduct};
+use pricedex_importer::market_sources::{
+    map_sets_to_ptcg, match_sealed_to_cardmarket, ptcg_number, CmPriceGuide, CmProductList,
+    PtcgCard, PtcgList, PtcgSet, SealedRef, SetRef, TcgcsvGroup, TcgcsvList, TcgcsvPrice,
+    CARDMARKET_NONSINGLES_URL, CARDMARKET_PRICE_GUIDE_URL, PTCG_API, TCGCSV_API,
+    TCGCSV_CATEGORIES,
+};
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 #[derive(Debug, Parser)]
-#[command(name = "pricedex-pricefeed", about = "Génère le flux de prix quotidien PriceDex")]
+#[command(name = "pricedex-pricefeed", about = "Génère le flux de prix quotidien Pépite")]
 struct Cli {
-    /// Snapshot SQLite du catalogue (liste des cartes à coter)
+    /// Snapshot SQLite du catalogue (cartes et scellés à coter)
     #[arg(long)]
     catalog: PathBuf,
     /// Fichier JSON de sortie
@@ -28,7 +49,29 @@ struct Cli {
     /// Requêtes TCGdex simultanées (rester raisonnable avec l'API gratuite)
     #[arg(long, default_value_t = 8)]
     concurrency: usize,
+    /// Dossier de l'historique quotidien (lu, complété du jour, puis réécrit)
+    #[arg(long)]
+    history_dir: Option<PathBuf>,
+    /// Fichier des tendances du marché
+    #[arg(long)]
+    trends_out: Option<PathBuf>,
+    /// Cache des identifiants pokemontcg.io (lu, puis réécrit)
+    #[arg(long)]
+    ptcg_cache: Option<PathBuf>,
+    /// Dossier contenant déjà les fichiers Cardmarket (essais hors ligne)
+    #[arg(long)]
+    cardmarket_dir: Option<PathBuf>,
+    #[arg(long)]
+    skip_tcgdex: bool,
+    #[arg(long)]
+    skip_ptcg: bool,
+    #[arg(long)]
+    skip_tcgcsv: bool,
 }
+
+// ---------------------------------------------------------------------------------------------
+// TCGdex
+// ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Deserialize)]
 struct CardWrapper {
@@ -46,6 +89,8 @@ struct Pricing {
 
 #[derive(Debug, Deserialize)]
 struct Cardmarket {
+    #[serde(rename = "idProduct", default)]
+    id_product: Option<i64>,
     #[serde(default)]
     low: Option<f64>,
     #[serde(default)]
@@ -60,6 +105,8 @@ struct Cardmarket {
     low_holo: Option<f64>,
     #[serde(rename = "trend-holo", default)]
     trend_holo: Option<f64>,
+    #[serde(rename = "avg1-holo", default)]
+    avg1_holo: Option<f64>,
     #[serde(rename = "avg7-holo", default)]
     avg7_holo: Option<f64>,
     #[serde(rename = "avg30-holo", default)]
@@ -78,6 +125,8 @@ struct TcgPlayer {
 
 #[derive(Debug, Deserialize)]
 struct TcgVariant {
+    #[serde(rename = "productId", default)]
+    product_id: Option<i64>,
     #[serde(rename = "marketPrice", default)]
     market_price: Option<f64>,
 }
@@ -93,10 +142,11 @@ fn to_entry(catalog_id: String, pricing: Pricing) -> Option<PriceFeedEntry> {
         ..Default::default()
     };
     if let Some(cm) = pricing.cardmarket {
+        e.cm_product_id = cm.id_product.filter(|id| *id > 0);
         // Cartes uniquement holo : TCGdex renseigne les champs *-holo.
         e.cm_low = cents(cm.low).or(cents(cm.low_holo));
         e.cm_trend = cents(cm.trend).or(cents(cm.trend_holo));
-        e.cm_avg1 = cents(cm.avg1);
+        e.cm_avg1 = cents(cm.avg1).or(cents(cm.avg1_holo));
         e.cm_avg7 = cents(cm.avg7).or(cents(cm.avg7_holo));
         e.cm_avg30 = cents(cm.avg30).or(cents(cm.avg30_holo));
         // Carte qui existe en normale et en reverse : les champs *-holo sont ceux de la reverse
@@ -106,15 +156,19 @@ fn to_entry(catalog_id: String, pricing: Pricing) -> Option<PriceFeedEntry> {
         }
     }
     if let Some(tp) = pricing.tcgplayer {
-        e.tp_market_usd = [tp.holofoil, tp.normal, tp.reverse]
+        let variants: Vec<TcgVariant> = [tp.holofoil, tp.normal, tp.reverse]
             .into_iter()
             .flatten()
-            .find_map(|v| cents(v.market_price));
+            .collect();
+        e.tp_market_usd = variants.iter().find_map(|v| cents(v.market_price));
+        e.tcgplayer_id = variants
+            .iter()
+            .find_map(|v| v.product_id.filter(|id| *id > 0));
     }
     (e.reference_eur_cents().is_some() || e.tp_market_usd.is_some()).then_some(e)
 }
 
-async fn fetch_one(client: &reqwest::Client, catalog_id: &str) -> Option<Pricing> {
+async fn fetch_tcgdex(client: &reqwest::Client, catalog_id: &str) -> Option<Pricing> {
     let tcgdex_id = catalog_id.strip_prefix("pkmn-")?;
     let url = format!("https://api.tcgdex.net/v2/fr/cards/{tcgdex_id}");
     for attempt in 0..3 {
@@ -123,65 +177,584 @@ async fn fetch_one(client: &reqwest::Client, catalog_id: &str) -> Option<Pricing
                 return resp.json::<CardWrapper>().await.ok()?.pricing;
             }
             Ok(resp) if resp.status().as_u16() == 404 => return None,
-            _ => tokio::time::sleep(std::time::Duration::from_millis(500 * (attempt + 1))).await,
+            _ => tokio::time::sleep(Duration::from_millis(500 * (attempt + 1))).await,
         }
     }
     None
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let cli = Cli::parse();
-    let db = PriceDexDb::open_file(&cli.catalog)?;
-    let ids: Vec<String> = db
-        .list_all_cards(100_000)?
-        .into_iter()
-        .map(|c| c.id)
-        .filter(|id| id.starts_with("pkmn-"))
-        .collect();
-    eprintln!("Cotation de {} cartes via TCGdex…", ids.len());
-
-    let client = reqwest::Client::builder()
-        .user_agent("PriceDex-PriceFeed/0.3 (+https://github.com/opendocforge/pricedex)")
-        .timeout(std::time::Duration::from_secs(20))
-        .build()?;
-    let sem = Arc::new(Semaphore::new(cli.concurrency.max(1)));
+async fn tcgdex_entries(
+    client: &reqwest::Client,
+    ids: Vec<String>,
+    concurrency: usize,
+) -> Vec<PriceFeedEntry> {
+    let sem = Arc::new(Semaphore::new(concurrency.max(1)));
     let mut set = JoinSet::new();
     for id in ids {
         let client = client.clone();
         let sem = sem.clone();
         set.spawn(async move {
             let _permit = sem.acquire_owned().await.ok()?;
-            let pricing = fetch_one(&client, &id).await?;
+            let pricing = fetch_tcgdex(&client, &id).await?;
             to_entry(id, pricing)
         });
     }
-
     let mut entries = Vec::new();
     while let Some(res) = set.join_next().await {
         if let Ok(Some(e)) = res {
             entries.push(e);
         }
     }
-    entries.sort_by(|a, b| a.catalog_id.cmp(&b.catalog_id));
+    entries
+}
+
+// ---------------------------------------------------------------------------------------------
+// Téléchargements génériques
+// ---------------------------------------------------------------------------------------------
+
+async fn get_json<T: DeserializeOwned>(client: &reqwest::Client, url: &str) -> Result<T, String> {
+    let mut last = String::new();
+    // pokemontcg.io répond souvent 500 ou 502 au hasard puis 200 à la requête suivante :
+    // cinq essais espacés valent mieux qu'une extension perdue jusqu'au lendemain.
+    for attempt in 0..5u64 {
+        match client.get(url).send().await {
+            Ok(resp) if resp.status().is_success() => {
+                return resp.json::<T>().await.map_err(|e| format!("{url} : {e}"));
+            }
+            Ok(resp) if resp.status().as_u16() == 429 => {
+                last = format!("{url} : trop de requêtes");
+                tokio::time::sleep(Duration::from_secs(30 * (attempt + 1))).await;
+            }
+            Ok(resp) => {
+                last = format!("{url} : HTTP {}", resp.status());
+                if resp.status().is_client_error() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_secs(3 * (attempt + 1))).await;
+            }
+            Err(e) => {
+                last = format!("{url} : {e}");
+                tokio::time::sleep(Duration::from_secs(2 * (attempt + 1))).await;
+            }
+        }
+    }
+    Err(last)
+}
+
+async fn load_or_fetch<T: DeserializeOwned>(
+    client: &reqwest::Client,
+    dir: Option<&Path>,
+    file: &str,
+    url: &str,
+) -> Result<T, String> {
+    if let Some(dir) = dir {
+        let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file} : {e}"))?;
+        return serde_json::from_slice(&bytes).map_err(|e| format!("{file} : {e}"));
+    }
+    get_json(client, url).await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Scellés : Cardmarket puis TCGplayer
+// ---------------------------------------------------------------------------------------------
+
+async fn cardmarket_sealed(
+    client: &reqwest::Client,
+    dir: Option<&Path>,
+    sealed: &[SealedProduct],
+) -> Result<Vec<PriceFeedEntry>, String> {
+    let guide: CmPriceGuide =
+        load_or_fetch(client, dir, "price_guide_6.json", CARDMARKET_PRICE_GUIDE_URL).await?;
+    let products: CmProductList = load_or_fetch(
+        client,
+        dir,
+        "products_nonsingles_6.json",
+        CARDMARKET_NONSINGLES_URL,
+    )
+    .await?;
+    eprintln!(
+        "Cardmarket : guide du {} ({} prix), {} scellés",
+        guide.created_at.as_deref().unwrap_or("?"),
+        guide.price_guides.len(),
+        products.products.len()
+    );
+    let refs: Vec<SealedRef> = sealed
+        .iter()
+        .filter(|s| s.id.starts_with("pkmn-sealed-"))
+        .map(|s| SealedRef {
+            id: s.id.clone(),
+            name_en: s.name_en.clone(),
+            category: s.category.as_str().to_string(),
+        })
+        .collect();
+    let matches = match_sealed_to_cardmarket(&refs, &products.products);
+    let prices: HashMap<i64, _> = guide
+        .price_guides
+        .iter()
+        .map(|p| (p.id_product, p))
+        .collect();
+    let names: HashMap<i64, &str> = products
+        .products
+        .iter()
+        .map(|p| (p.id_product, p.name.as_str()))
+        .collect();
+    let mut out = Vec::new();
+    for (catalog_id, id_product) in matches {
+        let price = prices.get(&id_product);
+        out.push(PriceFeedEntry {
+            catalog_id,
+            cm_trend: price.and_then(|p| cents(p.trend)),
+            cm_low: price.and_then(|p| cents(p.low)),
+            cm_avg1: price.and_then(|p| cents(p.avg1)),
+            cm_avg7: price.and_then(|p| cents(p.avg7)),
+            cm_avg30: price.and_then(|p| cents(p.avg30)),
+            cm_product_id: Some(id_product),
+            cm_name: names.get(&id_product).map(|n| n.to_string()),
+            ..Default::default()
+        });
+    }
+    Ok(out)
+}
+
+async fn tcgplayer_sealed(
+    client: &reqwest::Client,
+    sealed: &[SealedProduct],
+) -> HashMap<String, i64> {
+    let wanted: HashMap<i64, String> = sealed
+        .iter()
+        .filter_map(|s| sealed_tcgplayer_id(&s.id).map(|n| (n, s.id.clone())))
+        .collect();
+    let sem = Arc::new(Semaphore::new(6));
+    let mut set = JoinSet::new();
+    for category in TCGCSV_CATEGORIES {
+        let groups: TcgcsvList<TcgcsvGroup> =
+            match get_json(client, &format!("{TCGCSV_API}/{category}/groups")).await {
+                Ok(g) => g,
+                Err(e) => {
+                    eprintln!("⚠ tcgcsv {e}");
+                    continue;
+                }
+            };
+        for group in groups.results {
+            let client = client.clone();
+            let sem = sem.clone();
+            set.spawn(async move {
+                let _permit = sem.acquire_owned().await.ok()?;
+                let url = format!("{TCGCSV_API}/{category}/{}/prices", group.group_id);
+                get_json::<TcgcsvList<TcgcsvPrice>>(&client, &url)
+                    .await
+                    .ok()
+            });
+        }
+    }
+    let mut out = HashMap::new();
+    while let Some(res) = set.join_next().await {
+        let Ok(Some(list)) = res else { continue };
+        for p in list.results {
+            if let (Some(id), Some(c)) = (wanted.get(&p.product_id), p.market_cents()) {
+                out.entry(id.clone()).or_insert(c);
+            }
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------
+// pokemontcg.io : liens exacts vers Cardmarket
+// ---------------------------------------------------------------------------------------------
+
+/// Une extension n'est relevée sur pokemontcg.io qu'une fois par période.
+const PTCG_REFRESH_DAYS: i64 = 30;
+/// Temps maximal passé chaque jour sur pokemontcg.io.
+const PTCG_BUDGET: Duration = Duration::from_secs(25 * 60);
+
+/// Clé du cache des identifiants pokemontcg.io qui garde la date du dernier relevé d'une
+/// extension. Le préfixe « @ » ne peut pas être un identifiant de carte du catalogue.
+fn ptcg_set_marker(set_id: &str) -> String {
+    format!("@set:{set_id}")
+}
+
+async fn ptcg_ids(
+    client: &reqwest::Client,
+    cards: &[Card],
+    sets: &[SetRef],
+    cache: BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let theirs: PtcgList<PtcgSet> = match get_json(
+        client,
+        &format!("{PTCG_API}/sets?pageSize=250&select=id,name,total,printedTotal"),
+    )
+    .await
+    {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("⚠ pokemontcg.io {e} : identifiants de la veille conservés");
+            return cache;
+        }
+    };
+    let mapping = map_sets_to_ptcg(sets, &theirs.data);
+    let eligible = sets.iter().filter(|s| !s.id.starts_with("pkmn-jp")).count();
+    eprintln!(
+        "pokemontcg.io : {} extensions sur {eligible} (hors japonaises) reliées",
+        mapping.len()
+    );
+    let mut by_set: HashMap<&str, Vec<&Card>> = HashMap::new();
+    for c in cards {
+        by_set.entry(c.set_id.as_str()).or_default().push(c);
+    }
+    let mut out = cache;
+    // pokemontcg.io est lent (plusieurs secondes par page) et répond souvent en erreur : chaque
+    // extension est relevée au plus une fois tous les PTCG_REFRESH_DAYS jours, les jamais
+    // relevées d'abord, dans un budget de temps ; le reste est repris le lendemain.
+    let today = Utc::now().date_naive();
+    let last_fetch = |out: &BTreeMap<String, String>, set: &str| {
+        out.get(&ptcg_set_marker(set))
+            .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+    };
+    let mut targets: Vec<(&String, &String)> = mapping
+        .iter()
+        .filter(|(ours, _)| {
+            last_fetch(&out, ours).is_none_or(|d| (today - d).num_days() >= PTCG_REFRESH_DAYS)
+        })
+        .collect();
+    targets.sort_by_key(|(ours, _)| (last_fetch(&out, ours), ours.to_string()));
+    let fresh = mapping.len() - targets.len();
+    eprintln!(
+        "pokemontcg.io : {fresh} extensions déjà relevées depuis moins de {PTCG_REFRESH_DAYS} jours, {} à relever",
+        targets.len()
+    );
+    let started = std::time::Instant::now();
+    let pending = targets.len();
+    for (done, (our_set, ptcg_set)) in targets.into_iter().enumerate() {
+        if started.elapsed() > PTCG_BUDGET {
+            eprintln!(
+                "pokemontcg.io : budget de temps atteint, {} extensions reprises demain",
+                pending - done
+            );
+            break;
+        }
+        let mut numbers: HashMap<String, String> = HashMap::new();
+        let mut page = 1;
+        let mut ok = true;
+        loop {
+            // API gratuite sans clé : 30 requêtes par minute au plus.
+            tokio::time::sleep(Duration::from_millis(2_100)).await;
+            let url = format!(
+                "{PTCG_API}/cards?q=set.id:{ptcg_set}&select=id,number&pageSize=250&page={page}"
+            );
+            match get_json::<PtcgList<PtcgCard>>(client, &url).await {
+                Ok(list) => {
+                    let got = list.data.len();
+                    numbers.extend(list.data.into_iter().map(|c| (c.number, c.id)));
+                    if got < 250 || numbers.len() as u32 >= list.total_count {
+                        break;
+                    }
+                    page += 1;
+                }
+                Err(e) => {
+                    eprintln!("⚠ pokemontcg.io {e}");
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok {
+            continue;
+        }
+        out.insert(ptcg_set_marker(our_set), today.format("%Y-%m-%d").to_string());
+        for card in by_set.get(our_set.as_str()).into_iter().flatten() {
+            match numbers.get(&ptcg_number(&card.number)) {
+                Some(id) => {
+                    out.insert(card.id.clone(), id.clone());
+                }
+                None => {
+                    out.remove(&card.id);
+                }
+            }
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------
+// Historique et tendances
+// ---------------------------------------------------------------------------------------------
+
+fn sealed_family(category: SealedCategory) -> TrendFamily {
+    match category {
+        SealedCategory::EliteTrainerBox => TrendFamily::Etb,
+        SealedCategory::BoosterBox => TrendFamily::Displays,
+        _ => TrendFamily::Sealed,
+    }
+}
+
+fn update_history(
+    dir: &Path,
+    entries: &[PriceFeedEntry],
+    card_sets: &HashMap<String, String>,
+    sealed_ids: &HashSet<String>,
+    today: chrono::NaiveDate,
+) -> Result<BTreeMap<String, HistoryFile>, Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(dir)?;
+    let mut by_bucket: BTreeMap<String, Vec<DayValue>> = BTreeMap::new();
+    for e in entries {
+        let (kind, set) = match card_sets.get(&e.catalog_id) {
+            Some(set) => (ItemKind::Card, Some(set.as_str())),
+            None if sealed_ids.contains(&e.catalog_id) => (ItemKind::Sealed, None),
+            None => continue,
+        };
+        let trend = e.reference_eur_cents();
+        // Le prix TCGplayer n'est gardé que faute de cote Cardmarket (scellés surtout).
+        let usd = e.tp_market_usd.filter(|_| trend.is_none());
+        if trend.is_none() && e.cm_avg1.is_none() && usd.is_none() {
+            continue;
+        }
+        by_bucket
+            .entry(history_bucket(kind, &e.catalog_id, set))
+            .or_default()
+            .push(DayValue {
+                catalog_id: e.catalog_id.clone(),
+                trend_cents: trend,
+                sales_cents: e.cm_avg1,
+                usd_cents: usd,
+            });
+    }
+    // Les seaux déjà présents reçoivent aussi le jour (vide), pour rester alignés.
+    for item in std::fs::read_dir(dir)? {
+        let name = item?.file_name().to_string_lossy().to_string();
+        if let Some(bucket) = name.strip_suffix(".json") {
+            by_bucket.entry(bucket.to_string()).or_default();
+        }
+    }
+    let mut files = BTreeMap::new();
+    for (bucket, values) in by_bucket {
+        let path = dir.join(format!("{bucket}.json"));
+        let mut file = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+                eprintln!("⚠ {} illisible ({e}) : repart de zéro", path.display());
+                HistoryFile::new()
+            }),
+            Err(_) => HistoryFile::new(),
+        };
+        file.record_day(today, &values);
+        file.thin(today);
+        if file.items.is_empty() {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        std::fs::write(&path, serde_json::to_vec(&file)?)?;
+        files.insert(bucket, file);
+    }
+    Ok(files)
+}
+
+fn trend_candidates(
+    files: &BTreeMap<String, HistoryFile>,
+    entries: &HashMap<String, &PriceFeedEntry>,
+    card_ids: &HashSet<String>,
+    sealed: &HashMap<String, SealedCategory>,
+) -> Vec<TrendCandidate> {
+    let mut out = Vec::new();
+    for file in files.values() {
+        for id in file.items.keys() {
+            let family = if card_ids.contains(id) {
+                TrendFamily::Cards
+            } else if let Some(cat) = sealed.get(id) {
+                sealed_family(*cat)
+            } else {
+                continue;
+            };
+            let Some(entry) = entries.get(id) else { continue };
+            let points = file.points(id);
+            // La cote Cardmarket, sinon (scellés absents de Cardmarket) le prix TCGplayer
+            // converti en euros : un pourcentage ne dépend pas de la devise.
+            let history: Vec<(chrono::NaiveDate, i64)> = if entry.reference_eur_cents().is_some() {
+                points
+                    .iter()
+                    .filter_map(|p| p.trend_cents.map(|t| (p.day, t)))
+                    .collect()
+            } else if entry.tp_market_usd.is_some() && family != TrendFamily::Cards {
+                points
+                    .iter()
+                    .filter_map(|p| p.usd_cents.map(|u| (p.day, (u as f64 / 1.08).round() as i64)))
+                    .collect()
+            } else {
+                // Plus coté aujourd'hui : absent des tendances.
+                continue;
+            };
+            let entry = Some(entry);
+            out.push(TrendCandidate {
+                catalog_id: id.clone(),
+                family,
+                history,
+                avg7: entry.and_then(|e| e.cm_avg7),
+                avg30: entry.and_then(|e| e.cm_avg30),
+            });
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let cli = Cli::parse();
+    let db = PriceDexDb::open_file(&cli.catalog)?;
+    let cards: Vec<Card> = db
+        .list_all_cards(200_000)?
+        .into_iter()
+        .filter(|c| c.id.starts_with("pkmn-"))
+        .collect();
+    let sealed = db.list_sealed_products()?;
+    let mut counts: HashMap<&str, u32> = HashMap::new();
+    for c in &cards {
+        *counts.entry(c.set_id.as_str()).or_default() += 1;
+    }
+    let sets: Vec<SetRef> = db
+        .list_sets(None)?
+        .into_iter()
+        .map(|s| SetRef {
+            card_count: counts.get(s.id.as_str()).copied().unwrap_or(0),
+            id: s.id,
+            name_en: s.name_en,
+            printed_total: s.total_cards,
+        })
+        .collect();
+    eprintln!(
+        "Catalogue : {} cartes, {} extensions, {} scellés",
+        cards.len(),
+        sets.len(),
+        sealed.len()
+    );
+
+    let client = reqwest::Client::builder()
+        .user_agent("Pepite-PriceFeed/0.4 (+https://github.com/opendocforge/pricedex)")
+        .timeout(Duration::from_secs(120))
+        .build()?;
+    let ptcg_cache: BTreeMap<String, String> = cli
+        .ptcg_cache
+        .as_ref()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+
+    let card_ids: Vec<String> = cards.iter().map(|c| c.id.clone()).collect();
+    let tcgdex = async {
+        if cli.skip_tcgdex {
+            return Vec::new();
+        }
+        eprintln!("Cotation de {} cartes via TCGdex…", card_ids.len());
+        tcgdex_entries(&client, card_ids.clone(), cli.concurrency).await
+    };
+    let cardmarket = cardmarket_sealed(&client, cli.cardmarket_dir.as_deref(), &sealed);
+    let tcgplayer = async {
+        if cli.skip_tcgcsv {
+            return HashMap::new();
+        }
+        tcgplayer_sealed(&client, &sealed).await
+    };
+    let ptcg = async {
+        if cli.skip_ptcg {
+            return ptcg_cache.clone();
+        }
+        ptcg_ids(&client, &cards, &sets, ptcg_cache.clone()).await
+    };
+    let (card_entries, sealed_cm, sealed_tp, ptcg) =
+        tokio::join!(tcgdex, cardmarket, tcgplayer, ptcg);
+
+    // Fusion par identifiant du catalogue.
+    let mut merged: BTreeMap<String, PriceFeedEntry> = BTreeMap::new();
+    let cards_priced = card_entries.len();
+    for e in card_entries {
+        merged.insert(e.catalog_id.clone(), e);
+    }
+    let sealed_cm = sealed_cm.unwrap_or_else(|e| {
+        eprintln!("⚠ Cardmarket indisponible : {e}");
+        Vec::new()
+    });
+    let sealed_cm_count = sealed_cm
+        .iter()
+        .filter(|e| e.reference_eur_cents().is_some())
+        .count();
+    for e in sealed_cm {
+        merged.insert(e.catalog_id.clone(), e);
+    }
+    let sealed_tp_count = sealed_tp.len();
+    for (id, usd) in sealed_tp {
+        let e = merged.entry(id.clone()).or_insert_with(|| PriceFeedEntry {
+            catalog_id: id.clone(),
+            ..Default::default()
+        });
+        e.tp_market_usd = Some(usd);
+        e.tcgplayer_id = sealed_tcgplayer_id(&id);
+    }
+    for (id, ptcg_id) in ptcg.iter().filter(|(id, _)| !id.starts_with('@')) {
+        let e = merged.entry(id.clone()).or_insert_with(|| PriceFeedEntry {
+            catalog_id: id.clone(),
+            ..Default::default()
+        });
+        e.ptcg_id = Some(ptcg_id.clone());
+    }
+    let entries: Vec<PriceFeedEntry> = merged.into_values().collect();
+    eprintln!(
+        "✓ {cards_priced} cartes cotées, {sealed_cm_count} scellés cotés sur Cardmarket, \
+         {sealed_tp_count} sur TCGplayer, {} liens exacts",
+        ptcg.keys().filter(|k| !k.starts_with('@')).count()
+    );
+    if cards_priced == 0 && !cli.skip_tcgdex {
+        return Err("aucun prix de carte récupéré (TCGdex indisponible ?)".into());
+    }
+
+    let generated_at = Utc::now();
+    let today = generated_at.date_naive();
+    let card_sets: HashMap<String, String> = cards
+        .iter()
+        .map(|c| (c.id.clone(), c.set_id.clone()))
+        .collect();
+    let sealed_cats: HashMap<String, SealedCategory> =
+        sealed.iter().map(|s| (s.id.clone(), s.category)).collect();
+    let sealed_ids: HashSet<String> = sealed_cats.keys().cloned().collect();
+    let priced = entries
+        .iter()
+        .filter(|e| e.reference_eur_cents().is_some() || e.tp_market_usd.is_some())
+        .count();
+
+    if let Some(dir) = &cli.history_dir {
+        let files = update_history(dir, &entries, &card_sets, &sealed_ids, today)?;
+        eprintln!("✓ historique : {} fichiers", files.len());
+        if let Some(path) = &cli.trends_out {
+            let by_id: HashMap<String, &PriceFeedEntry> =
+                entries.iter().map(|e| (e.catalog_id.clone(), e)).collect();
+            let card_id_set: HashSet<String> = card_sets.keys().cloned().collect();
+            let candidates = trend_candidates(&files, &by_id, &card_id_set, &sealed_cats);
+            let trends = compute_trends(&candidates, generated_at, 25);
+            write_json(path, &trends)?;
+            eprintln!("✓ tendances → {}", path.display());
+        }
+    }
+    if let Some(path) = &cli.ptcg_cache {
+        write_json(path, &ptcg)?;
+    }
 
     let feed = PriceFeed {
         version: PRICE_FEED_VERSION,
-        generated_at: Utc::now(),
-        source: "tcgdex:cardmarket+tcgplayer".into(),
+        generated_at,
+        source: "tcgdex+cardmarket+tcgplayer".into(),
         entries,
     };
-    if let Some(parent) = cli.out.parent() {
+    write_json(&cli.out, &feed)?;
+    eprintln!("✓ {priced} produits cotés → {}", cli.out.display());
+    Ok(())
+}
+
+fn write_json<T: serde::Serialize>(
+    path: &Path,
+    value: &T,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&cli.out, serde_json::to_vec(&feed)?)?;
-    eprintln!(
-        "✓ {} cartes cotées → {}",
-        feed.entries.len(),
-        cli.out.display()
-    );
-    if feed.entries.is_empty() {
-        return Err("aucun prix récupéré (TCGdex indisponible ?)".into());
-    }
+    std::fs::write(path, serde_json::to_vec(value)?)?;
     Ok(())
 }

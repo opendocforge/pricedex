@@ -42,7 +42,7 @@ struct PriceDexWidgetView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("PRICEDEX")
+            Text("PÉPITE")
                 .font(.system(size: 10, weight: .bold))
                 .tracking(1.2)
                 .foregroundStyle(.white)

@@ -10,6 +10,10 @@ services:
     healthCheckPath: /health
     autoDeploy: true
     envVars:
+      # Proxys de confiance devant l'API, qui ajoutent chacun une adresse à droite de
+      # X-Forwarded-For : sert à reconnaître la vraie adresse du client pour la limite d'essais.
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
       - key: PRICE_FEED_URL
         value: https://raw.githubusercontent.com/opendocforge/pricedex/price-feed/prices.json
       # Postgres (Neon…). Sans elle, les comptes cloud sont désactivés : en mémoire, ils

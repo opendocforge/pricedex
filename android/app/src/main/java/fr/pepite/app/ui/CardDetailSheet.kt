@@ -193,6 +193,7 @@ private fun CardDetailContent(
         return
     }
 
+    val marketLinks = rememberMarketLinks(engine, "card", current.card.id)
     val ownedTotal = current.ownedCopies.sumOf { it.quantity.toInt() }
     val nmPrice = current.card.marketPriceEurCents ?: 0L
 
@@ -370,18 +371,13 @@ private fun CardDetailContent(
                                     )
                                 }
                             }
-                            if (current.history.size >= 2) {
-                                PortfolioSparkline(
-                                    points = current.history.map { it.priceCents / 100f },
-                                    modifier = Modifier.fillMaxWidth().height(64.dp),
-                                    lineColor = ObsidianPalette.Accent
-                                )
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(current.history.first().dateLabel, style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
-                                    Text(stringResource(R.string.cardmarket_history), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
-                                    Text(current.history.last().dateLabel, style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
-                                }
-                            }
+                            // Courbe : cote du jour, ventes du jour et « à partir de », de 1 semaine à tout l'historique.
+                            MarketPriceChart(
+                                engine = engine,
+                                itemKind = "card",
+                                catalogId = current.card.id,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                             val sourceRows = buildList {
                                 current.trendEurCents?.let { add(context.getString(R.string.source_cardmarket_trend) to formatEuroCents(it)) }
                                 current.floorEurCents?.let { add(context.getString(R.string.source_cardmarket_floor) to formatEuroCents(it)) }
@@ -443,21 +439,10 @@ private fun CardDetailContent(
 
                     // Liens directs marchés (routés selon le jeu Pokémon / One Piece / Lorcana)
                     val encodedQuery = Uri.encode("${current.card.nameFr} ${current.card.number.substringBefore("/")}")
-                    val cmGameSegment = when (current.card.game) {
-                        "one_piece" -> "OnePiece"
-                        "lorcana" -> "Lorcana"
-                        else -> "Pokemon"
-                    }
+                    // Cardmarket : la fiche exacte du produit quand on la connaît (même jeu, même
+                    // extension, même numéro), sinon une recherche sur son nom anglais.
+                    MarketLinkButtons(marketLinks)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { openExternalUrl("https://www.cardmarket.com/fr/$cmGameSegment/Products/Search?searchString=$encodedQuery") },
-                            modifier = Modifier.weight(1f).height(44.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Accent, contentColor = ObsidianPalette.OnAccent)
-                        ) {
-                            Text(stringResource(R.string.buy_on_cardmarket), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
                         OutlinedButton(
                             onClick = { openExternalUrl("https://www.ebay.fr/sch/i.html?_nkw=$encodedQuery") },
                             modifier = Modifier.weight(1f).height(44.dp),

@@ -57,6 +57,8 @@ pub struct FfiBinderSlot {
     pub image_url: Option<String>,
     pub owned_quantity: u32,
     pub market_price_eur_cents: Option<i64>,
+    /// Rang de rareté (plus haut = plus rare), pour classer « les plus rares d'abord ».
+    pub rarity_tier: u8,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -419,6 +421,7 @@ pub struct FfiTradeRecord {
     pub my_summary: String,
     pub partner_summary: String,
     pub completed_at: String,
+    pub currency: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -439,4 +442,71 @@ pub struct FfiPortfolioAnalytics {
     pub duplicates_count: u32,
     pub top_movers: Vec<FfiCardMover>,
     pub sold_entries: Vec<FfiSoldEntry>,
+}
+
+/// Un jour de la courbe de prix d'un produit.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiChartPoint {
+    /// Jour (AAAA-MM-JJ).
+    pub day: String,
+    /// Jours écoulés depuis le 1er janvier 1970, pour placer le point sur l'axe du temps.
+    pub epoch_day: i64,
+    /// Cote du jour, en centimes d'euro (la ligne).
+    pub price_cents: Option<i64>,
+    /// Moyenne des ventes réelles du jour sur Cardmarket, en centimes d'euro (les points).
+    pub sales_cents: Option<i64>,
+    /// Point d'amorce : moyenne des ventes sur 30 ou 7 jours, pas un relevé du jour.
+    pub estimated: bool,
+}
+
+/// Courbe de prix et cotes du jour d'une carte ou d'un scellé.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiPriceChart {
+    pub points: Vec<FfiChartPoint>,
+    /// Cote du jour en centimes d'euro.
+    pub current_cents: Option<i64>,
+    /// Prix le plus bas proposé sur Cardmarket (« à partir de »).
+    pub low_cents: Option<i64>,
+    /// Prix TCGplayer converti en euros, à titre indicatif.
+    pub usd_market_eur_cents: Option<i64>,
+    /// `cardmarket`, `tcgplayer`, `catalog` (valeur figée du catalogue) ou `none`.
+    pub source: String,
+    pub recorded_at_iso: Option<String>,
+}
+
+/// Liens vers les places de marché.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiMarketLinks {
+    pub cardmarket_url: String,
+    /// `true` : le lien ouvre la fiche exacte du produit ; `false` : une recherche.
+    pub cardmarket_exact: bool,
+    pub tcgplayer_url: Option<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiTrendItem {
+    /// `card` ou `sealed`.
+    pub item_kind: String,
+    pub catalog_id: String,
+    pub name: String,
+    /// Extension et numéro d'une carte ; vide pour un scellé.
+    pub subtitle: String,
+    pub image_url: Option<String>,
+    /// Catégorie d'un scellé (`booster_box`, `elite_trainer_box`…).
+    pub sealed_category: Option<String>,
+    pub from_cents: i64,
+    pub to_cents: i64,
+    pub delta_percent: f32,
+    /// `true` : variation relevée jour après jour ; `false` : moyenne des ventes 7 jours
+    /// comparée à celle sur 30 jours (en attendant assez d'historique).
+    pub from_history: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiTrendGroup {
+    /// `cards`, `etb`, `displays` ou `sealed`.
+    pub family: String,
+    pub window_days: u32,
+    pub risers: Vec<FfiTrendItem>,
+    pub fallers: Vec<FfiTrendItem>,
 }

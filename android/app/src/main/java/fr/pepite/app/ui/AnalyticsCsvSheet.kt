@@ -128,7 +128,7 @@ fun AnalyticsCsvSheet(
                                 val outFile = onEngine {
                                     val csv = engine.exportCsv()
                                     val dir = java.io.File(context.cacheDir, "exports").apply { mkdirs() }
-                                    java.io.File(dir, "pricedex-collection.csv").apply { writeText(csv, Charsets.UTF_8) }
+                                    java.io.File(dir, "pepite-collection.csv").apply { writeText(csv, Charsets.UTF_8) }
                                 }
                                 val uri = androidx.core.content.FileProvider.getUriForFile(
                                     context,

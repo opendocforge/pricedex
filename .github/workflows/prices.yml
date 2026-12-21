@@ -1,8 +1,12 @@
 name: prix-quotidiens
 
-# Serveur de prix 100 % gratuit : GitHub Actions (illimité sur dépôt public) génère
-# prices.json chaque jour depuis TCGdex (Cardmarket + TCGplayer) et le publie sur la
-# branche `price-feed`, servie par raw.githubusercontent.com à l'app et au serveur.
+# Serveur de prix 100 % gratuit : GitHub Actions (illimité sur dépôt public) génère chaque jour
+# prices.json (cotes Cardmarket et TCGplayer des cartes et des scellés), complète l'historique
+# quotidien des cotes et calcule les tendances du marché, puis publie le tout sur la branche
+# `price-feed`, servie par raw.githubusercontent.com à l'app et au serveur.
+#
+# Cardmarket ne publie que les prix du jour : l'historique (dossier history/) est repris de la
+# veille et complété chaque jour. La branche est republiée en un seul commit, sans historique git.
 on:
   schedule:
     - cron: "30 13 * * *" # 14h30 Paris (hiver), après la mise à jour Cardmarket de TCGdex
@@ -18,17 +22,29 @@ concurrency:
 jobs:
   feed:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      - name: Générer prices.json
+      - name: Reprendre l'historique et les identifiants de la veille
+        run: |
+          mkdir -p feed
+          if git fetch --depth 1 origin price-feed; then
+            for dir in history refs; do
+              git archive FETCH_HEAD "$dir" 2>/dev/null | tar -x -C feed || echo "pas encore de $dir/"
+            done
+          fi
+          ls feed
+
+      - name: Générer prix, historique et tendances
         run: |
           cp android/app/src/main/assets/pricedex-catalog.db /tmp/catalog.db
           cargo run --release -p pricedex-importer --bin pricedex-pricefeed -- \
-            --catalog /tmp/catalog.db --out feed/prices.json --concurrency 16
+            --catalog /tmp/catalog.db --out feed/prices.json --concurrency 16 \
+            --history-dir feed/history --trends-out feed/trends.json \
+            --ptcg-cache feed/refs/ptcg-ids.json
           jq '{generated_at, source, cards: (.entries | length)}' feed/prices.json | tee feed/status.json
 
       - name: Publier sur la branche price-feed
@@ -37,6 +53,6 @@ jobs:
           git init -q -b price-feed
           git config user.name "pricedex-bot"
           git config user.email "pricedex-bot@users.noreply.github.com"
-          git add prices.json status.json
+          git add prices.json status.json trends.json history refs
           git commit -q -m "prix du $(date -u +%Y-%m-%d)"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" price-feed

@@ -1,6 +1,7 @@
 pub mod csv_io;
 pub mod features;
 pub mod feed;
+pub mod market;
 pub mod multitcg;
 pub mod schema;
 pub mod seed;
@@ -63,6 +64,11 @@ impl PriceDexDb {
             "ALTER TABLE sold_entries ADD COLUMN fees_cents INTEGER NOT NULL DEFAULT 0",
             [],
         );
+        // Migration idempotente v0.13.0 : devise de l'échange (les anciens étaient tous en euros).
+        let _ = conn.execute(
+            "ALTER TABLE trade_history ADD COLUMN currency TEXT NOT NULL DEFAULT 'EUR'",
+            [],
+        );
         conn.execute(
             "INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('schema_version', '1')",
             [],
@@ -103,6 +109,18 @@ impl PriceDexDb {
             ],
         )?;
         Ok(())
+    }
+
+    pub fn get_set(&self, set_id: &str) -> Result<Option<CardSet>, DbError> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date \
+             FROM card_sets WHERE id = ?1",
+            params![set_id],
+            row_to_set,
+        )
+        .optional()
+        .map_err(DbError::from)
     }
 
     pub fn list_sets(&self, game: Option<TcgGame>) -> Result<Vec<CardSet>, DbError> {
@@ -492,17 +510,28 @@ impl PriceDexDb {
 
     /// Returns the latest EUR price quote per sealed product ID in a single query.
     pub fn list_latest_sealed_prices_eur(&self) -> Result<std::collections::HashMap<String, i64>, DbError> {
+        self.list_latest_sealed_prices(Currency::Eur)
+    }
+
+    /// Dernière cote de chaque scellé dans une devise (EUR : Cardmarket ; USD : TCGplayer).
+    /// Le prix plancher, relevé juste avant la cote du jour, ne la remplace pas.
+    pub fn list_latest_sealed_prices(
+        &self,
+        currency: Currency,
+    ) -> Result<std::collections::HashMap<String, i64>, DbError> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
             r#"
             SELECT catalog_id, price_cents
             FROM price_quotes
-            WHERE item_kind = 'sealed' AND currency = 'EUR'
+            WHERE item_kind = 'sealed' AND currency = ?1 AND source != 'cardmarket_floor_nm'
             ORDER BY recorded_at ASC
             "#,
         )?;
         let mut map = std::collections::HashMap::new();
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+        let rows = stmt.query_map(params![currency.as_str()], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })?;
         for row in rows {
             let (id, cents) = row?;
             if cents > 0 {

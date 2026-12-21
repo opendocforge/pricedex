@@ -424,7 +424,7 @@ private fun generateObsidianSummaryPng(
         textSize = 32f
     }
 
-    canvas.drawText("PRICEDEX · PORTFOLIO TCG", 104f, 150f, eyebrowPaint)
+    canvas.drawText("PÉPITE · PORTFOLIO TCG", 104f, 150f, eyebrowPaint)
     canvas.drawText(title.take(30), 104f, 224f, titlePaint)
     canvas.drawText(totalText, 104f, 336f, valuePaint)
     canvas.drawText(subtitle, 104f, 400f, subPaint)
@@ -437,7 +437,7 @@ private fun generateObsidianSummaryPng(
     canvas.drawText(context.getString(R.string.share_png_footer), 104f, h - 104f, subPaint)
 
     val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-    val outFile = File(dir, "pricedex-share.png")
+    val outFile = File(dir, "pepite-share.png")
     FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 95, it) }
     bmp.recycle()
     return outFile
@@ -474,7 +474,7 @@ private fun generateCollectionPdf(
     pdf.finishPage(page)
 
     val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-    val outFile = File(dir, "pricedex-collection.pdf")
+    val outFile = File(dir, "pepite-collection.pdf")
     FileOutputStream(outFile).use { pdf.writeTo(it) }
     pdf.close()
     return outFile
