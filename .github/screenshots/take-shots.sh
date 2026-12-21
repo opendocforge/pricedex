@@ -11,8 +11,8 @@ PKG=fr.pepite.app
 mkdir -p "$OUT"
 
 case "$LOCALE" in
-  fr*) T_COLLECTION="Collection"; T_TRENDS="Tendances"; T_MORE="Plus"; T_HOME="Accueil"; FIRST=$(sed -n 1p demo-first-card.txt) ;;
-  *)   T_COLLECTION="Collection"; T_TRENDS="Trends";    T_MORE="More"; T_HOME="Home";    FIRST=$(sed -n 2p demo-first-card.txt) ;;
+  fr*) T_COLLECTION="Collection"; T_TRENDS="Tendances"; T_MORE="Plus"; T_HOME="Accueil" ;;
+  *)   T_COLLECTION="Collection"; T_TRENDS="Trends";    T_MORE="More"; T_HOME="Home" ;;
 esac
 
 find_node() {
@@ -76,8 +76,10 @@ adb push demo.db /data/local/tmp/pricedex.db > /dev/null
 install_state false
 shot 01-accueil
 # La carte la plus chère ouvre la galerie de l'accueil ; un défilement si elle est sous la courbe.
-open_first() { tap exact "$FIRST" || { adb shell input swipe 540 1500 540 700 400; sleep 2; tap exact "$FIRST"; }; }
-open_first && { sleep 6; shot 02-fiche; adb shell input swipe 540 1500 540 600 400; sleep 2; shot 03-fiche-courbe; adb shell input keyevent 4; sleep 2; }
+# Le nom affiché est celui de la langue de l'exemplaire, pas de l'interface : les deux sont essayés.
+NAMES=("$(sed -n 1p demo-first-card.txt)" "$(sed -n 2p demo-first-card.txt)")
+open_first() { tap exact "${NAMES[@]}" || { adb shell input swipe 540 1500 540 700 400; sleep 2; tap exact "${NAMES[@]}"; }; }
+open_first && { sleep 6; shot 02-fiche; for _ in 1 2; do adb shell input swipe 540 1500 540 500 400; sleep 1; done; sleep 2; shot 03-fiche-courbe; adb shell input keyevent 4; sleep 2; }
 tap exact "$T_COLLECTION" && { sleep 5; dismiss; shot 04-collection; }
 tap exact "$T_TRENDS" && { sleep 5; dismiss; shot 05-tendances; }
 tap exact "$T_MORE" && { sleep 3; shot 06-plus; }
