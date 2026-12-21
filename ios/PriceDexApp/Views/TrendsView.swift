@@ -103,7 +103,7 @@ struct TrendsView: View {
 
     private func emptyState(_ message: String, retry: Bool) -> some View {
         VStack(spacing: 12) {
-            Text(message)
+            uiText(message)
                 .font(.subheadline)
                 .foregroundStyle(Obsidian.textSecondary)
                 .multilineTextAlignment(.center)

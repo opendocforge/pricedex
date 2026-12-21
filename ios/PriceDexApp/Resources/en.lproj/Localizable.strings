@@ -203,6 +203,8 @@
 "≈ estimation : prix brut × un coefficient selon la note. Les autres prix sont des ventes gradées relevées." = "≈ estimate: raw price × a factor based on the grade. The other prices are recorded graded sales.";
 "≈ estimation à partir de la finition du catalogue ; les autres prix sont des cotes relevées." = "≈ estimate based on the catalog finish; the other prices are recorded market prices.";
 
+"Tendances indisponibles hors ligne. Elles sont publiées chaque jour avec les prix." = "Trends aren't available offline. They're published every day with the prices.";
+"Pas encore assez d'historique pour cette famille : les tendances s'étoffent chaque jour." = "Not enough history for this family yet: trends fill in a little more every day.";
 /* Phrases avec une valeur : %@ = texte, %lld = nombre entier (même ordre qu'en français). */
 "%lld sur %lld" = "%lld of %lld";
 "/ %lld cartes" = "/ %lld cards";

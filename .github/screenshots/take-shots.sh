@@ -52,13 +52,22 @@ dismiss() {
 }
 install_state() {  # <thème sombre : true/false>
   adb shell am force-stop "$PKG"
-  adb shell "cat /data/local/tmp/pricedex.db | run-as $PKG sh -c 'mkdir -p files && cat > files/pricedex.db && echo ok > files/.catalog_v0111_dhash_merged && echo ok > files/.prices_v0111_applied'"
-  printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="onboarding_done" value="true" />\n    <boolean name="theme_dark" value="%s" />\n</map>\n' "$1" > prefs.xml
+  # Journal SQLite (-wal, -shm) du passage précédent effacé : gardé à côté d'une base remplacée,
+  # il la rend illisible (« database disk image is malformed »).
+  adb shell "cat /data/local/tmp/pricedex.db | run-as $PKG sh -c 'mkdir -p files && rm -f files/pricedex.db-wal files/pricedex.db-shm files/pricedex.db-journal && cat > files/pricedex.db && echo ok > files/.catalog_v0111_dhash_merged && echo ok > files/.prices_v0111_applied'"
+  # « Premiers pas » masqué : les cartes de la collection montent dans le premier écran.
+  printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="onboarding_done" value="true" />\n    <boolean name="first_steps_hidden" value="true" />\n    <boolean name="theme_dark" value="%s" />\n</map>\n' "$1" > prefs.xml
   adb push prefs.xml /data/local/tmp/prefs.xml > /dev/null
   adb shell "cat /data/local/tmp/prefs.xml | run-as $PKG sh -c 'mkdir -p shared_prefs && cat > shared_prefs/pricedex_prefs.xml'"
   adb shell am start -W -n "$PKG/.MainActivity" > /dev/null
   sleep 25
   dismiss
+  # L'app n'a pas planté mais affiche une erreur de démarrage : rien à capturer.
+  if [ -n "$(find_node contains "Startup error" "Erreur au démarrage")" ]; then
+    echo "ERREUR AU DÉMARRAGE ($LOCALE)"
+    shot erreur-demarrage
+    exit 1
+  fi
 }
 
 adb shell cmd locale set-app-locales "$PKG" --locales "$LOCALE" || true
@@ -66,7 +75,9 @@ adb push demo.db /data/local/tmp/pricedex.db > /dev/null
 
 install_state false
 shot 01-accueil
-tap exact "$FIRST" && { sleep 6; shot 02-fiche; adb shell input swipe 540 1500 540 600 400; sleep 2; shot 03-fiche-courbe; adb shell input keyevent 4; sleep 2; }
+# La carte la plus chère ouvre la galerie de l'accueil ; un défilement si elle est sous la courbe.
+open_first() { tap exact "$FIRST" || { adb shell input swipe 540 1500 540 700 400; sleep 2; tap exact "$FIRST"; }; }
+open_first && { sleep 6; shot 02-fiche; adb shell input swipe 540 1500 540 600 400; sleep 2; shot 03-fiche-courbe; adb shell input keyevent 4; sleep 2; }
 tap exact "$T_COLLECTION" && { sleep 5; dismiss; shot 04-collection; }
 tap exact "$T_TRENDS" && { sleep 5; dismiss; shot 05-tendances; }
 tap exact "$T_MORE" && { sleep 3; shot 06-plus; }
