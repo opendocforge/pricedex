@@ -100,7 +100,13 @@ jobs:
           packages: platform-tools
 
       - name: Install Android NDK 27
-        run: yes | sdkmanager "ndk;27.2.12479018"
+        # Le téléchargement échoue parfois (« Error on ZipFile unknown archive ») : jusqu'à 3 essais.
+        run: |
+          for i in 1 2 3; do
+            yes | sdkmanager "ndk;27.2.12479018" && [ -d "$ANDROID_HOME/ndk/27.2.12479018" ] && exit 0
+            echo "Essai $i échoué, nouvel essai dans 20 s"; sleep 20
+          done
+          exit 1
 
       - name: Card catalog (release asset, SHA-256 checked)
         run: scripts/fetch-catalog.sh
