@@ -73,7 +73,7 @@
     <string name="remove_from_collection_q">Retirer de ta collection ?</string>
     <string name="search_card_or_box_hint">Rechercher une carte ou un coffret (151, Pikachu, ETB…)</string>
     <string name="collection_preview">Ma collection</string>
-    <string name="empty_portfolio_help">Scanne ta première carte ou recherche-la parmi 57 000+ cartes (FR/EN/JP) et 4 200+ coffrets &amp; scellés.</string>
+    <string name="empty_portfolio_help">Scanne ta première carte ou recherche-la parmi 55 000+ cartes (FR/EN/JP) et 4 200+ coffrets &amp; scellés.</string>
     <string name="privacy_mode">Mode discret</string>
     <string name="price_alerts">Alertes de prix</string>
     <string name="enable_push">Activer Push</string>
@@ -172,7 +172,7 @@
     <string name="onboarding_language_title">Tes cartes sont en quelle langue ?</string>
     <string name="onboarding_language_body">Pépite cote séparément les cartes françaises, anglaises et japonaises. Choisis la langue proposée par défaut quand tu ajoutes une carte ; tu pourras la changer à chaque ajout.</string>
     <string name="onboarding_scan_title">Scanne une carte</string>
-    <string name="onboarding_scan_body">Pose la carte à plat, nom en haut et numéro en bas : le scanner lit les deux et retrouve la carte, même hors ligne.</string>
+    <string name="onboarding_scan_body">Pose la carte à plat et photographie-la : Pépite la retrouve, même hors ligne. Scanne autant que tu veux, tes photos restent sur ton téléphone.</string>
     <string name="onboarding_open_scanner">Ouvrir le scanner</string>
     <string name="onboarding_no_card_at_hand">Je n\'ai pas de carte sous la main</string>
     <string name="onboarding_first_card_title">Ou cherche-la</string>

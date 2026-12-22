@@ -73,7 +73,7 @@
     <string name="remove_from_collection_q">Remove from your collection?</string>
     <string name="search_card_or_box_hint">Search a card or a box (151, Pikachu, ETB…)</string>
     <string name="collection_preview">My collection</string>
-    <string name="empty_portfolio_help">Scan your first card or look it up among 57,000+ cards (FR/EN/JP) and 4,200+ boxes &amp; sealed products.</string>
+    <string name="empty_portfolio_help">Scan your first card or look it up among 55,000+ cards (FR/EN/JP) and 4,200+ boxes &amp; sealed products.</string>
     <string name="privacy_mode">Privacy mode</string>
     <string name="price_alerts">Price alerts</string>
     <string name="enable_push">Enable push</string>
@@ -172,7 +172,7 @@
     <string name="onboarding_language_title">Which language are your cards in?</string>
     <string name="onboarding_language_body">Pépite prices French, English and Japanese cards separately. Pick the language suggested by default when you add a card; you can change it each time.</string>
     <string name="onboarding_scan_title">Scan a card</string>
-    <string name="onboarding_scan_body">Lay the card flat, name at the top and number at the bottom: the scanner reads both and finds the card, even offline.</string>
+    <string name="onboarding_scan_body">Lay the card flat and take a photo: Pépite finds it, even offline. Scan as much as you like, your photos stay on your phone.</string>
     <string name="onboarding_open_scanner">Open the scanner</string>
     <string name="onboarding_no_card_at_hand">I don\'t have a card at hand</string>
     <string name="onboarding_first_card_title">Or look it up</string>

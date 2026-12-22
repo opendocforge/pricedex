@@ -48,7 +48,7 @@ struct OnboardingView: View {
                     }
                 case 2:
                     OnboardingStep(symbol: "viewfinder", title: "Scanne une carte",
-                                   bodyText: "Pose la carte à plat, bien éclairée : le scanner la repère, prend la photo tout seul et la retrouve, même hors ligne.") {
+                                   bodyText: "Pose la carte à plat, bien éclairée : le scanner la repère, prend la photo tout seul et la retrouve, même hors ligne. Scanne autant que tu veux : tes photos restent sur ton téléphone.") {
                         EmptyView()
                     }
                 default:

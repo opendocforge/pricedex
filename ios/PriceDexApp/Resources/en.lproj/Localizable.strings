@@ -122,7 +122,7 @@
 "Plus tard" = "Later";
 "Pokébox / Tins" = "Tins";
 "Pose la carte à plat sur un fond uni et contrasté, puis réessaie." = "Lay the card flat on a plain, contrasting background, then try again.";
-"Pose la carte à plat, bien éclairée : le scanner la repère, prend la photo tout seul et la retrouve, même hors ligne." = "Lay the card flat in good light: the scanner finds it, takes the photo by itself and identifies it, even offline.";
+"Pose la carte à plat, bien éclairée : le scanner la repère, prend la photo tout seul et la retrouve, même hors ligne. Scanne autant que tu veux : tes photos restent sur ton téléphone." = "Lay the card flat in good light: the scanner finds it, takes the photo by itself and identifies it, even offline. Scan as much as you like: your photos stay on your phone.";
 "Premiers pas" = "First steps";
 "Prendre la photo" = "Take the photo";
 "Produit introuvable dans le catalogue." = "Product not found in the catalog.";
@@ -473,7 +473,7 @@
 "Pas encore de cotes. Touche pour les charger." = "No prices yet. Tap to load them.";
 "Hors ligne, cotes du %@" = "Offline, prices as of %@";
 "Actualiser les cotes" = "Refresh prices";
-"Scanne ta première carte ou recherche-la parmi 57 000+ cartes (FR/EN/JP) et 4 200+ coffrets & scellés." = "Scan your first card or look it up among 57,000+ cards (FR/EN/JP) and 4,200+ boxes & sealed products.";
+"Scanne ta première carte ou recherche-la parmi 55 000+ cartes (FR/EN/JP) et 4 200+ coffrets & scellés." = "Scan your first card or look it up among 55,000+ cards (FR/EN/JP) and 4,200+ boxes & sealed products.";
 "%@ dans ta collection" = "%@ in your collection";
 "Changer de période" = "Change period";
 "Supprimer « %@ » de ton patrimoine ?" = "Remove “%@” from your collection?";

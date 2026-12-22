@@ -1,32 +1,37 @@
-Pépite suit la valeur de ta collection de cartes Pokémon, comme une appli de patrimoine.
+Scan illimité, gratuit, hors ligne. Tes photos restent sur ton téléphone.
 
-SCANNE TES CARTES
-• Photographie une carte : Pépite la reconnaît, même sans connexion.
-• Scanne une page de classeur 3×3 d'un coup.
-• Pré-gradation : mesure du centrage pour savoir si une carte vaut la peine d'être gradée.
+Pépite reconnaît tes cartes Pokémon, suit leur valeur jour après jour et range ta collection, comme une appli de patrimoine.
 
-SUIS LA VALEUR DE TA COLLECTION
-• Cote Cardmarket en priorité, mise à jour chaque jour.
-• Graphique des prix sur chaque carte et chaque scellé, de 1 semaine à l'historique complet.
+SCANNE SANS COMPTER
+• Photographie une carte : Pépite la retrouve, même sans connexion.
+• Enchaîne les cartes, ou scanne une page de classeur 3×3 d'un coup.
+• Cartes gradées (PSA, PCA, CGC, BGS) : société, note et certificat lus sur l'étiquette.
+• Produits scellés : coffrets, displays, boosters.
+• Une hésitation ? Pépite te le dit et propose les autres cartes possibles.
+
+SUIS LA VRAIE VALEUR
+• Cote Cardmarket en priorité, mise à jour chaque jour, avec le lien vers la fiche.
+• Un prix pour chaque version : reverse, 1re édition, Poké Ball, Master Ball…
+• Courbe des prix : ventes aux États-Unis depuis février 2024, cote européenne jour après jour.
 • Plus-values, coût d'achat et répartition entre cartes brutes, gradées et scellés.
-• Alertes de prix : sois prévenu quand une carte passe un seuil.
+• Alertes quand une carte passe le prix que tu as choisi.
 
-REPÈRE LES TENDANCES
-• Les plus fortes hausses et baisses sur 7 et 30 jours.
-• Par famille : cartes, coffrets dresseur d'élite, displays et autres scellés.
+ARRIVE AVEC TA COLLECTION
+• Importe le fichier CSV ou Excel de ton ancienne application, ou ton propre tableur.
+• Tu vérifies chaque carte avant de l'ajouter, et tu exportes tout quand tu veux.
 
-RANGE TA COLLECTION
-• Plus de 57 000 cartes en français, anglais et japonais, et plus de 4 000 produits scellés.
-• Classeurs par série, cartes les plus rares en premier.
-• Liste de souhaits, doubles, export CSV, partage en image ou en PDF.
+RANGE ET COMPLÈTE
+• Plus de 55 000 cartes françaises, anglaises et japonaises, et plus de 4 000 produits scellés.
+• Classeurs par extension, index des espèces, liste de souhaits, doubles.
+• Trois styles au choix, en clair ou en sombre.
 
 ÉCHANGE EN PERSONNE
-• Table d'échange avec la valeur de chaque côté et un verdict clair.
-• Échange par QR code, sans compte et sans réseau.
+• La valeur de chaque côté et un verdict clair.
+• Par QR code, sans compte et sans réseau.
 
-GRATUIT ET RESPECTUEUX
-• Toutes les fonctions sont gratuites, sans limite de cartes ni de scans.
-• Tes données restent sur ton téléphone. La sauvegarde cloud est facultative.
+CHEZ TOI, PAS CHEZ NOUS
+• Aucun compte obligatoire, aucune limite de cartes ni de scans.
+• Ta collection reste sur ton téléphone. La sauvegarde en ligne est facultative.
 • Mode discret pour masquer les montants.
 
 Pépite est une application indépendante, ni affiliée ni approuvée par Nintendo, Creatures, GAME FREAK ou The Pokémon Company. Les noms et images des cartes appartiennent à leurs détenteurs.
