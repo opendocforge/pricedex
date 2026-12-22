@@ -1,7 +1,10 @@
 package fr.pepite.app
 
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import uniffi.pricedex_ffi.PriceDexEngine
 import java.net.HttpURLConnection
 import java.net.URL
@@ -23,21 +26,9 @@ object PriceFeedClient {
         val cached = textCache[path]
         if (cached != null && now - cached.fetchedAtMs < maxAgeMs) return@withContext cached.body
         try {
-            val conn = (URL(FEED_BASE_URL + path).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8_000
-                readTimeout = 15_000
-                requestMethod = "GET"
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", PRICEDEX_USER_AGENT)
-            }
-            try {
-                if (conn.responseCode !in 200..299) return@withContext cached?.body
-                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                textCache[path] = CachedText(now, body)
-                body
-            } finally {
-                conn.disconnect()
-            }
+            val body = download(FEED_BASE_URL + path) ?: return@withContext cached?.body
+            textCache[path] = CachedText(now, body)
+            body
         } catch (_: Exception) {
             cached?.body
         }
@@ -49,6 +40,44 @@ object PriceFeedClient {
         val fromNetwork: Boolean,
         val error: String? = null
     )
+
+    /**
+     * Nouvelles extensions, cartes et corrections parues depuis la version de l'app. `catalog.json`
+     * (une ligne) dit s'il y a du nouveau ; le reste n'est téléchargé que dans ce cas. À appeler
+     * avant les prix, pour que les nouvelles cartes soient cotées tout de suite.
+     *
+     * Vrai si le catalogue a changé. Hors ligne ou en cas d'échec, l'essai reprend à la synchro
+     * suivante : l'app marche très bien avec le catalogue qu'elle a.
+     */
+    suspend fun syncCatalog(engine: PriceDexEngine): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val announced = download(FEED_BASE_URL + "catalog.json")?.let { JSONObject(it).optString("revision") }
+            if (announced.isNullOrEmpty() || announced == engine.catalogRevision()) return@withContext false
+            val update = download(FEED_BASE_URL + "catalog-update.json", readTimeoutMs = 30_000)
+                ?: return@withContext false
+            engine.applyCatalogUpdateJson(update)
+            true
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w("PriceFeedClient", "Catalogue non mis à jour", e)
+            false
+        }
+    }
+
+    private fun download(url: String, readTimeoutMs: Int = 15_000): String? {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8_000
+            readTimeout = readTimeoutMs
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", PRICEDEX_USER_AGENT)
+        }
+        try {
+            if (conn.responseCode !in 200..299) return null
+            return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
 
     suspend fun syncFromNetwork(
         engine: PriceDexEngine,

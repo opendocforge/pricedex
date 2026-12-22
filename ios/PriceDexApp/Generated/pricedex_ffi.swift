@@ -560,6 +560,12 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func analyzeCentering(imageBytes: Data) throws  -> FfiCenteringReport
     
     /**
+     * Applique `catalog-update.json` : nouvelles extensions et cartes, corrections, doublons
+     * fusionnés. La collection suit. Rend le nombre de cartes ajoutées.
+     */
+    func applyCatalogUpdateJson(json: String) throws  -> UInt32
+    
+    /**
      * Applique le flux de prix quotidien (`prices.json` publié par GitHub Actions).
      * Retourne le nombre de cartes mises à jour (0 si ce flux était déjà appliqué).
      */
@@ -571,6 +577,12 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func applyPriceSnapshotJson(snapshotJson: String) throws  -> UInt32
     
     func assignEntryToBinder(entryId: String, binderId: String?) throws  -> Bool
+    
+    /**
+     * Révision de la dernière mise à jour du catalogue appliquée (`None` : catalogue d'origine).
+     * Tant que `catalog.json` annonce la même, il n'y a rien à télécharger.
+     */
+    func catalogRevision()  -> String?
     
     func checkTriggeredAlerts() throws  -> [FfiTriggeredAlert]
     
@@ -922,6 +934,18 @@ open func analyzeCentering(imageBytes: Data)throws  -> FfiCenteringReport {
 }
     
     /**
+     * Applique `catalog-update.json` : nouvelles extensions et cartes, corrections, doublons
+     * fusionnés. La collection suit. Rend le nombre de cartes ajoutées.
+     */
+open func applyCatalogUpdateJson(json: String)throws  -> UInt32 {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_apply_catalog_update_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(json),$0
+    )
+})
+}
+    
+    /**
      * Applique le flux de prix quotidien (`prices.json` publié par GitHub Actions).
      * Retourne le nombre de cartes mises à jour (0 si ce flux était déjà appliqué).
      */
@@ -949,6 +973,17 @@ open func assignEntryToBinder(entryId: String, binderId: String?)throws  -> Bool
     uniffi_pricedex_ffi_fn_method_pricedexengine_assign_entry_to_binder(self.uniffiClonePointer(),
         FfiConverterString.lower(entryId),
         FfiConverterOptionString.lower(binderId),$0
+    )
+})
+}
+    
+    /**
+     * Révision de la dernière mise à jour du catalogue appliquée (`None` : catalogue d'origine).
+     * Tant que `catalog.json` annonce la même, il n'y a rien à télécharger.
+     */
+open func catalogRevision() -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_catalog_revision(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -7657,6 +7692,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_analyze_centering() != 14775) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_catalog_update_json() != 27148) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_feed_json() != 65243) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7664,6 +7702,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_assign_entry_to_binder() != 4893) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_catalog_revision() != 10664) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_check_triggered_alerts() != 26131) {

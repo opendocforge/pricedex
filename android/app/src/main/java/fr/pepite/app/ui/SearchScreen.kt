@@ -668,7 +668,7 @@ private fun SearchCardRow(
                     text = buildString {
                         append("#${card.number}")
                         if (card.setId.startsWith("pkmn-jp-")) append(" · JP")
-                        append(" · ${card.rarity}")
+                        if (card.rarity.isNotEmpty()) append(" · ${card.rarity}")
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = ObsidianPalette.TextMuted,

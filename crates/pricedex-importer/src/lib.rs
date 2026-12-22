@@ -1,4 +1,6 @@
 pub mod card_match;
+pub mod catalog_builder;
+pub mod download;
 pub mod market_sources;
 pub mod tcgplayer_cards;
 
@@ -23,6 +25,7 @@ pub enum ImporterError {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TcgDexSetBrief {
     pub id: String,
     pub name: String,

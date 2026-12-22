@@ -39,6 +39,8 @@ pub struct PriceDexEngine {
     fx: FxRates,
     trades: Mutex<HashMap<String, TradeSession>>,
     scan_index: Mutex<Option<ScanIndex>>,
+    /// Index visuel livré avec l'app, complété des cartes arrivées avec les mises à jour.
+    visual: Mutex<Option<Arc<VisualIndex>>>,
     english: AtomicBool,
 }
 
@@ -67,6 +69,7 @@ impl PriceDexEngine {
             fx: FxRates::default(),
             trades: Mutex::new(HashMap::new()),
             scan_index: Mutex::new(None),
+            visual: Mutex::new(None),
             english: AtomicBool::new(false),
         }))
     }
@@ -87,6 +90,7 @@ impl PriceDexEngine {
             fx: FxRates::default(),
             trades: Mutex::new(HashMap::new()),
             scan_index: Mutex::new(None),
+            visual: Mutex::new(None),
             english: AtomicBool::new(false),
         }))
     }
@@ -119,10 +123,25 @@ impl PriceDexEngine {
             .db
             .merge_catalog_from_path(&snapshot_path)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        if let Ok(mut guard) = self.scan_index.lock() {
-            *guard = None;
-        }
+        self.forget_scan_index();
         Ok(count as u32)
+    }
+
+    /// Révision de la dernière mise à jour du catalogue appliquée (`None` : catalogue d'origine).
+    /// Tant que `catalog.json` annonce la même, il n'y a rien à télécharger.
+    pub fn catalog_revision(&self) -> Option<String> {
+        self.db.catalog_revision().ok().flatten()
+    }
+
+    /// Applique `catalog-update.json` : nouvelles extensions et cartes, corrections, doublons
+    /// fusionnés. La collection suit. Rend le nombre de cartes ajoutées.
+    pub fn apply_catalog_update_json(&self, json: String) -> Result<u32, FfiError> {
+        let stats = self
+            .db
+            .apply_catalog_update_json(&json)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        self.forget_scan_index();
+        Ok(stats.cards_added as u32)
     }
 
     /// Applique le flux de prix quotidien (`prices.json` publié par GitHub Actions).
@@ -171,7 +190,7 @@ impl PriceDexEngine {
                 name: self.shown(c.name_fr, &c.name_en),
                 name_en: c.name_en,
                 name_jp: c.name_jp,
-                rarity: c.rarity,
+                rarity: self.rarity_shown(&c.rarity),
                 illustrator: c.illustrator,
                 pokedex_number: c.pokedex_number,
                 image_url: c.image_url,
@@ -264,7 +283,7 @@ impl PriceDexEngine {
                 card_id: c.id,
                 number: c.number,
                 name: self.shown(c.name_fr, &c.name_en),
-                rarity: c.rarity,
+                rarity: self.rarity_shown(&c.rarity),
                 image_url: c.image_url,
                 owned_quantity: qty,
                 market_price_eur_cents: price_eur,
@@ -387,7 +406,7 @@ impl PriceDexEngine {
     /// dépend la mesure du centrage, plutôt que sur le cadrage qui la reconnaît le mieux.
     pub fn locate_card_in_photo(&self, image_bytes: Vec<u8>, measure_edges: bool) -> Result<FfiLocatedCard, FfiError> {
         let img = image::load_from_memory(&image_bytes).map_err(|e| FfiError::Vision { msg: e.to_string() })?;
-        let located = locate_guided(&img, VisualIndex::embedded());
+        let located = locate_guided(&img, &*self.visual_index()?);
         let quad = if measure_edges { &located.edge } else { &located.quad };
         let (width, height) = straight_card_size(quad);
         let card = rectify_card_perspective(&img, quad, width, height);
@@ -415,11 +434,10 @@ impl PriceDexEngine {
         top_k: u32,
     ) -> Result<Vec<FfiScanCandidate>, FfiError> {
         let text = ocr_text_hint.as_deref();
-        let similarities = (!visual_signature.is_empty()).then(|| VisualIndex::embedded().similarities(&visual_signature));
-        self.with_scan_index(|index| match (&similarities, text) {
-            (Some(s), _) => index.match_photo(s, text, top_k as usize),
-            (None, Some(t)) => index.match_text(t, top_k as usize),
-            (None, None) => Vec::new(),
+        self.with_scan_index(|index, visual| match (visual_signature.is_empty(), text) {
+            (false, _) => index.match_photo(&visual.similarities(&visual_signature), text, top_k as usize),
+            (true, Some(t)) => index.match_text(t, top_k as usize),
+            (true, None) => Vec::new(),
         })
         .map(|m| self.to_ffi_candidates(m))
     }
@@ -1331,7 +1349,7 @@ impl PriceDexEngine {
                 name: self.shown(card.name_fr, &card.name_en),
                 name_en: card.name_en,
                 name_jp: card.name_jp,
-                rarity: card.rarity,
+                rarity: self.rarity_shown(&card.rarity),
                 illustrator: card.illustrator,
                 pokedex_number: card.pokedex_number,
                 image_url: card.image_url,
@@ -1648,7 +1666,7 @@ impl PriceDexEngine {
                         name: self.shown(c.name_fr, &c.name_en),
                         name_en: c.name_en,
                         name_jp: c.name_jp,
-                        rarity: c.rarity,
+                        rarity: self.rarity_shown(&c.rarity),
                         illustrator: c.illustrator,
                         pokedex_number: c.pokedex_number,
                         image_url: c.image_url,
@@ -1683,7 +1701,7 @@ impl PriceDexEngine {
                     card_id: c.id,
                     number: c.number,
                     name: self.shown(c.name_fr, &c.name_en),
-                    rarity: c.rarity,
+                    rarity: self.rarity_shown(&c.rarity),
                     image_url: c.image_url,
                     owned_quantity: qty,
                     market_price_eur_cents: price_eur,
@@ -1759,7 +1777,7 @@ impl PriceDexEngine {
     pub fn scan_binder_page(&self, image_bytes: Vec<u8>) -> Result<Vec<FfiBinderPageMatch>, FfiError> {
         let page = image::load_from_memory(&image_bytes).map_err(|e| FfiError::Vision { msg: e.to_string() })?;
         let matches = self
-            .with_scan_index(|index| pricedex_vision::scan_binder_page_3x3(&page, VisualIndex::embedded(), index))?
+            .with_scan_index(|index, visual| pricedex_vision::scan_binder_page_3x3(&page, visual, index))?
             .map_err(|e| FfiError::Vision { msg: e.to_string() })?;
         Ok(matches
             .into_iter()
@@ -1815,7 +1833,7 @@ impl PriceDexEngine {
                 name: self.shown(c.name_fr, &c.name_en),
                 name_en: c.name_en,
                 name_jp: c.name_jp,
-                rarity: c.rarity,
+                rarity: self.rarity_shown(&c.rarity),
                 illustrator: c.illustrator,
                 pokedex_number: c.pokedex_number,
                 image_url: c.image_url,
@@ -1860,7 +1878,7 @@ impl PriceDexEngine {
                 card_id: c.id,
                 number: c.number,
                 name: self.shown(c.name_fr, &c.name_en),
-                rarity: c.rarity,
+                rarity: self.rarity_shown(&c.rarity),
                 image_url: c.image_url,
                 owned_quantity: owned,
                 market_price_eur_cents: price_eur,
@@ -2018,7 +2036,7 @@ impl PriceDexEngine {
                 card_id: c.id,
                 number: c.number,
                 name: self.shown(c.name_fr, &c.name_en),
-                rarity: c.rarity,
+                rarity: self.rarity_shown(&c.rarity),
                 image_url: c.image_url,
                 owned_quantity: qty,
                 market_price_eur_cents: price_eur,
@@ -2127,6 +2145,10 @@ impl PriceDexEngine {
         }
     }
 
+    fn rarity_shown(&self, rarity: &str) -> String {
+        pricedex_domain::rarity_label(rarity, self.english())
+    }
+
     /// Comme [`Self::shown`], quand seul le nom français est connu.
     fn shown_by_id(&self, card_id: &str, name_fr: String) -> String {
         if !self.english() {
@@ -2171,7 +2193,7 @@ impl PriceDexEngine {
             name: self.shown(c.name_fr, &c.name_en),
             name_en: c.name_en,
             name_jp: c.name_jp,
-            rarity: c.rarity,
+            rarity: self.rarity_shown(&c.rarity),
             illustrator: c.illustrator,
             pokedex_number: c.pokedex_number,
             image_url: c.image_url,
@@ -2218,10 +2240,12 @@ impl PriceDexEngine {
     }
 
     /// Construit l'index de reconnaissance au premier scan puis le réutilise.
-    fn with_scan_index<T>(&self, f: impl FnOnce(&ScanIndex) -> T) -> Result<T, FfiError> {
+    fn with_scan_index<T>(&self, f: impl FnOnce(&ScanIndex, &VisualIndex) -> T) -> Result<T, FfiError> {
         let mut idx_guard = self.scan_index.lock().map_err(|_| FfiError::Database {
             msg: "scan index mutex poisoned".into(),
         })?;
+        // Les deux index vont ensemble : le premier désigne ses cartes par leur place dans le second.
+        let visual = self.visual_index()?;
         if idx_guard.is_none() {
             let mut cards = self
                 .db
@@ -2247,9 +2271,29 @@ impl PriceDexEngine {
                     )
                 })
                 .collect();
-            *idx_guard = Some(ScanIndex::build(&cards, &set_meta, VisualIndex::embedded()));
+            *idx_guard = Some(ScanIndex::build(&cards, &set_meta, &visual));
         }
-        Ok(f(idx_guard.as_ref().expect("scan index initialized")))
+        Ok(f(idx_guard.as_ref().expect("scan index initialized"), &visual))
+    }
+
+    fn visual_index(&self) -> Result<Arc<VisualIndex>, FfiError> {
+        let poisoned = |_| FfiError::Database { msg: "visual index mutex poisoned".into() };
+        let mut guard = self.visual.lock().map_err(poisoned)?;
+        if let Some(index) = guard.as_ref() {
+            return Ok(index.clone());
+        }
+        let added = self.db.card_vectors().map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let index = Arc::new(VisualIndex::embedded().extended(added));
+        *guard = Some(index.clone());
+        Ok(index)
+    }
+
+    /// À appeler quand le catalogue change : les deux index seront reconstruits au prochain scan.
+    fn forget_scan_index(&self) {
+        if let (Ok(mut scan), Ok(mut visual)) = (self.scan_index.lock(), self.visual.lock()) {
+            *scan = None;
+            *visual = None;
+        }
     }
 }
 

@@ -15,6 +15,8 @@ use crate::{DbError, PriceDexDb};
 
 pub const PRICE_FEED_VERSION: u32 = 1;
 const META_KEY: &str = "price_feed_generated_at";
+/// Posé quand le catalogue change : les cartes arrivées depuis n'ont pas la cote du jour.
+pub(crate) const NEW_CARDS_KEY: &str = "price_feed_misses_new_cards";
 
 /// Flux complet (format compact pour limiter la bande passante mobile).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -157,6 +159,12 @@ impl PriceDexDb {
         .map_err(DbError::from)
     }
 
+    fn has_unquoted_new_cards(&self) -> Result<bool, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare("SELECT 1 FROM schema_meta WHERE key = ?1")?;
+        stmt.exists(params![NEW_CARDS_KEY]).map_err(DbError::from)
+    }
+
     /// Applique un flux de prix dans une transaction unique (rapide même sur mobile).
     ///
     /// L'historique local n'est gardé que pour les produits suivis (collection, souhaits, alertes) :
@@ -165,11 +173,15 @@ impl PriceDexDb {
     /// Idempotent : un flux déjà appliqué ou plus ancien que le dernier appliqué est ignoré.
     pub fn apply_price_feed(&self, feed: &PriceFeed) -> Result<FeedApplyStats, DbError> {
         let stamp = feed.generated_at.to_rfc3339();
+        // Le même flux revient après une mise à jour du catalogue : il ne cote que les nouvelles
+        // cartes, les autres l'ont déjà été.
+        let mut only_new_cards = false;
         if let Some(prev) = self.price_feed_generated_at()? {
             let is_stale = DateTime::parse_from_rfc3339(&prev)
                 .map(|dt| dt.with_timezone(&Utc) >= feed.generated_at)
                 .unwrap_or(prev == stamp);
-            if is_stale {
+            only_new_cards = prev == stamp && self.has_unquoted_new_cards()?;
+            if is_stale && !only_new_cards {
                 return Ok(FeedApplyStats {
                     skipped_already_applied: true,
                     ..Default::default()
@@ -201,6 +213,8 @@ impl PriceDexDb {
                 )?
                 .query_map([], |r| r.get(0))?
                 .collect::<Result<_, _>>()?;
+            let mut quoted_stmt =
+                tx.prepare("SELECT 1 FROM price_quotes WHERE item_kind = ?1 AND catalog_id = ?2 LIMIT 1")?;
             let mut product_stmt = tx.prepare("SELECT cm_product_id FROM market_refs WHERE catalog_id = ?1")?;
             let mut forget_euros = tx.prepare(
                 "DELETE FROM price_quotes WHERE item_kind = ?1 AND catalog_id = ?2 AND language = 'FR' \
@@ -257,6 +271,9 @@ impl PriceDexDb {
                         (sealed, normal.clone())
                     }
                 };
+                if only_new_cards && quoted_stmt.exists(params![kind, e.catalog_id])? {
+                    continue;
+                }
                 let mut touched = false;
 
                 // Carte passée d'une fiche Cardmarket à une autre : ses anciennes cotes sont celles
@@ -352,6 +369,7 @@ impl PriceDexDb {
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![META_KEY, stamp],
         )?;
+        tx.execute("DELETE FROM schema_meta WHERE key = ?1", params![NEW_CARDS_KEY])?;
         tx.commit()?;
         // Rend la place des anciens relevés (une seule fois en pratique : ensuite la base est stable).
         let pages = |name: &str| conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, i64>(0));
@@ -461,6 +479,35 @@ mod tests {
             .unwrap();
         assert_eq!(usd.unwrap().price_cents, 500);
         assert_eq!(db.market_refs(&ids[0]).unwrap().cardmarket_product_id, None);
+    }
+
+    #[test]
+    fn cards_arrived_after_the_daily_prices_are_quoted_from_the_same_feed() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        let mut entry = PriceFeedEntry {
+            catalog_id: db.list_all_cards(1).unwrap()[0].id.clone(),
+            cm_trend: Some(1_000),
+            ..Default::default()
+        };
+        let known = entry.catalog_id.clone();
+        let mut entries = vec![entry.clone()];
+        entry.catalog_id = "pkmn-me09-1".into();
+        entries.push(entry);
+        let feed = PriceFeed { version: 1, generated_at: Utc::now(), source: "test".into(), entries };
+        assert_eq!(db.apply_price_feed(&feed).unwrap().cards_updated, 1);
+
+        let update: crate::catalog_update::CatalogUpdate = serde_json::from_str(
+            r#"{"v":1,"revision":"r1",
+                "sets":[{"i":"pkmn-me09","c":"ME09","f":"Neuve","e":"New","s":"Méga","t":1}],
+                "cards":[{"i":"pkmn-me09-1","s":"pkmn-me09","n":"1/1","f":"Abo","e":"Ekans"}]}"#,
+        )
+        .unwrap();
+        db.apply_catalog_update(&update).unwrap();
+        assert_eq!(db.apply_price_feed(&feed).unwrap().cards_updated, 1, "la nouvelle carte seulement");
+        let count = |id: &str| db.price_history(ItemKind::Card, id, CardLanguage::Fr, None).unwrap().len();
+        assert_eq!((count(&known), count("pkmn-me09-1")), (1, 1));
+        assert!(db.apply_price_feed(&feed).unwrap().skipped_already_applied);
     }
 
     #[test]

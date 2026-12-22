@@ -14,7 +14,7 @@ pub use card_detect::{
     CARD_ASPECT,
 };
 pub use ocr_index::{FusionWeights, ScanIndex, SetScanMeta};
-pub use visual_index::{locate_guided, locate_guided_in, GuidedLocation, Signature, VisualIndex, VisualMatch};
+pub use visual_index::{locate_guided, locate_guided_in, stored_signature, GuidedLocation, Signature, VisualIndex, VisualMatch};
 pub use rectify::{rectify_card_perspective, CardQuad, Point2f};
 pub use tone::{card_tone, CardTone};
 

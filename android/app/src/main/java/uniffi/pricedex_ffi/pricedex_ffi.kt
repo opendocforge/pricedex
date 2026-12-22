@@ -860,6 +860,10 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -895,12 +899,16 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_analyze_centering(`ptr`: Pointer,`imageBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_apply_catalog_update_json(`ptr`: Pointer,`json`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_apply_price_feed_json(`ptr`: Pointer,`json`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_apply_price_snapshot_json(`ptr`: Pointer,`snapshotJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_assign_entry_to_binder(`ptr`: Pointer,`entryId`: RustBuffer.ByValue,`binderId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_catalog_revision(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_check_triggered_alerts(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_complete_trade_session(`ptr`: Pointer,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1151,11 +1159,15 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_analyze_centering(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_catalog_update_json(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_feed_json(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_snapshot_json(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_assign_entry_to_binder(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_catalog_revision(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_check_triggered_alerts(
     ): Short
@@ -1319,6 +1331,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_analyze_centering() != 14775.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_catalog_update_json() != 27148.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_feed_json() != 65243.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1326,6 +1341,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_assign_entry_to_binder() != 4893.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_catalog_revision() != 10664.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_check_triggered_alerts() != 26131.toShort()) {
@@ -1937,6 +1955,12 @@ public interface PriceDexEngineInterface {
     fun `analyzeCentering`(`imageBytes`: kotlin.ByteArray): FfiCenteringReport
     
     /**
+     * Applique `catalog-update.json` : nouvelles extensions et cartes, corrections, doublons
+     * fusionnés. La collection suit. Rend le nombre de cartes ajoutées.
+     */
+    fun `applyCatalogUpdateJson`(`json`: kotlin.String): kotlin.UInt
+    
+    /**
      * Applique le flux de prix quotidien (`prices.json` publié par GitHub Actions).
      * Retourne le nombre de cartes mises à jour (0 si ce flux était déjà appliqué).
      */
@@ -1948,6 +1972,12 @@ public interface PriceDexEngineInterface {
     fun `applyPriceSnapshotJson`(`snapshotJson`: kotlin.String): kotlin.UInt
     
     fun `assignEntryToBinder`(`entryId`: kotlin.String, `binderId`: kotlin.String?): kotlin.Boolean
+    
+    /**
+     * Révision de la dernière mise à jour du catalogue appliquée (`None` : catalogue d'origine).
+     * Tant que `catalog.json` annonce la même, il n'y a rien à télécharger.
+     */
+    fun `catalogRevision`(): kotlin.String?
     
     fun `checkTriggeredAlerts`(): List<FfiTriggeredAlert>
     
@@ -2339,6 +2369,23 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
 
     
     /**
+     * Applique `catalog-update.json` : nouvelles extensions et cartes, corrections, doublons
+     * fusionnés. La collection suit. Rend le nombre de cartes ajoutées.
+     */
+    @Throws(FfiException::class)override fun `applyCatalogUpdateJson`(`json`: kotlin.String): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_apply_catalog_update_json(
+        it, FfiConverterString.lower(`json`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Applique le flux de prix quotidien (`prices.json` publié par GitHub Actions).
      * Retourne le nombre de cartes mises à jour (0 si ce flux était déjà appliqué).
      */
@@ -2377,6 +2424,22 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_assign_entry_to_binder(
         it, FfiConverterString.lower(`entryId`),FfiConverterOptionalString.lower(`binderId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Révision de la dernière mise à jour du catalogue appliquée (`None` : catalogue d'origine).
+     * Tant que `catalog.json` annonce la même, il n'y a rien à télécharger.
+     */override fun `catalogRevision`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_catalog_revision(
+        it, _status)
 }
     }
     )

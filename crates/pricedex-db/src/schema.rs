@@ -141,6 +141,18 @@ CREATE TABLE IF NOT EXISTS market_refs (
     tcgplayer_id INTEGER
 );
 
+-- Fiches en double retirées par une mise à jour du catalogue : ancien identifiant -> fiche gardée.
+CREATE TABLE IF NOT EXISTS catalog_aliases (
+    old_id TEXT PRIMARY KEY,
+    new_id TEXT NOT NULL
+);
+
+-- Empreintes visuelles des cartes arrivées avec une mise à jour, pour le scanner.
+CREATE TABLE IF NOT EXISTS card_vectors (
+    card_id TEXT PRIMARY KEY,
+    vector BLOB NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS price_alerts (
     id TEXT PRIMARY KEY,
     item_kind TEXT NOT NULL,

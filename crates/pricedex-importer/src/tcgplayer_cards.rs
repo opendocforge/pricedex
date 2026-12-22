@@ -31,11 +31,11 @@ pub struct TcgField {
 impl TcgProduct {
     /// Numéro imprimé ; absent des scellés.
     pub fn number(&self) -> Option<&str> {
-        self.extended_data
-            .iter()
-            .find(|f| f.name == "Number")
-            .map(|f| f.value.as_str())
-            .filter(|v| !v.is_empty())
+        self.field("Number")
+    }
+
+    pub fn field(&self, name: &str) -> Option<&str> {
+        self.extended_data.iter().find(|f| f.name == name).map(|f| f.value.as_str()).filter(|v| !v.is_empty())
     }
 }
 
@@ -95,7 +95,7 @@ pub fn group_for_set<'a>(
 }
 
 /// Numéro sans total ni zéros : « 001/102 » → « 1 », « TG01/TG30 » → « TG1 ».
-fn short_number(number: &str) -> String {
+pub fn short_number(number: &str) -> String {
     let head = number.split('/').next().unwrap_or(number).trim().to_uppercase();
     let prefix: String = head.chars().take_while(|c| !c.is_ascii_digit()).collect();
     let rest = head[prefix.len()..].trim_start_matches('0');

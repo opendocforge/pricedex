@@ -183,7 +183,7 @@ internal enum class RarityTier { UNKNOWN, COMMON, RARE, ULTRA, TOP }
 internal fun rarityTier(rarity: String?): RarityTier {
     val r = rarity?.trim()?.lowercase().orEmpty()
     if (r.isEmpty() || r in setOf("inconnue", "japonaise", "none", "unconfirmed")) return RarityTier.UNKNOWN
-    val top = listOf("spéciale", "special art", "hyper", "magnifique", "secret", "mega ultra", "gold")
+    val top = listOf("spéciale", "special art", "hyper", "magnifique", "secret", "secrète", "arc-en-ciel", "rainbow", "mega ultra", "gold")
     val ultra = listOf(
         "ultra", "double rare", "triple", "illustration rare", "art rare", "super rare", "shiny", "chromatique",
         "radiant", "radieux", "ace", "amazing", "prism", "high-tech", "legend", "lv.x", "vmax", "vstar",

@@ -654,6 +654,8 @@ pub struct TcgcsvGroup {
     pub group_id: u64,
     #[serde(default)]
     pub name: String,
+    #[serde(default)]
+    pub published_on: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

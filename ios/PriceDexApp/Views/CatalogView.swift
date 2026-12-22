@@ -127,7 +127,7 @@ struct CatalogView: View {
                             .font(.app(.subheadline, .semibold))
                             .foregroundStyle(Obsidian.textPrimary)
                             .lineLimit(1)
-                        Text("\(card.number) · \(card.rarity)")
+                        Text(verbatim: [card.number, card.rarity].filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.app(.caption))
                             .foregroundStyle(Obsidian.textMuted)
                             .lineLimit(1)

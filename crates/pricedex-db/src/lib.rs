@@ -1,3 +1,4 @@
+pub mod catalog_update;
 pub mod csv_io;
 pub mod features;
 pub mod backup;
@@ -248,7 +249,19 @@ impl PriceDexDb {
         Ok(())
     }
 
+    /// Carte du catalogue. L'identifiant d'une fiche en double, retirée depuis, mène à celle qui la
+    /// remplace.
     pub fn get_card(&self, card_id: &str) -> Result<Option<Card>, DbError> {
+        if let Some(card) = self.find_card(card_id)? {
+            return Ok(Some(card));
+        }
+        match self.merged_into(card_id)? {
+            Some(kept) => self.find_card(&kept),
+            None => Ok(None),
+        }
+    }
+
+    fn find_card(&self, card_id: &str) -> Result<Option<Card>, DbError> {
         let conn = self.lock()?;
         conn.query_row(
             r#"
@@ -1102,19 +1115,6 @@ impl PriceDexDb {
                 [],
             )?;
 
-            // Reconstruit l'index FTS5 d'un coup en SQL (ultra-rapide même pour 60 000+ cartes)
-            tx.execute("DELETE FROM main.cards_fts", [])?;
-            tx.execute(
-                r#"
-                INSERT INTO main.cards_fts (card_id, name_fr, name_en, name_jp, number, set_code, illustrator, rarity)
-                SELECT c.id, c.name_fr, c.name_en, COALESCE(c.name_jp, ''), c.number,
-                       COALESCE(s.code, ''), COALESCE(c.illustrator, ''), c.rarity
-                FROM main.cards c
-                LEFT JOIN main.card_sets s ON s.id = c.set_id
-                "#,
-                [],
-            )?;
-
             tx.execute(
                 r#"
                 INSERT INTO main.sealed_products (
@@ -1138,6 +1138,12 @@ impl PriceDexDb {
 
             let count: i64 =
                 tx.query_row("SELECT COUNT(*) FROM snap.cards", [], |r| r.get(0))?;
+            // Le catalogue livré peut être plus ancien que la dernière mise à jour reçue : ses
+            // doubles repartent aussitôt, et ses corrections seront reprises au prochain
+            // téléchargement (révision oubliée).
+            catalog_update::drop_merged_cards(&tx)?;
+            tx.execute("DELETE FROM schema_meta WHERE key = ?1", params![catalog_update::REVISION_KEY])?;
+            catalog_update::rebuild_search(&tx)?;
             tx.commit()?;
             Ok(count.max(0) as usize)
         })();
@@ -1232,6 +1238,8 @@ impl PriceDexDb {
                 merged += 1;
             }
         }
+        // Un autre appareil peut encore désigner une fiche en double retirée depuis.
+        catalog_update::follow_merged_cards(&*self.lock()?)?;
         Ok(merged)
     }
 }

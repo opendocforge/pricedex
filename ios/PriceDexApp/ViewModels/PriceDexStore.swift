@@ -139,6 +139,7 @@ final class PriceDexStore: ObservableObject {
         sealedIndex = [:]
         priceFeedUpdatedAt = engine.priceFeedUpdatedAt()
         refreshPortfolio()
+        if needsCatalog { await syncPricesFromNetwork() }
     }
 
     func retryCatalogInstall() {
@@ -414,27 +415,63 @@ final class PriceDexStore: ObservableObject {
     }
 
     func syncPricesFromNetwork() async {
-        guard !isSyncingPrices else { return }
+        // Pendant l'installation du catalogue livré, la synchro attend : elle est relancée à la fin.
+        guard !isSyncingPrices, !isInstallingCatalog else { return }
         isSyncingPrices = true
         defer { isSyncingPrices = false }
-        var req = URLRequest(url: Self.defaultPriceFeedURL)
-        req.timeoutInterval = 15
-        req.setValue(pricedexUserAgent, forHTTPHeaderField: "User-Agent")
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let body = String(data: data, encoding: .utf8) else {
+        // Le catalogue d'abord : les nouvelles cartes sont cotées tout de suite.
+        let newCatalog = await syncCatalogFromNetwork()
+        guard let body = await Self.download(Self.defaultPriceFeedURL) else {
             priceSyncFailed = true
+            if newCatalog { showNewCatalog() }
             return
         }
         priceSyncFailed = false
-        let updated = (try? engine.applyPriceFeedJson(json: body)) ?? 0
+        let box = EngineBox(engine: engine)
+        let updated = await Task.detached(priority: .userInitiated) {
+            (try? box.engine.applyPriceFeedJson(json: body)) ?? 0
+        }.value
         priceFeedUpdatedAt = engine.priceFeedUpdatedAt()
-        if updated > 0 {
+        if newCatalog {
+            showNewCatalog()
+        } else if updated > 0 {
             refreshPortfolio()
             cards = (try? engine.searchCardsByGame(query: searchQuery, game: selectedGame, limit: 300)) ?? cards
         }
         await PriceAlertNotifier.notifyNewAlerts(engine: engine)
+    }
+
+    /// Nouvelles extensions, cartes et corrections parues depuis la version de l'app. `catalog.json`
+    /// (une ligne) dit s'il y a du nouveau ; le reste n'est téléchargé que dans ce cas. Vrai si le
+    /// catalogue a changé. En cas d'échec, l'essai reprend à la synchro suivante.
+    private func syncCatalogFromNetwork() async -> Bool {
+        struct Announced: Decodable { let revision: String }
+        let base = URL(string: PriceFeedClient.baseURL)!
+        guard let line = await Self.download(base.appendingPathComponent("catalog.json")),
+              let announced = try? JSONDecoder().decode(Announced.self, from: Data(line.utf8)),
+              !announced.revision.isEmpty, announced.revision != engine.catalogRevision(),
+              let update = await Self.download(base.appendingPathComponent("catalog-update.json"), timeout: 30)
+        else { return false }
+        let box = EngineBox(engine: engine)
+        return await Task.detached(priority: .userInitiated) {
+            (try? box.engine.applyCatalogUpdateJson(json: update)) != nil
+        }.value
+    }
+
+    private func showNewCatalog() {
+        sets = (try? engine.listSets()) ?? sets
+        cards = (try? engine.searchCardsByGame(query: searchQuery, game: selectedGame, limit: 300)) ?? cards
+        sealedIndex = [:]
+        refreshPortfolio()
+    }
+
+    private static func download(_ url: URL, timeout: TimeInterval = 15) async -> String? {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        request.setValue(pricedexUserAgent, forHTTPHeaderField: "User-Agent")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     func setCurrency(_ currency: String) {

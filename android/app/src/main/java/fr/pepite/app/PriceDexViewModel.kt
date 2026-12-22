@@ -221,10 +221,11 @@ class PriceDexViewModel(
             isSyncingPrices = true
             syncErrorMsg = null
             try {
+                val newCatalog = PriceFeedClient.syncCatalog(engine)
                 val res = PriceFeedClient.syncFromNetwork(engine)
                 priceFeedUpdatedAt = res.updatedAt
                 syncErrorMsg = res.error
-                if (res.updatedCards > 0) reload()
+                if (newCatalog || res.updatedCards > 0) reload()
             } finally {
                 isSyncingPrices = false
             }

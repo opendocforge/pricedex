@@ -84,10 +84,7 @@ impl VisualIndex {
             .map(|b| u64::from_le_bytes(*b))
             .collect();
         let vectors: Vec<i8> = r.take(count.checked_mul(dim)?)?.iter().map(|&b| b as i8).collect();
-        let norms = vectors
-            .chunks_exact(dim)
-            .map(|v| (v.iter().map(|&x| i32::from(x) * i32::from(x)).sum::<i32>() as f32).sqrt().max(1.0))
-            .collect();
+        let norms = norms_of(&vectors, dim);
         Some(Self { grid_w, grid_h, dim, mean, projection, ids, vectors, norms })
     }
 
@@ -114,6 +111,32 @@ impl VisualIndex {
             out.extend(v.iter().map(|&x| x as u8));
         }
         Some(out)
+    }
+
+    /// Cet index avec les cartes arrivées depuis la version de l'app. Un vecteur d'une autre taille
+    /// (index d'une autre génération) est ignoré.
+    pub fn extended(&self, added: impl IntoIterator<Item = (String, Vec<u8>)>) -> Self {
+        let known: Vec<(u64, &[i8])> = self.ids.iter().copied().zip(self.vectors.chunks_exact(self.dim)).collect();
+        let fresh: Vec<(u64, Vec<i8>)> = added
+            .into_iter()
+            .filter(|(id, v)| v.len() == self.dim && self.position(id).is_none())
+            .map(|(id, v)| (id_key(&id), v.into_iter().map(|b| b as i8).collect()))
+            .collect();
+        let mut rows = known;
+        rows.extend(fresh.iter().map(|(id, v)| (*id, v.as_slice())));
+        rows.sort_by_key(|r| r.0);
+        rows.dedup_by_key(|r| r.0);
+        let vectors: Vec<i8> = rows.iter().flat_map(|(_, v)| v.iter().copied()).collect();
+        Self {
+            grid_w: self.grid_w,
+            grid_h: self.grid_h,
+            dim: self.dim,
+            mean: self.mean.clone(),
+            projection: self.projection.clone(),
+            ids: rows.iter().map(|r| r.0).collect(),
+            norms: norms_of(&vectors, self.dim),
+            vectors,
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -236,6 +259,18 @@ impl<'a> Reader<'a> {
 /// FNV-1a 64 bits de l'identifiant de la carte.
 fn id_key(card_id: &str) -> u64 {
     card_id.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+}
+
+/// Empreinte telle qu'elle est stockée et publiée : un octet signé par direction.
+pub fn stored_signature(signature: &Signature) -> Vec<u8> {
+    quantize(signature).into_iter().map(|v| v as u8).collect()
+}
+
+fn norms_of(vectors: &[i8], dim: usize) -> Vec<f32> {
+    vectors
+        .chunks_exact(dim)
+        .map(|v| (v.iter().map(|&x| i32::from(x) * i32::from(x)).sum::<i32>() as f32).sqrt().max(1.0))
+        .collect()
 }
 
 fn quantize(v: &Signature) -> Vec<i8> {

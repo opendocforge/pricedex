@@ -32,6 +32,7 @@ use pricedex_domain::{Card, CardFinish, CardSet, ItemKind, SealedCategory, Seale
 use pricedex_importer::card_match::{
     align, base_cards, clear_match, comparable_name, known_expansions, known_products, mirror_cards, Expansions, OpenCard,
 };
+use pricedex_importer::download::{get_json, load_or_fetch};
 use pricedex_importer::market_sources::{
     is_digital_only_set, map_sets_to_ptcg, match_sealed_to_cardmarket, ptcg_number,
     resolve_card_products, CardRef, CmPriceEntry, CmPriceGuide, CmProductList, PtcgCard, PtcgList,
@@ -42,7 +43,6 @@ use pricedex_importer::tcgplayer_cards::{
     card_market_cents, catalog_product_id, group_for_set, product_for_card, PricesByProduct,
     TcgProduct, POKEMON, POKEMON_JAPAN,
 };
-use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -68,7 +68,7 @@ struct Cli {
     /// Cache des identifiants pokemontcg.io (lu, puis réécrit)
     #[arg(long)]
     ptcg_cache: Option<PathBuf>,
-    /// Dossier contenant déjà les fichiers Cardmarket (essais hors ligne)
+    /// Dossier des fichiers Cardmarket : lus s'ils y sont, sinon téléchargés et gardés
     #[arg(long)]
     cardmarket_dir: Option<PathBuf>,
     /// Flux de la veille : une carte qui change de fiche Cardmarket repart d'un historique vide
@@ -77,7 +77,7 @@ struct Cli {
     /// Reprendre les cotes des cartes d'un flux déjà généré au lieu de TCGdex (essais)
     #[arg(long)]
     cards_from: Option<PathBuf>,
-    /// Dossier contenant déjà les fichiers tcgcsv.com (essais hors ligne)
+    /// Dossier des fichiers tcgcsv.com : lus s'ils y sont, sinon téléchargés et gardés
     #[arg(long)]
     tcgcsv_dir: Option<PathBuf>,
     #[arg(long)]
@@ -262,52 +262,6 @@ async fn tcgdex_entries(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Téléchargements génériques
-// ---------------------------------------------------------------------------------------------
-
-async fn get_json<T: DeserializeOwned>(client: &reqwest::Client, url: &str) -> Result<T, String> {
-    let mut last = String::new();
-    // pokemontcg.io répond souvent 500 ou 502 au hasard puis 200 à la requête suivante :
-    // cinq essais espacés valent mieux qu'une extension perdue jusqu'au lendemain.
-    for attempt in 0..5u64 {
-        match client.get(url).send().await {
-            Ok(resp) if resp.status().is_success() => {
-                return resp.json::<T>().await.map_err(|e| format!("{url} : {e}"));
-            }
-            Ok(resp) if resp.status().as_u16() == 429 => {
-                last = format!("{url} : trop de requêtes");
-                tokio::time::sleep(Duration::from_secs(30 * (attempt + 1))).await;
-            }
-            Ok(resp) => {
-                last = format!("{url} : HTTP {}", resp.status());
-                if resp.status().is_client_error() {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_secs(3 * (attempt + 1))).await;
-            }
-            Err(e) => {
-                last = format!("{url} : {e}");
-                tokio::time::sleep(Duration::from_secs(2 * (attempt + 1))).await;
-            }
-        }
-    }
-    Err(last)
-}
-
-async fn load_or_fetch<T: DeserializeOwned>(
-    client: &reqwest::Client,
-    dir: Option<&Path>,
-    file: &str,
-    url: &str,
-) -> Result<T, String> {
-    if let Some(dir) = dir {
-        let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file} : {e}"))?;
-        return serde_json::from_slice(&bytes).map_err(|e| format!("{file} : {e}"));
-    }
-    get_json(client, url).await
-}
-
-// ---------------------------------------------------------------------------------------------
 // Scellés : Cardmarket puis TCGplayer
 // ---------------------------------------------------------------------------------------------
 
@@ -429,7 +383,7 @@ fn tcg_category(set_id: &str) -> u32 {
 
 /// Télécharge les prix de tous les groupes, et la liste des produits des seules extensions `sets`
 /// (celles qui ont des cartes à rattacher). tcgcsv.com demande une copie par jour au plus et des
-/// requêtes espacées : quelques-unes à la fois, une pause après chacune.
+/// requêtes espacées : quelques-unes à la fois, une pause après chacune (voir `load_or_fetch`).
 async fn us_market(client: &reqwest::Client, dir: Option<&Path>, sets: &[&CardSet], cards: &[Card]) -> UsMarket {
     let sem = Arc::new(Semaphore::new(4));
     let mut set = JoinSet::new();
@@ -450,9 +404,6 @@ async fn us_market(client: &reqwest::Client, dir: Option<&Path>, sets: &[&CardSe
             let _permit = sem.acquire_owned().await.ok()?;
             let file = format!("prices-{group}.json");
             let list = load_or_fetch::<TcgcsvList<TcgcsvPrice>>(&client, dir.as_deref(), &file, &url).await;
-            if dir.is_none() {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
             Some((group, list.ok()?.results))
         });
     }
@@ -492,9 +443,6 @@ async fn us_market(client: &reqwest::Client, dir: Option<&Path>, sets: &[&CardSe
             let url = format!("{TCGCSV_API}/{category}/{group}/products");
             let file = format!("products-{group}.json");
             let list = load_or_fetch::<TcgcsvList<TcgProduct>>(&client, dir.as_deref(), &file, &url).await;
-            if dir.is_none() {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
             Some((id, list.ok()?.results))
         });
     }

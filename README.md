@@ -55,6 +55,8 @@ make ios-project
 
 Voir [docs/sources-de-prix.md](docs/sources-de-prix.md) : d'où viennent les cotes, les extensions sans lien Cardmarket exact et le point sur les cotes japonaises.
 
+Voir [docs/catalogue.md](docs/catalogue.md) : comment les nouvelles extensions arrivent dans l'app et dans le scanner sans nouvelle version.
+
 ## Configuration du serveur
 
 Le serveur lit ces variables d'environnement :
