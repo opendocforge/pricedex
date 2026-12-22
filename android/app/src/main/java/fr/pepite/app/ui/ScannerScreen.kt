@@ -6,8 +6,6 @@ import fr.pepite.app.R
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Matrix
 import android.util.Size as AndroidSize
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,32 +24,22 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.GridOn
-import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -65,11 +53,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import fr.pepite.app.ui.theme.HairlineCard
-import fr.pepite.app.ui.theme.DarkPriceDexColors
 import fr.pepite.app.ui.theme.ObsidianPalette
 import fr.pepite.app.ui.theme.StatusPill
 import kotlinx.coroutines.launch
@@ -81,14 +65,12 @@ import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiCenteringReport
 import uniffi.pricedex_ffi.FfiGradingRoi
 import uniffi.pricedex_ffi.FfiParsedSlab
-import uniffi.pricedex_ffi.FfiScanCandidate
 import uniffi.pricedex_ffi.FfiSealedProduct
 import uniffi.pricedex_ffi.PriceDexEngine
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 
 enum class ScannerMode(@androidx.annotation.StringRes val labelRes: Int) {
     CARD(R.string.scan_mode_card),
@@ -123,27 +105,13 @@ fun ScannerScreen(
 
     var mode by remember { mutableStateOf(ScannerMode.CARD) }
     val currentMode by rememberUpdatedState(mode)
-    var autoScanEnabled by remember { mutableStateOf(true) }
-    val currentAutoScan by rememberUpdatedState(autoScanEnabled)
-    var scanLocked by remember { mutableStateOf(false) }
-    val currentScanLocked by rememberUpdatedState(scanLocked)
     var torchEnabled by remember { mutableStateOf(false) }
-    var zoomRatio by remember { mutableFloatStateOf(1.0f) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var rebindCameraCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
     var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
-    var pendingAddCandidate by remember { mutableStateOf<Pair<FfiScanCandidate, FfiCard?>?>(null) }
-    var detectedLang by remember { mutableStateOf("FR") }
-    var liveSignals by remember { mutableStateOf(OcrLiveSignals()) }
-    val consensus = remember { ScanConsensusAccumulator() }
-    val lastAutoScanMs = remember { AtomicLong(0L) }
     val isAnalyzingFrame = remember { AtomicBoolean(false) }
-    var candidates by remember { mutableStateOf<List<FfiScanCandidate>>(emptyList()) }
     var pageMatches by remember { mutableStateOf<List<FfiBinderPageMatch>>(emptyList()) }
-    var showWrongCardSearch by remember { mutableStateOf(false) }
-    var correctionQuery by remember { mutableStateOf("") }
-    var correctionResults by remember { mutableStateOf<List<FfiCard>>(emptyList()) }
     var centering by remember { mutableStateOf<FfiCenteringReport?>(null) }
     var gradingRoi by remember { mutableStateOf<FfiGradingRoi?>(null) }
     // Pré-gradation : carte reconnue sur la photo (pour la rentabilité) et contour trouvé ou non.
@@ -158,14 +126,8 @@ fun ScannerScreen(
     var statusMessage by remember { mutableStateOf(context.getString(R.string.scan_hint_card_focus)) }
     val scope = rememberCoroutineScope()
 
-    // Recherches de correction et de slab : lancées hors du thread principal, avec un court délai
+    // Recherche de la carte d'un slab : lancée hors du thread principal, avec un court délai
     // pour ne pas interroger la base à chaque frappe.
-    LaunchedEffect(correctionQuery, showWrongCardSearch) {
-        if (!showWrongCardSearch) return@LaunchedEffect
-        val q = correctionQuery
-        delay(150)
-        correctionResults = onEngine { runCatching { engine.searchCards(q, 12u) }.getOrDefault(emptyList()) }
-    }
     LaunchedEffect(slabQuery, showSlabSaveDialog) {
         if (!showSlabSaveDialog) return@LaunchedEffect
         val q = slabQuery
@@ -188,12 +150,10 @@ fun ScannerScreen(
 
     val imageCapture = remember {
         ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
             .build()
     }
     val barcodeScanner = remember { BarcodeScanning.getClient() }
-    val textRecognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
-    val japaneseTextRecognizer = remember { TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()) }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
 
     // Gère proprement le passage en arrière-plan / retour multitâche (évite caméra noire ou figée)
@@ -205,7 +165,6 @@ fun ScannerScreen(
                     wasPaused = true
                     torchEnabled = false
                     isAnalyzingFrame.set(false)
-                    consensus.reset()
                     runCatching { boundCamera?.cameraControl?.enableTorch(false) }
                 }
                 Lifecycle.Event.ON_RESUME -> {
@@ -234,8 +193,6 @@ fun ScannerScreen(
             runCatching { boundCamera?.cameraControl?.enableTorch(false) }
             runCatching { cameraProviderRef?.unbindAll() }
             runCatching { barcodeScanner.close() }
-            runCatching { textRecognizer.close() }
-            runCatching { japaneseTextRecognizer.close() }
             runCatching { cameraExecutor.shutdown() }
         }
     }
@@ -266,11 +223,7 @@ fun ScannerScreen(
                         Surface(
                             onClick = {
                                 mode = m
-                                scanLocked = false
                                 lastBarcode = null
-                                consensus.reset()
-                                liveSignals = OcrLiveSignals()
-                                candidates = emptyList()
                                 pageMatches = emptyList()
                                 centering = null
                                 gradingRoi = null
@@ -364,80 +317,12 @@ fun ScannerScreen(
 
                                 analysis.setAnalyzer(cameraExecutor) { imageProxy ->
                                     val activeMode = currentMode
-                                    if (activeMode != ScannerMode.BARCODE_SLAB &&
-                                        !(activeMode == ScannerMode.CARD && currentAutoScan && !currentScanLocked)
-                                    ) {
+                                    if (activeMode != ScannerMode.BARCODE_SLAB) {
                                         imageProxy.close()
                                         return@setAnalyzer
                                     }
                                     if (!isAnalyzingFrame.compareAndSet(false, true)) {
                                         imageProxy.close()
-                                        return@setAnalyzer
-                                    }
-
-                                    if (activeMode == ScannerMode.CARD) {
-                                        val nowMs = System.currentTimeMillis()
-                                        if (nowMs - lastAutoScanMs.get() < 550L) {
-                                            isAnalyzingFrame.set(false)
-                                            imageProxy.close()
-                                            return@setAnalyzer
-                                        }
-                                        lastAutoScanMs.set(nowMs)
-
-                                        val croppedPair = runCatching { cropImageProxyForCardV2(imageProxy) }.getOrNull()
-                                        imageProxy.close()
-                                        if (croppedPair == null) {
-                                            isAnalyzingFrame.set(false)
-                                            return@setAnalyzer
-                                        }
-                                        val (cardBmp, dhashJpeg) = croppedPair
-                                        try {
-                                            val frameOcr = runMultiZoneCardOcr(
-                                                cardBitmap = cardBmp,
-                                                recognizer = textRecognizer,
-                                                japaneseRecognizer = japaneseTextRecognizer,
-                                                isHighPrecisionCapture = false
-                                            )
-                                            val merged = consensus.mergeFrame(frameOcr, nowMs)
-                                            val hint = merged.taggedOcr.takeIf { it.isNotBlank() }
-                                            val res = if (hint != null) {
-                                                runCatching { engine.scanCardHybrid(dhashJpeg, hint, 5u) }.getOrDefault(emptyList())
-                                            } else {
-                                                emptyList()
-                                            }
-                                            val top = res.firstOrNull()
-                                            val votes = consensus.recordCandidateVote(
-                                                if (top != null && top.matchedByOcr && top.confidence >= 0.65f) top.cardId else null
-                                            )
-                                            val shouldLock = top != null && top.matchedByOcr &&
-                                                (top.confidence >= 0.90f || (top.confidence >= 0.72f && votes >= 2))
-
-                                            ContextCompat.getMainExecutor(ctx).execute {
-                                                liveSignals = merged.signals
-                                                detectedLang = merged.signals.detectedLang
-                                                if (top != null && top.confidence >= 0.45f) {
-                                                    candidates = res
-                                                    if (shouldLock) {
-                                                        scanLocked = true
-                                                        statusMessage = context.getString(R.string.scan_locked, top.name, top.number, (top.confidence * 100).toInt())
-                                                    } else {
-                                                        statusMessage = "${top.name} #${top.number} · ${(top.confidence * 100).toInt()} % (stabilise…)"
-                                                    }
-                                                } else {
-                                                    val sigSummary = listOfNotNull(
-                                                        merged.signals.detectedName,
-                                                        merged.signals.detectedNumber,
-                                                        merged.signals.detectedSetCode
-                                                    ).joinToString(" · ")
-                                                    if (sigSummary.isNotBlank()) {
-                                                        statusMessage = context.getString(R.string.scan_read, sigSummary)
-                                                    }
-                                                }
-                                            }
-                                        } finally {
-                                            cardBmp.recycle()
-                                            isAnalyzingFrame.set(false)
-                                        }
                                         return@setAnalyzer
                                     }
 
@@ -538,7 +423,6 @@ fun ScannerScreen(
                     ObsidianCenteringOverlay(
                         showCenteringGuides = mode == ScannerMode.PREGRADE,
                         showBinderGrid = mode == ScannerMode.PAGE_3X3,
-                        showOcrZoneGuides = mode == ScannerMode.CARD,
                         psaEligible = if (mode == ScannerMode.PREGRADE) centering?.psa10Eligible else null,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -551,7 +435,7 @@ fun ScannerScreen(
                         .padding(
                             top = 12.dp,
                             start = 12.dp,
-                            end = if (mode == ScannerMode.CARD) 186.dp else 60.dp
+                            end = 60.dp
                         )
                         .clip(RoundedCornerShape(50))
                         .background(ObsidianPalette.Background.copy(alpha = 0.8f))
@@ -566,7 +450,7 @@ fun ScannerScreen(
                     )
                 }
 
-                // Contrôles haut-droite : Zoom 1×/1.5×/2× + Flash / Torche + Auto ON/OFF
+                // Lampe, en haut à droite
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -574,32 +458,6 @@ fun ScannerScreen(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (hasCameraPermission && mode == ScannerMode.CARD) {
-                        Surface(
-                            onClick = {
-                                val nextZoom = when {
-                                    zoomRatio < 1.25f -> 1.5f
-                                    zoomRatio < 1.75f -> 2.0f
-                                    else -> 1.0f
-                                }
-                                val maxZoom = boundCamera?.cameraInfo?.zoomState?.value?.maxZoomRatio ?: 2.0f
-                                val applied = nextZoom.coerceAtMost(maxZoom)
-                                zoomRatio = applied
-                                runCatching { boundCamera?.cameraControl?.setZoomRatio(applied) }
-                            },
-                            shape = RoundedCornerShape(50),
-                            color = if (zoomRatio > 1.05f) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated.copy(alpha = 0.8f),
-                            border = BorderStroke(1.dp, if (zoomRatio > 1.05f) ObsidianPalette.Accent else ObsidianPalette.Border)
-                        ) {
-                            Text(
-                                text = if (zoomRatio == 1.5f) "1.5×" else "${zoomRatio.toInt()}×",
-                                color = if (zoomRatio > 1.05f) ObsidianPalette.Accent else ObsidianPalette.TextPrimary,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
                     if (hasCameraPermission) {
                         Surface(
                             onClick = {
@@ -619,57 +477,6 @@ fun ScannerScreen(
                             )
                         }
                     }
-                    if (mode == ScannerMode.CARD) {
-                        Surface(
-                            onClick = {
-                                if (scanLocked) {
-                                    scanLocked = false
-                                    autoScanEnabled = true
-                                    consensus.reset()
-                                    liveSignals = OcrLiveSignals()
-                                    candidates = emptyList()
-                                    statusMessage = context.getString(R.string.scan_new_card)
-                                } else {
-                                    autoScanEnabled = !autoScanEnabled
-                                    statusMessage = if (autoScanEnabled) {
-                                        context.getString(R.string.scan_auto_on_msg)
-                                    } else {
-                                        context.getString(R.string.scan_auto_paused_msg)
-                                    }
-                                }
-                            },
-                            shape = RoundedCornerShape(50),
-                            color = when {
-                                scanLocked -> ObsidianPalette.AccentTint
-                                autoScanEnabled -> ObsidianPalette.AccentTint
-                                else -> ObsidianPalette.SurfaceElevated.copy(alpha = 0.8f)
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                when {
-                                    scanLocked -> ObsidianPalette.Accent
-                                    autoScanEnabled -> ObsidianPalette.Accent
-                                    else -> ObsidianPalette.Border
-                                }
-                            )
-                        ) {
-                            Text(
-                                text = when {
-                                    scanLocked -> stringResource(R.string.scan_restart)
-                                    autoScanEnabled -> "Auto ON"
-                                    else -> "Auto OFF"
-                                },
-                                color = when {
-                                    scanLocked -> ObsidianPalette.Accent
-                                    autoScanEnabled -> ObsidianPalette.Accent
-                                    else -> ObsidianPalette.TextMuted
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
                 }
 
                 // Bouton d'action flottant en bas du viseur
@@ -677,20 +484,9 @@ fun ScannerScreen(
                     Button(
                         enabled = hasCameraPermission,
                         onClick = {
-                            if (mode == ScannerMode.CARD && scanLocked) {
-                                scanLocked = false
-                                consensus.reset()
-                                liveSignals = OcrLiveSignals()
-                                candidates = emptyList()
-                                statusMessage = context.getString(R.string.scan_new_card)
-                                return@Button
-                            }
-                            scanLocked = false
-                            statusMessage = when (mode) {
-                                ScannerMode.PAGE_3X3 -> context.getString(R.string.scan_processing_page)
-                                ScannerMode.CARD -> context.getString(R.string.scan_processing_card)
-                                else -> context.getString(R.string.scan_processing_pregrade)
-                            }
+                            statusMessage = context.getString(
+                                if (mode == ScannerMode.PAGE_3X3) R.string.scan_processing_page else R.string.scan_processing_pregrade
+                            )
                             imageCapture.takePicture(
                                 cameraExecutor,
                                 object : ImageCapture.OnImageCapturedCallback() {
@@ -723,7 +519,7 @@ fun ScannerScreen(
                                                     out.toByteArray()
                                                 }
                                             }
-                                            val located = jpeg?.let { runCatching { engine.locateCardInPhoto(it) }.getOrNull() }
+                                            val located = jpeg?.let { runCatching { engine.locateCardInPhoto(it, measureEdges = true) }.getOrNull() }
                                             val report = located?.let { runCatching { engine.analyzeCentering(it.cardJpeg) }.getOrNull() }
                                             if (located == null || report == null) {
                                                 ContextCompat.getMainExecutor(context).execute {
@@ -731,7 +527,7 @@ fun ScannerScreen(
                                                 }
                                                 return
                                             }
-                                            val identified = runCatching { engine.identifyCard(located.visualHashes, null, 3u) }.getOrDefault(emptyList())
+                                            val identified = runCatching { engine.identifyCard(located.visualSignature, null, 3u) }.getOrDefault(emptyList())
                                             val best = identified.firstOrNull()?.takeIf { it.confidence >= 0.5f }
                                             val roi = best?.let { card ->
                                                 runCatching {
@@ -752,47 +548,6 @@ fun ScannerScreen(
                                             }
                                             return
                                         }
-
-                                        val croppedPair = runCatching { cropHighResCaptureForCardV2(image) }.getOrNull()
-                                        image.close()
-                                        if (croppedPair == null) {
-                                            ContextCompat.getMainExecutor(context).execute {
-                                                statusMessage = context.getString(R.string.scan_blurry)
-                                            }
-                                            return
-                                        }
-                                        val (croppedBitmap, croppedJpeg) = croppedPair
-
-                                        if (mode == ScannerMode.CARD) {
-                                            try {
-                                                val frameOcr = runMultiZoneCardOcr(
-                                                    cardBitmap = croppedBitmap,
-                                                    recognizer = textRecognizer,
-                                                    japaneseRecognizer = japaneseTextRecognizer,
-                                                    isHighPrecisionCapture = true
-                                                )
-                                                val merged = consensus.mergeFrame(frameOcr)
-                                                val ocrHint = merged.taggedOcr.takeIf { it.isNotBlank() }
-                                                val res = if (ocrHint != null) {
-                                                    runCatching { engine.scanCardHybrid(croppedJpeg, ocrHint, 5u) }.getOrDefault(emptyList())
-                                                } else {
-                                                    emptyList()
-                                                }
-                                                ContextCompat.getMainExecutor(context).execute {
-                                                    liveSignals = merged.signals
-                                                    detectedLang = merged.signals.detectedLang
-                                                    candidates = res
-                                                    scanLocked = res.isNotEmpty()
-                                                    statusMessage = res.firstOrNull()?.let {
-                                                        "✓ ${it.name} #${it.number} (${merged.signals.detectedLang}) · ${(it.confidence * 100).toInt()} %"
-                                                    } ?: context.getString(R.string.scan_unreadable)
-                                                }
-                                            } finally {
-                                                croppedBitmap.recycle()
-                                            }
-                                        } else {
-                                            croppedBitmap.recycle()
-                                        }
                                     }
 
                                     override fun onError(exception: ImageCaptureException) {
@@ -804,7 +559,7 @@ fun ScannerScreen(
                             )
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (mode == ScannerMode.CARD || mode == ScannerMode.PAGE_3X3) ObsidianPalette.Accent else ObsidianPalette.Accent,
+                            containerColor = ObsidianPalette.Accent,
                             contentColor = ObsidianPalette.Background
                         ),
                         shape = RoundedCornerShape(14.dp),
@@ -813,21 +568,13 @@ fun ScannerScreen(
                             .padding(bottom = 14.dp)
                     ) {
                         Icon(
-                            imageVector = when (mode) {
-                                ScannerMode.PAGE_3X3 -> Icons.Rounded.GridOn
-                                ScannerMode.CARD -> if (scanLocked) Icons.Rounded.Refresh else Icons.Rounded.QrCodeScanner
-                                else -> Icons.Rounded.CenterFocusStrong
-                            },
+                            imageVector = if (mode == ScannerMode.PAGE_3X3) Icons.Rounded.GridOn else Icons.Rounded.CenterFocusStrong,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = when (mode) {
-                                ScannerMode.PAGE_3X3 -> stringResource(R.string.scan_btn_page)
-                                ScannerMode.CARD -> stringResource(if (scanLocked) R.string.scan_btn_another else R.string.scan_btn_capture_hd)
-                                else -> stringResource(R.string.scan_btn_pregrade)
-                            },
+                            text = stringResource(if (mode == ScannerMode.PAGE_3X3) R.string.scan_btn_page else R.string.scan_btn_pregrade),
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -841,134 +588,12 @@ fun ScannerScreen(
                     borderColor = when {
                         mode == ScannerMode.PREGRADE && centering?.psa10Eligible == true -> ObsidianPalette.Gain
                         mode == ScannerMode.PREGRADE && centering?.psa10Eligible == false -> ObsidianPalette.Accent
-                        mode == ScannerMode.CARD && candidates.isNotEmpty() -> ObsidianPalette.Accent.copy(alpha = 0.5f)
                         else -> ObsidianPalette.Border
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (mode == ScannerMode.CARD && candidates.isNotEmpty()) {
-                            val top = candidates.first()
-                            var topDetail by remember(top.cardId) { mutableStateOf<FfiCard?>(null) }
-                            LaunchedEffect(top.cardId) {
-                                topDetail = onEngine { runCatching { engine.getCardDetail(top.cardId).card }.getOrNull() }
-                            }
-                            OcrSignalsRow(signals = liveSignals)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                CardArtworkImage(
-                                    imageUrl = topDetail?.imageUrl,
-                                    cardName = top.name,
-                                    cardNumber = top.number,
-                                    thumbnail = true,
-                                    compactPlaceholder = true,
-                                    modifier = Modifier
-                                        .width(46.dp)
-                                        .height(64.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                )
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = top.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = ObsidianPalette.TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = buildString {
-                                            append("#${top.number}")
-                                            topDetail?.setId?.removePrefix("pkmn-")?.uppercase()?.let {
-                                                append(" · $it")
-                                            }
-                                            topDetail?.marketPriceEurCents?.let {
-                                                append(" · ${formatCents(it)}")
-                                            }
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ObsidianPalette.Gain,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    StatusPill(
-                                        text = "${if (top.matchedByOcr) "OCR Multi-Zones" else "Vision"} · $detectedLang · ${(top.confidence * 100).toInt()} %",
-                                        textColor = ObsidianPalette.Gain,
-                                        backgroundColor = ObsidianPalette.GainTint
-                                    )
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    OutlinedButton(
-                                        onClick = { onOpenCard(top.cardId) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, ObsidianPalette.Border),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(stringResource(R.string.card_sheet), color = ObsidianPalette.TextPrimary, fontSize = 12.sp)
-                                    }
-                                    Button(
-                                        onClick = {
-                                            pendingAddCandidate = top to topDetail
-                                        },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = ObsidianPalette.Accent,
-                                            contentColor = ObsidianPalette.OnAccent
-                                        ),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Text(stringResource(R.string.add), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                    }
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                                    candidates.drop(1).take(2).forEach { alt ->
-                                        Surface(
-                                            onClick = {
-                                                // Bascule cette variante en carte principale en 1 tap
-                                                candidates = listOf(alt) + candidates.filterNot { it.cardId == alt.cardId }
-                                                scanLocked = true
-                                            },
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = ObsidianPalette.SurfaceElevated,
-                                            border = BorderStroke(1.dp, ObsidianPalette.Border)
-                                        ) {
-                                            Text(
-                                                text = "${alt.name} #${alt.number}",
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                fontSize = 11.sp,
-                                                color = ObsidianPalette.TextSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                                TextButton(
-                                    onClick = {
-                                        correctionQuery = liveSignals.detectedNumber
-                                            ?: liveSignals.detectedName
-                                            ?: top.name.substringBefore(" ")
-                                        showWrongCardSearch = true
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(14.dp), tint = ObsidianPalette.Accent)
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(stringResource(R.string.other_q), fontSize = 11.sp, color = ObsidianPalette.Accent)
-                                }
-                            }
-                        } else if (mode == ScannerMode.PAGE_3X3 && pageMatches.isNotEmpty()) {
+                        if (mode == ScannerMode.PAGE_3X3 && pageMatches.isNotEmpty()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -989,7 +614,7 @@ fun ScannerScreen(
                                                 FfiAddCardRequest(
                                                     catalogId = m.cardId,
                                                     binderId = null,
-                                                    language = "FR",
+                                                    language = if (m.cardId.startsWith("pkmn-jp-")) "JP" else "FR",
                                                     finish = engine.getCardDetail(m.cardId).defaultFinish,
                                                     condition = "NM",
                                                     gradedCompany = null,
@@ -1140,31 +765,6 @@ fun ScannerScreen(
                                     ) { Text(stringResource(R.string.save), fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
                                 }
                             }
-                        } else if (mode == ScannerMode.CARD) {
-                            OcrSignalsRow(signals = liveSignals)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.align_hint_zoom),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ObsidianPalette.TextSecondary,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(
-                                    onClick = {
-                                        correctionQuery = liveSignals.detectedNumber ?: liveSignals.detectedName ?: ""
-                                        showWrongCardSearch = true
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(14.dp), tint = ObsidianPalette.Accent)
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(stringResource(R.string.enter_number), fontSize = 11.sp, color = ObsidianPalette.Accent)
-                                }
-                            }
                         } else {
                             Text(
                                 text = when (mode) {
@@ -1259,90 +859,6 @@ fun ScannerScreen(
                 TextButton(onClick = { showSlabSaveDialog = false }) {
                     Text(stringResource(R.string.close), color = ObsidianPalette.TextMuted)
                 }
-            }
-        )
-    }
-
-    if (showWrongCardSearch) {
-        AlertDialog(
-            onDismissRequest = { showWrongCardSearch = false },
-            containerColor = ObsidianPalette.Surface,
-            titleContentColor = ObsidianPalette.TextPrimary,
-            title = { Text(stringResource(R.string.quick_fix)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = correctionQuery,
-                        onValueChange = { correctionQuery = it },
-                        label = { Text(stringResource(R.string.name_or_number_hint)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    correctionResults.take(5).forEach { card ->
-                        Surface(
-                            onClick = {
-                                showWrongCardSearch = false
-                                onOpenCard(card.id)
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            color = ObsidianPalette.SurfaceElevated,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("${card.name} (${card.number})", color = ObsidianPalette.TextPrimary, fontSize = 13.sp)
-                                card.marketPriceEurCents?.let {
-                                    Text(formatCents(it), color = ObsidianPalette.Gain, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showWrongCardSearch = false }) {
-                    Text(stringResource(R.string.close), color = ObsidianPalette.TextMuted)
-                }
-            }
-        )
-    }
-
-    pendingAddCandidate?.let { (candidate, detail) ->
-        val defaultLang = if (detail?.setId?.startsWith("pkmn-jp-") == true) "JP" else detectedLang
-        QuickAddCardDialog(
-            cardName = candidate.name,
-            cardNumber = candidate.number,
-            defaultLanguage = defaultLang,
-            marketPriceEurCents = detail?.marketPriceEurCents,
-            onDismiss = { pendingAddCandidate = null },
-            onConfirm = { lang, cond, qty, paidCents ->
-                val priceLabel = paidCents?.let { formatCents(it) } ?: context.getString(R.string.scan_no_price)
-                addToCollection(context.getString(R.string.scan_card_added, candidate.name, lang, priceLabel)) {
-                    engine.addCardToCollection(
-                        FfiAddCardRequest(
-                            catalogId = candidate.cardId,
-                            binderId = null,
-                            language = lang,
-                            // `detail` is an FfiCard (no finish) and may not be loaded yet.
-                            finish = engine.getCardDetail(candidate.cardId).defaultFinish,
-                            condition = cond,
-                            gradedCompany = null,
-                            gradedScore = null,
-                            gradedCert = null,
-                            quantity = qty,
-                            purchasePriceCents = paidCents,
-                            purchaseCurrency = "EUR",
-                            notes = context.getString(R.string.notes_scanner_added, lang)
-                        )
-                    )
-                }
-                pendingAddCandidate = null
-                scanLocked = false
-                consensus.reset()
-                liveSignals = OcrLiveSignals()
-                candidates = emptyList()
             }
         )
     }

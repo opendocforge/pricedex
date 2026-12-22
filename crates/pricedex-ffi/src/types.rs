@@ -176,15 +176,15 @@ pub struct FfiFrameDetection {
 /// Photo analysée : carte localisée, redressée et prête pour l'OCR et l'identification.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiLocatedCard {
-    /// Carte vue de face en JPEG (630 × 880), à l'endroit.
+    /// Carte vue de face en JPEG (63:88, 630 px de large au moins), à l'endroit.
     pub card_jpeg: Vec<u8>,
     /// Coins de la carte dans la photo envoyée.
     pub quad: FfiCardQuad,
     /// Faux si aucun contour n'a été trouvé (le cadre central a servi de repli).
     pub detected: bool,
     pub confidence: f32,
-    /// Empreintes visuelles à passer à `identify_card`.
-    pub visual_hashes: Vec<u64>,
+    /// Empreinte visuelle à passer à `identify_card`.
+    pub visual_signature: Vec<f32>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

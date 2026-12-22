@@ -88,6 +88,16 @@ La CI macOS génère ce projet avec Xcode 26 (exigé par l'App Store), ouvre l'a
 
 `cargo run --release -p pricedex-ffi --example scan_photos -- <dossier>` passe des photos de cartes au moteur de l'app et donne le taux de réussite par situation (pochette, classeur, reflet…), avec sa marge d'erreur. Le mode d'emploi est en tête de `crates/pricedex-ffi/examples/scan_photos.rs`. Il faut environ 300 photos variées pour un chiffre solide. Les photos restent hors du dépôt : elles montrent des illustrations protégées.
 
+## Index visuel du scanner
+
+Le scanner compare la photo à une empreinte de 64 octets par carte, rangée dans `crates/pricedex-vision/data/visual-index.bin` et compilée dans l'app : il marche hors ligne. Une carte absente de cet index ne peut pas être reconnue sur une photo. Avant chaque version, ajouter les nouvelles cartes du catalogue :
+
+```bash
+cargo run --release -p pricedex-importer --bin pricedex-visualindex -- --catalog catalogue.db
+```
+
+`scripts/visual-index/train.py` réapprend tout l'index ; ce n'est utile que pour changer la méthode.
+
 ## Signature de l'APK de publication
 
 Sans clé, `assembleRelease` signe avec la clé de débogage : l'APK s'installe mais ne peut pas mettre à jour une version signée autrement, ni être publié. Pour signer avec la clé de publication, la CI lit quatre secrets GitHub (Settings → Secrets and variables → Actions) :

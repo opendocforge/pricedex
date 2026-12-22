@@ -1,4 +1,4 @@
-use image::{DynamicImage, GenericImageView, Rgb, RgbImage};
+use image::{DynamicImage, Rgb, RgbImage};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Point2f {
@@ -12,104 +12,6 @@ pub struct CardQuad {
     pub top_right: Point2f,
     pub bottom_right: Point2f,
     pub bottom_left: Point2f,
-}
-
-/// Detects the 4 outer corners of a trading card against its surrounding background
-/// by scanning luminance transitions from the frame borders inward along 4 edge bands.
-pub fn detect_card_quad(img: &DynamicImage) -> CardQuad {
-    let gray = img.to_luma8();
-    let (w, h) = gray.dimensions();
-    let wf = w as f32;
-    let hf = h as f32;
-
-    if w < 64 || h < 64 {
-        return CardQuad {
-            top_left: Point2f { x: 0.0, y: 0.0 },
-            top_right: Point2f { x: wf - 1.0, y: 0.0 },
-            bottom_right: Point2f { x: wf - 1.0, y: hf - 1.0 },
-            bottom_left: Point2f { x: 0.0, y: hf - 1.0 },
-        };
-    }
-
-    // Estimate outer background luminance from the 4 extreme corners.
-    let bg_luma = (
-        gray.get_pixel(2, 2)[0] as i32
-            + gray.get_pixel(w - 3, 2)[0] as i32
-            + gray.get_pixel(2, h - 3)[0] as i32
-            + gray.get_pixel(w - 3, h - 3)[0] as i32
-    ) / 4;
-
-    let thresh = 24i32;
-
-    let find_left = |y: u32| -> f32 {
-        for x in 0..(w / 3) {
-            if (gray.get_pixel(x, y)[0] as i32 - bg_luma).abs() > thresh {
-                return x as f32;
-            }
-        }
-        0.0
-    };
-    let find_right = |y: u32| -> f32 {
-        for x in ((w * 2) / 3..w).rev() {
-            if (gray.get_pixel(x, y)[0] as i32 - bg_luma).abs() > thresh {
-                return x as f32;
-            }
-        }
-        wf - 1.0
-    };
-    let find_top = |x: u32| -> f32 {
-        for y in 0..(h / 3) {
-            if (gray.get_pixel(x, y)[0] as i32 - bg_luma).abs() > thresh {
-                return y as f32;
-            }
-        }
-        0.0
-    };
-    let find_bottom = |x: u32| -> f32 {
-        for y in ((h * 2) / 3..h).rev() {
-            if (gray.get_pixel(x, y)[0] as i32 - bg_luma).abs() > thresh {
-                return y as f32;
-            }
-        }
-        hf - 1.0
-    };
-
-    let y_upper = h / 4;
-    let y_lower = (h * 3) / 4;
-    let x_left = w / 4;
-    let x_right = (w * 3) / 4;
-
-    let lx_top = find_left(y_upper);
-    let lx_bot = find_left(y_lower);
-    let rx_top = find_right(y_upper);
-    let rx_bot = find_right(y_lower);
-    let ty_left = find_top(x_left);
-    let ty_right = find_top(x_right);
-    let by_left = find_bottom(x_left);
-    let by_right = find_bottom(x_right);
-
-    // Extrapolate slight tilt to corner intersections safely clamped inside image bounds.
-    let clamp_x = |v: f32| v.clamp(0.0, wf - 1.0);
-    let clamp_y = |v: f32| v.clamp(0.0, hf - 1.0);
-
-    CardQuad {
-        top_left: Point2f {
-            x: clamp_x(lx_top - (lx_bot - lx_top) * 0.25),
-            y: clamp_y(ty_left - (ty_right - ty_left) * 0.25),
-        },
-        top_right: Point2f {
-            x: clamp_x(rx_top - (rx_bot - rx_top) * 0.25),
-            y: clamp_y(ty_right + (ty_right - ty_left) * 0.25),
-        },
-        bottom_right: Point2f {
-            x: clamp_x(rx_bot + (rx_bot - rx_top) * 0.25),
-            y: clamp_y(by_right + (by_right - by_left) * 0.25),
-        },
-        bottom_left: Point2f {
-            x: clamp_x(lx_bot + (lx_bot - lx_top) * 0.25),
-            y: clamp_y(by_left - (by_right - by_left) * 0.25),
-        },
-    }
 }
 
 /// Computes a 3x3 projective homography mapping destination rectangle `(0..out_w, 0..out_h)`
@@ -168,24 +70,6 @@ pub fn rectify_card_perspective(
     DynamicImage::ImageRgb8(out)
 }
 
-/// Auto-detects the card boundaries and rectifies perspective to standard `252x352` (63:88).
-pub fn detect_and_rectify_card(img: &DynamicImage) -> (DynamicImage, CardQuad) {
-    let quad = detect_card_quad(img);
-    let (w, h) = img.dimensions();
-    // Only warp if the detected quad covers a plausible card area (> 25% of frame).
-    let quad_w = (quad.top_right.x - quad.top_left.x).abs();
-    let quad_h = (quad.bottom_left.y - quad.top_left.y).abs();
-    let area_ratio = (quad_w * quad_h) / ((w * h).max(1) as f32);
-    if area_ratio < 0.25 {
-        return (
-            img.resize_exact(252, 352, image::imageops::FilterType::Triangle),
-            quad,
-        );
-    }
-    let rectified = rectify_card_perspective(img, &quad, 252, 352);
-    (rectified, quad)
-}
-
 fn sample_bilinear(img: &RgbImage, w: u32, h: u32, sx: f64, sy: f64) -> Rgb<u8> {
     let x = sx.clamp(0.0, (w - 1) as f64);
     let y = sy.clamp(0.0, (h - 1) as f64);
@@ -208,6 +92,14 @@ fn sample_bilinear(img: &RgbImage, w: u32, h: u32, sx: f64, sy: f64) -> Rgb<u8> 
         out[c] = (top * (1.0 - fy) + bot * fy).round().clamp(0.0, 255.0) as u8;
     }
     Rgb(out)
+}
+
+/// Homographie du carré unité (haut-gauche, haut-droit, bas-droit, bas-gauche) vers `quad`.
+pub(crate) fn homography_from_unit(quad: &CardQuad) -> Option<[f32; 8]> {
+    let p = |x: f32, y: f32| Point2f { x, y };
+    let unit = [p(0.0, 0.0), p(1.0, 0.0), p(1.0, 1.0), p(0.0, 1.0)];
+    let to = [quad.top_left, quad.top_right, quad.bottom_right, quad.bottom_left];
+    compute_homography(&unit, &to).map(|h| h.map(|v| v as f32))
 }
 
 /// Direct Linear Transform (8x8 Gaussian elimination) solving 3x3 homography (h8 = 1.0).

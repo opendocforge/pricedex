@@ -157,7 +157,8 @@ private struct GoalOption: View {
                     .lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Quatre tuiles de même hauteur, quelle que soit la longueur des textes.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(12)
             .background(selected ? Obsidian.accentTint : Obsidian.surface)
             .overlay(

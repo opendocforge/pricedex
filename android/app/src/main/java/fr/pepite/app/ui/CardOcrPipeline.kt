@@ -1,17 +1,13 @@
 package fr.pepite.app.ui
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
-import android.graphics.Matrix
 import android.graphics.Paint
-import androidx.camera.core.ImageProxy
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognizer
-import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 
 /**
@@ -26,206 +22,56 @@ data class OcrLiveSignals(
     val detectedLang: String = "FR"
 )
 
-data class MultiZoneOcrResult(
-    val headerText: String,
-    val footerText: String,
-    val bodyText: String,
-    val taggedOcr: String,
-    val signals: OcrLiveSignals
-)
+/** Texte lu sur la carte, par zone (format attendu par le moteur), et indices affichables. */
+data class CardReading(val taggedOcr: String, val signals: OcrLiveSignals)
 
 /**
- * Accumulateur multi-frames (fenêtre glissante ~3,5 s) :
- * fusionne les indices lus sur plusieurs images consécutives (ex. Nom sur frame 1,
- * Numéro `199/165` sur frame 2, Année/Série sur frame 3) et exige un consensus
- * avant verrouillage automatique.
- */
-class ScanConsensusAccumulator {
-    private val headerHistory = ArrayDeque<String>()
-    private val footerHistory = ArrayDeque<String>()
-    private val bodyHistory = ArrayDeque<String>()
-    private var lastUpdateMs: Long = 0L
-    private var lastTopCardId: String? = null
-    private var consecutiveHits: Int = 0
-
-    @Synchronized
-    fun reset() {
-        headerHistory.clear()
-        footerHistory.clear()
-        bodyHistory.clear()
-        lastUpdateMs = 0L
-        lastTopCardId = null
-        consecutiveHits = 0
-    }
-
-    @Synchronized
-    fun mergeFrame(result: MultiZoneOcrResult, nowMs: Long = System.currentTimeMillis()): MultiZoneOcrResult {
-        if (lastUpdateMs > 0L && nowMs - lastUpdateMs > 3800L) {
-            reset()
-        }
-        lastUpdateMs = nowMs
-
-        if (result.headerText.isNotBlank()) {
-            pushBounded(headerHistory, result.headerText, 3)
-        }
-        if (result.footerText.isNotBlank()) {
-            // Garde en priorité les footers contenant un numéro ou code série
-            pushBounded(footerHistory, result.footerText, 4)
-        }
-        if (result.bodyText.isNotBlank()) {
-            pushBounded(bodyHistory, result.bodyText, 2)
-        }
-
-        val mergedHeader = dedupLines(headerHistory)
-        val mergedFooter = dedupLines(footerHistory)
-        val mergedBody = dedupLines(bodyHistory)
-        val tagged = formatTaggedOcr(mergedHeader, mergedFooter, mergedBody)
-        val signals = extractLiveSignals(mergedHeader, mergedFooter, mergedBody)
-
-        return MultiZoneOcrResult(
-            headerText = mergedHeader,
-            footerText = mergedFooter,
-            bodyText = mergedBody,
-            taggedOcr = tagged,
-            signals = signals
-        )
-    }
-
-    @Synchronized
-    fun recordCandidateVote(topCardId: String?): Int {
-        if (topCardId == null) {
-            lastTopCardId = null
-            consecutiveHits = 0
-            return 0
-        }
-        if (topCardId == lastTopCardId) {
-            consecutiveHits++
-        } else {
-            lastTopCardId = topCardId
-            consecutiveHits = 1
-        }
-        return consecutiveHits
-    }
-
-    private fun pushBounded(queue: ArrayDeque<String>, value: String, maxSize: Int) {
-        if (queue.lastOrNull() == value) return
-        queue.addLast(value)
-        while (queue.size > maxSize) queue.removeFirst()
-    }
-
-    private fun dedupLines(chunks: ArrayDeque<String>): String {
-        val seen = LinkedHashSet<String>()
-        for (chunk in chunks) {
-            chunk.lines()
-                .map { it.trim() }
-                .filter { it.length >= 2 }
-                .forEach { seen.add(it) }
-        }
-        return seen.joinToString("\n")
-    }
-}
-
-/**
- * Exécute la lecture OCR ciblée Multi-Zones sur un bitmap de carte déjà redressé (portrait) :
- *  1. Bande HAUT (`0..28%`) zoomée & contrastée → Nom + PV/HP
- *  2. Bande BAS (`70..100%`) zoomée (`~1040 px`) & contrastée → Numéro + Code série + ©Année + Illustrateur
- *  3. Passe inversée automatique sur Bande BAS si aucun numéro détecté (sauve les Full Art / SAR / VMAX fond noir !)
- *  4. Passe globale rapide si demandé (capture HD) ou si peu de texte trouvé.
+ * Lit une carte déjà redressée bord à bord :
+ *  1. bande du haut, agrandie et contrastée : nom et PV, en latin puis en japonais ;
+ *  2. bande du bas : numéro, code de série, année, illustrateur ; lue aussi en négatif, pour le
+ *     texte clair sur fond sombre (Full Art, SAR, VMAX, Gold) ;
+ *  3. carte entière : encadrés « Pokémon-EX », « VMAX »… et cartes de format inhabituel.
  *
- * Doit être appelé depuis un thread background (`cameraExecutor`).
+ * À appeler hors du thread principal.
  */
-fun runMultiZoneCardOcr(
-    cardBitmap: Bitmap,
-    recognizer: TextRecognizer,
-    isHighPrecisionCapture: Boolean,
-    japaneseRecognizer: TextRecognizer? = null,
-    /** Vrai quand `cardBitmap` est la carte redressée bord à bord : bandes resserrées sur le nom et le numéro. */
-    rectifiedCard: Boolean = false
-): MultiZoneOcrResult {
-    val w = cardBitmap.width
-    val h = cardBitmap.height
-    if (w < 48 || h < 64) {
-        return MultiZoneOcrResult("", "", "", "", OcrLiveSignals())
+fun readCardText(card: Bitmap, recognizer: TextRecognizer, japaneseRecognizer: TextRecognizer): CardReading {
+    val w = card.width
+    val h = card.height
+    if (w < 48 || h < 64) return CardReading("", OcrLiveSignals())
+    val band = (h * 0.17f).toInt().coerceIn(32, h)
+
+    val headerZone = Bitmap.createBitmap(card, 0, 0, w, band)
+    val header = readZone(headerZone, targetWidth = 960, contrast = 1.42f, invert = false) { zone ->
+        val latin = runMlKitSync(recognizer, zone)
+        // Les noms japonais sont illisibles pour le modèle latin.
+        val japanese = runMlKitSync(japaneseRecognizer, zone).takeIf { it.any(::isJapaneseChar) }.orEmpty()
+        joinText(japanese, latin)
     }
+    headerZone.recycle()
 
-    // --- ZONE 1 : BANDE HAUT (Nom + PV/HP, y: 0%..28%, 0%..17% sur carte redressée) ---
-    val headerH = (h * (if (rectifiedCard) 0.17f else 0.28f)).toInt().coerceIn(32, h)
-    val rawHeader = Bitmap.createBitmap(cardBitmap, 0, 0, w, headerH)
-    val prepHeader = prepareZoneBitmap(rawHeader, targetWidth = if (isHighPrecisionCapture) 960 else 760, contrast = 1.42f, invert = false)
-    rawHeader.recycle()
-    val latinHeaderText = runMlKitSync(recognizer, prepHeader)
-    // Les noms japonais (kana/kanji) sont illisibles pour le modèle latin : seconde passe avec
-    // le modèle japonais en capture HD, ou en direct quand l'en-tête ne contient aucun nom latin.
-    val headerText = if (japaneseRecognizer != null && (isHighPrecisionCapture || !hasLatinName(latinHeaderText))) {
-        val japaneseHeader = runMlKitSync(japaneseRecognizer, prepHeader)
-        if (japaneseHeader.any(::isJapaneseChar)) {
-            listOf(japaneseHeader, latinHeaderText).filter { it.isNotBlank() }.joinToString("\n")
-        } else {
-            latinHeaderText
-        }
-    } else {
-        latinHeaderText
-    }
-    prepHeader.recycle()
-
-    // --- ZONE 2A : BANDE BAS NORMALE (Numéro + Code Série + ©Année + Illus., y: 69%..100%, 83%..100% redressée) ---
-    val footerY = (h * (if (rectifiedCard) 0.83f else 0.69f)).toInt().coerceIn(0, h - 32)
-    val footerH = (h - footerY).coerceAtLeast(32)
-    val rawFooter = Bitmap.createBitmap(cardBitmap, 0, footerY, w, footerH)
-
-    val footerTargetW = if (isHighPrecisionCapture) 1280 else 1040
-    val prepFooterNormal = prepareZoneBitmap(rawFooter, targetWidth = footerTargetW, contrast = 1.62f, invert = false)
-    val footerNormalText = runMlKitSync(recognizer, prepFooterNormal)
-    prepFooterNormal.recycle()
-
-    // --- ZONE 2B : BANDE BAS INVERSÉE (sauve texte blanc/argent sur fond sombre : Full Art, SAR, VMAX, Gold) ---
-    val hasNumberAlready = NUMBER_REGEX.containsMatchIn(footerNormalText) || PROMO_REGEX.containsMatchIn(footerNormalText)
-    val footerInvertedText = if (!hasNumberAlready || isHighPrecisionCapture) {
-        val prepFooterInv = prepareZoneBitmap(rawFooter, targetWidth = footerTargetW, contrast = 1.75f, invert = true)
-        val txt = runMlKitSync(recognizer, prepFooterInv)
-        prepFooterInv.recycle()
-        txt
-    } else {
-        ""
-    }
-    rawFooter.recycle()
-
-    val combinedFooter = listOf(footerNormalText, footerInvertedText)
-        .filter { it.isNotBlank() }
-        .joinToString("\n")
-
-    // --- ZONE 3 : CORPS / CARTE ENTIÈRE (pour encadrés « Pokémon-EX / VMAX » et cartes non-standard) ---
-    val bodyText = if (isHighPrecisionCapture || (headerText.length < 4 && combinedFooter.length < 5)) {
-        val fullScaled = if (w > 840) {
-            val th = ((840f * h) / w).toInt().coerceAtLeast(64)
-            Bitmap.createScaledBitmap(cardBitmap, 840, th, true)
-        } else {
-            cardBitmap
-        }
-        val txt = runMlKitSync(recognizer, fullScaled)
-        if (fullScaled !== cardBitmap) fullScaled.recycle()
-        txt
-    } else {
-        ""
-    }
-
-    val tagged = formatTaggedOcr(headerText, combinedFooter, bodyText)
-    val signals = extractLiveSignals(headerText, combinedFooter, bodyText)
-    return MultiZoneOcrResult(
-        headerText = headerText,
-        footerText = combinedFooter,
-        bodyText = bodyText,
-        taggedOcr = tagged,
-        signals = signals
+    val footerZone = Bitmap.createBitmap(card, 0, h - band, w, band)
+    val footer = joinText(
+        readZone(footerZone, targetWidth = 1280, contrast = 1.62f, invert = false) { runMlKitSync(recognizer, it) },
+        readZone(footerZone, targetWidth = 1280, contrast = 1.75f, invert = true) { runMlKitSync(recognizer, it) }
     )
+    footerZone.recycle()
+
+    val whole = if (w > 840) Bitmap.createScaledBitmap(card, 840, (840f * h / w).toInt(), true) else card
+    val body = runMlKitSync(recognizer, whole)
+    if (whole !== card) whole.recycle()
+
+    return CardReading(formatTaggedOcr(header, footer, body), extractLiveSignals(header, footer, body))
 }
+
+private fun readZone(zone: Bitmap, targetWidth: Int, contrast: Float, invert: Boolean, read: (Bitmap) -> String): String {
+    val prepared = prepareZoneBitmap(zone, targetWidth, contrast, invert)
+    return read(prepared).also { prepared.recycle() }
+}
+
+private fun joinText(vararg parts: String): String = parts.filter { it.isNotBlank() }.joinToString("\n")
 
 private fun isJapaneseChar(ch: Char): Boolean =
     ch in '\u3040'..'\u309F' || ch in '\u30A0'..'\u30FF' || ch in '\u4E00'..'\u9FFF'
-
-/** Vrai si l'en-tête contient un mot latin d'au moins 3 lettres (nom FR/EN plausible). */
-private fun hasLatinName(header: String): Boolean =
-    Regex("""[A-Za-zÀ-ÿ]{3,}""").containsMatchIn(header)
 
 private fun runMlKitSync(recognizer: TextRecognizer, bmp: Bitmap): String {
     return runCatching {
@@ -361,69 +207,4 @@ fun detectCardLanguageV2(raw: String, detectedSetCode: String?): String {
     val hasFr = Regex("""\b(FR|PV|FAIBLESSE|RETRAITE|DRESSEUR|NIVEAU)\b""").containsMatchIn(upper)
     val hasEn = Regex("""\b(EN|HP|WEAKNESS|RETREAT|TRAINER|STAGE|BASIC)\b""").containsMatchIn(upper)
     return if (hasEn && !hasFr) "EN" else "FR"
-}
-
-/**
- * Recadrage généreux (`88 % × 88 %` en ratio carte 63:88) pour ne JAMAIS couper le nom en haut
- * ni le numéro/code série en bas, quelle que soit la différence de ratio entre PreviewView et ImageAnalysis.
- */
-fun cropCardRectGenerous(rotated: Bitmap): Bitmap {
-    val cardAspect = 63f / 88f
-    val maxW = rotated.width * 0.90f
-    val maxH = rotated.height * 0.88f
-    val frameH = (maxW / cardAspect).coerceAtMost(maxH)
-    val frameW = frameH * cardAspect
-    val cropW = frameW.toInt().coerceIn(64, rotated.width)
-    val cropH = frameH.toInt().coerceIn(64, rotated.height)
-    val startX = ((rotated.width - cropW) / 2).coerceAtLeast(0)
-    val startY = ((rotated.height - cropH) / 2).coerceAtLeast(0)
-    return Bitmap.createBitmap(rotated, startX, startY, cropW, cropH)
-}
-
-fun cropImageProxyForCardV2(imageProxy: ImageProxy): Pair<Bitmap, ByteArray> {
-    val bmp = imageProxy.toBitmap()
-    val rot = imageProxy.imageInfo.rotationDegrees
-    val rotated = if (rot != 0) {
-        val matrix = Matrix().apply { postRotate(rot.toFloat()) }
-        Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
-    } else {
-        bmp
-    }
-    val cropped = cropCardRectGenerous(rotated)
-    val dhashBmp = Bitmap.createScaledBitmap(cropped, 220, 308, true)
-    val out = ByteArrayOutputStream()
-    dhashBmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
-    dhashBmp.recycle()
-    if (rotated !== bmp && rotated !== cropped) rotated.recycle()
-    if (bmp !== cropped) bmp.recycle()
-    return Pair(cropped, out.toByteArray())
-}
-
-fun cropHighResCaptureForCardV2(image: ImageProxy): Pair<Bitmap, ByteArray> {
-    val buffer = image.planes[0].buffer
-    val bytes = ByteArray(buffer.remaining())
-    buffer.get(bytes)
-    val rawBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-        ?: throw IllegalStateException("Could not decode the HD capture")
-    val matrix = Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()) }
-    val rotated = Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
-
-    val cropped = cropCardRectGenerous(rotated)
-    // Conserve jusqu'à 1200 px de large sur la capture HD pour des numéros microscopiques ultra-nets !
-    val ocrBmp = if (cropped.width > 1200) {
-        val targetH = ((1200f * cropped.height) / cropped.width).toInt().coerceAtLeast(64)
-        Bitmap.createScaledBitmap(cropped, 1200, targetH, true).also {
-            if (it !== cropped) cropped.recycle()
-        }
-    } else {
-        cropped
-    }
-    val dhashBmp = Bitmap.createScaledBitmap(ocrBmp, 220, 308, true)
-    val out = ByteArrayOutputStream()
-    dhashBmp.compress(Bitmap.CompressFormat.JPEG, 86, out)
-    dhashBmp.recycle()
-
-    if (rotated !== rawBitmap && rotated !== ocrBmp) rotated.recycle()
-    if (rawBitmap !== ocrBmp) rawBitmap.recycle()
-    return Pair(ocrBmp, out.toByteArray())
 }

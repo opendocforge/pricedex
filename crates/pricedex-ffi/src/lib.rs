@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
@@ -19,9 +19,9 @@ use pricedex_pricing::{
 };
 use pricedex_trade::{FairnessVerdict, TradeLineItem, TradeSession, TradeSide};
 use pricedex_vision::{
-    analyze_card_centering_from_bytes, compute_dhash_from_bytes, compute_dual_dhash_from_bytes,
-    detect_card_luma, locate_card, match_card_by_dhash, normalize_barcode, parse_slab_qr_or_cert,
-    CardQuad, ScanIndex, SetScanMeta,
+    analyze_card_centering_from_bytes, detect_card_luma, locate_guided, normalize_barcode,
+    parse_slab_qr_or_cert, rectify_card_perspective, CardQuad, Point2f, ScanIndex, SetScanMeta,
+    VisualIndex,
 };
 use uuid::Uuid;
 
@@ -38,7 +38,6 @@ pub struct PriceDexEngine {
     db: PriceDexDb,
     fx: FxRates,
     trades: Mutex<HashMap<String, TradeSession>>,
-    scan_cache: Mutex<Option<Vec<Card>>>,
     scan_index: Mutex<Option<ScanIndex>>,
     english: AtomicBool,
 }
@@ -60,7 +59,6 @@ impl PriceDexEngine {
             db,
             fx: FxRates::default(),
             trades: Mutex::new(HashMap::new()),
-            scan_cache: Mutex::new(None),
             scan_index: Mutex::new(None),
             english: AtomicBool::new(false),
         }))
@@ -81,7 +79,6 @@ impl PriceDexEngine {
             db,
             fx: FxRates::default(),
             trades: Mutex::new(HashMap::new()),
-            scan_cache: Mutex::new(None),
             scan_index: Mutex::new(None),
             english: AtomicBool::new(false),
         }))
@@ -115,9 +112,6 @@ impl PriceDexEngine {
             .db
             .merge_catalog_from_path(&snapshot_path)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        if let Ok(mut guard) = self.scan_cache.lock() {
-            *guard = None;
-        }
         if let Ok(mut guard) = self.scan_index.lock() {
             *guard = None;
         }
@@ -363,50 +357,6 @@ impl PriceDexEngine {
         })
     }
 
-    pub fn scan_card_image(
-        &self,
-        image_bytes: Vec<u8>,
-        top_k: u32,
-    ) -> Result<Vec<FfiScanCandidate>, FfiError> {
-        let query_hash = compute_dhash_from_bytes(&image_bytes).map_err(|e| FfiError::Vision {
-            msg: e.to_string(),
-        })?;
-        let index = self
-            .db
-            .list_cards_with_visual_hashes()
-            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        let matches = match_card_by_dhash(query_hash, &index, top_k.max(1) as usize);
-        Ok(matches
-            .into_iter()
-            .map(|m| FfiScanCandidate {
-                name: self.shown_by_id(&m.card_id, m.name_fr),
-                card_id: m.card_id,
-                number: m.number,
-                confidence: m.confidence,
-                matched_by_ocr: m.matched_by_ocr,
-            })
-            .collect())
-    }
-
-    /// Hybrid industrial scanner fusing 4-corner perspective rectification + visual hash
-    /// with on-device OCR text hints from ML Kit (Android) or Apple Vision (iOS).
-    pub fn scan_card_hybrid(
-        &self,
-        image_bytes: Vec<u8>,
-        ocr_text_hint: Option<String>,
-        top_k: u32,
-    ) -> Result<Vec<FfiScanCandidate>, FfiError> {
-        let query_hashes = if image_bytes.is_empty() {
-            None
-        } else {
-            compute_dual_dhash_from_bytes(&image_bytes).ok()
-        };
-        self.with_scan_index(|index| {
-            index.match_hybrid(query_hashes, ocr_text_hint.as_deref(), top_k.max(1) as usize)
-        })
-        .map(|m| self.to_ffi_candidates(m))
-    }
-
     /// Repère une carte sur une image de l'aperçu (plan Y d'une image YUV), pour dessiner son
     /// contour à l'écran et déclencher la photo quand elle ne bouge plus. Rapide (≈ 20 ms) :
     /// à appeler sur une image réduite (≈ 960 px de côté long).
@@ -428,37 +378,47 @@ impl PriceDexEngine {
         })
     }
 
-    /// Analyse une photo (JPEG/PNG, déjà à l'endroit, ≈ 1600 px de côté long) : repère la
-    /// carte, la redresse et choisit, entre les contours possibles (bord, bordure imprimée,
-    /// pochette, toploader, tête en bas), celui qui ressemble le plus à une carte connue.
-    pub fn locate_card_in_photo(&self, image_bytes: Vec<u8>) -> Result<FfiLocatedCard, FfiError> {
+    /// Analyse une photo (JPEG/PNG, déjà à l'endroit) : repère la carte, même en pochette, dans un
+    /// toploader ou tête en bas, en cherchant le cadrage qui ressemble le plus à une carte connue,
+    /// puis la redresse. La carte est rendue à la définition de la photo, pour bien lire le texte.
+    ///
+    /// `measure_edges` : pré-gradation d'une carte nue, redressée sur son bord physique, dont
+    /// dépend la mesure du centrage, plutôt que sur le cadrage qui la reconnaît le mieux.
+    pub fn locate_card_in_photo(&self, image_bytes: Vec<u8>, measure_edges: bool) -> Result<FfiLocatedCard, FfiError> {
         let img = image::load_from_memory(&image_bytes).map_err(|e| FfiError::Vision { msg: e.to_string() })?;
-        let located = self.with_scan_index(|index| {
-            locate_card(&img, 630, 880, |h| index.nearest_visual_distance(h))
-        })?;
+        let located = locate_guided(&img, VisualIndex::embedded());
+        let quad = if measure_edges { &located.edge } else { &located.quad };
+        let (width, height) = straight_card_size(quad);
+        let card = rectify_card_perspective(&img, quad, width, height);
         let mut jpeg = Vec::new();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
-            .encode_image(&located.image.to_rgb8())
+            .encode_image(&card.to_rgb8())
             .map_err(|e| FfiError::Vision { msg: e.to_string() })?;
         Ok(FfiLocatedCard {
             card_jpeg: jpeg,
-            quad: to_ffi_quad(&located.quad),
+            quad: to_ffi_quad(quad),
             detected: located.detected,
             confidence: located.confidence,
-            visual_hashes: located.match_hashes,
+            visual_signature: located.signature,
         })
     }
 
-    /// Identifie une carte à partir des empreintes de `locate_card_in_photo` et du texte lu
-    /// sur la carte redressée (zones `[HEADER]`, `[FOOTER]`, `[BODY]` acceptées).
+    /// Identifie une carte à partir de l'empreinte visuelle de `locate_card_in_photo` (liste vide :
+    /// texte seul) et du texte lu sur la carte redressée (zones `[HEADER]`, `[FOOTER]`, `[BODY]`
+    /// acceptées). Avec une empreinte, `confidence` est une vraie probabilité : 0,9 veut dire
+    /// « juste neuf fois sur dix ». Rien n'est proposé quand aucune carte connue ne colle.
     pub fn identify_card(
         &self,
-        visual_hashes: Vec<u64>,
+        visual_signature: Vec<f32>,
         ocr_text_hint: Option<String>,
         top_k: u32,
     ) -> Result<Vec<FfiScanCandidate>, FfiError> {
-        self.with_scan_index(|index| {
-            index.match_hybrid_multi(&visual_hashes, ocr_text_hint.as_deref(), top_k.max(1) as usize)
+        let text = ocr_text_hint.as_deref();
+        let similarities = (!visual_signature.is_empty()).then(|| VisualIndex::embedded().similarities(&visual_signature));
+        self.with_scan_index(|index| match (&similarities, text) {
+            (Some(s), _) => index.match_photo(s, text, top_k as usize),
+            (None, Some(t)) => index.match_text(t, top_k as usize),
+            (None, None) => Vec::new(),
         })
         .map(|m| self.to_ffi_candidates(m))
     }
@@ -1758,18 +1718,9 @@ impl PriceDexEngine {
 
     /// Scanne une page complète de classeur 3×3 en une seule photo (hors-ligne, Rust).
     pub fn scan_binder_page(&self, image_bytes: Vec<u8>) -> Result<Vec<FfiBinderPageMatch>, FfiError> {
-        let mut cache_guard = self.scan_cache.lock().map_err(|_| FfiError::Database {
-            msg: "scan cache mutex poisoned".into(),
-        })?;
-        if cache_guard.is_none() {
-            let loaded = self
-                .db
-                .list_all_cards(250_000)
-                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-            *cache_guard = Some(loaded);
-        }
-        let cards = cache_guard.as_deref().unwrap_or(&[]);
-        let matches = pricedex_vision::scan_binder_page_3x3(&image_bytes, cards)
+        let page = image::load_from_memory(&image_bytes).map_err(|e| FfiError::Vision { msg: e.to_string() })?;
+        let matches = self
+            .with_scan_index(|index| pricedex_vision::scan_binder_page_3x3(&page, VisualIndex::embedded(), index))?
             .map_err(|e| FfiError::Vision { msg: e.to_string() })?;
         Ok(matches
             .into_iter()
@@ -2232,7 +2183,7 @@ impl PriceDexEngine {
             msg: "scan index mutex poisoned".into(),
         })?;
         if idx_guard.is_none() {
-            let cards = self
+            let mut cards = self
                 .db
                 .list_all_cards(250_000)
                 .map_err(|e| FfiError::Database { msg: e.to_string() })?;
@@ -2240,6 +2191,10 @@ impl PriceDexEngine {
                 .db
                 .list_sets(None)
                 .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+            // Les cartes du jeu mobile Pokémon Pocket n'existent pas en vrai.
+            let digital: HashSet<&str> =
+                sets_vec.iter().filter(|s| s.series.contains("Pokémon Pocket")).map(|s| s.id.as_str()).collect();
+            cards.retain(|c| !digital.contains(c.set_id.as_str()));
             let set_meta: HashMap<String, SetScanMeta> = sets_vec
                 .into_iter()
                 .map(|s| {
@@ -2252,10 +2207,18 @@ impl PriceDexEngine {
                     )
                 })
                 .collect();
-            *idx_guard = Some(ScanIndex::build(&cards, &set_meta));
+            *idx_guard = Some(ScanIndex::build(&cards, &set_meta, VisualIndex::embedded()));
         }
         Ok(f(idx_guard.as_ref().expect("scan index initialized")))
     }
+}
+
+/// Taille de la carte redressée : celle qu'elle a dans la photo, entre 630 et 1260 px de large.
+fn straight_card_size(q: &CardQuad) -> (u32, u32) {
+    let side = |a: Point2f, b: Point2f| (a.x - b.x).hypot(a.y - b.y);
+    let seen = side(q.top_left, q.top_right).max(side(q.bottom_left, q.bottom_right));
+    let width = (seen.round() as u32).clamp(630, 1260);
+    (width, (width as f32 * 88.0 / 63.0).round() as u32)
 }
 
 fn to_ffi_quad(q: &CardQuad) -> FfiCardQuad {
@@ -2366,7 +2329,7 @@ mod tests {
 
         // Hybrid OCR scan identifies exact card even without image bytes
         let hybrid = engine
-            .scan_card_hybrid(vec![], Some("Dracaufeu ex 199/165".to_string()), 3)
+            .identify_card(vec![], Some("Dracaufeu ex 199/165".to_string()), 3)
             .unwrap();
         assert_eq!(hybrid[0].card_id, "pkmn-sv3pt5-199");
         assert!(hybrid[0].matched_by_ocr);
@@ -2482,7 +2445,7 @@ mod tests {
 
         // Warmup builds ScanIndex once
         let t_build = std::time::Instant::now();
-        let _ = engine.scan_card_hybrid(vec![], Some("[HEADER]\nPikachu\n[FOOTER]\n58/102".into()), 3).unwrap();
+        let _ = engine.identify_card(vec![], Some("[HEADER]\nPikachu\n[FOOTER]\n58/102".into()), 3).unwrap();
         let build_ms = t_build.elapsed().as_millis();
 
         let cases: &[(&str, &str, &str)] = &[
@@ -2520,7 +2483,7 @@ mod tests {
 
         for &(label, ocr, expected_id) in cases {
             let t0 = std::time::Instant::now();
-            let res = engine.scan_card_hybrid(vec![], Some(ocr.to_string()), 3).unwrap();
+            let res = engine.identify_card(vec![], Some(ocr.to_string()), 3).unwrap();
             let elapsed_ms = t0.elapsed().as_millis();
             println!(
                 "  [{elapsed_ms} ms] {label} -> top1={} ({:.0}%)",
@@ -2542,7 +2505,7 @@ mod tests {
         }
 
         // Empty OCR + no image -> must return empty (zero false positives)
-        let empty = engine.scan_card_hybrid(vec![], Some("".into()), 3).unwrap();
+        let empty = engine.identify_card(vec![], Some("".into()), 3).unwrap();
         assert!(empty.is_empty());
         println!("Full catalog ScanIndex build={build_ms}ms, all 6 real-world cases PASSED!");
     }
@@ -2590,11 +2553,10 @@ mod tests {
         );
     }
     #[test]
-    fn photo_scan_locates_tilted_card_and_identifies_it() {
+    fn photo_scan_straightens_a_tilted_card_and_does_not_invent_a_name() {
         use image::{DynamicImage, Rgb, RgbImage};
 
         let engine = PriceDexEngine::open_in_memory().unwrap();
-        let mut card = engine.db.list_all_cards(10).unwrap().remove(0);
 
         // Carte de 252 × 352 avec une illustration bien marquée.
         let face = RgbImage::from_fn(252, 352, |x, y| {
@@ -2606,8 +2568,6 @@ mod tests {
                 Rgb([v, 255 - v, (x / 2) as u8])
             }
         });
-        card.visual_hash = Some(pricedex_vision::compute_dhash(&DynamicImage::ImageRgb8(face.clone())));
-        engine.db.upsert_card(&card).unwrap();
 
         // Photo 900 × 1200 : la carte inclinée de 9° sur un fond de bois sombre.
         let ang = 9f32.to_radians();
@@ -2629,14 +2589,18 @@ mod tests {
             .encode_image(&DynamicImage::ImageRgb8(photo))
             .unwrap();
 
-        let located = engine.locate_card_in_photo(jpeg).unwrap();
+        let located = engine.locate_card_in_photo(jpeg, false).unwrap();
         assert!(located.detected);
-        assert!(located.visual_hashes.len() >= 2);
+        assert!(!located.visual_signature.is_empty());
         let decoded = image::load_from_memory(&located.card_jpeg).unwrap();
         assert_eq!((decoded.width(), decoded.height()), (630, 880));
+        // Coin haut-gauche de la carte dans la photo, à 5 % de sa largeur près.
+        let expected = (cx - (126.0 * ang.cos() - 176.0 * ang.sin()) * scale, cy - (126.0 * ang.sin() + 176.0 * ang.cos()) * scale);
+        let gap = (located.quad.tl_x - expected.0).hypot(located.quad.tl_y - expected.1);
+        assert!(gap < 0.05 * 252.0 * scale, "{gap}");
 
-        let matches = engine.identify_card(located.visual_hashes, None, 3).unwrap();
-        assert_eq!(matches.first().map(|m| m.card_id.as_str()), Some(card.id.as_str()));
+        // Cette carte n'existe pas : aucun nom plutôt qu'un nom inventé.
+        assert!(engine.identify_card(located.visual_signature, None, 3).unwrap().is_empty());
 
         // Aperçu caméra : plan Y en orientation capteur (90°), avec du rembourrage de ligne.
         let gray = image::imageops::rotate270(&image::load_from_memory(&located.card_jpeg).unwrap().to_luma8());

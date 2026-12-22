@@ -349,7 +349,7 @@ internal fun ScanResultPanel(
     var detail by remember(chosen.id) { mutableStateOf<FfiCardDetail?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
     var setNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var showAlternatives by remember(outcome) { mutableStateOf(top.confidence < 0.6f) }
+    var showAlternatives by remember(outcome) { mutableStateOf(top.confidence < SURE_CONFIDENCE) }
     var showAddDialog by remember { mutableStateOf(false) }
     var addedMessage by remember(chosen.id) { mutableStateOf<String?>(null) }
 
@@ -451,6 +451,16 @@ internal fun ScanResultPanel(
         }
         chosen.confidence?.let { conf ->
             Spacer(Modifier.height(6.dp))
+            if (conf < SURE_CONFIDENCE) {
+                Text(
+                    text = stringResource(R.string.scan_photo_unsure),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ObsidianPalette.Accent,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             Text(
                 text = stringResource(R.string.scan_photo_confidence, (conf * 100).toInt()) +
                     if (!outcome.detected) " · " + stringResource(R.string.scan_photo_no_outline) else "",

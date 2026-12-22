@@ -1567,6 +1567,7 @@ version = "0.13.0"
 dependencies = [
  "chrono",
  "clap",
+ "image",
  "pricedex-db",
  "pricedex-domain",
  "pricedex-vision",
@@ -1632,7 +1633,6 @@ version = "0.13.0"
 dependencies = [
  "image",
  "pricedex-domain",
- "rusqlite",
  "serde",
  "thiserror 2.0.21",
 ]

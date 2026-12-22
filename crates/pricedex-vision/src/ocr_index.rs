@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use pricedex_domain::Card;
 
-use crate::{fold_ascii_lower, hamming_distance, ScanCandidate};
+use crate::{fold_ascii_lower, ScanCandidate, VisualIndex};
 
 /// Set metadata attached to each card inside [`ScanIndex`] so the OCR matcher can use
 /// official printed set codes (`MEW`, `OBF`, `PRE`, `SV2A`, …) and copyright release years.
@@ -30,7 +30,10 @@ struct IndexedCard {
     card_id: String,
     name_fr: String,
     number: String,
-    visual_hash: Option<u64>,
+    /// Rang dans l'index visuel ; absent si l'image de la carte n'est pas connue.
+    visual: Option<usize>,
+    /// Réimpression tamponnée (Prize Pack, ligue…), identique à l'originale à un logo près.
+    reprint: bool,
     is_jp: bool,
     fr_full: String,
     en_full: String,
@@ -59,6 +62,58 @@ pub struct ScanIndex {
     by_num_left: HashMap<String, Vec<usize>>,
 }
 
+/// Poids de la note d'une carte. Image et texte s'additionnent en logarithme de vraisemblance :
+/// la confiance affichée est la part de chaque carte dans le total, « aucune carte connue »
+/// compris. Réglés sur 240 photos d'essai, contrôlés sur 240 autres (`scripts/visual-index/`).
+#[derive(Debug, Clone, Copy)]
+pub struct FusionWeights {
+    /// Par point de ressemblance visuelle.
+    pub image: f32,
+    /// Ressemblance plancher : en dessous, l'image ne dit plus rien et le texte peut trancher.
+    pub floor: f32,
+    /// Par point de la note du texte lu.
+    pub text: f32,
+    /// Ressemblance à partir de laquelle l'image seule rend une carte plus probable qu'une inconnue.
+    pub unknown: f32,
+    /// Retrait des réimpressions tamponnées, rares et indiscernables à l'image.
+    pub reprint: f32,
+}
+
+impl Default for FusionWeights {
+    fn default() -> Self {
+        Self { image: 70.0, floor: 0.60, text: 10.0, unknown: 0.86, reprint: 2.0 }
+    }
+}
+
+/// Texte lu sur la carte, découpé en indices exploitables.
+struct TextQuery {
+    zones: ParsedZones,
+    header_folded: String,
+    footer_folded: String,
+    all_folded: String,
+    numerators: HashSet<String>,
+    denominators: HashSet<String>,
+    footer_upper_tokens: HashSet<String>,
+    all_upper_tokens: HashSet<String>,
+    has_jp_chars: bool,
+    has_intl_marker: bool,
+    years: Vec<i32>,
+    mechanics: OcrMechanics,
+    header_words: Vec<String>,
+    exact_num_cards: HashSet<usize>,
+    secondary_num_cards: HashSet<usize>,
+}
+
+/// Accord entre le texte lu et une carte.
+struct TextScore {
+    score: f32,
+    /// Numéro, code d'extension ou nom retrouvé.
+    hit: bool,
+    /// Assez d'indices pour proposer la carte sur le texte seul.
+    enough: bool,
+    name_len: usize,
+}
+
 #[derive(Debug, Default)]
 struct ParsedZones {
     header_raw: String,
@@ -68,12 +123,35 @@ struct ParsedZones {
 }
 
 impl ScanIndex {
-    pub fn build(cards: &[Card], sets: &HashMap<String, SetScanMeta>) -> Self {
+    pub fn build(cards: &[Card], sets: &HashMap<String, SetScanMeta>, visual: &VisualIndex) -> Self {
         let mut indexed = Vec::with_capacity(cards.len());
         let mut by_num_norm: HashMap<String, Vec<usize>> = HashMap::with_capacity(cards.len() / 2);
         let mut by_num_left: HashMap<String, Vec<usize>> = HashMap::with_capacity(cards.len() / 4);
 
-        for (idx, card) in cards.iter().enumerate() {
+        // Une trentaine d'extensions japonaises figurent deux fois au catalogue (TCGdex et
+        // TCGplayer) : seule la fiche TCGdex est proposée.
+        let japanese: HashMap<String, Vec<usize>> = cards
+            .iter()
+            .filter(|c| c.set_id.starts_with("pkmn-jp-") && !c.set_id.starts_with(TCGPLAYER_JP))
+            .filter_map(|c| Some((canonicalize_card_number(&c.number).0, visual.position(&c.id)?)))
+            .fold(HashMap::new(), |mut map: HashMap<String, Vec<usize>>, (number, position)| {
+                map.entry(number).or_default().push(position);
+                map
+            });
+        let is_double = |card: &Card, number: &str| {
+            card.set_id.starts_with(TCGPLAYER_JP)
+                && visual.position(&card.id).is_some_and(|p| {
+                    let own = visual.vector(p);
+                    japanese.get(number).is_some_and(|others| others.iter().any(|o| visual.similarity(*o, &own) > 0.93))
+                })
+        };
+
+        for card in cards {
+            let (num_norm, num_left, num_right) = canonicalize_card_number(&card.number);
+            if is_double(card, &num_norm) {
+                continue;
+            }
+            let idx = indexed.len();
             let fr_full = fold_ascii_lower(&card.name_fr);
             let en_full = fold_ascii_lower(&card.name_en);
             let (fr_base, mech_fr) = split_base_and_mechanic(&fr_full);
@@ -84,7 +162,6 @@ impl ScanIndex {
                 mech_en
             };
 
-            let (num_norm, num_left, num_right) = canonicalize_card_number(&card.number);
             let set_meta = sets.get(&card.set_id);
             let printed_codes = build_printed_set_codes(&card.set_id, set_meta.map(|m| m.code.as_str()));
             let release_year = set_meta.and_then(|m| m.release_year);
@@ -125,7 +202,8 @@ impl ScanIndex {
                 card_id: card.id.clone(),
                 name_fr: card.name_fr.clone(),
                 number: card.number.clone(),
-                visual_hash: card.visual_hash,
+                visual: visual.position(&card.id),
+                reprint: is_stamped_reprint(&card.set_id),
                 is_jp: card.set_id.starts_with("pkmn-jp-"),
                 fr_full,
                 en_full,
@@ -156,32 +234,79 @@ impl ScanIndex {
         self.cards.is_empty()
     }
 
-    /// Plus petite distance de Hamming entre `hash` et une empreinte du catalogue.
-    pub fn nearest_visual_distance(&self, hash: u64) -> u32 {
-        self.cards
+    /// Identifie une carte sur le texte lu seul. Accepte un texte balisé par zone (`[HEADER]`,
+    /// `[FOOTER]`, `[BODY]`) ou brut.
+    pub fn match_text(&self, ocr_text: &str, top_k: usize) -> Vec<ScanCandidate> {
+        let query = self.text_query(ocr_text);
+        let mut scored: Vec<(usize, f32, usize)> = self
+            .cards
             .iter()
-            .filter_map(|c| c.visual_hash)
-            .map(|h| hamming_distance(hash, h))
-            .min()
-            .unwrap_or(64)
+            .enumerate()
+            .filter_map(|(idx, card)| {
+                let t = score_text(idx, card, &query);
+                (t.enough && t.score >= 0.36).then_some((idx, t.score, t.name_len))
+            })
+            .collect();
+        // Note brute, même au-delà de 1 : quatre indices concordants passent devant deux.
+        scored.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| b.2.cmp(&a.2)));
+        scored.truncate(top_k.max(1));
+        scored.into_iter().map(|(idx, score, _)| self.candidate(idx, score.clamp(0.0, 0.99), true)).collect()
     }
 
-    /// Multi-zone OCR-first matcher with visual `dHash` strictly demoted to tie-breaker.
-    /// Accepts either structured tagged text (`[HEADER]`, `[FOOTER]`, `[BODY]`) or raw OCR text.
-    pub fn match_hybrid(
+    /// Identifie la carte d'une photo : ressemblance visuelle de chaque carte du catalogue
+    /// (voir [`VisualIndex::similarities`]) et texte lu sur la carte redressée, s'il y en a.
+    /// Une confiance de 0,9 veut dire « juste neuf fois sur dix » ; rien n'est proposé quand
+    /// aucune carte connue ne colle.
+    pub fn match_photo(&self, similarities: &[f32], ocr_text: Option<&str>, top_k: usize) -> Vec<ScanCandidate> {
+        self.match_photo_with(similarities, ocr_text, top_k, FusionWeights::default())
+    }
+
+    pub fn match_photo_with(
         &self,
-        query_hashes: Option<(u64, u64)>,
+        similarities: &[f32],
         ocr_text: Option<&str>,
         top_k: usize,
+        w: FusionWeights,
     ) -> Vec<ScanCandidate> {
-        let hashes: Vec<u64> = query_hashes.map(|(a, b)| vec![a, b]).unwrap_or_default();
-        self.match_hybrid_multi(&hashes, ocr_text, top_k)
+        let query = ocr_text.filter(|t| !t.trim().is_empty()).map(|t| self.text_query(t));
+        let mut scored: Vec<(usize, f32, bool)> = self
+            .cards
+            .iter()
+            .enumerate()
+            .map(|(idx, card)| {
+                let similarity = card.visual.and_then(|p| similarities.get(p)).map_or(w.floor, |s| s.max(w.floor));
+                let text = query.as_ref().map(|q| score_text(idx, card, q));
+                let score = w.image * similarity + w.text * text.as_ref().map_or(0.0, |t| t.score)
+                    - if card.reprint { w.reprint } else { 0.0 };
+                (idx, score, text.is_some_and(|t| t.hit))
+            })
+            .collect();
+        let unknown = w.image * w.unknown;
+        let top = scored.iter().map(|s| s.1).fold(unknown, f32::max);
+        let total = scored.iter().map(|s| (s.1 - top).exp()).sum::<f32>() + (unknown - top).exp();
+        scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+        scored
+            .into_iter()
+            .take(top_k.max(1))
+            .map(|(idx, score, hit)| (idx, (score - top).exp() / total, hit))
+            .take_while(|(_, confidence, _)| *confidence >= MIN_CONFIDENCE)
+            .map(|(idx, confidence, hit)| self.candidate(idx, confidence.min(0.99), hit))
+            .collect()
     }
 
-    /// Comme [`Self::match_hybrid`], avec autant d'empreintes de la photo que voulu (carte
-    /// redressée et recadrages voisins) : chaque carte du catalogue garde la meilleure distance.
-    pub fn match_hybrid_multi(&self, query_hashes: &[u64], ocr_text: Option<&str>, top_k: usize) -> Vec<ScanCandidate> {
-        let zones = parse_ocr_zones(ocr_text.unwrap_or(""));
+    fn candidate(&self, idx: usize, confidence: f32, matched_by_ocr: bool) -> ScanCandidate {
+        let card = &self.cards[idx];
+        ScanCandidate {
+            card_id: card.card_id.clone(),
+            name_fr: card.name_fr.clone(),
+            number: card.number.clone(),
+            confidence,
+            matched_by_ocr,
+        }
+    }
+
+    fn text_query(&self, ocr_text: &str) -> TextQuery {
+        let zones = parse_ocr_zones(ocr_text);
         let header_folded = fold_ascii_lower(&zones.header_raw);
         let footer_folded = fold_ascii_lower(&zones.footer_raw);
         let all_folded = fold_ascii_lower(&zones.all_raw);
@@ -253,12 +378,11 @@ impl ScanIndex {
         let ocr_mech = detect_mechanics_in_ocr(&header_folded, &all_folded);
 
         // Clean header words for fuzzy Levenshtein matching (excluding noise like "base", "pv", numbers)
-        let header_words: Vec<&str> = header_folded
+        let header_words: Vec<String> = header_folded
             .split_whitespace()
             .filter(|w| w.len() >= 4 && !is_header_noise(w) && !w.chars().all(|c| c.is_ascii_digit()))
+            .map(str::to_string)
             .collect();
-
-        let has_any_ocr = !all_folded.is_empty() || ocr_has_jp_chars;
 
         // Pre-compute fast lookup sets for exact number hits
         let mut exact_num_cards: HashSet<usize> = HashSet::new();
@@ -284,259 +408,216 @@ impl ScanIndex {
             }
         }
 
-        let mut scored: Vec<(ScanCandidate, f32, usize)> = Vec::with_capacity(64);
+        TextQuery {
+            zones,
+            header_folded,
+            footer_folded,
+            all_folded,
+            numerators,
+            denominators,
+            footer_upper_tokens,
+            all_upper_tokens,
+            has_jp_chars: ocr_has_jp_chars,
+            has_intl_marker: ocr_has_intl_lang_marker,
+            years: ocr_years,
+            mechanics: ocr_mech,
+            header_words,
+            exact_num_cards,
+            secondary_num_cards,
+        }
+    }
+}
 
-        for (idx, card) in self.cards.iter().enumerate() {
-            let (dist, has_visual) = match card.visual_hash {
-                Some(ch) if !query_hashes.is_empty() => (
-                    query_hashes.iter().map(|q| hamming_distance(*q, ch)).min().unwrap_or(64),
-                    true,
-                ),
-                _ => (32, false),
-            };
+/// En dessous, une proposition n'aide plus personne.
+const MIN_CONFIDENCE: f32 = 0.02;
 
-            let mut score = 0.0f32;
-            let mut anchor_count = 0u8;
-            let mut number_matched = false;
-            let mut set_matched = false;
-            let mut name_matched = false;
-            let mut name_match_len = 0usize;
+/// Extensions japonaises reprises de TCGplayer.
+const TCGPLAYER_JP: &str = "pkmn-jp-tcg";
 
-            // --- ANCHOR 1: Collector / Promo Number ---
-            if exact_num_cards.contains(&idx) {
-                score += 0.56;
-                number_matched = true;
+/// Séries qui réimpriment des cartes existantes avec un simple tampon ou un autre dos.
+fn is_stamped_reprint(set_id: &str) -> bool {
+    const REPRINTS: [&str; 7] =
+        ["pkmn-prize-pack", "pkmn-league", "pkmn-aap", "pkmn-ba22", "pkmn-deckex", "pkmn-prof", "pkmn-wcd"];
+    REPRINTS.contains(&set_id)
+}
+
+/// Note l'accord entre le texte lu et une carte : numéro, code d'extension, nom, mécanique,
+/// année, illustrateur et langue.
+fn score_text(idx: usize, card: &IndexedCard, q: &TextQuery) -> TextScore {
+    let mut score = 0.0f32;
+    let mut anchor_count = 0u8;
+    let mut number_matched = false;
+    let mut set_matched = false;
+    let mut name_matched = false;
+    let mut name_match_len = 0usize;
+
+    // --- ANCHOR 1: Collector / Promo Number ---
+    if q.exact_num_cards.contains(&idx) {
+        score += 0.56;
+        number_matched = true;
+        anchor_count += 1;
+    } else if q.secondary_num_cards.contains(&idx) {
+        score += 0.42;
+        number_matched = true;
+        anchor_count += 1;
+    } else {
+        if !q.numerators.is_empty()
+            && card.num_left.len() >= 2
+            && q.numerators.contains(&card.num_left)
+        {
+            // Partial numerator-only hit (e.g. "/165" obscured by holo glare)
+            score += 0.16;
+        }
+        if !q.denominators.is_empty()
+            && card.num_right.as_deref().is_some_and(|r| q.denominators.contains(r))
+        {
+            // Set denominator matches (e.g. "/165" when glare hid the numerator digits)
+            score += 0.10;
+        }
+    }
+
+    // --- ANCHOR 2: Official Printed Set Code (MEW, OBF, PRE, SV2A, S8B…) ---
+    if !card.printed_codes.is_empty() && (!q.footer_upper_tokens.is_empty() || !q.all_upper_tokens.is_empty()) {
+        let in_footer = card.printed_codes.iter().any(|code| {
+            q.footer_upper_tokens.contains(code.as_str())
+        });
+        // For non-ambiguous codes (>= 3 chars and not "MEW" Pokémon name), also accept body hit
+        let in_body = !in_footer
+            && card.printed_codes.iter().any(|code| {
+                code.len() >= 3
+                    && code != "MEW"
+                    && q.all_upper_tokens.contains(code.as_str())
+            });
+        if in_footer {
+            score += 0.28;
+            set_matched = true;
+            anchor_count += 1;
+        } else if in_body {
+            score += 0.18;
+            set_matched = true;
+            anchor_count += 1;
+        }
+    }
+
+    // --- ANCHOR 3: Card Name in [HEADER] (Exact + Base/Mechanic + Fuzzy) ---
+    if !q.all_folded.is_empty() || q.has_jp_chars {
+        let jp_hit = card
+            .name_jp
+            .as_deref()
+            .is_some_and(|jp| !jp.is_empty() && q.zones.all_raw.contains(jp));
+
+        let full_in_header = (card.fr_full.len() >= 3 && contains_word_phrase(&q.header_folded, &card.fr_full))
+            || (card.en_full.len() >= 3 && contains_word_phrase(&q.header_folded, &card.en_full));
+
+        if full_in_header || jp_hit {
+            name_match_len = card.fr_full.len().max(card.en_full.len());
+            score += 0.44 + (name_match_len.min(18) as f32 * 0.003);
+            name_matched = true;
+            anchor_count += 1;
+        } else {
+            // Check base name in header (critical when holographic EX/V/VMAX/GX badge is missed by OCR!)
+            let base_in_header = (card.fr_base.len() >= 3 && contains_word_phrase(&q.header_folded, &card.fr_base))
+                || (card.en_base.len() >= 3 && contains_word_phrase(&q.header_folded, &card.en_base));
+
+            if base_in_header {
+                name_match_len = card.fr_base.len().max(card.en_base.len());
+                let mech_corroborated = card.mechanic != MechanicKind::None
+                    && q.mechanics.matches(card.mechanic);
+                let mech_boost = if mech_corroborated { 0.43 } else if card.mechanic != MechanicKind::None { 0.34 } else { 0.42 };
+                score += mech_boost + (name_match_len.min(18) as f32 * 0.002);
+                name_matched = true;
                 anchor_count += 1;
-            } else if secondary_num_cards.contains(&idx) {
-                score += 0.42;
-                number_matched = true;
-                anchor_count += 1;
-            } else {
-                if !numerators.is_empty()
-                    && card.num_left.len() >= 2
-                    && numerators.contains(&card.num_left)
-                {
-                    // Partial numerator-only hit (e.g. "/165" obscured by holo glare)
-                    score += 0.16;
-                }
-                if !denominators.is_empty()
-                    && card.num_right.as_deref().is_some_and(|r| denominators.contains(r))
-                {
-                    // Set denominator matches (e.g. "/165" when glare hid the numerator digits)
-                    score += 0.10;
-                }
-            }
-
-            // --- ANCHOR 2: Official Printed Set Code (MEW, OBF, PRE, SV2A, S8B…) ---
-            if !card.printed_codes.is_empty() && (!footer_upper_tokens.is_empty() || !all_upper_tokens.is_empty()) {
-                let in_footer = card.printed_codes.iter().any(|code| {
-                    footer_upper_tokens.contains(code.as_str())
-                });
-                // For non-ambiguous codes (>= 3 chars and not "MEW" Pokémon name), also accept body hit
-                let in_body = !in_footer
-                    && card.printed_codes.iter().any(|code| {
-                        code.len() >= 3
-                            && code != "MEW"
-                            && all_upper_tokens.contains(code.as_str())
-                    });
-                if in_footer {
-                    score += 0.28;
-                    set_matched = true;
-                    anchor_count += 1;
-                } else if in_body {
-                    score += 0.18;
-                    set_matched = true;
-                    anchor_count += 1;
-                }
-            }
-
-            // --- ANCHOR 3: Card Name in [HEADER] (Exact + Base/Mechanic + Fuzzy) ---
-            if has_any_ocr {
-                let jp_hit = card
-                    .name_jp
-                    .as_deref()
-                    .is_some_and(|jp| !jp.is_empty() && zones.all_raw.contains(jp));
-
-                let full_in_header = (card.fr_full.len() >= 3 && contains_word_phrase(&header_folded, &card.fr_full))
-                    || (card.en_full.len() >= 3 && contains_word_phrase(&header_folded, &card.en_full));
-
-                if full_in_header || jp_hit {
-                    name_match_len = card.fr_full.len().max(card.en_full.len());
-                    score += 0.44 + (name_match_len.min(18) as f32 * 0.003);
+            } else if !q.header_words.is_empty() && (number_matched || set_matched || !card.fr_base.contains(' ')) {
+                // Fuzzy OCR tolerance (1 edit for len 5..=7, 2 edits for len >= 8) on single-word base names
+                // or first word of multi-word names when corroborated by number/set.
+                if fuzzy_header_name_hit(&q.header_words, &card.fr_base, &card.en_base) {
+                    name_match_len = card.fr_base.len().max(card.en_base.len());
+                    score += 0.30;
                     name_matched = true;
                     anchor_count += 1;
-                } else {
-                    // Check base name in header (critical when holographic EX/V/VMAX/GX badge is missed by OCR!)
-                    let base_in_header = (card.fr_base.len() >= 3 && contains_word_phrase(&header_folded, &card.fr_base))
-                        || (card.en_base.len() >= 3 && contains_word_phrase(&header_folded, &card.en_base));
+                }
+            }
 
-                    if base_in_header {
-                        name_match_len = card.fr_base.len().max(card.en_base.len());
-                        let mech_corroborated = card.mechanic != MechanicKind::None
-                            && ocr_mech.matches(card.mechanic);
-                        let mech_boost = if mech_corroborated { 0.43 } else if card.mechanic != MechanicKind::None { 0.34 } else { 0.42 };
-                        score += mech_boost + (name_match_len.min(18) as f32 * 0.002);
+            // Body fallback (only strong if number or set also matched, prevents attack-text false matches!)
+            if !name_matched && !q.all_folded.is_empty() {
+                let full_in_body = (card.fr_full.len() >= 4 && contains_word_phrase(&q.all_folded, &card.fr_full))
+                    || (card.en_full.len() >= 4 && contains_word_phrase(&q.all_folded, &card.en_full));
+                if full_in_body {
+                    name_match_len = card.fr_full.len().max(card.en_full.len());
+                    score += if number_matched || set_matched { 0.28 } else { 0.12 };
+                    if number_matched || set_matched {
                         name_matched = true;
                         anchor_count += 1;
-                    } else if !header_words.is_empty() && (number_matched || set_matched || !card.fr_base.contains(' ')) {
-                        // Fuzzy OCR tolerance (1 edit for len 5..=7, 2 edits for len >= 8) on single-word base names
-                        // or first word of multi-word names when corroborated by number/set.
-                        if fuzzy_header_name_hit(&header_words, &card.fr_base, &card.en_base) {
-                            name_match_len = card.fr_base.len().max(card.en_base.len());
-                            score += 0.30;
-                            name_matched = true;
-                            anchor_count += 1;
-                        }
-                    }
-
-                    // Body fallback (only strong if number or set also matched, prevents attack-text false matches!)
-                    if !name_matched && !all_folded.is_empty() {
-                        let full_in_body = (card.fr_full.len() >= 4 && contains_word_phrase(&all_folded, &card.fr_full))
-                            || (card.en_full.len() >= 4 && contains_word_phrase(&all_folded, &card.en_full));
-                        if full_in_body {
-                            name_match_len = card.fr_full.len().max(card.en_full.len());
-                            score += if number_matched || set_matched { 0.28 } else { 0.12 };
-                            if number_matched || set_matched {
-                                name_matched = true;
-                                anchor_count += 1;
-                            }
-                        }
                     }
                 }
             }
-
-            let ocr_hit = number_matched || set_matched || name_matched;
-
-            // Ultra-tight visual dHash (<= 10/64) is enough on its own; looser never is,
-            // so we NEVER return a hallucinated wrong card!
-            let visual_only = (has_visual && dist <= 10).then(|| (1.0 - (dist as f32 / 64.0)).clamp(0.0, 0.92));
-            let push_visual_only = |scored: &mut Vec<(ScanCandidate, f32, usize)>, vis_conf: f32| {
-                scored.push((
-                    ScanCandidate {
-                        card_id: card.card_id.clone(),
-                        name_fr: card.name_fr.clone(),
-                        number: card.number.clone(),
-                        hamming_distance: dist,
-                        confidence: vis_conf,
-                        matched_by_ocr: false,
-                    },
-                    vis_conf,
-                    0,
-                ));
-            };
-            if !ocr_hit {
-                if let Some(vis_conf) = visual_only {
-                    push_visual_only(&mut scored, vis_conf);
-                }
-                continue;
-            }
-
-            // --- ANCHOR 4: Mechanic consistency adjustment ---
-            if card.mechanic == MechanicKind::None && ocr_mech.any_special() && name_matched {
-                // OCR explicitly read EX/V/VMAX/GX (e.g. "Règle pour les Pokémon-EX"), so penalize plain non-EX print!
-                score -= 0.08;
-            } else if card.mechanic != MechanicKind::None && ocr_mech.matches(card.mechanic) && !name_matched {
-                score += 0.04;
-            }
-
-            // --- ANCHOR 5: Copyright Year (©2023 vs card_sets.release_date) ---
-            if !ocr_years.is_empty() {
-                if let Some(rel_year) = card.release_year {
-                    let min_diff = ocr_years
-                        .iter()
-                        .map(|&y| (y - rel_year).abs())
-                        .min()
-                        .unwrap_or(99);
-                    if min_diff == 0 {
-                        score += 0.12;
-                        anchor_count += 1;
-                    } else if min_diff == 1 {
-                        score += 0.06;
-                    } else if min_diff >= 4 {
-                        score -= 0.12;
-                    }
-                }
-            }
-
-            // --- ANCHOR 6: Illustrator (bottom-left "Illus. ...") ---
-            if !card.illustrator_tokens.is_empty()
-                && !all_folded.is_empty()
-                && card
-                    .illustrator_tokens
-                    .iter()
-                    .any(|tok| contains_word_phrase(&footer_folded, tok) || contains_word_phrase(&all_folded, tok))
-            {
-                score += 0.14;
-                anchor_count += 1;
-            }
-
-            // --- Language / JP vs International alignment ---
-            if card.is_jp {
-                if ocr_has_jp_chars || (set_matched && card.is_jp) {
-                    score += 0.08;
-                } else if ocr_has_intl_lang_marker {
-                    score -= 0.14;
-                } else {
-                    score -= 0.05;
-                }
-            } else if ocr_has_jp_chars && !ocr_has_intl_lang_marker {
-                score -= 0.10;
-            }
-
-            // --- Multi-anchor synergy bonus (e.g. Number + Name OR Set + Number = rock solid!) ---
-            if number_matched && name_matched {
-                score += 0.08;
-            }
-            if number_matched && set_matched {
-                score += 0.10;
-            }
-
-            // --- Visual dHash strictly as a small tie-breaker (max +0.06) ---
-            if has_visual && dist <= 16 {
-                let tie_bonus = ((16 - dist) as f32 / 16.0) * 0.06;
-                score += tie_bonus;
-            }
-
-            // Prevent single weak signal (e.g. set code alone without number/name) from producing high fake confidence.
-            // A partial OCR hit must never rank a card below its visual-only score: fall back on it.
-            if (!number_matched && !name_matched && anchor_count < 2) || score.clamp(0.0, 0.99) < 0.36 {
-                if let Some(vis_conf) = visual_only {
-                    push_visual_only(&mut scored, vis_conf);
-                }
-                continue;
-            }
-            if let Some(vis_conf) = visual_only {
-                score = score.max(vis_conf);
-            }
-
-            // Keep raw `score` for precise ranking (even above 1.0!) and clamp displayed confidence to 0.99.
-            let confidence = score.clamp(0.0, 0.99);
-
-            scored.push((
-                ScanCandidate {
-                    card_id: card.card_id.clone(),
-                    name_fr: card.name_fr.clone(),
-                    number: card.number.clone(),
-                    hamming_distance: dist,
-                    confidence,
-                    matched_by_ocr: true,
-                },
-                score,
-                name_match_len,
-            ));
         }
-
-        // Rank by UNCLAMPED raw score first so a 4-anchor match (1.30) ALWAYS beats a 2-anchor match (1.02)!
-        scored.sort_by(|(a, raw_a, len_a), (b, raw_b, len_b)| {
-            raw_b
-                .partial_cmp(raw_a)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| len_b.cmp(len_a))
-                .then_with(|| a.hamming_distance.cmp(&b.hamming_distance))
-        });
-        scored.truncate(top_k.max(1));
-        scored.into_iter().map(|(c, _, _)| c).collect()
     }
+
+    let ocr_hit = number_matched || set_matched || name_matched;
+
+    // --- ANCHOR 4: Mechanic consistency adjustment ---
+    if card.mechanic == MechanicKind::None && q.mechanics.any_special() && name_matched {
+        // OCR explicitly read EX/V/VMAX/GX (e.g. "Règle pour les Pokémon-EX"), so penalize plain non-EX print!
+        score -= 0.08;
+    } else if card.mechanic != MechanicKind::None && q.mechanics.matches(card.mechanic) && !name_matched {
+        score += 0.04;
+    }
+
+    // --- ANCHOR 5: Copyright Year (©2023 vs card_sets.release_date) ---
+    if !q.years.is_empty() {
+        if let Some(rel_year) = card.release_year {
+            let min_diff = q.years
+                .iter()
+                .map(|&y| (y - rel_year).abs())
+                .min()
+                .unwrap_or(99);
+            if min_diff == 0 {
+                score += 0.12;
+                anchor_count += 1;
+            } else if min_diff == 1 {
+                score += 0.06;
+            } else if min_diff >= 4 {
+                score -= 0.12;
+            }
+        }
+    }
+
+    // --- ANCHOR 6: Illustrator (bottom-left "Illus. ...") ---
+    if !card.illustrator_tokens.is_empty()
+        && !q.all_folded.is_empty()
+        && card
+            .illustrator_tokens
+            .iter()
+            .any(|tok| contains_word_phrase(&q.footer_folded, tok) || contains_word_phrase(&q.all_folded, tok))
+    {
+        score += 0.14;
+        anchor_count += 1;
+    }
+
+    // --- Language / JP vs International alignment ---
+    if card.is_jp {
+        if q.has_jp_chars || (set_matched && card.is_jp) {
+            score += 0.08;
+        } else if q.has_intl_marker {
+            score -= 0.14;
+        } else {
+            score -= 0.05;
+        }
+    } else if q.has_jp_chars && !q.has_intl_marker {
+        score -= 0.10;
+    }
+
+    // --- Multi-anchor synergy bonus (e.g. Number + Name OR Set + Number = rock solid!) ---
+    if number_matched && name_matched {
+        score += 0.08;
+    }
+    if number_matched && set_matched {
+        score += 0.10;
+    }
+    // Un indice faible isolé (code d'extension seul…) ne suffit pas à proposer une carte.
+    let enough = number_matched || name_matched || anchor_count >= 2;
+    TextScore { score, hit: ocr_hit, enough, name_len: name_match_len }
 }
 
 fn parse_ocr_zones(raw: &str) -> ParsedZones {
@@ -990,7 +1071,7 @@ fn is_header_noise(word: &str) -> bool {
     )
 }
 
-fn fuzzy_header_name_hit(header_words: &[&str], fr_base: &str, en_base: &str) -> bool {
+fn fuzzy_header_name_hit(header_words: &[String], fr_base: &str, en_base: &str) -> bool {
     for target in [fr_base, en_base] {
         // Match single-word Pokémon names (len >= 5) directly against individual header words
         if target.len() < 5 || target.contains(' ') {
@@ -998,7 +1079,7 @@ fn fuzzy_header_name_hit(header_words: &[&str], fr_base: &str, en_base: &str) ->
         }
         let max_dist = if target.len() >= 8 { 2 } else { 1 };
         let tb = target.as_bytes();
-        for &hw in header_words {
+        for hw in header_words {
             let hb = hw.as_bytes();
             let len_diff = hb.len().abs_diff(tb.len());
             if len_diff > max_dist {
@@ -1224,9 +1305,9 @@ mod tests {
         sets.insert("pkmn-xyp".into(), SetScanMeta { code: "XYP".into(), release_year: Some(2016) });
         sets.insert("pkmn-sv03.5".into(), SetScanMeta { code: "SV03.5".into(), release_year: Some(2023) });
 
-        let idx = ScanIndex::build(&cards, &sets);
+        let idx = ScanIndex::build(&cards, &sets, VisualIndex::embedded());
         let ocr = "[HEADER]\nBASE Mewtwo PV 170\n[FOOTER]\nIllus. 5ban Graphics XY107\n©2016 Pokémon Règle pour les Pokémon-EX";
-        let res = idx.match_hybrid(None, Some(ocr), 3);
+        let res = idx.match_text(ocr, 3);
         assert_eq!(res[0].card_id, "pkmn-xyp-XY107");
         assert!(res[0].confidence >= 0.95);
     }
@@ -1245,47 +1326,68 @@ mod tests {
         sets.insert("pkmn-swsh12.5gg".into(), SetScanMeta { code: "SWSH12.5GG".into(), release_year: Some(2023) });
         sets.insert("pkmn-jp-SV2a".into(), SetScanMeta { code: "SV2A".into(), release_year: Some(2023) });
 
-        let idx = ScanIndex::build(&cards, &sets);
+        let idx = ScanIndex::build(&cards, &sets, VisualIndex::embedded());
 
         // 1. Official printed code MEW FR + typo in name + missing slash ("1991165")
         let ocr_151 = "[HEADER]\nNIVEAU 2 Dracaufeux PV 330\n[FOOTER]\nMEW FR 1991165 ©2023";
-        let r1 = idx.match_hybrid(None, Some(ocr_151), 3);
+        let r1 = idx.match_text(ocr_151, 3);
         assert_eq!(r1[0].card_id, "pkmn-sv03.5-199");
 
         // 2. Japanese card identified purely via Latin footer code SV2A + number!
         let ocr_jp = "[HEADER]\n330\n[FOOTER]\nSV2A 199/165 ©2023";
-        let r2 = idx.match_hybrid(None, Some(ocr_jp), 3);
+        let r2 = idx.match_text(ocr_jp, 3);
         assert_eq!(r2[0].card_id, "pkmn-jp-SV2a-199");
 
         // 3. Galarian Gallery GG01/GG70 matches DB GG01/70!
         let ocr_gg = "[HEADER]\nBASE Voltorbe de Hisui PV 50\n[FOOTER]\nGG01/GG70";
-        let r3 = idx.match_hybrid(None, Some(ocr_gg), 3);
+        let r3 = idx.match_text(ocr_gg, 3);
         assert_eq!(r3[0].card_id, "pkmn-swsh12.5gg-GG01");
     }
 
-    #[test]
-    fn tight_visual_match_is_not_outranked_by_a_lone_misread_number() {
-        // Photo nette de Dracaufeu ex (151) : le nom est lu, le numéro est mal lu et tombe sur une autre carte.
-        let mut truth = sample_card("pkmn-sv03.5-199", "pkmn-sv03.5", "199/165", "Dracaufeu ex", "Charizard ex", None);
-        truth.visual_hash = Some(0x0F0F_0F0F_0F0F_0F0F);
-        let mut other = sample_card("pkmn-sv01-189", "pkmn-sv01", "189/198", "Gardevoir ex", "Gardevoir ex", None);
-        other.visual_hash = Some(0xF0F0_F0F0_F0F0_F0F0);
-        let idx = ScanIndex::build(&[truth, other], &HashMap::new());
-        let query = 0x0F0F_0F0F_0F0F_0F0C; // 2 bits d'écart avec la bonne carte
-        let ocr = "[HEADER]\nDracaufeu ex PV 330\n[FOOTER]\n189/198";
-        let res = idx.match_hybrid_multi(&[query], Some(ocr), 3);
-        assert_eq!(res[0].card_id, "pkmn-sv03.5-199");
-        assert!(res[0].confidence >= 0.9);
+    /// Ressemblances d'une photo : `like` pour ces cartes, presque rien pour les autres.
+    fn similarities(like: &[(&str, f32)]) -> Vec<f32> {
+        let visual = VisualIndex::embedded();
+        let mut all = vec![0.2; visual.len()];
+        for (id, s) in like {
+            all[visual.position(id).expect("carte de l'index")] = *s;
+        }
+        all
+    }
+
+    fn charizard_and_gardevoir() -> ScanIndex {
+        let cards = [
+            sample_card("pkmn-sv03.5-199", "pkmn-sv03.5", "199/165", "Dracaufeu ex", "Charizard ex", None),
+            sample_card("pkmn-sv01-189", "pkmn-sv01", "189/198", "Gardevoir ex", "Gardevoir ex", None),
+        ];
+        ScanIndex::build(&cards, &HashMap::new(), VisualIndex::embedded())
     }
 
     #[test]
-    fn rejects_random_dhash_false_positives_when_ocr_empty() {
-        let mut c = sample_card("pkmn-base1-58", "pkmn-base1", "58/102", "Pikachu", "Pikachu", None);
-        c.visual_hash = Some(0x0000_0000_FFFF_FFFF);
-        let idx = ScanIndex::build(&[c], &HashMap::new());
-        // Hamming distance = 24 bits (old matcher returned 62% false positive!) -> V2 returns empty!
-        let res = idx.match_hybrid(Some((0x00FF_FFFF_FFFF_FFFF, 0x00FF_FFFF_FFFF_FFFF)), None, 3);
-        assert!(res.is_empty());
+    fn clear_image_is_not_outranked_by_a_lone_misread_number() {
+        // Photo nette de Dracaufeu ex (151) : nom lu, numéro mal lu et tombé sur une autre carte.
+        let ocr = "[HEADER]\nDracaufeu ex PV 330\n[FOOTER]\n189/198";
+        let photo = similarities(&[("pkmn-sv03.5-199", 0.96), ("pkmn-sv01-189", 0.55)]);
+        let res = charizard_and_gardevoir().match_photo(&photo, Some(ocr), 3);
+        assert_eq!(res[0].card_id, "pkmn-sv03.5-199");
+        assert!(res[0].confidence >= 0.95 && res[0].matched_by_ocr);
+    }
+
+    #[test]
+    fn text_decides_between_two_cards_with_the_same_picture() {
+        let photo = similarities(&[("pkmn-sv03.5-199", 0.95), ("pkmn-sv01-189", 0.95)]);
+        let index = charizard_and_gardevoir();
+        let unsure = index.match_photo(&photo, None, 3);
+        assert!(unsure.len() == 2 && unsure[0].confidence < 0.6, "{unsure:?}");
+        let sure = index.match_photo(&photo, Some("[FOOTER]\n189/198"), 3);
+        assert_eq!(sure[0].card_id, "pkmn-sv01-189");
+        assert!(sure[0].confidence >= 0.9);
+    }
+
+    #[test]
+    fn nothing_is_proposed_when_no_known_card_looks_like_the_photo() {
+        let photo = similarities(&[("pkmn-sv03.5-199", 0.66), ("pkmn-sv01-189", 0.61)]);
+        assert!(charizard_and_gardevoir().match_photo(&photo, None, 3).is_empty());
+        assert!(charizard_and_gardevoir().match_photo(&photo, Some("  \n"), 3).is_empty());
     }
 
     #[test]
@@ -1317,9 +1419,9 @@ mod tests {
             SetScanMeta { code: "ECARD2".into(), release_year: Some(2003) },
         );
 
-        let idx = ScanIndex::build(&[vintage, classic], &sets);
+        let idx = ScanIndex::build(&[vintage, classic], &sets, VisualIndex::embedded());
         let ocr = "[HEADER]\nBASE Lugia PV 80\n[FOOTER]\n30C FR 149/147 ©2026 Pokémon";
-        let res = idx.match_hybrid(None, Some(ocr), 3);
+        let res = idx.match_text(ocr, 3);
         assert_eq!(res[0].card_id, "pkmn-30th-c-029");
         assert!(res[0].confidence >= 0.95);
     }

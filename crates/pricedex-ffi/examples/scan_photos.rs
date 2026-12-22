@@ -136,10 +136,10 @@ fn scan(engine: &PriceDexEngine, dir: &Path, path: &Path, ocr: bool) -> Row {
         situation: situation.map_or_else(|| "(sans dossier)".into(), |p| p.display().to_string().replace(';', ",")),
         ..Default::default()
     };
-    let result = photo_jpeg(path).and_then(|jpeg| engine.locate_card_in_photo(jpeg).map_err(|e| e.to_string())).and_then(|card| {
+    let result = photo_jpeg(path).and_then(|jpeg| engine.locate_card_in_photo(jpeg, false).map_err(|e| e.to_string())).and_then(|card| {
         row.outline = card.detected;
         let text = if ocr { read_text(&card.card_jpeg) } else { None };
-        engine.identify_card(card.visual_hashes, text, 5).map_err(|e| e.to_string())
+        engine.identify_card(card.visual_signature, text, 5).map_err(|e| e.to_string())
     });
     match result {
         Ok(candidates) => {

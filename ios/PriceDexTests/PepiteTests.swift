@@ -75,7 +75,8 @@ final class PriceAlertTests: XCTestCase {
     }
 
     private func feed(cents: Int, minutes: Double) -> String {
-        let date = ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: minutes * 60 - 3_600))
+        // Après les prix de départ d'une base neuve, datés de sa création.
+        let date = ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: minutes * 60))
         return """
         {"version":1,"generated_at":"\(date)","source":"test","entries":[{"i":"pkmn-base1-4","t":\(cents)}]}
         """
@@ -84,16 +85,16 @@ final class PriceAlertTests: XCTestCase {
     /// Un seuil franchi est annoncé une fois, puis de nouveau seulement après être repassé au-dessus.
     func testEachCrossingIsAnnouncedOnce() throws {
         let engine = try makeEngine()
-        _ = try engine.applyPriceFeedJson(json: feed(cents: 30_000, minutes: 0))
+        _ = try engine.applyPriceFeedJson(json: feed(cents: 30_000, minutes: 1))
         _ = try engine.createPriceAlert(catalogId: "pkmn-base1-4", language: "FR", direction: "below",
                                         thresholdCents: 20_000, currency: "EUR")
         XCTAssertEqual(try engine.takeNewAlerts().count, 0)
-        _ = try engine.applyPriceFeedJson(json: feed(cents: 15_000, minutes: 1))
+        _ = try engine.applyPriceFeedJson(json: feed(cents: 15_000, minutes: 2))
         XCTAssertEqual(try engine.takeNewAlerts().map(\.catalogId), ["pkmn-base1-4"])
         XCTAssertEqual(try engine.takeNewAlerts().count, 0)
-        _ = try engine.applyPriceFeedJson(json: feed(cents: 30_000, minutes: 2))
+        _ = try engine.applyPriceFeedJson(json: feed(cents: 30_000, minutes: 3))
         XCTAssertEqual(try engine.takeNewAlerts().count, 0)
-        _ = try engine.applyPriceFeedJson(json: feed(cents: 15_000, minutes: 3))
+        _ = try engine.applyPriceFeedJson(json: feed(cents: 15_000, minutes: 4))
         XCTAssertEqual(try engine.takeNewAlerts().count, 1)
     }
 

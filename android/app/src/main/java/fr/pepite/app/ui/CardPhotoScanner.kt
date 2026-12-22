@@ -117,6 +117,19 @@ internal val SteadyGreen = Color(0xFF34D399)
 
 /** Temps d'immobilité avant la prise de vue automatique. */
 private const val STEADY_MS = 650L
+
+/**
+ * Côté long de la photo analysée. La carte en occupe la moitié : elle garde ainsi 1000 px de large
+ * ou plus, de quoi lire son numéro, imprimé en caractères d'un millimètre.
+ */
+private const val PHOTO_SIDE = 2600
+
+/** En dessous, la réponse est présentée comme incertaine et une seconde photo est tentée. */
+internal const val SURE_CONFIDENCE = 0.8f
+
+/** Écart minimal entre deux mises au point automatiques, pour que l'image ne « pompe » pas. */
+private const val REFOCUS_MS = 1500L
+
 /** Intervalle minimal entre deux détections sur l'aperçu. */
 private const val FRAME_INTERVAL_MS = 110L
 
@@ -126,7 +139,10 @@ internal data class PhotoOutcome(
     val detected: Boolean,
     val candidates: List<FfiScanCandidate>,
     val signals: OcrLiveSignals
-)
+) {
+    /** Probabilité que la première proposition soit la bonne. */
+    val confidence: Float get() = candidates.firstOrNull()?.confidence ?: 0f
+}
 
 /** Carte retenue dans le résultat (meilleure proposition ou choix manuel). */
 internal data class ChosenCard(val id: String, val name: String, val number: String, val confidence: Float?)
@@ -204,13 +220,15 @@ fun CardPhotoScanner(
 
     val liveEnabled = remember { AtomicBoolean(true) }
     val lastFrameMs = remember { AtomicLong(0L) }
+    val lastFocusMs = remember { AtomicLong(0L) }
     val tracker = remember { SteadinessTracker() }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     val textRecognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     val japaneseRecognizer = remember { TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()) }
     val imageCapture = remember {
         ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            // Attend la mise au point : un numéro flou coûte plus cher que quelques dixièmes de seconde.
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
             .setResolutionSelector(
                 ResolutionSelector.Builder()
                     .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
@@ -229,35 +247,49 @@ fun CardPhotoScanner(
         liveEnabled.set(true)
     }
 
-    /** Analyse d'une photo à l'endroit : contour, redressement, OCR des zones, identification. */
-    fun analyzePhoto(photo: Bitmap) {
-        liveEnabled.set(false)
+    /** Cherche la carte dans la photo, la redresse, lit son texte et l'identifie. */
+    suspend fun analyze(photo: Bitmap): PhotoOutcome = withContext(Dispatchers.Default) {
+        val jpeg = ByteArrayOutputStream().use { out ->
+            photo.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            out.toByteArray()
+        }
+        val located = engine.locateCardInPhoto(jpeg, measureEdges = false)
+        val card = BitmapFactory.decodeByteArray(located.cardJpeg, 0, located.cardJpeg.size)
+            ?: error("carte redressée illisible")
+        val reading = readCardText(card, textRecognizer, japaneseRecognizer)
+        val hint = reading.taggedOcr.takeIf { it.isNotBlank() }
+        val candidates = engine.identifyCard(located.visualSignature, hint, 6u)
+        PhotoOutcome(card, located.quad, located.detected, candidates, reading.signals)
+    }
+
+    suspend fun takePhoto(): Bitmap {
+        val proxy = imageCapture.takePictureAwait(cameraExecutor)
+        return withContext(Dispatchers.Default) { decodeUprightCapture(proxy, maxSide = PHOTO_SIDE) }
+    }
+
+    fun freeze(photo: Bitmap) {
         frozenPhoto = photo.asImageBitmap()
         frozenSize = AndroidSize(photo.width, photo.height)
+    }
+
+    /** Analyse la photo ; si le résultat est incertain, `retake` en donne une seconde et on garde la meilleure. */
+    fun analyzePhoto(photo: Bitmap, retake: (suspend () -> Bitmap)? = null) {
+        liveEnabled.set(false)
+        freeze(photo)
         phase = PhotoPhase.ANALYZING
         scope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.Default) {
-                    val jpeg = ByteArrayOutputStream().use { out ->
-                        photo.compress(Bitmap.CompressFormat.JPEG, 90, out)
-                        out.toByteArray()
-                    }
-                    val located = engine.locateCardInPhoto(jpeg)
-                    val card = BitmapFactory.decodeByteArray(located.cardJpeg, 0, located.cardJpeg.size)
-                        ?: error("carte redressée illisible")
-                    val ocr = runMultiZoneCardOcr(
-                        cardBitmap = card,
-                        recognizer = textRecognizer,
-                        isHighPrecisionCapture = true,
-                        japaneseRecognizer = japaneseRecognizer,
-                        rectifiedCard = true
-                    )
-                    val hint = ocr.taggedOcr.takeIf { it.isNotBlank() }
-                    val candidates = engine.identifyCard(located.visualHashes, hint, 6u)
-                    PhotoOutcome(card, located.quad, located.detected, candidates, ocr.signals)
+            runCatching {
+                val first = analyze(photo)
+                if (first.confidence >= SURE_CONFIDENCE || retake == null) return@runCatching first
+                // Reflet ou flou : la carte est encore devant l'appareil, une autre photo suffit souvent.
+                val again = runCatching { retake().let { it to analyze(it) } }.getOrNull()
+                if (again != null && again.second.confidence > first.confidence) {
+                    freeze(again.first)
+                    again.second
+                } else {
+                    first
                 }
-            }
-            result.onSuccess { o ->
+            }.onSuccess { o ->
                 outcome = o
                 phase = if (o.candidates.isEmpty()) PhotoPhase.NOT_FOUND else PhotoPhase.RESULT
                 if (o.candidates.isNotEmpty()) markFirstScanDone(context)
@@ -275,11 +307,8 @@ fun CardPhotoScanner(
         phase = PhotoPhase.CAPTURING
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         scope.launch {
-            val photo = runCatching {
-                val proxy = imageCapture.takePictureAwait(cameraExecutor)
-                withContext(Dispatchers.Default) { decodeUprightCapture(proxy, maxSide = 1800) }
-            }
-            photo.onSuccess { analyzePhoto(it) }
+            runCatching { takePhoto() }
+                .onSuccess { analyzePhoto(it, retake = ::takePhoto) }
                 .onFailure {
                     errorMessage = context.getString(R.string.scan_capture_error, it.message ?: it.javaClass.simpleName)
                     phase = PhotoPhase.NOT_FOUND
@@ -290,7 +319,7 @@ fun CardPhotoScanner(
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val bmp = withContext(Dispatchers.IO) { runCatching { decodeGalleryImage(context, uri, maxSide = 1800) }.getOrNull() }
+            val bmp = withContext(Dispatchers.IO) { runCatching { decodeGalleryImage(context, uri, maxSide = PHOTO_SIDE) }.getOrNull() }
             if (bmp != null) {
                 analyzePhoto(bmp)
             } else {
@@ -300,11 +329,33 @@ fun CardPhotoScanner(
         }
     }
 
+    /** Mise au point et exposition sur la carte qui vient d'entrer dans le cadre, pas sur la table. */
+    fun focusOn(d: FfiFrameDetection, now: Long) {
+        val camera = boundCamera ?: return
+        val view = previewViewRef ?: return
+        if (now - lastFocusMs.get() < REFOCUS_MS) return
+        lastFocusMs.set(now)
+        val centre = d.quad.points().reduce { a, b -> a + b } / 4f
+        // L'image détectée est déjà à l'endroit ; l'aperçu la montre agrandie pour remplir l'écran.
+        val scale = max(view.width / d.frameWidth.toFloat(), view.height / d.frameHeight.toFloat())
+        val x = view.width / 2f + (centre.x - d.frameWidth.toFloat() / 2f) * scale
+        val y = view.height / 2f + (centre.y - d.frameHeight.toFloat() / 2f) * scale
+        val point = view.meteringPointFactory.createPoint(x, y)
+        runCatching {
+            camera.cameraControl.startFocusAndMetering(
+                FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+                    .setAutoCancelDuration(4, TimeUnit.SECONDS)
+                    .build()
+            )
+        }
+    }
+
     // Prise de vue automatique quand la carte reste immobile dans le cadre.
     fun onFrameDetection(d: FfiFrameDetection?, now: Long) {
         if (!liveEnabled.get() || (phase != PhotoPhase.AIMING && phase != PhotoPhase.STEADY)) return
         val usable = d != null && d.confidence >= 0.45f &&
             d.quad.area() >= 0.08f * d.frameWidth.toFloat() * d.frameHeight.toFloat()
+        if (usable && phase == PhotoPhase.AIMING) focusOn(d, now)
         detection = if (usable) d else null
         val steadyMs = tracker.update(if (usable) d else null, now)
         phase = if (usable) PhotoPhase.STEADY else PhotoPhase.AIMING

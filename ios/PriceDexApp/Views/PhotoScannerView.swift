@@ -15,7 +15,7 @@ enum PhotoScanPurpose {
 enum PhotoScanPhase { case aiming, steady, capturing, analyzing, result, notFound }
 
 struct IdentifiedScan {
-    /// Carte redressée (630 × 880), montrée à côté de l'image officielle.
+    /// Carte redressée, montrée à côté de l'image officielle.
     let card: UIImage
     let candidates: [FfiScanCandidate]
     let detectedName: String?
@@ -39,7 +39,13 @@ struct PhotoScanAnalysisResult {
     let detected: Bool
     let identified: IdentifiedScan?
     let pregrade: PregradeScan?
+
+    /// Probabilité que la première proposition soit la bonne.
+    var confidence: Float { identified?.candidates.first?.confidence ?? 0 }
 }
+
+/// En dessous, la réponse est présentée comme incertaine et une seconde photo est tentée.
+let sureScanConfidence: Float = 0.8
 
 struct PhotoScanFailure: Error {
     let message: String
@@ -113,7 +119,9 @@ struct SteadinessTracker {
 /// Analyse d'une photo hors du fil principal (moteur Rust et Vision).
 enum PhotoScanAnalysis {
     static func run(photo: UIImage, engine: PriceDexEngine, purpose: PhotoScanPurpose) -> Result<PhotoScanAnalysisResult, PhotoScanFailure> {
-        let maxSide: CGFloat = purpose == .pregrade ? 2000 : 1800
+        // La carte occupe la moitié de la photo : elle garde 1000 px de large ou plus, de quoi
+        // lire son numéro, imprimé en caractères d'un millimètre.
+        let maxSide: CGFloat = purpose == .pregrade ? 2000 : 2600
         let quality: CGFloat = purpose == .pregrade ? 0.92 : 0.9
         guard let upright = ScanImageTools.uprightJPEG(photo, maxSide: maxSide, quality: quality) else {
             return .failure(PhotoScanFailure(message: tr("Impossible d'ouvrir cette image")))
@@ -124,7 +132,7 @@ enum PhotoScanAnalysis {
         )
         let located: FfiLocatedCard
         do {
-            located = try engine.locateCardInPhoto(imageBytes: upright.jpeg)
+            located = try engine.locateCardInPhoto(imageBytes: upright.jpeg, measureEdges: purpose == .pregrade)
         } catch {
             let message = purpose == .pregrade
                 ? tr("Impossible d'analyser les bordures — réessaie")
@@ -141,7 +149,7 @@ enum PhotoScanAnalysis {
             let hint: String? = reading.tagged.isEmpty ? nil : reading.tagged
             let candidates: [FfiScanCandidate]
             do {
-                candidates = try engine.identifyCard(visualHashes: located.visualHashes, ocrTextHint: hint, topK: 6)
+                candidates = try engine.identifyCard(visualSignature: located.visualSignature, ocrTextHint: hint, topK: 6)
             } catch {
                 return .failure(PhotoScanFailure(message: PriceDexStore.describe(error)))
             }
@@ -166,7 +174,7 @@ enum PhotoScanAnalysis {
             guard let report = try? engine.analyzeCentering(imageBytes: located.cardJpeg) else {
                 return .failure(PhotoScanFailure(message: tr("Impossible d'analyser les bordures — réessaie")))
             }
-            let matches = (try? engine.identifyCard(visualHashes: located.visualHashes, ocrTextHint: nil, topK: 3)) ?? []
+            let matches = (try? engine.identifyCard(visualSignature: located.visualSignature, ocrTextHint: nil, topK: 3)) ?? []
             var best: FfiScanCandidate?
             if let first = matches.first, first.confidence >= 0.5 {
                 best = first
@@ -271,12 +279,27 @@ final class PhotoScanModel: ObservableObject {
                 usable = frame
             }
         }
+        if let usable, phase == .aiming { focus(on: usable) }
         detection = usable
         let steadyFor = tracker.update(usable, now: CACurrentMediaTime())
         phase = usable == nil ? .aiming : .steady
         if purpose == .identify, usable != nil, steadyFor >= steadyDuration {
             capture()
         }
+    }
+
+    /// Mise au point sur la carte qui vient d'entrer dans le cadre, pas sur la table.
+    private func focus(on frame: FfiFrameDetection) {
+        guard let layer = camera.previewLayer else { return }
+        let corners = frame.quad.projected(
+            frameWidth: CGFloat(frame.frameWidth),
+            frameHeight: CGFloat(frame.frameHeight),
+            into: layer.bounds.size
+        )
+        guard !corners.isEmpty else { return }
+        let sum = corners.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }
+        let count = CGFloat(corners.count)
+        camera.focus(atLayerPoint: CGPoint(x: sum.x / count, y: sum.y / count), tracking: true)
     }
 
     func capture() {
@@ -287,14 +310,15 @@ final class PhotoScanModel: ObservableObject {
         camera.capturePhoto { [weak self] data in
             guard let self else { return }
             if let data, let image = UIImage(data: data) {
-                self.analyze(image)
+                self.analyze(image, mayRetake: true)
             } else {
                 self.fail(tr("Erreur de capture : la photo n'a pas pu être prise"))
             }
         }
     }
 
-    func analyze(_ photo: UIImage) {
+    /// Analyse la photo ; si le résultat est incertain, `mayRetake` en prend une seconde et on garde la meilleure.
+    func analyze(_ photo: UIImage, mayRetake: Bool = false) {
         guard let engine else { return }
         camera.isLiveDetectionEnabled = false
         detection = nil
@@ -303,9 +327,20 @@ final class PhotoScanModel: ObservableObject {
         frozenPhoto = photo
         phase = .analyzing
         let purpose = self.purpose
+        let camera = self.camera
         Task { @MainActor in
-            let outcome = await runInBackground {
+            var outcome = await runInBackground {
                 PhotoScanAnalysis.run(photo: photo, engine: engine, purpose: purpose)
+            }
+            // Reflet ou flou : la carte est encore devant l'appareil, une autre photo suffit souvent.
+            if mayRetake, purpose == .identify, case .success(let first) = outcome,
+               first.confidence < sureScanConfidence, let secondPhoto = await camera.capturePhoto() {
+                let again = await runInBackground {
+                    PhotoScanAnalysis.run(photo: secondPhoto, engine: engine, purpose: purpose)
+                }
+                if case .success(let second) = again, second.confidence > first.confidence {
+                    outcome = again
+                }
             }
             self.finish(outcome)
         }
@@ -759,7 +794,7 @@ private struct ScanResultPanel: View {
             confidence: top?.confidence
         )
         _chosen = State(initialValue: first)
-        _showAlternatives = State(initialValue: (top?.confidence ?? 0) < 0.6)
+        _showAlternatives = State(initialValue: (top?.confidence ?? 0) < sureScanConfidence)
         _language = State(initialValue: defaultAddLanguage(forCardId: first.id))
     }
 
@@ -812,6 +847,13 @@ private struct ScanResultPanel: View {
 
             if owned > 0 || addedMessage != nil {
                 ScanPill(text: addedMessage ?? tr("Déjà dans ta collection · ×\(owned)"), highlighted: true)
+                    .padding(.top, 8)
+            }
+            if let confidence = chosen.confidence, confidence < sureScanConfidence {
+                Text("À vérifier : cette carte ressemble à d'autres.")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Obsidian.accent)
+                    .multilineTextAlignment(.center)
                     .padding(.top, 8)
             }
             if let confidence = chosen.confidence {

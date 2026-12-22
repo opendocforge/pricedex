@@ -9,6 +9,3 @@ pricedex-domain = { path = "../pricedex-domain" }
 image = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
-
-[dev-dependencies]
-rusqlite = { workspace = true }
