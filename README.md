@@ -100,6 +100,23 @@ cargo run --release -p pricedex-importer --bin pricedex-visualindex -- --catalog
 
 `scripts/visual-index/train.py` réapprend tout l'index ; ce n'est utile que pour changer la méthode.
 
+### Cartes gradées et produits scellés
+
+Quand la photo montre une carte dans son boîtier, le scanner lit l'étiquette au-dessus d'elle (société, note, numéro de certificat). Une note illisible n'est jamais devinée : l'app la demande. Quand aucune carte n'est reconnue avec certitude, il compare la photo aux boîtes, coffrets et boosters de `sealed-index.bin` et au texte imprimé dessus. Cet index se réapprend quand le catalogue gagne des produits :
+
+```bash
+python3 scripts/visual-index/sealed.py catalogue.db dossier-de-travail crates/pricedex-vision/data/sealed-index.bin
+```
+
+Mesures faites sur des photos fabriquées à partir d'images du catalogue, avec des étiquettes imitées ; elles restent à confirmer sur de vraies photos :
+
+| Situation | Résultat |
+| --- | --- |
+| Carte dans un boîtier (77 photos) | bonne carte 76 fois |
+| Étiquette (80 photos) | société lue 79 fois, note 70 fois, certificat 79 fois, aucune erreur de note ni de certificat |
+| Produit scellé, image seule (233 photos) | bon produit en premier 216 fois |
+| Produit scellé, image et texte (110 photos) | bon produit en premier 100 fois, rien de proposé 6 fois |
+
 ## Signature de l'APK de publication
 
 Sans clé, `assembleRelease` signe avec la clé de débogage : l'APK s'installe mais ne peut pas mettre à jour une version signée autrement, ni être publié. Pour signer avec la clé de publication, la CI lit quatre secrets GitHub (Settings → Secrets and variables → Actions) :

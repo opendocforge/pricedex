@@ -1,6 +1,8 @@
 pub mod card_detect;
 pub mod ocr_index;
 pub mod rectify;
+pub mod sealed_index;
+pub mod slab_label;
 pub mod tone;
 pub mod visual_index;
 
@@ -14,8 +16,10 @@ pub use card_detect::{
     CARD_ASPECT,
 };
 pub use ocr_index::{FusionWeights, ScanIndex, SetScanMeta};
-pub use visual_index::{locate_guided, locate_guided_in, stored_signature, GuidedLocation, Signature, VisualIndex, VisualMatch};
+pub use visual_index::{locate_guided, locate_guided_in, locate_product, stored_signature, GuidedLocation, ProductView, Signature, VisualIndex, VisualMatch};
 pub use rectify::{rectify_card_perspective, CardQuad, Point2f};
+pub use sealed_index::{SealedIndex, SealedMatch, SealedName};
+pub use slab_label::{read_slab_label, slab_label_view, SlabLabel};
 pub use tone::{card_tone, CardTone};
 
 #[derive(Debug, Error)]

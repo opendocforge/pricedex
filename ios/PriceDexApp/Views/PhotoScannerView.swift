@@ -20,6 +20,12 @@ struct IdentifiedScan {
     let candidates: [FfiScanCandidate]
     let detectedName: String?
     let detectedNumber: String?
+    /// Étiquette de gradation lue au-dessus de la carte.
+    var slab: FfiSlabLabel? = nil
+    /// Produits scellés proposés, quand la photo ne montre pas une carte.
+    var sealed: [FfiSealedCandidate] = []
+
+    var confidence: Float { candidates.first?.confidence ?? sealed.first?.confidence ?? 0 }
 }
 
 struct PregradeScan {
@@ -41,7 +47,7 @@ struct PhotoScanAnalysisResult {
     let pregrade: PregradeScan?
 
     /// Probabilité que la première proposition soit la bonne.
-    var confidence: Float { identified?.candidates.first?.confidence ?? 0 }
+    var confidence: Float { identified?.confidence ?? 0 }
 }
 
 /// En dessous, la réponse est présentée comme incertaine et une seconde photo est tentée.
@@ -153,17 +159,31 @@ enum PhotoScanAnalysis {
             } catch {
                 return .failure(PhotoScanFailure(message: PriceDexStore.describe(error)))
             }
-            let identified = IdentifiedScan(
+            var identified = IdentifiedScan(
                 card: cardImage,
                 candidates: candidates,
                 detectedName: reading.name,
                 detectedNumber: reading.number
             )
+            let best = candidates.first?.confidence ?? 0
+            if best < sureScanConfidence {
+                // Aucune carte sûre : peut-être une boîte, un coffret ou un booster.
+                let text = CardTextReader.plainText(upright.image)
+                let sealed = (try? engine.identifySealed(imageBytes: upright.jpeg, text: text, topK: 5)) ?? []
+                if let first = sealed.first, first.confidence > best {
+                    identified = IdentifiedScan(
+                        card: cardImage, candidates: [], detectedName: reading.name, detectedNumber: reading.number, sealed: sealed
+                    )
+                }
+            }
+            if identified.sealed.isEmpty, let label = located.labelJpeg.flatMap(UIImage.init(data:)) {
+                identified.slab = engine.readSlabLabel(text: CardTextReader.plainText(label))
+            }
             return .success(PhotoScanAnalysisResult(
                 photo: upright.image,
                 photoPixelSize: pixelSize,
                 quad: located.quad,
-                detected: located.detected,
+                detected: located.detected && identified.sealed.isEmpty,
                 identified: identified,
                 pregrade: nil
             ))
@@ -360,7 +380,7 @@ final class PhotoScanModel: ObservableObject {
             result = analysis
             frozenPhoto = analysis.photo
             if let identified = analysis.identified {
-                if identified.candidates.isEmpty {
+                if identified.candidates.isEmpty && identified.sealed.isEmpty {
                     phase = .notFound
                 } else {
                     phase = .result
@@ -427,6 +447,7 @@ struct PhotoScannerView: View {
     @StateObject private var model: PhotoScanModel
     @State private var pickerItem: PhotosPickerItem? = nil
     @State private var detailRef: CardRef? = nil
+    @State private var sealedRef: CardRef? = nil
     @State private var refreshKey = 0
     @State private var showSession = false
 
@@ -464,6 +485,9 @@ struct PhotoScannerView: View {
         }
         .sheet(item: $detailRef, onDismiss: { refreshKey += 1 }) { ref in
             CardDetailSheetView(cardId: ref.id).environmentObject(store)
+        }
+        .sheet(item: $sealedRef) { ref in
+            SealedDetailSheetView(sealedId: ref.id).environmentObject(store)
         }
         .sheet(isPresented: $showSession) {
             ScanSessionSheet(model: model).environmentObject(store)
@@ -710,7 +734,15 @@ struct PhotoScannerView: View {
 
     @ViewBuilder
     private func resultPanel(maxHeight: CGFloat) -> some View {
-        if model.phase == .result, let analysis = model.result, let identified = analysis.identified {
+        if model.phase == .result, let sealed = model.result?.identified?.sealed, !sealed.isEmpty {
+            SealedResultPanel(
+                candidates: sealed,
+                maxHeight: maxHeight,
+                onRescan: { model.reset() },
+                onOpenSealed: { sealedRef = CardRef(id: $0) },
+                onAdded: { model.added($0) }
+            )
+        } else if model.phase == .result, let analysis = model.result, let identified = analysis.identified {
             ScanResultPanel(
                 scan: identified,
                 picked: model.picked,
@@ -767,7 +799,7 @@ struct PhotoScannerView: View {
 
 /// Feuille du bas, à la hauteur de son contenu (défilante au-delà de `maxHeight`). Le pied, avec ses
 /// boutons, reste toujours visible.
-private struct ScanPanelContainer<Content: View, Footer: View>: View {
+struct ScanPanelContainer<Content: View, Footer: View>: View {
     let maxHeight: CGFloat
     let content: Content
     let footer: Footer
@@ -861,6 +893,7 @@ private struct ScanResultPanel: View {
     @State private var showAlternatives: Bool
     @State private var showOptions = false
     @State private var language: String
+    @State private var slab: SlabChoice?
     @AppStorage(RevealStyle.storageKey) private var revealStyleRaw = RevealStyle.holo.rawValue
 
     init(
@@ -890,6 +923,7 @@ private struct ScanResultPanel: View {
         _chosen = State(initialValue: first)
         _showAlternatives = State(initialValue: picked == nil && (top?.confidence ?? 0) < sureScanConfidence)
         _language = State(initialValue: defaultAddLanguage(forCardId: first.id))
+        _slab = State(initialValue: scan.slab.map { SlabChoice($0) })
     }
 
     var body: some View {
@@ -903,7 +937,7 @@ private struct ScanResultPanel: View {
         }
         .sheet(isPresented: $showOptions) {
             if let detail {
-                AddCopySheet(detail: detail, binders: [], language: language, finish: version?.finish, notes: scannerNote, onAdd: add)
+                AddCopySheet(detail: detail, binders: [], language: language, finish: version?.finish, grade: slab, notes: scannerNote, onAdd: add)
             }
         }
     }
@@ -913,6 +947,11 @@ private struct ScanResultPanel: View {
         guard let detail else { return nil }
         let wanted = finish ?? detail.defaultFinish
         return detail.variantPrices.first { $0.finish == wanted }
+    }
+
+    /// Cote de la carte dans la note retenue.
+    private var gradedPrice: FfiGradedEstimate? {
+        slab.flatMap { detail?.gradedPrice($0) }
     }
 
     private var summary: some View {
@@ -956,13 +995,25 @@ private struct ScanResultPanel: View {
                 .padding(.top, 2)
 
             HStack(spacing: 8) {
-                Text(priceText(card))
-                    .font(.app(size: 28, .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(Obsidian.textPrimary)
+                // Sans note, pas de prix à montrer : elle se choisit juste en dessous.
+                if slab == nil || slab?.grade != nil {
+                    Text(priceText(card))
+                        .font(.app(size: 28, .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Obsidian.textPrimary)
+                }
                 languageMenu
             }
             .padding(.top, 10)
+            if gradedPrice?.isEstimate == true {
+                Text("Prix estimé d'après la carte non gradée")
+                    .font(.app(.footnote))
+                    .foregroundStyle(Obsidian.textMuted)
+            }
+            if let label = scan.slab {
+                SlabPicker(label: label, slab: $slab)
+                    .padding(.top, 10)
+            }
 
             if let versions = detail?.variantPrices, versions.count > 1 {
                 versionPicker(versions)
@@ -1063,10 +1114,11 @@ private struct ScanResultPanel: View {
                         .padding(.vertical, 4)
                 }
                 .buttonStyle(PrimaryButtonStyle())
+                .disabled(slab != nil && slab?.grade == nil)
             }
             .disabled(detail == nil)
             // Ce que le bouton enregistre, pour ne pas le découvrir après.
-            Text("\(language), Near Mint, sans prix d'achat")
+            Text("\(language), \(slab?.title ?? "Near Mint"), sans prix d'achat")
                 .font(.app(.footnote))
                 .foregroundStyle(Obsidian.textMuted)
         }
@@ -1105,7 +1157,8 @@ private struct ScanResultPanel: View {
     }
 
     private func priceText(_ card: FfiCard?) -> String {
-        let cents = version.map(\.priceCents) ?? card?.marketPriceEurCents
+        let raw = version.map(\.priceCents) ?? card?.marketPriceEurCents
+        let cents = slab == nil ? raw : gradedPrice?.estimatedEurCents
         return cents.map(formatEuro) ?? tr("sans prix")
     }
 
@@ -1124,9 +1177,9 @@ private struct ScanResultPanel: View {
             language: language,
             finish: version?.finish ?? detail.defaultFinish,
             condition: "NM",
-            gradedCompany: nil,
-            gradedScore: nil,
-            gradedCert: nil,
+            gradedCompany: slab?.company,
+            gradedScore: slab?.grade,
+            gradedCert: slab?.cert,
             quantity: 1,
             purchasePriceCents: nil,
             purchaseCurrency: "EUR",
@@ -1339,7 +1392,7 @@ private struct ScanAlternativesList: View {
     }
 }
 
-private struct ScanAlternativeRow: View {
+struct ScanAlternativeRow: View {
     let title: String
     let subtitle: String
     let imageUrl: String?

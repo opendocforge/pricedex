@@ -866,6 +866,10 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -965,6 +969,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_identify_card(`ptr`: Pointer,`visualSignature`: RustBuffer.ByValue,`ocrTextHint`: RustBuffer.ByValue,`topK`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_identify_sealed(`ptr`: Pointer,`imageBytes`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`topK`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_import_collection_rows(`ptr`: Pointer,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_import_trade_qr_uri(`ptr`: Pointer,`qrUri`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1016,6 +1022,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_price_history_path(`ptr`: Pointer,`itemKind`: RustBuffer.ByValue,`catalogId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_read_collection_file(`ptr`: Pointer,`content`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_read_slab_label(`ptr`: Pointer,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_remove_collection_entry(`ptr`: Pointer,`entryId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -1227,6 +1235,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_identify_card(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_identify_sealed(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_import_collection_rows(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_import_trade_qr_uri(
@@ -1278,6 +1288,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_price_history_path(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_read_collection_file(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_read_slab_label(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry(
     ): Short
@@ -1433,6 +1445,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_identify_card() != 1902.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_identify_sealed() != 31053.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_import_collection_rows() != 8584.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1509,6 +1524,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_read_collection_file() != 1405.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_read_slab_label() != 11748.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry() != 1370.toShort()) {
@@ -2089,6 +2107,13 @@ public interface PriceDexEngineInterface {
     fun `identifyCard`(`visualSignature`: List<kotlin.Float>, `ocrTextHint`: kotlin.String?, `topK`: kotlin.UInt): List<FfiScanCandidate>
     
     /**
+     * Reconnaît un produit scellé (boîte, coffret, booster, tin) sur une photo : son image et le
+     * texte lu sur toute la photo. À essayer quand aucune carte n'est reconnue. `confidence` est
+     * une probabilité, comme pour les cartes ; rien n'est proposé quand aucun produit ne colle.
+     */
+    fun `identifySealed`(`imageBytes`: kotlin.ByteArray, `text`: kotlin.String, `topK`: kotlin.UInt): List<FfiSealedCandidate>
+    
+    /**
      * Ajoute ces lignes à la collection, toutes ou aucune ; celles sans carte sont ignorées.
      */
     fun `importCollectionRows`(`rows`: List<FfiImportRow>): kotlin.UInt
@@ -2196,6 +2221,12 @@ public interface PriceDexEngineInterface {
      * quelques milliers de lignes : à appeler hors du fil d'affichage.
      */
     fun `readCollectionFile`(`content`: kotlin.ByteArray): List<FfiImportRow>
+    
+    /**
+     * Société, note et certificat d'après le texte lu sur `FfiLocatedCard::label_jpeg`. Absent si
+     * la carte n'est pas en boîtier ; la note manque quand elle n'est pas lisible à coup sûr.
+     */
+    fun `readSlabLabel`(`text`: kotlin.String): FfiSlabLabel?
     
     fun `removeCollectionEntry`(`entryId`: kotlin.String): kotlin.Boolean
     
@@ -2860,6 +2891,24 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
 
     
     /**
+     * Reconnaît un produit scellé (boîte, coffret, booster, tin) sur une photo : son image et le
+     * texte lu sur toute la photo. À essayer quand aucune carte n'est reconnue. `confidence` est
+     * une probabilité, comme pour les cartes ; rien n'est proposé quand aucun produit ne colle.
+     */
+    @Throws(FfiException::class)override fun `identifySealed`(`imageBytes`: kotlin.ByteArray, `text`: kotlin.String, `topK`: kotlin.UInt): List<FfiSealedCandidate> {
+            return FfiConverterSequenceTypeFfiSealedCandidate.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_identify_sealed(
+        it, FfiConverterByteArray.lower(`imageBytes`),FfiConverterString.lower(`text`),FfiConverterUInt.lower(`topK`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Ajoute ces lignes à la collection, toutes ou aucune ; celles sans carte sont ignorées.
      */
     @Throws(FfiException::class)override fun `importCollectionRows`(`rows`: List<FfiImportRow>): kotlin.UInt {
@@ -3243,6 +3292,22 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_read_collection_file(
         it, FfiConverterByteArray.lower(`content`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Société, note et certificat d'après le texte lu sur `FfiLocatedCard::label_jpeg`. Absent si
+     * la carte n'est pas en boîtier ; la note manque quand elle n'est pas lisible à coup sûr.
+     */override fun `readSlabLabel`(`text`: kotlin.String): FfiSlabLabel? {
+            return FfiConverterOptionalTypeFfiSlabLabel.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_read_slab_label(
+        it, FfiConverterString.lower(`text`),_status)
 }
     }
     )
@@ -4708,6 +4773,11 @@ data class FfiLocatedCard (
      */
     var `cardJpeg`: kotlin.ByteArray, 
     /**
+     * Zone au-dessus de la carte, où se trouve l'étiquette d'un boîtier de gradation : à lire puis
+     * à passer à `read_slab_label`. Absente quand elle sort de la photo.
+     */
+    var `labelJpeg`: kotlin.ByteArray?, 
+    /**
      * Coins de la carte dans la photo envoyée.
      */
     var `quad`: FfiCardQuad, 
@@ -4732,6 +4802,7 @@ public object FfiConverterTypeFfiLocatedCard: FfiConverterRustBuffer<FfiLocatedC
     override fun read(buf: ByteBuffer): FfiLocatedCard {
         return FfiLocatedCard(
             FfiConverterByteArray.read(buf),
+            FfiConverterOptionalByteArray.read(buf),
             FfiConverterTypeFfiCardQuad.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterFloat.read(buf),
@@ -4741,6 +4812,7 @@ public object FfiConverterTypeFfiLocatedCard: FfiConverterRustBuffer<FfiLocatedC
 
     override fun allocationSize(value: FfiLocatedCard) = (
             FfiConverterByteArray.allocationSize(value.`cardJpeg`) +
+            FfiConverterOptionalByteArray.allocationSize(value.`labelJpeg`) +
             FfiConverterTypeFfiCardQuad.allocationSize(value.`quad`) +
             FfiConverterBoolean.allocationSize(value.`detected`) +
             FfiConverterFloat.allocationSize(value.`confidence`) +
@@ -4749,6 +4821,7 @@ public object FfiConverterTypeFfiLocatedCard: FfiConverterRustBuffer<FfiLocatedC
 
     override fun write(value: FfiLocatedCard, buf: ByteBuffer) {
             FfiConverterByteArray.write(value.`cardJpeg`, buf)
+            FfiConverterOptionalByteArray.write(value.`labelJpeg`, buf)
             FfiConverterTypeFfiCardQuad.write(value.`quad`, buf)
             FfiConverterBoolean.write(value.`detected`, buf)
             FfiConverterFloat.write(value.`confidence`, buf)
@@ -5530,6 +5603,41 @@ public object FfiConverterTypeFfiScanCandidate: FfiConverterRustBuffer<FfiScanCa
 
 
 
+/**
+ * Produit scellé proposé d'après une photo.
+ */
+data class FfiSealedCandidate (
+    var `product`: FfiSealedProduct, 
+    var `confidence`: kotlin.Float
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiSealedCandidate: FfiConverterRustBuffer<FfiSealedCandidate> {
+    override fun read(buf: ByteBuffer): FfiSealedCandidate {
+        return FfiSealedCandidate(
+            FfiConverterTypeFfiSealedProduct.read(buf),
+            FfiConverterFloat.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiSealedCandidate) = (
+            FfiConverterTypeFfiSealedProduct.allocationSize(value.`product`) +
+            FfiConverterFloat.allocationSize(value.`confidence`)
+    )
+
+    override fun write(value: FfiSealedCandidate, buf: ByteBuffer) {
+            FfiConverterTypeFfiSealedProduct.write(value.`product`, buf)
+            FfiConverterFloat.write(value.`confidence`, buf)
+    }
+}
+
+
+
 data class FfiSealedProduct (
     var `id`: kotlin.String, 
     /**
@@ -5588,6 +5696,45 @@ public object FfiConverterTypeFfiSealedProduct: FfiConverterRustBuffer<FfiSealed
             FfiConverterString.write(value.`language`, buf)
             FfiConverterOptionalLong.write(value.`marketPriceEurCents`, buf)
             FfiConverterBoolean.write(value.`marketPriceIsEstimate`, buf)
+    }
+}
+
+
+
+/**
+ * Étiquette d'une carte gradée.
+ */
+data class FfiSlabLabel (
+    var `company`: kotlin.String, 
+    var `grade`: kotlin.Float?, 
+    var `certNumber`: kotlin.String?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiSlabLabel: FfiConverterRustBuffer<FfiSlabLabel> {
+    override fun read(buf: ByteBuffer): FfiSlabLabel {
+        return FfiSlabLabel(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalFloat.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiSlabLabel) = (
+            FfiConverterString.allocationSize(value.`company`) +
+            FfiConverterOptionalFloat.allocationSize(value.`grade`) +
+            FfiConverterOptionalString.allocationSize(value.`certNumber`)
+    )
+
+    override fun write(value: FfiSlabLabel, buf: ByteBuffer) {
+            FfiConverterString.write(value.`company`, buf)
+            FfiConverterOptionalFloat.write(value.`grade`, buf)
+            FfiConverterOptionalString.write(value.`certNumber`, buf)
     }
 }
 
@@ -6377,6 +6524,38 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
 /**
  * @suppress
  */
+public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteArray?> {
+    override fun read(buf: ByteBuffer): kotlin.ByteArray? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterByteArray.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.ByteArray?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterByteArray.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.ByteArray?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeFfiFrameDetection: FfiConverterRustBuffer<FfiFrameDetection?> {
     override fun read(buf: ByteBuffer): FfiFrameDetection? {
         if (buf.get().toInt() == 0) {
@@ -6495,6 +6674,38 @@ public object FfiConverterOptionalTypeFfiSealedProduct: FfiConverterRustBuffer<F
         } else {
             buf.put(1)
             FfiConverterTypeFfiSealedProduct.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeFfiSlabLabel: FfiConverterRustBuffer<FfiSlabLabel?> {
+    override fun read(buf: ByteBuffer): FfiSlabLabel? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiSlabLabel.read(buf)
+    }
+
+    override fun allocationSize(value: FfiSlabLabel?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiSlabLabel.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiSlabLabel?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiSlabLabel.write(value, buf)
         }
     }
 }
@@ -7111,6 +7322,34 @@ public object FfiConverterSequenceTypeFfiScanCandidate: FfiConverterRustBuffer<L
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiScanCandidate.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiSealedCandidate: FfiConverterRustBuffer<List<FfiSealedCandidate>> {
+    override fun read(buf: ByteBuffer): List<FfiSealedCandidate> {
+        val len = buf.getInt()
+        return List<FfiSealedCandidate>(len) {
+            FfiConverterTypeFfiSealedCandidate.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiSealedCandidate>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiSealedCandidate.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiSealedCandidate>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiSealedCandidate.write(it, buf)
         }
     }
 }

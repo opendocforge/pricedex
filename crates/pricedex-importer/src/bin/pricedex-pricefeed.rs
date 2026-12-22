@@ -1165,6 +1165,8 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
         e.ptcg_id = Some(ptcg_id.clone());
     }
     let mut entries: Vec<PriceFeedEntry> = merged.into_values().collect();
+    let placeholders = entries.iter_mut().filter_map(|e| e.drop_placeholders().then_some(())).count();
+    eprintln!("✓ {placeholders} produits débarrassés d'un prix fictif (« 9 999,99 »)");
     entries.iter_mut().for_each(PriceFeedEntry::correct_outliers);
     eprintln!(
         "✓ {} tendances aberrantes remplacées par la médiane des autres prix",

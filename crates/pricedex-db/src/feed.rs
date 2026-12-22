@@ -106,6 +106,12 @@ pub fn outlier_correction(trend: i64, witnesses: &[Option<i64>]) -> Option<i64> 
     (trend.max(median) >= OUTLIER_MIN_CENTS && high / low > factor).then_some(median)
 }
 
+/// « 9 999,99 » ou « 999,00 » : prix qu'un vendeur affiche quand il ne veut pas vendre.
+fn looks_like_placeholder(cents: i64) -> bool {
+    let units = cents / 100;
+    units >= 999 && units.to_string().bytes().all(|digit| digit == b'9') && matches!(cents % 100, 0 | 99)
+}
+
 impl PriceFeedEntry {
     /// Valeur de référence affichée (« cote ») : trend, sinon moyenne 7j, sinon prix plancher.
     pub fn reference_eur_cents(&self) -> Option<i64> {
@@ -130,6 +136,30 @@ impl PriceFeedEntry {
             .flatten()
             .find(|c| *c > 0)
             .map(|c| (c, false))
+    }
+
+    /// Retire les prix fictifs (« 9 999,99 € ») qu'aucun autre prix du même produit ne confirme : mieux
+    /// vaut « sans prix » qu'un coffret à dix mille euros. Renvoie `true` si un prix a été retiré.
+    pub fn drop_placeholders(&mut self) -> bool {
+        let in_eur = [self.cm_low, self.cm_trend, self.cm_avg1, self.cm_avg7, self.cm_avg30, self.tp_market_usd.map(usd_to_eur_cents)];
+        let raw = [self.cm_low, self.cm_trend, self.cm_avg1, self.cm_avg7, self.cm_avg30, self.tp_market_usd];
+        let fake = |i: usize| raw[i].is_some_and(looks_like_placeholder);
+        let confirmed = |i: usize| {
+            (0..raw.len()).filter(|j| !fake(*j)).any(|j| {
+                in_eur[i].zip(in_eur[j]).is_some_and(|(a, b)| {
+                    a.min(b) > 0 && a.max(b) as f64 / a.min(b) as f64 <= OUTLIER_FACTOR
+                })
+            })
+        };
+        let dropped: Vec<bool> = (0..raw.len()).map(|i| fake(i) && !confirmed(i)).collect();
+        let fields = [
+            &mut self.cm_low, &mut self.cm_trend, &mut self.cm_avg1, &mut self.cm_avg7, &mut self.cm_avg30,
+            &mut self.tp_market_usd,
+        ];
+        for (field, _) in fields.into_iter().zip(&dropped).filter(|(_, drop)| **drop) {
+            *field = None;
+        }
+        dropped.contains(&true)
     }
 
     /// Remplace une tendance aberrante par l'estimation, à la source : le flux publié est alors
@@ -543,6 +573,27 @@ mod tests {
         let count = |id: &str| db.price_history(ItemKind::Card, id, CardLanguage::Fr, None).unwrap().len();
         assert_eq!((count(&known), count("pkmn-me09-1")), (1, 1));
         assert!(db.apply_price_feed(&feed).unwrap().skipped_already_applied);
+    }
+
+    #[test]
+    fn a_price_nobody_means_is_dropped() {
+        let entry = |low, trend, usd| PriceFeedEntry {
+            cm_low: low,
+            cm_trend: trend,
+            tp_market_usd: usd,
+            ..Default::default()
+        };
+        // Coffret dont la seule offre est à 9 999,99 €.
+        let mut alone = entry(Some(999_999), None, None);
+        assert!(alone.drop_placeholders());
+        assert_eq!(alone.reference_eur_cents(), None);
+        // Offre fictive à côté d'une vraie tendance : la tendance reste.
+        let mut mixed = entry(Some(99_999), Some(9_000), None);
+        assert!(mixed.drop_placeholders());
+        assert_eq!((mixed.cm_low, mixed.cm_trend), (None, Some(9_000)));
+        // Un produit qui vaut vraiment autour de 1 000 € garde ses prix, comme un prix ordinaire.
+        assert!(!entry(Some(99_900), Some(88_345), Some(142_500)).drop_placeholders());
+        assert!(!entry(Some(199_999), None, None).drop_placeholders());
     }
 
     #[test]

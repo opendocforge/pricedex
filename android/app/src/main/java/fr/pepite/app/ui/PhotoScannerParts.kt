@@ -357,6 +357,7 @@ internal fun ScanResultPanel(
     var showAlternatives by remember(outcome) { mutableStateOf(outcome.picked == null && outcome.confidence < SURE_CONFIDENCE) }
     var showAddDialog by remember { mutableStateOf(false) }
     var addError by remember(chosen.id) { mutableStateOf<String?>(null) }
+    var slab by remember(outcome) { mutableStateOf(outcome.slab?.toChoice()) }
 
     LaunchedEffect(chosen.id) {
         detail = onEngine { runCatching { engine.getCardDetail(chosen.id) }.getOrNull() }
@@ -373,7 +374,12 @@ internal fun ScanResultPanel(
     val revealStyle = remember { loadRevealStyle(context) }
     val versions = detail?.variantPrices.orEmpty()
     val version = versions.find { it.finish == (finish ?: detail?.defaultFinish) }
-    val marketCents = if (version != null) version.priceCents else card?.marketPriceEurCents
+    val gradedPrice = slab?.let { detail?.gradedPrice(it) }
+    val marketCents = when {
+        slab != null -> gradedPrice?.estimatedEurCents
+        version != null -> version.priceCents
+        else -> card?.marketPriceEurCents
+    }
 
     fun add(request: FfiAddCardRequest) {
         val added = detail ?: return
@@ -392,11 +398,11 @@ internal fun ScanResultPanel(
                             description = listOfNotNull(
                                 option?.label?.takeIf { added.variantPrices.size > 1 },
                                 request.language,
-                                graded?.label ?: request.condition
+                                request.gradedScore?.let { "${request.gradedCompany} ${gradeText(it)}" } ?: request.condition
                             ).joinToString(", "),
                             imageUrl = added.card.imageUrl,
                             quantity = request.quantity.toInt(),
-                            unitCents = graded?.estimatedEurCents ?: suggestedCents(added, request.finish, request.condition)
+                            unitCents = if (request.gradedCompany != null) graded?.estimatedEurCents else suggestedCents(added, request.finish, request.condition)
                         )
                     )
                 }
@@ -428,9 +434,9 @@ internal fun ScanResultPanel(
                             language = language,
                             finish = version?.finish ?: current.defaultFinish,
                             condition = "NM",
-                            gradedCompany = null,
-                            gradedScore = null,
-                            gradedCert = null,
+                            gradedCompany = slab?.company,
+                            gradedScore = slab?.grade,
+                            gradedCert = slab?.cert,
                             quantity = 1u,
                             purchasePriceCents = null,
                             purchaseCurrency = "EUR",
@@ -438,7 +444,7 @@ internal fun ScanResultPanel(
                         )
                     )
                 },
-                enabled = detail != null && !adding,
+                enabled = detail != null && !adding && (slab == null || slab?.grade != null),
                 colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Accent, contentColor = ObsidianPalette.OnAccent),
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.weight(1f).height(52.dp)
@@ -451,7 +457,7 @@ internal fun ScanResultPanel(
         Spacer(Modifier.height(6.dp))
         // Ce que le bouton enregistre, pour ne pas le découvrir après.
         Text(
-            text = addError ?: stringResource(R.string.scan_add_as, language, "Near Mint"),
+            text = addError ?: stringResource(R.string.scan_add_as, language, slab?.title ?: "Near Mint"),
             style = MaterialTheme.typography.bodySmall,
             color = if (addError != null) ObsidianPalette.Danger else ObsidianPalette.TextMuted,
             textAlign = TextAlign.Center,
@@ -527,14 +533,17 @@ internal fun ScanResultPanel(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val shownCents = animatedCents(marketCents, chosen.id, if (finish == null) revealStyle.priceDelayMillis() else 0)
-            Text(
-                text = shownCents?.let { formatCents(it) } ?: stringResource(R.string.scan_no_price),
-                style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
-                fontWeight = FontWeight.Bold,
-                color = ObsidianPalette.TextPrimary
-            )
-            Spacer(Modifier.width(8.dp))
+            // Sans note, pas de prix à montrer : elle se choisit juste en dessous.
+            if (slab == null || slab?.grade != null) {
+                val shownCents = animatedCents(marketCents, chosen.id, if (finish == null) revealStyle.priceDelayMillis() else 0)
+                Text(
+                    text = shownCents?.let { formatCents(it) } ?: stringResource(R.string.scan_no_price),
+                    style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    color = ObsidianPalette.TextPrimary
+                )
+                Spacer(Modifier.width(8.dp))
+            }
             Box {
                 PillLabel(
                     "$language ▾",
@@ -552,6 +561,19 @@ internal fun ScanResultPanel(
                     }
                 }
             }
+        }
+        if (gradedPrice?.isEstimate == true) {
+            Text(
+                stringResource(R.string.scan_slab_estimate),
+                style = MaterialTheme.typography.bodySmall,
+                color = ObsidianPalette.TextMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        outcome.slab?.let { read ->
+            Spacer(Modifier.height(10.dp))
+            SlabPicker(read, slab, onChange = { slab = it })
         }
         if (versions.size > 1) {
             Spacer(Modifier.height(10.dp))
@@ -630,6 +652,7 @@ internal fun ScanResultPanel(
             binders = emptyList(),
             initialLanguage = language,
             initialFinish = version?.finish ?: current.defaultFinish,
+            initialGrade = slab,
             notes = context.getString(R.string.notes_scanner_added, language),
             onAdd = { request ->
                 showAddDialog = false
@@ -699,7 +722,7 @@ internal fun NotFoundPanel(
 }
 
 @Composable
-private fun ResultSheet(
+internal fun ResultSheet(
     modifier: Modifier,
     /** Boutons toujours visibles, même quand le contenu défile. */
     footer: (@Composable ColumnScope.() -> Unit)? = null,
@@ -800,7 +823,7 @@ private fun AlternativesList(
 }
 
 @Composable
-private fun AlternativeRow(title: String, subtitle: String, imageUrl: String?, onClick: () -> Unit) {
+internal fun AlternativeRow(title: String, subtitle: String, imageUrl: String?, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),

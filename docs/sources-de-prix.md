@@ -11,6 +11,8 @@ Le flux quotidien (`.github/workflows/prices.yml`, binaire `pricedex-pricefeed`)
 
 ## Cotes aberrantes et cartes mal rattachées
 
+Les prix fictifs que des vendeurs affichent pour ne pas vendre (« 9 999,99 », « 999,00 ») sont retirés, sauf si un autre prix du même produit les confirme à un facteur trois près.
+
 Une seule vente hors norme suffit à fausser la « tendance » publiée par Cardmarket. Le flux la compare
 à la médiane des autres prix connus de la carte (moyennes sur 1, 7 et 30 jours, prix le plus bas,
 TCGplayer converti en euros). Au-delà d'un écart de 3 (10 quand un seul autre prix est connu), et si l'un

@@ -516,3 +516,13 @@
 "1 ligne n'a pas été ajoutée." = "1 line was not added.";
 "%lld lignes n'ont pas été ajoutées." = "%lld lines were not added.";
 "Terminé" = "Done";
+"Carte gradée %@, certificat %@" = "%@ graded card, certificate %@";
+"Carte gradée %@" = "%@ graded card";
+"Note illisible sur la photo : choisis-la." = "The grade could not be read: choose it.";
+"Non gradée" = "Not graded";
+"À vérifier : ce produit ressemble à d'autres." = "Please check: this product looks like others.";
+"Pas le bon produit ?" = "Not the right product?";
+"Prix estimé d'après la carte non gradée" = "Price estimated from the ungraded card";
+"%@, %@, sans prix d'achat" = "%@, %@, no purchase price";
+"1 ajout" = "1 added";
+"%lld ajouts" = "%lld added";

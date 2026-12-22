@@ -92,6 +92,8 @@ import uniffi.pricedex_ffi.FfiCardDetail
 import uniffi.pricedex_ffi.FfiCardQuad
 import uniffi.pricedex_ffi.FfiFrameDetection
 import uniffi.pricedex_ffi.FfiScanCandidate
+import uniffi.pricedex_ffi.FfiSealedCandidate
+import uniffi.pricedex_ffi.FfiSlabLabel
 import uniffi.pricedex_ffi.PriceDexEngine
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
@@ -139,11 +141,15 @@ internal data class PhotoOutcome(
     val detected: Boolean,
     val candidates: List<FfiScanCandidate>,
     val signals: OcrLiveSignals,
+    /** Étiquette de gradation lue au-dessus de la carte. */
+    val slab: FfiSlabLabel? = null,
+    /** Produits scellés proposés, quand la photo ne montre pas une carte. */
+    val sealed: List<FfiSealedCandidate> = emptyList(),
     /** Carte cherchée à la main quand la photo n'a rien donné. */
     val picked: ChosenCard? = null
 ) {
     /** Probabilité que la première proposition soit la bonne. */
-    val confidence: Float get() = candidates.firstOrNull()?.confidence ?: 0f
+    val confidence: Float get() = (candidates.firstOrNull()?.confidence ?: sealed.firstOrNull()?.confidence) ?: 0f
 }
 
 /** Carte retenue dans le résultat (meilleure proposition ou choix manuel). */
@@ -199,6 +205,7 @@ fun CardPhotoScanner(
     hasCameraPermission: Boolean,
     onRequestPermission: () -> Unit,
     onOpenCard: (String) -> Unit,
+    onOpenSealed: (String) -> Unit,
     onCollectionUpdated: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -277,7 +284,20 @@ fun CardPhotoScanner(
         val reading = readCardText(card, textRecognizer, japaneseRecognizer)
         val hint = reading.taggedOcr.takeIf { it.isNotBlank() }
         val candidates = engine.identifyCard(located.visualSignature, hint, 6u)
-        PhotoOutcome(card, located.quad, located.detected, candidates, reading.signals)
+        val best = candidates.firstOrNull()?.confidence ?: 0f
+        // Aucune carte sûre : peut-être une boîte, un coffret ou un booster.
+        val sealed = if (best < SURE_CONFIDENCE) {
+            engine.identifySealed(jpeg, readPlainText(photo, textRecognizer), 5u)
+        } else {
+            emptyList()
+        }
+        if (sealed.isNotEmpty() && sealed.first().confidence > best) {
+            return@withContext PhotoOutcome(card, located.quad, false, emptyList(), reading.signals, sealed = sealed)
+        }
+        val slab = located.labelJpeg
+            ?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            ?.let { label -> engine.readSlabLabel(readPlainText(label, textRecognizer)).also { label.recycle() } }
+        PhotoOutcome(card, located.quad, located.detected, candidates, reading.signals, slab = slab)
     }
 
     suspend fun takePhoto(): Bitmap {
@@ -309,8 +329,8 @@ fun CardPhotoScanner(
                 }
             }.onSuccess { o ->
                 outcome = o
-                phase = if (o.candidates.isEmpty()) PhotoPhase.NOT_FOUND else PhotoPhase.RESULT
-                if (o.candidates.isNotEmpty()) markFirstScanDone(context)
+                phase = if (o.candidates.isEmpty() && o.sealed.isEmpty()) PhotoPhase.NOT_FOUND else PhotoPhase.RESULT
+                if (phase == PhotoPhase.RESULT) markFirstScanDone(context)
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             }.onFailure {
                 errorMessage = it.message ?: it.javaClass.simpleName
@@ -581,20 +601,30 @@ fun CardPhotoScanner(
 
         // Résultat ou échec, par-dessus la photo figée.
         val o = outcome
-        if (phase == PhotoPhase.RESULT && o != null) {
+        val onAdded: (ScannedCard) -> Unit = { added ->
+            session.add(added)
+            onCollectionUpdated()
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            gate.arm()
+            awaitingNext = true
+            resetToAiming()
+        }
+        if (phase == PhotoPhase.RESULT && o != null && o.sealed.isNotEmpty()) {
+            SealedResultPanel(
+                engine = engine,
+                candidates = o.sealed,
+                onRescan = { resetToAiming() },
+                onOpenSealed = onOpenSealed,
+                onAdded = onAdded,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        } else if (phase == PhotoPhase.RESULT && o != null) {
             ScanResultPanel(
                 engine = engine,
                 outcome = o,
                 onRescan = { resetToAiming() },
                 onOpenCard = onOpenCard,
-                onAdded = { added ->
-                    session.add(added)
-                    onCollectionUpdated()
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    gate.arm()
-                    awaitingNext = true
-                    resetToAiming()
-                },
+                onAdded = onAdded,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         } else if (phase == PhotoPhase.NOT_FOUND) {
@@ -625,9 +655,9 @@ fun CardPhotoScanner(
         ScanSessionSheet(
             cards = session,
             onRemove = ::remove,
-            onOpenCard = { id ->
+            onOpen = { item ->
                 showSession = false
-                onOpenCard(id)
+                if (item.sealed) onOpenSealed(item.cardId) else onOpenCard(item.cardId)
             },
             onDismiss = { showSession = false }
         )

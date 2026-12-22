@@ -19,15 +19,15 @@ use pricedex_pricing::{
 };
 use pricedex_trade::{FairnessVerdict, TradeLineItem, TradeSession, TradeSide};
 use pricedex_vision::{
-    analyze_card_centering_from_bytes, detect_card_luma, locate_guided, normalize_barcode,
-    parse_slab_qr_or_cert, rectify_card_perspective, CardQuad, Point2f, ScanIndex, SetScanMeta,
-    VisualIndex,
+    analyze_card_centering_from_bytes, detect_card_luma, locate_guided, rectify_card_perspective,
+    slab_label_view, CardQuad, Point2f, ScanIndex, SealedIndex, SetScanMeta, VisualIndex,
 };
 use uuid::Uuid;
 
 uniffi::setup_scaffolding!();
 
 mod collection_import;
+mod scan_sealed;
 mod set_logos;
 mod types;
 mod versions;
@@ -43,6 +43,7 @@ pub struct PriceDexEngine {
     scan_index: Mutex<Option<ScanIndex>>,
     /// Index visuel livré avec l'app, complété des cartes arrivées avec les mises à jour.
     visual: Mutex<Option<Arc<VisualIndex>>>,
+    sealed: Mutex<Option<Arc<SealedIndex>>>,
     english: AtomicBool,
 }
 
@@ -72,6 +73,7 @@ impl PriceDexEngine {
             trades: Mutex::new(HashMap::new()),
             scan_index: Mutex::new(None),
             visual: Mutex::new(None),
+            sealed: Mutex::new(None),
             english: AtomicBool::new(false),
         }))
     }
@@ -93,6 +95,7 @@ impl PriceDexEngine {
             trades: Mutex::new(HashMap::new()),
             scan_index: Mutex::new(None),
             visual: Mutex::new(None),
+            sealed: Mutex::new(None),
             english: AtomicBool::new(false),
         }))
     }
@@ -316,67 +319,9 @@ impl PriceDexEngine {
                     .get(&p.id)
                     .map(|usd| self.fx.convert_minor(*usd, Currency::Usd, Currency::Eur))
             });
-            out.push(FfiSealedProduct {
-                id: p.id,
-                name: self.shown(p.name_fr, &p.name_en),
-                name_en: p.name_en,
-                category: p.category.as_str().to_string(),
-                ean_barcode: p.ean_barcode,
-                language: p.language.as_str().to_string(),
-                market_price_is_estimate: quoted.is_none() && p.msrp_eur_cents.is_some(),
-                market_price_eur_cents: quoted.or(p.msrp_eur_cents),
-            });
+            out.push(self.shown_sealed(p, quoted));
         }
         Ok(out)
-    }
-
-    pub fn scan_sealed_barcode(
-        &self,
-        raw_barcode: String,
-    ) -> Result<Option<FfiSealedProduct>, FfiError> {
-        let Some(ean) = normalize_barcode(&raw_barcode) else {
-            return Ok(None);
-        };
-        let found = self
-            .db
-            .find_sealed_by_ean(&ean)
-            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        match found {
-            Some(p) => {
-                let quote = self
-                    .db
-                    .latest_price_quote(
-                        ItemKind::Sealed,
-                        &p.id,
-                        p.language,
-                        CardFinish::Normal,
-                        None,
-                    )
-                    .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-                let quoted = quote.map(|q| {
-                    self.fx
-                        .convert_minor(q.price_cents, q.currency, Currency::Eur)
-                });
-                Ok(Some(FfiSealedProduct {
-                    id: p.id,
-                    name: self.shown(p.name_fr, &p.name_en),
-                    name_en: p.name_en,
-                    category: p.category.as_str().to_string(),
-                    ean_barcode: p.ean_barcode,
-                    language: p.language.as_str().to_string(),
-                    market_price_is_estimate: quoted.is_none() && p.msrp_eur_cents.is_some(),
-                    market_price_eur_cents: quoted.or(p.msrp_eur_cents),
-                }))
-            }
-            None => Ok(None),
-        }
-    }
-
-    pub fn parse_slab_qr(&self, raw_qr: String) -> Option<FfiParsedSlab> {
-        parse_slab_qr_or_cert(&raw_qr).map(|p| FfiParsedSlab {
-            company: p.company.as_str().to_string(),
-            cert_number: p.cert_number,
-        })
     }
 
     /// Repère une carte sur une image de l'aperçu (plan Y d'une image YUV), pour dessiner son
@@ -412,12 +357,10 @@ impl PriceDexEngine {
         let quad = if measure_edges { &located.edge } else { &located.quad };
         let (width, height) = straight_card_size(quad);
         let card = rectify_card_perspective(&img, quad, width, height);
-        let mut jpeg = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
-            .encode_image(&card.to_rgb8())
-            .map_err(|e| FfiError::Vision { msg: e.to_string() })?;
+        let label = if measure_edges { None } else { slab_label_view(&img, quad) };
         Ok(FfiLocatedCard {
-            card_jpeg: jpeg,
+            card_jpeg: jpeg_of(&card)?,
+            label_jpeg: label.map(|l| jpeg_of(&l)).transpose()?,
             quad: to_ffi_quad(quad),
             detected: located.detected,
             confidence: located.confidence,
@@ -2283,7 +2226,18 @@ impl PriceDexEngine {
             *scan = None;
             *visual = None;
         }
+        if let Ok(mut sealed) = self.sealed.lock() {
+            *sealed = None;
+        }
     }
+}
+
+fn jpeg_of(image: &image::DynamicImage) -> Result<Vec<u8>, FfiError> {
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
+        .encode_image(&image.to_rgb8())
+        .map_err(|e| FfiError::Vision { msg: e.to_string() })?;
+    Ok(jpeg)
 }
 
 /// Taille de la carte redressée : celle qu'elle a dans la photo, entre 630 et 1260 px de large.
@@ -2865,6 +2819,22 @@ mod tests {
         assert!(summary.total_market_value_cents > 0);
     }
 
+
+    #[test]
+    fn a_photo_shows_the_label_above_the_card_and_never_invents_a_box() {
+        let engine = PriceDexEngine::open_in_memory().unwrap();
+        let table = image::RgbImage::from_fn(600, 800, |x, y| image::Rgb([(80 + (x * 5 + y * 3) % 40) as u8, 90, 70]));
+        let jpeg = jpeg_of(&image::DynamicImage::ImageRgb8(table)).unwrap();
+        // Rien à l'image : le cadre central sert de repli, l'étiquette serait au-dessus.
+        let located = engine.locate_card_in_photo(jpeg.clone(), false).unwrap();
+        assert!(!located.detected);
+        assert!(located.label_jpeg.is_none_or(|l| image::load_from_memory(&l).is_ok()));
+        assert!(engine.locate_card_in_photo(jpeg.clone(), true).unwrap().label_jpeg.is_none());
+        assert!(engine.identify_sealed(jpeg, "Liste de courses".into(), 6).unwrap().is_empty());
+
+        let label = engine.read_slab_label("2023 POKEMON MEW\nGEM MT\n10\nPSA\n91234567".into()).unwrap();
+        assert_eq!((label.company.as_str(), label.grade, label.cert_number.as_deref()), ("PSA", Some(10.0), Some("91234567")));
+    }
 
     #[test]
     fn an_imported_file_is_previewed_then_added_with_the_chosen_card() {

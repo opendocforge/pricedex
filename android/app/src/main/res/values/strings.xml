@@ -456,7 +456,7 @@
     <string name="scan_photo_analyzing">Analysing the card…</string>
     <string name="scan_photo_found">Card found</string>
     <string name="scan_photo_not_found">Card not recognised</string>
-    <string name="scan_photo_not_found_hint">Move the card closer, avoid glare, or search for it by name.</string>
+    <string name="scan_photo_not_found_hint">Move the card or box closer, avoid glare, or search for a card by name.</string>
     <string name="scan_photo_gallery">Gallery</string>
     <string name="scan_photo_gallery_error">Could not open this image</string>
     <string name="scan_photo_shutter">Take the photo</string>
@@ -478,8 +478,8 @@
     <string name="scan_session_hint">They are already in your collection.</string>
     <string name="scan_session_open">See the scanned cards</string>
     <plurals name="scan_session_count">
-        <item quantity="one">%1$d card</item>
-        <item quantity="other">%1$d cards</item>
+        <item quantity="one">%1$d added</item>
+        <item quantity="other">%1$d added</item>
     </plurals>
     <!-- Fiche carte : lot 1 -->
     <string name="see_japanese_version">See the Japanese version</string>
@@ -826,4 +826,12 @@
         <item quantity="other">%1$d lines were not added.</item>
     </plurals>
     <string name="import_my_collection">Import my collection</string>
+    <string name="scan_slab">%1$s graded card</string>
+    <string name="scan_slab_cert">%1$s graded card, certificate %2$s</string>
+    <string name="scan_slab_pick_grade">The grade could not be read: choose it.</string>
+    <string name="scan_slab_estimate">Price estimated from the ungraded card</string>
+    <string name="scan_not_graded">Not graded</string>
+    <string name="scan_sealed_kind">Sealed product</string>
+    <string name="scan_sealed_unsure">Please check: this product looks like others.</string>
+    <string name="scan_sealed_wrong">Not the right product?</string>
 </resources>

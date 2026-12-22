@@ -545,6 +545,28 @@ final class PriceDexStore: ObservableObject {
         }
     }
 
+    /// Produit scellé reconnu par le scanner ; `nil` s'il n'a pas pu être enregistré.
+    func addScannedSealed(_ product: FfiSealedProduct) -> ScannedCard? {
+        do {
+            let entryId = try engine.addSealedToCollection(input: FfiAddSealedRequest(
+                catalogId: product.id,
+                language: product.language,
+                quantity: 1,
+                purchasePriceCents: nil,
+                purchaseCurrency: "EUR",
+                notes: nil
+            ))
+            refreshPortfolio()
+            return ScannedCard(
+                entryId: entryId, cardId: product.id, name: product.name, summary: tr("Produit scellé"),
+                imageUrl: sealedImageUrl(product.id), quantity: 1, unitCents: product.marketPriceEurCents, isSealed: true
+            )
+        } catch {
+            addCardError = tr("\(product.name) n'a pas été ajouté à la collection : \(Self.describe(error))")
+            return nil
+        }
+    }
+
     /// Lit un fichier de collection sans rien enregistrer. Quelques secondes pour des milliers de lignes.
     func readCollectionFile(_ content: Data) async throws -> [FfiImportRow] {
         let box = EngineBox(engine: engine)

@@ -46,7 +46,7 @@ struct ScanSessionStrip: View {
 
 private func scanSessionSummary(_ cards: [ScannedCard]) -> String {
     let count = cards.cardCount
-    let label = count == 1 ? tr("1 carte") : tr("\(count) cartes")
+    let label = count == 1 ? tr("1 ajout") : tr("\(count) ajouts")
     return cards.totalCents > 0 ? "\(label), \(formatEuro(cards.totalCents))" : label
 }
 
@@ -56,6 +56,7 @@ struct ScanSessionSheet: View {
     @EnvironmentObject var store: PriceDexStore
     @ObservedObject var model: PhotoScanModel
     @State private var opened: CardRef?
+    @State private var openedSealed: CardRef?
 
     var body: some View {
         NavigationStack {
@@ -83,6 +84,9 @@ struct ScanSessionSheet: View {
         .sheet(item: $opened) { ref in
             CardDetailSheetView(cardId: ref.id).environmentObject(store)
         }
+        .sheet(item: $openedSealed) { ref in
+            SealedDetailSheetView(sealedId: ref.id).environmentObject(store)
+        }
         .onChange(of: model.session.isEmpty) { _, empty in
             if empty { dismiss() }
         }
@@ -91,7 +95,11 @@ struct ScanSessionSheet: View {
     private func row(_ card: ScannedCard) -> some View {
         HStack(spacing: 12) {
             Button {
-                opened = CardRef(id: card.cardId)
+                if card.isSealed {
+                    openedSealed = CardRef(id: card.cardId)
+                } else {
+                    opened = CardRef(id: card.cardId)
+                }
             } label: {
                 HStack(spacing: 12) {
                     CardArtwork(url: card.imageUrl, cornerRadius: 4)

@@ -14,6 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import uniffi.pricedex_ffi.FfiSlabLabel
 
 /** Scans enchaînés : jamais deux fois la même carte sans le vouloir, et tout peut être annulé. */
 @RunWith(RobolectricTestRunner::class)
@@ -67,9 +68,29 @@ class ScanSessionTest {
     @Test
     fun anyScannedCardCanBeRemoved() {
         var removed: ScannedCard? = null
-        compose.setContent { ScanSessionList(cards, onRemove = { removed = it }, onOpenCard = {}) }
+        compose.setContent { ScanSessionList(cards, onRemove = { removed = it }, onOpen = {}) }
         compose.onNodeWithText("Ronflex ×2").assertIsDisplayed()
         compose.onNodeWithContentDescription("Retirer Arcanin").performClick()
         assertEquals("e1", removed?.entryId)
+    }
+
+    @Test
+    fun theGradeReadOnTheLabelComesFirstAndCanBeCorrected() {
+        val label = FfiSlabLabel("PSA", 9f, "91234567")
+        assertEquals("PSA 9", label.toChoice().title)
+        var chosen: SlabChoice? = label.toChoice()
+        compose.setContent { SlabPicker(label, chosen, onChange = { chosen = it }) }
+        compose.onNodeWithText("Carte gradée PSA, certificat 91234567").assertIsDisplayed()
+        compose.onNodeWithText("9.5").performClick()
+        assertEquals(SlabChoice("PSA", 9.5f, "91234567"), chosen)
+        assertEquals("PSA 9.5", chosen?.title)
+    }
+
+    @Test
+    fun anUnreadableGradeIsAskedFor() {
+        val label = FfiSlabLabel("PCA", null, null)
+        compose.setContent { SlabPicker(label, label.toChoice(), onChange = {}) }
+        compose.onNodeWithText("Carte gradée PCA").assertIsDisplayed()
+        compose.onNodeWithText("Note illisible sur la photo : choisis-la.").assertIsDisplayed()
     }
 }

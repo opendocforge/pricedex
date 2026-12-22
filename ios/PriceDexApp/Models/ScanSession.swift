@@ -12,11 +12,12 @@ struct ScannedCard: Identifiable, Equatable {
     let imageUrl: String?
     let quantity: Int
     let unitCents: Int64?
+    var isSealed = false
 
     var id: String { entryId }
     var valueCents: Int64? { unitCents.map { $0 * Int64(quantity) } }
 
-    init(entryId: String, cardId: String, name: String, summary: String, imageUrl: String?, quantity: Int, unitCents: Int64?) {
+    init(entryId: String, cardId: String, name: String, summary: String, imageUrl: String?, quantity: Int, unitCents: Int64?, isSealed: Bool = false) {
         self.entryId = entryId
         self.cardId = cardId
         self.name = name
@@ -24,20 +25,24 @@ struct ScannedCard: Identifiable, Equatable {
         self.imageUrl = imageUrl
         self.quantity = quantity
         self.unitCents = unitCents
+        self.isSealed = isSealed
     }
 
     /// Carte telle que `request` vient de l'enregistrer.
     init(entryId: String, detail: FfiCardDetail, request: FfiAddCardRequest) {
         let version = detail.variantPrices.count > 1 ? detail.variantPrices.first { $0.finish == request.finish }?.label : nil
         let graded = detail.gradedEstimates.first { $0.company == request.gradedCompany && $0.grade == request.gradedScore }
+        let grade = request.gradedScore.map { "\(request.gradedCompany ?? "") \(gradeText($0))" }
         self.init(
             entryId: entryId,
             cardId: detail.card.id,
             name: detail.card.name,
-            summary: [version, request.language, graded?.label ?? request.condition].compactMap { $0 }.joined(separator: ", "),
+            summary: [version, request.language, grade ?? request.condition].compactMap { $0 }.joined(separator: ", "),
             imageUrl: detail.card.imageUrl,
             quantity: Int(request.quantity),
-            unitCents: graded?.estimatedEurCents ?? suggestedCents(detail, finish: request.finish, condition: request.condition)
+            unitCents: request.gradedCompany == nil
+                ? suggestedCents(detail, finish: request.finish, condition: request.condition)
+                : graded?.estimatedEurCents
         )
     }
 }

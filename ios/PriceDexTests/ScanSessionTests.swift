@@ -61,4 +61,15 @@ final class ScanSessionTests: XCTestCase {
         XCTAssertEqual(card.summary, "1re édition, FR, NM")
         XCTAssertEqual(card.valueCents, 200_000)
     }
+
+    func testTheGradeReadOnTheLabelComesFirst() {
+        let label = FfiSlabLabel(company: "PSA", grade: 9, certNumber: "91234567")
+        XCTAssertEqual(SlabChoice(label).title, "PSA 9")
+        XCTAssertEqual(SlabChoice(label, grade: 9.5).title, "PSA 9.5")
+        XCTAssertEqual(SlabChoice.grades(for: label).prefix(3), [9, 10, 9.5])
+        let unread = FfiSlabLabel(company: "PCA", grade: nil, certNumber: nil)
+        XCTAssertNil(SlabChoice(unread).grade)
+        XCTAssertEqual(SlabChoice(unread).title, "PCA")
+        XCTAssertEqual(SlabChoice.grades(for: unread).first, 10)
+    }
 }

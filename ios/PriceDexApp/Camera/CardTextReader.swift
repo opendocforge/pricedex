@@ -45,6 +45,11 @@ enum CardTextReader {
         )
     }
 
+    /// Lit tout le texte d'une image : étiquette d'un boîtier, emballage d'un produit scellé.
+    static func plainText(_ image: UIImage) -> String {
+        image.cgImage.map { recognize($0, languages: ["fr-FR", "en-US"]) } ?? ""
+    }
+
     private static func recognize(_ image: CGImage, languages: [String]) -> String {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate

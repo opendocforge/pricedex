@@ -685,6 +685,13 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func identifyCard(visualSignature: [Float], ocrTextHint: String?, topK: UInt32) throws  -> [FfiScanCandidate]
     
     /**
+     * Reconnaît un produit scellé (boîte, coffret, booster, tin) sur une photo : son image et le
+     * texte lu sur toute la photo. À essayer quand aucune carte n'est reconnue. `confidence` est
+     * une probabilité, comme pour les cartes ; rien n'est proposé quand aucun produit ne colle.
+     */
+    func identifySealed(imageBytes: Data, text: String, topK: UInt32) throws  -> [FfiSealedCandidate]
+    
+    /**
      * Ajoute ces lignes à la collection, toutes ou aucune ; celles sans carte sont ignorées.
      */
     func importCollectionRows(rows: [FfiImportRow]) throws  -> UInt32
@@ -792,6 +799,12 @@ public protocol PriceDexEngineProtocol : AnyObject {
      * quelques milliers de lignes : à appeler hors du fil d'affichage.
      */
     func readCollectionFile(content: Data) throws  -> [FfiImportRow]
+    
+    /**
+     * Société, note et certificat d'après le texte lu sur `FfiLocatedCard::label_jpeg`. Absent si
+     * la carte n'est pas en boîtier ; la note manque quand elle n'est pas lisible à coup sûr.
+     */
+    func readSlabLabel(text: String)  -> FfiSlabLabel?
     
     func removeCollectionEntry(entryId: String) throws  -> Bool
     
@@ -1274,6 +1287,21 @@ open func identifyCard(visualSignature: [Float], ocrTextHint: String?, topK: UIn
 }
     
     /**
+     * Reconnaît un produit scellé (boîte, coffret, booster, tin) sur une photo : son image et le
+     * texte lu sur toute la photo. À essayer quand aucune carte n'est reconnue. `confidence` est
+     * une probabilité, comme pour les cartes ; rien n'est proposé quand aucun produit ne colle.
+     */
+open func identifySealed(imageBytes: Data, text: String, topK: UInt32)throws  -> [FfiSealedCandidate] {
+    return try  FfiConverterSequenceTypeFfiSealedCandidate.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_identify_sealed(self.uniffiClonePointer(),
+        FfiConverterData.lower(imageBytes),
+        FfiConverterString.lower(text),
+        FfiConverterUInt32.lower(topK),$0
+    )
+})
+}
+    
+    /**
      * Ajoute ces lignes à la collection, toutes ou aucune ; celles sans carte sont ignorées.
      */
 open func importCollectionRows(rows: [FfiImportRow])throws  -> UInt32 {
@@ -1532,6 +1560,18 @@ open func readCollectionFile(content: Data)throws  -> [FfiImportRow] {
     return try  FfiConverterSequenceTypeFfiImportRow.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_read_collection_file(self.uniffiClonePointer(),
         FfiConverterData.lower(content),$0
+    )
+})
+}
+    
+    /**
+     * Société, note et certificat d'après le texte lu sur `FfiLocatedCard::label_jpeg`. Absent si
+     * la carte n'est pas en boîtier ; la note manque quand elle n'est pas lisible à coup sûr.
+     */
+open func readSlabLabel(text: String) -> FfiSlabLabel? {
+    return try!  FfiConverterOptionTypeFfiSlabLabel.lift(try! rustCall() {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_read_slab_label(self.uniffiClonePointer(),
+        FfiConverterString.lower(text),$0
     )
 })
 }
@@ -4213,6 +4253,11 @@ public struct FfiLocatedCard {
      */
     public var cardJpeg: Data
     /**
+     * Zone au-dessus de la carte, où se trouve l'étiquette d'un boîtier de gradation : à lire puis
+     * à passer à `read_slab_label`. Absente quand elle sort de la photo.
+     */
+    public var labelJpeg: Data?
+    /**
      * Coins de la carte dans la photo envoyée.
      */
     public var quad: FfiCardQuad
@@ -4233,6 +4278,10 @@ public struct FfiLocatedCard {
          * Carte vue de face en JPEG (63:88, 630 px de large au moins), à l'endroit.
          */cardJpeg: Data, 
         /**
+         * Zone au-dessus de la carte, où se trouve l'étiquette d'un boîtier de gradation : à lire puis
+         * à passer à `read_slab_label`. Absente quand elle sort de la photo.
+         */labelJpeg: Data?, 
+        /**
          * Coins de la carte dans la photo envoyée.
          */quad: FfiCardQuad, 
         /**
@@ -4242,6 +4291,7 @@ public struct FfiLocatedCard {
          * Empreinte visuelle à passer à `identify_card`.
          */visualSignature: [Float]) {
         self.cardJpeg = cardJpeg
+        self.labelJpeg = labelJpeg
         self.quad = quad
         self.detected = detected
         self.confidence = confidence
@@ -4254,6 +4304,9 @@ public struct FfiLocatedCard {
 extension FfiLocatedCard: Equatable, Hashable {
     public static func ==(lhs: FfiLocatedCard, rhs: FfiLocatedCard) -> Bool {
         if lhs.cardJpeg != rhs.cardJpeg {
+            return false
+        }
+        if lhs.labelJpeg != rhs.labelJpeg {
             return false
         }
         if lhs.quad != rhs.quad {
@@ -4273,6 +4326,7 @@ extension FfiLocatedCard: Equatable, Hashable {
 
     public func hash(into hasher: inout Hasher) {
         hasher.combine(cardJpeg)
+        hasher.combine(labelJpeg)
         hasher.combine(quad)
         hasher.combine(detected)
         hasher.combine(confidence)
@@ -4289,6 +4343,7 @@ public struct FfiConverterTypeFfiLocatedCard: FfiConverterRustBuffer {
         return
             try FfiLocatedCard(
                 cardJpeg: FfiConverterData.read(from: &buf), 
+                labelJpeg: FfiConverterOptionData.read(from: &buf), 
                 quad: FfiConverterTypeFfiCardQuad.read(from: &buf), 
                 detected: FfiConverterBool.read(from: &buf), 
                 confidence: FfiConverterFloat.read(from: &buf), 
@@ -4298,6 +4353,7 @@ public struct FfiConverterTypeFfiLocatedCard: FfiConverterRustBuffer {
 
     public static func write(_ value: FfiLocatedCard, into buf: inout [UInt8]) {
         FfiConverterData.write(value.cardJpeg, into: &buf)
+        FfiConverterOptionData.write(value.labelJpeg, into: &buf)
         FfiConverterTypeFfiCardQuad.write(value.quad, into: &buf)
         FfiConverterBool.write(value.detected, into: &buf)
         FfiConverterFloat.write(value.confidence, into: &buf)
@@ -5884,6 +5940,75 @@ public func FfiConverterTypeFfiScanCandidate_lower(_ value: FfiScanCandidate) ->
 }
 
 
+/**
+ * Produit scellé proposé d'après une photo.
+ */
+public struct FfiSealedCandidate {
+    public var product: FfiSealedProduct
+    public var confidence: Float
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(product: FfiSealedProduct, confidence: Float) {
+        self.product = product
+        self.confidence = confidence
+    }
+}
+
+
+
+extension FfiSealedCandidate: Equatable, Hashable {
+    public static func ==(lhs: FfiSealedCandidate, rhs: FfiSealedCandidate) -> Bool {
+        if lhs.product != rhs.product {
+            return false
+        }
+        if lhs.confidence != rhs.confidence {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(product)
+        hasher.combine(confidence)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiSealedCandidate: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiSealedCandidate {
+        return
+            try FfiSealedCandidate(
+                product: FfiConverterTypeFfiSealedProduct.read(from: &buf), 
+                confidence: FfiConverterFloat.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiSealedCandidate, into buf: inout [UInt8]) {
+        FfiConverterTypeFfiSealedProduct.write(value.product, into: &buf)
+        FfiConverterFloat.write(value.confidence, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiSealedCandidate_lift(_ buf: RustBuffer) throws -> FfiSealedCandidate {
+    return try FfiConverterTypeFfiSealedCandidate.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiSealedCandidate_lower(_ value: FfiSealedCandidate) -> RustBuffer {
+    return FfiConverterTypeFfiSealedCandidate.lower(value)
+}
+
+
 public struct FfiSealedProduct {
     public var id: String
     /**
@@ -6009,6 +6134,83 @@ public func FfiConverterTypeFfiSealedProduct_lift(_ buf: RustBuffer) throws -> F
 #endif
 public func FfiConverterTypeFfiSealedProduct_lower(_ value: FfiSealedProduct) -> RustBuffer {
     return FfiConverterTypeFfiSealedProduct.lower(value)
+}
+
+
+/**
+ * Étiquette d'une carte gradée.
+ */
+public struct FfiSlabLabel {
+    public var company: String
+    public var grade: Float?
+    public var certNumber: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(company: String, grade: Float?, certNumber: String?) {
+        self.company = company
+        self.grade = grade
+        self.certNumber = certNumber
+    }
+}
+
+
+
+extension FfiSlabLabel: Equatable, Hashable {
+    public static func ==(lhs: FfiSlabLabel, rhs: FfiSlabLabel) -> Bool {
+        if lhs.company != rhs.company {
+            return false
+        }
+        if lhs.grade != rhs.grade {
+            return false
+        }
+        if lhs.certNumber != rhs.certNumber {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(company)
+        hasher.combine(grade)
+        hasher.combine(certNumber)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiSlabLabel: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiSlabLabel {
+        return
+            try FfiSlabLabel(
+                company: FfiConverterString.read(from: &buf), 
+                grade: FfiConverterOptionFloat.read(from: &buf), 
+                certNumber: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiSlabLabel, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.company, into: &buf)
+        FfiConverterOptionFloat.write(value.grade, into: &buf)
+        FfiConverterOptionString.write(value.certNumber, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiSlabLabel_lift(_ buf: RustBuffer) throws -> FfiSlabLabel {
+    return try FfiConverterTypeFfiSlabLabel.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiSlabLabel_lower(_ value: FfiSlabLabel) -> RustBuffer {
+    return FfiConverterTypeFfiSlabLabel.lower(value)
 }
 
 
@@ -7279,6 +7481,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
+    typealias SwiftType = Data?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterData.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterData.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeFfiFrameDetection: FfiConverterRustBuffer {
     typealias SwiftType = FfiFrameDetection?
 
@@ -7367,6 +7593,30 @@ fileprivate struct FfiConverterOptionTypeFfiSealedProduct: FfiConverterRustBuffe
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeFfiSealedProduct.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeFfiSlabLabel: FfiConverterRustBuffer {
+    typealias SwiftType = FfiSlabLabel?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFfiSlabLabel.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFfiSlabLabel.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -7925,6 +8175,31 @@ fileprivate struct FfiConverterSequenceTypeFfiScanCandidate: FfiConverterRustBuf
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiSealedCandidate: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiSealedCandidate]
+
+    public static func write(_ value: [FfiSealedCandidate], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiSealedCandidate.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiSealedCandidate] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiSealedCandidate]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiSealedCandidate.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiSealedProduct: FfiConverterRustBuffer {
     typealias SwiftType = [FfiSealedProduct]
 
@@ -8311,6 +8586,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_identify_card() != 1902) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_identify_sealed() != 31053) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_import_collection_rows() != 8584) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8387,6 +8665,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_read_collection_file() != 1405) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_read_slab_label() != 11748) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry() != 1370) {

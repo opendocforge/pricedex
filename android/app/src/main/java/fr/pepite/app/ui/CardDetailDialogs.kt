@@ -32,7 +32,6 @@ import uniffi.pricedex_ffi.FfiAddCardRequest
 import uniffi.pricedex_ffi.FfiBinder
 import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiCardDetail
-import uniffi.pricedex_ffi.FfiGradedEstimate
 
 /** Centimes saisis au clavier (« 12,50 » ou « 12.50 ») ; `null` si le champ est vide ou illisible. */
 internal fun parseEuroCents(text: String): Long? =
@@ -83,6 +82,7 @@ internal fun AddCopyDialog(
     onDismiss: () -> Unit,
     initialLanguage: String = if (detail.card.setId.startsWith("pkmn-jp-")) "JP" else "FR",
     initialFinish: String = detail.defaultFinish,
+    initialGrade: SlabChoice? = null,
     notes: String? = null
 ) {
     val card = detail.card
@@ -90,9 +90,17 @@ internal fun AddCopyDialog(
     var finish by remember { mutableStateOf(initialFinish) }
     var condition by remember { mutableStateOf("NM") }
     var quantity by remember { mutableIntStateOf(1) }
-    var grade by remember { mutableStateOf<FfiGradedEstimate?>(null) }
+    val readGrade = initialGrade?.takeIf { it.grade != null }
+    var grade by remember { mutableStateOf(readGrade) }
     var binderId by remember { mutableStateOf<String?>(null) }
-    var paid by remember { mutableStateOf(priceText(suggestedCents(detail, initialFinish, "NM"))) }
+    // Carte gradée : sa cote, ou rien ; jamais le prix de la carte nue.
+    var paid by remember {
+        mutableStateOf(
+            priceText(
+                if (readGrade == null) suggestedCents(detail, initialFinish, "NM") else detail.gradedPrice(readGrade)?.estimatedEurCents
+            )
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -134,7 +142,9 @@ internal fun AddCopyDialog(
                 FieldLabel(stringResource(R.string.grading_optional))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item { Choice(stringResource(R.string.raw), grade == null) { grade = null } }
-                    items(detail.gradedEstimates) { option -> Choice(option.label, grade?.label == option.label) { grade = option } }
+                    // La note lue par le scanner d'abord : elle porte aussi le certificat.
+                    val options = listOfNotNull(readGrade) + detail.gradedEstimates.map { SlabChoice(it.company, it.grade, null) }
+                    items(options.distinctBy { it.title }) { option -> Choice(option.title, grade?.title == option.title) { grade = option } }
                 }
                 if (binders.isNotEmpty()) {
                     FieldLabel(stringResource(R.string.binder_optional))
@@ -174,7 +184,7 @@ internal fun AddCopyDialog(
                             condition = condition,
                             gradedCompany = grade?.company,
                             gradedScore = grade?.grade,
-                            gradedCert = null,
+                            gradedCert = grade?.cert,
                             quantity = quantity.toUInt(),
                             purchasePriceCents = parseEuroCents(paid),
                             purchaseCurrency = "EUR",

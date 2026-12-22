@@ -180,6 +180,9 @@ pub struct FfiFrameDetection {
 pub struct FfiLocatedCard {
     /// Carte vue de face en JPEG (63:88, 630 px de large au moins), à l'endroit.
     pub card_jpeg: Vec<u8>,
+    /// Zone au-dessus de la carte, où se trouve l'étiquette d'un boîtier de gradation : à lire puis
+    /// à passer à `read_slab_label`. Absente quand elle sort de la photo.
+    pub label_jpeg: Option<Vec<u8>>,
     /// Coins de la carte dans la photo envoyée.
     pub quad: FfiCardQuad,
     /// Faux si aucun contour n'a été trouvé (le cadre central a servi de repli).
@@ -225,6 +228,21 @@ pub struct FfiGradingRoi {
     pub expected_value_cents: i64,
     pub recommended: bool,
     pub verdict: String,
+}
+
+/// Étiquette d'une carte gradée.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiSlabLabel {
+    pub company: String,
+    pub grade: Option<f32>,
+    pub cert_number: Option<String>,
+}
+
+/// Produit scellé proposé d'après une photo.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiSealedCandidate {
+    pub product: FfiSealedProduct,
+    pub confidence: f32,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

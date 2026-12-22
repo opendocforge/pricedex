@@ -32,12 +32,13 @@ struct AddCopySheet: View {
     let detail: FfiCardDetail
     let binders: [FfiBinder]
     let notes: String?
+    private let readGrade: SlabChoice?
     let onAdd: (FfiAddCardRequest) -> Void
 
     @State private var language: String
     @State private var finish: String
     @State private var condition = "NM"
-    @State private var gradeLabel: String?
+    @State private var grade: SlabChoice?
     @State private var binderId: String?
     @State private var quantity = 1
     @State private var paid: String
@@ -47,6 +48,7 @@ struct AddCopySheet: View {
         binders: [FfiBinder],
         language: String? = nil,
         finish: String? = nil,
+        grade: SlabChoice? = nil,
         notes: String? = nil,
         onAdd: @escaping (FfiAddCardRequest) -> Void
     ) {
@@ -55,9 +57,14 @@ struct AddCopySheet: View {
         self.notes = notes
         self.onAdd = onAdd
         let version = finish ?? detail.defaultFinish
+        let read = grade?.grade == nil ? nil : grade
+        readGrade = read
+        _grade = State(initialValue: read)
         _language = State(initialValue: language ?? defaultAddLanguage(forCardId: detail.card.setId))
         _finish = State(initialValue: version)
-        _paid = State(initialValue: priceText(suggestedCents(detail, finish: version, condition: "NM")))
+        // Carte gradée : sa cote, ou rien ; jamais le prix de la carte nue.
+        let suggested = read.map { detail.gradedPrice($0)?.estimatedEurCents } ?? suggestedCents(detail, finish: version, condition: "NM")
+        _paid = State(initialValue: priceText(suggested))
     }
 
     var body: some View {
@@ -96,9 +103,9 @@ struct AddCopySheet: View {
                         }
                     }
                     choices("Gradation (optionnel)") {
-                        FilterChip(label: "Brute", active: gradeLabel == nil) { gradeLabel = nil }
-                        ForEach(detail.gradedEstimates, id: \.label) { option in
-                            FilterChip(label: option.label, active: gradeLabel == option.label) { gradeLabel = option.label }
+                        FilterChip(label: "Brute", active: grade == nil) { grade = nil }
+                        ForEach(detail.gradeOptions(read: readGrade), id: \.title) { option in
+                            FilterChip(label: option.title, active: grade?.title == option.title) { grade = option }
                         }
                     }
                     if !binders.isEmpty {
@@ -139,7 +146,6 @@ struct AddCopySheet: View {
     }
 
     private func add() {
-        let grade = detail.gradedEstimates.first { $0.label == gradeLabel }
         dismiss()
         onAdd(FfiAddCardRequest(
             catalogId: detail.card.id,
@@ -149,7 +155,7 @@ struct AddCopySheet: View {
             condition: condition,
             gradedCompany: grade?.company,
             gradedScore: grade?.grade,
-            gradedCert: nil,
+            gradedCert: grade?.cert,
             quantity: UInt32(quantity),
             purchasePriceCents: parseEuroCents(paid),
             purchaseCurrency: "EUR",

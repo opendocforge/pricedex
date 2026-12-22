@@ -467,7 +467,7 @@
     <string name="scan_photo_analyzing">Analyse de la carte…</string>
     <string name="scan_photo_found">Carte trouvée</string>
     <string name="scan_photo_not_found">Carte non reconnue</string>
-    <string name="scan_photo_not_found_hint">Rapproche la carte, évite les reflets, ou cherche-la par son nom.</string>
+    <string name="scan_photo_not_found_hint">Rapproche la carte ou la boîte, évite les reflets, ou cherche une carte par son nom.</string>
     <string name="scan_photo_gallery">Galerie</string>
     <string name="scan_photo_gallery_error">Impossible d\'ouvrir cette image</string>
     <string name="scan_photo_shutter">Prendre la photo</string>
@@ -489,9 +489,9 @@
     <string name="scan_session_hint">Elles sont déjà dans ta collection.</string>
     <string name="scan_session_open">Voir les cartes scannées</string>
     <plurals name="scan_session_count">
-        <item quantity="one">%1$d carte</item>
-        <item quantity="many">%1$d cartes</item>
-        <item quantity="other">%1$d cartes</item>
+        <item quantity="one">%1$d ajout</item>
+        <item quantity="many">%1$d ajouts</item>
+        <item quantity="other">%1$d ajouts</item>
     </plurals>
     <!-- Fiche carte : lot 1 -->
     <string name="see_japanese_version">Voir la version japonaise</string>
@@ -856,4 +856,12 @@
         <item quantity="other">%1$d lignes n\'ont pas été ajoutées.</item>
     </plurals>
     <string name="import_my_collection">Importer ma collection</string>
+    <string name="scan_slab">Carte gradée %1$s</string>
+    <string name="scan_slab_cert">Carte gradée %1$s, certificat %2$s</string>
+    <string name="scan_slab_pick_grade">Note illisible sur la photo : choisis-la.</string>
+    <string name="scan_slab_estimate">Prix estimé d\'après la carte non gradée</string>
+    <string name="scan_not_graded">Non gradée</string>
+    <string name="scan_sealed_kind">Produit scellé</string>
+    <string name="scan_sealed_unsure">À vérifier : ce produit ressemble à d\'autres.</string>
+    <string name="scan_sealed_wrong">Pas le bon produit ?</string>
 </resources>

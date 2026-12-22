@@ -267,6 +267,7 @@ fun ScannerScreen(
                 hasCameraPermission = hasCameraPermission,
                 onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                 onOpenCard = onOpenCard,
+                onOpenSealed = onOpenSealed,
                 onCollectionUpdated = onCollectionUpdated,
                 modifier = Modifier.fillMaxWidth().weight(1f)
             )

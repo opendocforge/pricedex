@@ -63,6 +63,9 @@ fun readCardText(card: Bitmap, recognizer: TextRecognizer, japaneseRecognizer: T
     return CardReading(formatTaggedOcr(header, footer, body), extractLiveSignals(header, footer, body))
 }
 
+/** Lit tout le texte d'une image : étiquette d'un boîtier, emballage d'un produit scellé. */
+fun readPlainText(image: Bitmap, recognizer: TextRecognizer): String = runMlKitSync(recognizer, image)
+
 private fun readZone(zone: Bitmap, targetWidth: Int, contrast: Float, invert: Boolean, read: (Bitmap) -> String): String {
     val prepared = prepareZoneBitmap(zone, targetWidth, contrast, invert)
     return read(prepared).also { prepared.recycle() }

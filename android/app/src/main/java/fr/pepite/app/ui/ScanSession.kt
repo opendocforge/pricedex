@@ -32,7 +32,8 @@ internal data class ScannedCard(
     val description: String,
     val imageUrl: String?,
     val quantity: Int,
-    val unitCents: Long?
+    val unitCents: Long?,
+    val sealed: Boolean = false
 )
 
 internal fun List<ScannedCard>.cardCount(): Int = sumOf { it.quantity }
@@ -127,16 +128,16 @@ private fun ScannedThumbnail(card: ScannedCard) {
 internal fun ScanSessionSheet(
     cards: List<ScannedCard>,
     onRemove: (ScannedCard) -> Unit,
-    onOpenCard: (String) -> Unit,
+    onOpen: (ScannedCard) -> Unit,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ObsidianPalette.Background) {
-        ScanSessionList(cards, onRemove, onOpenCard)
+        ScanSessionList(cards, onRemove, onOpen)
     }
 }
 
 @Composable
-internal fun ScanSessionList(cards: List<ScannedCard>, onRemove: (ScannedCard) -> Unit, onOpenCard: (String) -> Unit) {
+internal fun ScanSessionList(cards: List<ScannedCard>, onRemove: (ScannedCard) -> Unit, onOpen: (ScannedCard) -> Unit) {
     Column(Modifier.padding(horizontal = 20.dp)) {
         Text(
             stringResource(R.string.scan_session_title),
@@ -154,7 +155,7 @@ internal fun ScanSessionList(cards: List<ScannedCard>, onRemove: (ScannedCard) -
             items(cards.asReversed(), key = { it.entryId }) { card ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().clickable { onOpenCard(card.cardId) }.padding(vertical = 8.dp)
+                    modifier = Modifier.fillMaxWidth().clickable { onOpen(card) }.padding(vertical = 8.dp)
                 ) {
                     ScannedThumbnail(card)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
