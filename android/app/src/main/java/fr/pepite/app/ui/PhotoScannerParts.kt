@@ -621,8 +621,8 @@ internal fun ScanResultPanel(
                     showAlternatives = false
                 }
             )
+            Spacer(Modifier.height(10.dp))
         }
-        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
                 onClick = onRescan,
@@ -739,10 +739,11 @@ internal fun ResultSheet(
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
-                    .padding(top = 18.dp, bottom = 12.dp),
+                    .padding(top = 18.dp, bottom = if (footer != null) 2.dp else 12.dp),
                 content = content
             )
-            if (footer != null) Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 14.dp), content = footer)
+            // Marge à lui : celle du contenu disparaît dès qu'il défile.
+            if (footer != null) Column(Modifier.padding(horizontal = 20.dp).padding(top = 10.dp, bottom = 14.dp), content = footer)
         }
     }
 }

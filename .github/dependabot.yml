@@ -29,6 +29,11 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+    ignore:
+      # Son cache est devenu un composant propriétaire : passer en version 6 en accepte la licence
+      # (https://gradle.com/legal/terms-of-use/). La version 5 est libre et fait la même chose.
+      - dependency-name: gradle/actions
+        update-types: ["version-update:semver-major"]
 
   # Image de base du serveur.
   - package-ecosystem: docker
