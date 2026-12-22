@@ -729,7 +729,19 @@ fn trend_candidates(
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
-    let db = PriceDexDb::open_file(&cli.catalog)?;
+    // Copie de travail : ouvrir la base met son schéma à jour, donc change le fichier et son
+    // empreinte (catalog.lock).
+    let copy = std::env::temp_dir().join(format!("pepite-catalog-{}.db", std::process::id()));
+    std::fs::copy(&cli.catalog, &copy)?;
+    let done = build_feed(cli, &copy).await;
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", copy.display()));
+    }
+    done
+}
+
+async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let db = PriceDexDb::open_file(catalog)?;
     let cards: Vec<Card> = db
         .list_all_cards(200_000)?
         .into_iter()

@@ -9,6 +9,20 @@ Le flux quotidien (`.github/workflows/prices.yml`, binaire `pricedex-pricefeed`)
 | pokemontcg.io | identifiants qui ouvrent la fiche exacte d'une carte sur Cardmarket | API gratuite, limitée en débit |
 | tcgcsv.com | prix TCGplayer des produits scellés | miroir public des prix TCGplayer |
 
+## Cotes aberrantes et cartes mal rattachées
+
+Une seule vente hors norme suffit à fausser la « tendance » publiée par Cardmarket. Le flux la compare
+à la médiane des autres prix connus de la carte (moyennes sur 1, 7 et 30 jours, prix le plus bas,
+TCGplayer converti en euros). Au-delà d'un écart de 3 (10 quand un seul autre prix est connu), et si l'un
+des deux prix atteint 1 €, la médiane remplace la tendance. L'entrée porte alors `"e": true` et l'app
+l'affiche comme « estimation ».
+
+Dans quelques extensions, TCGdex donne à une carte le produit Cardmarket d'une autre. Le flux retrouve le
+bon produit par l'ordre des numéros, mais ne le retient que si son prix confirme la correspondance.
+
+Les règles et leurs seuils sont dans `crates/pricedex-db/src/feed.rs` (`correct_outliers`) et dans
+`pricedex-importer`.
+
 ## Extensions sans lien Cardmarket exact
 
 Sur 242 extensions non japonaises, 15 viennent du jeu mobile Pokémon Pocket (cartes numériques, sans
@@ -19,7 +33,8 @@ pokemontcg.io : l'app propose alors « Chercher sur Cardmarket ».
 
 ## Cartes japonaises : pas de source ajoutée (décembre 2026)
 
-Les cartes japonaises gardent la cote Cardmarket quand elle existe. Aucune source japonaise n'est
+Les cartes japonaises gardent la cote Cardmarket quand elle existe ; sinon l'app affiche « Cote non
+disponible pour les cartes japonaises » au lieu d'un montant. Aucune source japonaise n'est
 branchée, faute de source à la fois gratuite et autorisée pour un flux public :
 
 - **Yuyu-tei, Card Rush, SNKRDUNK** : pas d'API publique, les sites filtrent les robots (Cloudflare,

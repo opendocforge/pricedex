@@ -45,6 +45,9 @@ jobs:
       - name: Store listing texts within the store limits
         run: scripts/check-store-texts.sh
 
+      - name: iPhone app fully translated into English
+        run: python3 scripts/check-ios-english.py
+
       - name: Run Clippy across workspace
         run: cargo clippy --workspace --all-targets -- -D warnings
 
@@ -122,10 +125,10 @@ jobs:
           "$NDK_BIN/llvm-strip" --strip-unneeded target/aarch64-linux-android/release/libpricedex_ffi.so
           cp target/aarch64-linux-android/release/libpricedex_ffi.so android/app/src/main/jniLibs/arm64-v8a/
 
-      - name: Setup Gradle 8.8
+      - name: Setup Gradle 8.14
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.8
+          gradle-version: 8.14.3
 
       # Clé de production : secrets PRICEDEX_KEYSTORE_BASE64, PRICEDEX_KEYSTORE_PASSWORD,
       # PRICEDEX_KEY_ALIAS et PRICEDEX_KEY_PASSWORD. Sans eux, l'APK est signé en debug.
@@ -155,6 +158,13 @@ jobs:
           PRICEDEX_KEY_PASSWORD: ${{ secrets.PRICEDEX_KEY_PASSWORD }}
         run: gradle -p android :app:assembleRelease :app:bundleRelease --no-daemon
 
+      # Exigé par Google Play pour toute app qui vise Android 15 ou plus.
+      - name: Check 16 KB page alignment of native libraries
+        run: |
+          python3 scripts/check-16k.py \
+            android/app/build/outputs/apk/release/app-release.apk \
+            android/app/build/outputs/bundle/release/app-release.aab
+
       - name: Warn when the release is signed with the debug key
         if: env.PRICEDEX_KEYSTORE_PATH == ''
         run: |
@@ -179,6 +189,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      # L'App Store refuse les apps construites avec un SDK antérieur à iOS 26.
+      - name: Select Xcode 26
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -version
 
       - name: Install Rust + iOS targets
         uses: dtolnay/rust-toolchain@stable
@@ -211,14 +227,34 @@ jobs:
             -library target/aarch64-apple-ios-sim/release/libpricedex_ffi.a -headers ios/Frameworks/Headers \
             -output ios/Frameworks/PriceDexCoreFFI.xcframework
 
-      - name: Build the iOS app and widget (simulator, unsigned)
+      - name: Generate the Xcode project
         run: |
           brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Build the app and widget, run the iOS tests (simulator)
+        run: |
           cd ios
-          xcodegen generate
+          # L'iPhone du simulateur iOS le plus récent installé sur la machine.
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          found = [(tuple(map(int, re.findall(r"\d+", runtime))), d["udid"], d["name"])
+                   for runtime, devices in json.load(sys.stdin)["devices"].items() if ".iOS-" in runtime
+                   for d in devices if d["name"].startswith("iPhone")]
+          best = max(found)
+          print(best[1]); print(best, file=sys.stderr)')
           xcodebuild -project PriceDex.xcodeproj -scheme PriceDex \
-            -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO -quiet build
+            -destination "id=$DEVICE" -testLanguage fr -testRegion FR \
+            -derivedDataPath build/simulator CODE_SIGNING_ALLOWED=NO -quiet test
+
+      # Même construction que pour l'App Store, sans la signature (elle demande un compte Apple).
+      - name: Build the release app for a real iPhone (unsigned)
+        run: |
+          cd ios
+          xcodebuild -project PriceDex.xcodeproj -scheme PriceDex -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO -quiet build
+          python3 ../scripts/check-ios-app.py build/device/Build/Products/Release-iphoneos/PriceDex.app
 
       - name: Upload iOS XCFramework artifact
         uses: actions/upload-artifact@v4

@@ -419,9 +419,9 @@ fun ScannerScreen(
                                                     candidates = res
                                                     if (shouldLock) {
                                                         scanLocked = true
-                                                        statusMessage = context.getString(R.string.scan_locked, top.nameFr, top.number, (top.confidence * 100).toInt())
+                                                        statusMessage = context.getString(R.string.scan_locked, top.name, top.number, (top.confidence * 100).toInt())
                                                     } else {
-                                                        statusMessage = "${top.nameFr} #${top.number} · ${(top.confidence * 100).toInt()} % (stabilise…)"
+                                                        statusMessage = "${top.name} #${top.number} · ${(top.confidence * 100).toInt()} % (stabilise…)"
                                                     }
                                                 } else {
                                                     val sigSummary = listOfNotNull(
@@ -468,7 +468,7 @@ fun ScannerScreen(
                                                         scannedSealed = sealed
                                                         parsedSlab = slab
                                                         statusMessage = when {
-                                                            sealed != null -> context.getString(R.string.scan_sealed_found, sealed.nameFr)
+                                                            sealed != null -> context.getString(R.string.scan_sealed_found, sealed.name)
                                                             slab != null -> "Slab ${slab.company} #${slab.certNumber}"
                                                             else -> context.getString(R.string.scan_code_detected, raw)
                                                         }
@@ -747,7 +747,7 @@ fun ScannerScreen(
                                                 centering = report
                                                 gradingRoi = roi
                                                 gradeEdgesFound = located.detected
-                                                gradedCardLabel = best?.let { "${it.nameFr} #${it.number}" }
+                                                gradedCardLabel = best?.let { "${it.name} #${it.number}" }
                                                 statusMessage = "G/D ${report.horizontalLeftPct.toInt()}/${report.horizontalRightPct.toInt()} · H/B ${report.verticalTopPct.toInt()}/${report.verticalBottomPct.toInt()}"
                                             }
                                             return
@@ -784,7 +784,7 @@ fun ScannerScreen(
                                                     candidates = res
                                                     scanLocked = res.isNotEmpty()
                                                     statusMessage = res.firstOrNull()?.let {
-                                                        "✓ ${it.nameFr} #${it.number} (${merged.signals.detectedLang}) · ${(it.confidence * 100).toInt()} %"
+                                                        "✓ ${it.name} #${it.number} (${merged.signals.detectedLang}) · ${(it.confidence * 100).toInt()} %"
                                                     } ?: context.getString(R.string.scan_unreadable)
                                                 }
                                             } finally {
@@ -861,7 +861,7 @@ fun ScannerScreen(
                             ) {
                                 CardArtworkImage(
                                     imageUrl = topDetail?.imageUrl,
-                                    cardName = top.nameFr,
+                                    cardName = top.name,
                                     cardNumber = top.number,
                                     thumbnail = true,
                                     compactPlaceholder = true,
@@ -872,7 +872,7 @@ fun ScannerScreen(
                                 )
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        text = top.nameFr,
+                                        text = top.name,
                                         style = MaterialTheme.typography.titleMedium,
                                         color = ObsidianPalette.TextPrimary,
                                         maxLines = 1,
@@ -885,7 +885,7 @@ fun ScannerScreen(
                                                 append(" · $it")
                                             }
                                             topDetail?.marketPriceEurCents?.let {
-                                                append(" · ${String.format("%.2f €", it / 100.0)}")
+                                                append(" · ${formatCents(it)}")
                                             }
                                         },
                                         style = MaterialTheme.typography.labelSmall,
@@ -944,7 +944,7 @@ fun ScannerScreen(
                                             border = BorderStroke(1.dp, ObsidianPalette.Border)
                                         ) {
                                             Text(
-                                                text = "${alt.nameFr} #${alt.number}",
+                                                text = "${alt.name} #${alt.number}",
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                 fontSize = 11.sp,
                                                 color = ObsidianPalette.TextSecondary,
@@ -958,7 +958,7 @@ fun ScannerScreen(
                                     onClick = {
                                         correctionQuery = liveSignals.detectedNumber
                                             ?: liveSignals.detectedName
-                                            ?: top.nameFr.substringBefore(" ")
+                                            ?: top.name.substringBefore(" ")
                                         showWrongCardSearch = true
                                     },
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
@@ -1014,7 +1014,7 @@ fun ScannerScreen(
                                 }
                             }
                             Text(
-                                text = pageMatches.joinToString(" · ") { "#${it.slotIndex + 1u} ${it.nameFr}" },
+                                text = pageMatches.joinToString(" · ") { "#${it.slotIndex + 1u} ${it.name}" },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ObsidianPalette.TextSecondary,
                                 maxLines = 2
@@ -1066,10 +1066,10 @@ fun ScannerScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(p.nameFr, style = MaterialTheme.typography.titleMedium)
+                                        Text(p.name, style = MaterialTheme.typography.titleMedium)
                                         p.marketPriceEurCents?.let {
                                             Text(
-                                                context.getString(if (p.marketPriceIsEstimate) R.string.scan_sealed_estimated_value else R.string.scan_sealed_price, String.format("%.2f €", it / 100.0)),
+                                                context.getString(if (p.marketPriceIsEstimate) R.string.scan_sealed_estimated_value else R.string.scan_sealed_price, formatCents(it)),
                                                 color = if (p.marketPriceIsEstimate) ObsidianPalette.TextSecondary else ObsidianPalette.Gain,
                                                 style = MaterialTheme.typography.bodySmall
                                             )
@@ -1086,7 +1086,7 @@ fun ScannerScreen(
                                         }
                                         Button(
                                             onClick = {
-                                                addToCollection(context.getString(R.string.scan_item_added, p.nameFr)) {
+                                                addToCollection(context.getString(R.string.scan_item_added, p.name)) {
                                                 engine.addSealedToCollection(
                                                     FfiAddSealedRequest(
                                                         catalogId = p.id,
@@ -1221,7 +1221,7 @@ fun ScannerScreen(
                         Surface(
                             onClick = {
                                 showSlabSaveDialog = false
-                                addToCollection(context.getString(R.string.scan_slab_added, card.nameFr, slab.company, slabGrade)) {
+                                addToCollection(context.getString(R.string.scan_slab_added, card.name, slab.company, slabGrade)) {
                                 engine.addCardToCollection(
                                     FfiAddCardRequest(
                                         catalogId = card.id,
@@ -1248,7 +1248,7 @@ fun ScannerScreen(
                                 modifier = Modifier.padding(10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("${card.nameFr} (${card.number})", color = ObsidianPalette.TextPrimary, fontSize = 12.sp)
+                                Text("${card.name} (${card.number})", color = ObsidianPalette.TextPrimary, fontSize = 12.sp)
                                 Text("${slab.company} $slabGrade", color = ObsidianPalette.Accent, fontSize = 11.sp)
                             }
                         }
@@ -1292,9 +1292,9 @@ fun ScannerScreen(
                                 modifier = Modifier.padding(10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("${card.nameFr} (${card.number})", color = ObsidianPalette.TextPrimary, fontSize = 13.sp)
+                                Text("${card.name} (${card.number})", color = ObsidianPalette.TextPrimary, fontSize = 13.sp)
                                 card.marketPriceEurCents?.let {
-                                    Text(String.format("%.2f €", it / 100.0), color = ObsidianPalette.Gain, fontSize = 12.sp)
+                                    Text(formatCents(it), color = ObsidianPalette.Gain, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -1312,14 +1312,14 @@ fun ScannerScreen(
     pendingAddCandidate?.let { (candidate, detail) ->
         val defaultLang = if (detail?.setId?.startsWith("pkmn-jp-") == true) "JP" else detectedLang
         QuickAddCardDialog(
-            cardName = candidate.nameFr,
+            cardName = candidate.name,
             cardNumber = candidate.number,
             defaultLanguage = defaultLang,
             marketPriceEurCents = detail?.marketPriceEurCents,
             onDismiss = { pendingAddCandidate = null },
             onConfirm = { lang, cond, qty, paidCents ->
-                val priceLabel = paidCents?.let { String.format("%.2f €", it / 100.0) } ?: context.getString(R.string.scan_no_price)
-                addToCollection(context.getString(R.string.scan_card_added, candidate.nameFr, lang, priceLabel)) {
+                val priceLabel = paidCents?.let { formatCents(it) } ?: context.getString(R.string.scan_no_price)
+                addToCollection(context.getString(R.string.scan_card_added, candidate.name, lang, priceLabel)) {
                     engine.addCardToCollection(
                         FfiAddCardRequest(
                             catalogId = candidate.cardId,

@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Sauvegarde dans le cloud désactivée (allowBackup="false") : la base locale dépasse la limite
-  de 25 Mo de la sauvegarde automatique, et la session cloud ne doit pas quitter l'appareil.
-  Le transfert direct vers un nouveau téléphone garde la collection, mais pas le jeton de session.
+  Sauvegarde Google (Android 12 et plus) : seulement backup/collection.json, écrit par
+  CollectionBackup. La base entière dépasse la limite de 25 Mo, et la session du compte ne doit pas
+  quitter l'appareil. Le transfert direct vers un nouveau téléphone copie tout, sauf cette session.
 -->
 <data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="backup/" />
+    </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="pricedex_cloud_sync.xml" />
     </device-transfer>

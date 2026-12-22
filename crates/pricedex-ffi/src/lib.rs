@@ -100,8 +100,8 @@ impl PriceDexEngine {
             .map_err(|e| FfiError::Database { msg: e.to_string() })
     }
 
-    /// Restaure une sauvegarde sur une installation neuve ; sans effet si une collection existe.
-    /// Rend le nombre d'éléments restaurés.
+    /// Restaure une sauvegarde après une réinstallation, sans rien écraser. À appeler une fois le
+    /// catalogue installé. Rend le nombre d'éléments restaurés.
     pub fn restore_user_backup(&self, json: String) -> Result<u32, FfiError> {
         self.db
             .restore_user_backup(&json)
@@ -1310,6 +1310,19 @@ impl PriceDexEngine {
             .is_in_wishlist(&card.id)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
 
+        let no_price_reason = if reference_eur.is_some() {
+            None
+        } else if card.set_id.starts_with("pkmn-jp-") {
+            Some("japanese")
+        } else {
+            let set = self
+                .db
+                .get_set(&card.set_id)
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+            let pocket = set.is_some_and(|s| s.series.contains("Pocket"));
+            Some(if pocket { "pocket" } else { "unknown" })
+        };
+
         let sales_30d = fr_history.last().map(|q| q.sales_30d).unwrap_or(0);
         Ok(FfiCardDetail {
             card: FfiCard {
@@ -1339,6 +1352,7 @@ impl PriceDexEngine {
             price_source: reference_quote.map(|q| q.source.as_str().to_string()),
             price_recorded_at_iso: reference_quote.map(|q| q.recorded_at.to_rfc3339()),
             default_finish: card.default_finish.as_str().to_string(),
+            no_price_reason: no_price_reason.map(str::to_string),
         })
     }
 

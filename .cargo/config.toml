@@ -1,0 +1,7 @@
+# Android 15 et suivants : mémoire par pages de 16 Ko. Google Play refuse les bibliothèques natives
+# alignées sur 4 Ko (vérifié en CI par scripts/check-16k.py).
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
+
+[target.x86_64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]

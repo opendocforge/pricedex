@@ -14,7 +14,7 @@ struct WishlistView: View {
             }
             ForEach(items, id: \.self) { item in
                 CardListRow(card: item.card,
-                            detail: item.targetPriceCents.map { "Objectif \(formatEuro($0)) · \(item.language)" } ?? item.language)
+                            detail: item.targetPriceCents.map { tr("Objectif \(formatEuro($0)) · \(item.language)") } ?? item.language)
                     .contentShape(Rectangle())
                     .onTapGesture { selected = CardRef(id: item.card.id) }
                     .swipeActions {
@@ -59,7 +59,7 @@ struct DuplicatesView: View {
                 HStack(spacing: 12) {
                     CardThumb(url: slot.imageUrl, width: 40)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(slot.nameFr)
+                        Text(slot.name)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Obsidian.textPrimary)
                             .lineLimit(1)
@@ -118,7 +118,7 @@ struct PriceAlertsView: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Obsidian.textPrimary)
                             .lineLimit(1)
-                        Text("\(alert.direction == "below" ? "Sous" : "Au-dessus de") \(formatMoney(alert.thresholdCents, currency: alert.currency)) · \(alert.language)")
+                        Text(alert.direction == "below" ? "Sous \(formatMoney(alert.thresholdCents, currency: alert.currency))" : "Au-dessus de \(formatMoney(alert.thresholdCents, currency: alert.currency))")
                             .font(.caption)
                             .foregroundStyle(Obsidian.textMuted)
                     }
@@ -130,7 +130,7 @@ struct PriceAlertsView: View {
                                 .foregroundStyle(Obsidian.textPrimary)
                         }
                         if alert.triggered {
-                            StatusPill(text: "Atteinte", color: Obsidian.gain)
+                            StatusPill(text: tr("Atteinte"), color: Obsidian.gain)
                         }
                     }
                 }
@@ -156,6 +156,12 @@ struct PriceAlertsView: View {
             CardDetailSheetView(cardId: ref.id).environmentObject(store)
         }
         .onAppear(perform: reload)
+        .task {
+            // Alertes posées avant l'arrivée des notifications sur iPhone.
+            guard !alerts.isEmpty else { return }
+            await PriceAlertNotifier.requestPermission()
+            await PriceAlertNotifier.notifyNewAlerts(engine: store.engine)
+        }
     }
 
     private func reload() {
@@ -173,7 +179,7 @@ struct CardListRow: View {
         HStack(spacing: 12) {
             CardThumb(url: card.imageUrl, width: 40)
             VStack(alignment: .leading, spacing: 2) {
-                Text(card.nameFr)
+                Text(card.name)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Obsidian.textPrimary)
                     .lineLimit(1)
@@ -196,7 +202,7 @@ struct EmptyListMessage: View {
     let text: String
 
     var body: some View {
-        Text(text)
+        uiText(text)
             .font(.subheadline)
             .foregroundStyle(Obsidian.textSecondary)
             .multilineTextAlignment(.center)

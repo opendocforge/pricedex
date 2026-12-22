@@ -571,14 +571,14 @@ private fun TradeCardPicker(
                     ) {
                         CardArtworkImage(
                             imageUrl = card.imageUrl,
-                            cardName = card.nameFr,
+                            cardName = card.name,
                             cardNumber = card.number,
                             thumbnail = true,
                             compactPlaceholder = true,
                             modifier = Modifier.width(38.dp).height(53.dp).clip(RoundedCornerShape(5.dp))
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(card.nameFr, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(card.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("#${card.number}", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
                         }
                         Text(

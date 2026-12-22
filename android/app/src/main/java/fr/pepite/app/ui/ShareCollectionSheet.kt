@@ -83,7 +83,7 @@ fun ShareCollectionSheet(
                 val arr = summary.entries.map { e ->
                     val card = cardLookup[e.catalogId] ?: runCatching { engine.getCardDetail(e.catalogId).card }.getOrNull()
                     JSONObject().apply {
-                        put("name", card?.nameFr ?: e.catalogId)
+                        put("name", card?.name ?: e.catalogId)
                         put("number", card?.number ?: "—")
                         put("language", "FR")
                         put("condition", e.itemKind.uppercase())
@@ -99,7 +99,7 @@ fun ShareCollectionSheet(
                 val total = wl.sumOf { it.card.marketPriceEurCents ?: 0L }
                 val arr = wl.map { w ->
                     JSONObject().apply {
-                        put("name", w.card.nameFr)
+                        put("name", w.card.name)
                         put("number", w.card.number)
                         put("language", w.language)
                         put("condition", context.getString(R.string.share_condition_wanted))
@@ -115,7 +115,7 @@ fun ShareCollectionSheet(
                 val total = dups.sumOf { (it.marketPriceEurCents ?: 0L) * it.ownedQuantity.toLong() }
                 val arr = dups.map { d ->
                     JSONObject().apply {
-                        put("name", d.nameFr)
+                        put("name", d.name)
                         put("number", d.number)
                         put("language", "FR")
                         put("condition", context.getString(R.string.share_condition_trade))
@@ -279,10 +279,10 @@ fun ShareCollectionSheet(
                                     generateObsidianSummaryPng(
                                         context = context,
                                         title = "${context.getString(kind.labelRes)} · $ownerLabel",
-                                        totalText = formatShareAmount(total, if (kind == ShareKind.PORTFOLIO) currency else "EUR"),
+                                        totalText = formatMoney(total, if (kind == ShareKind.PORTFOLIO) currency else "EUR"),
                                         subtitle = context.resources.getQuantityString(R.plurals.share_png_subtitle, items.size, items.size, analytics.pokedexOwned.toInt(), analytics.pokedexTotal.toInt()),
                                         lines = items.take(8).map { o ->
-                                            "${o.optString("name")} (#${o.optString("number")}) · ×${o.optInt("quantity", 1)} — ${formatShareAmount(o.optLong("price_cents"), if (kind == ShareKind.PORTFOLIO) currency else "EUR")}"
+                                            "${o.optString("name")} (#${o.optString("number")}) · ×${o.optInt("quantity", 1)} — ${formatMoney(o.optLong("price_cents"), if (kind == ShareKind.PORTFOLIO) currency else "EUR")}"
                                         }
                                     )
                                 }
@@ -312,9 +312,9 @@ fun ShareCollectionSheet(
                                     generateCollectionPdf(
                                         context = context,
                                         title = "${context.getString(R.string.app_name)} — ${context.getString(kind.labelRes)} ($ownerLabel)",
-                                        totalText = formatShareAmount(total, if (kind == ShareKind.PORTFOLIO) currency else "EUR"),
+                                        totalText = formatMoney(total, if (kind == ShareKind.PORTFOLIO) currency else "EUR"),
                                         lines = items.take(40).map { o ->
-                                            "${o.optString("name")} #${o.optString("number")} (${o.optString("language")} · ${o.optString("condition")}) ×${o.optInt("quantity", 1)} — ${formatShareAmount(o.optLong("price_cents"), if (kind == ShareKind.PORTFOLIO) currency else "EUR")}"
+                                            "${o.optString("name")} #${o.optString("number")} (${o.optString("language")} · ${o.optString("condition")}) ×${o.optInt("quantity", 1)} — ${formatMoney(o.optLong("price_cents"), if (kind == ShareKind.PORTFOLIO) currency else "EUR")}"
                                         }
                                     )
                                 }
@@ -488,16 +488,4 @@ private fun shareLocalFile(context: Context, file: File, mimeType: String, choos
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, chooserTitle))
-}
-
-private fun formatShareAmount(minor: Long, currency: String): String {
-    if (currency == "JPY") return String.format("%,d ¥", minor)
-    val sym = when (currency) {
-        "USD" -> "$"
-        "GBP" -> "£"
-        "CHF" -> "CHF"
-        "CAD" -> "CA$"
-        else -> "€"
-    }
-    return String.format("%.2f %s", minor / 100.0, sym)
 }

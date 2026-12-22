@@ -73,9 +73,8 @@ internal fun formatGalleryPrice(minorUnits: Long, currency: String): String {
         else -> "€"
     }
     return when {
-        minorUnits < 1_000L -> String.format("%.2f%s", minorUnits / 100.0, sym)
-        minorUnits < 10_000L -> String.format("%.0f%s", minorUnits / 100.0, sym)
-        else -> String.format("%.0f%s", minorUnits / 100.0, sym)
+        minorUnits < 1_000L -> String.format("%.2f %s", minorUnits / 100.0, sym)
+        else -> String.format("%,.0f %s", minorUnits / 100.0, sym)
     }
 }
 

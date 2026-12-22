@@ -18,8 +18,6 @@ struct CardDetailSheetView: View {
     @State private var purchaseText = ""
     @State private var feedback: String?
     @State private var addError: String?
-    @State private var tiltX: CGFloat = 0
-    @State private var tiltY: CGFloat = 0
 
     init(cardId: String) {
         self.cardId = cardId
@@ -62,10 +60,10 @@ struct CardDetailSheetView: View {
                 Text(fb).font(.caption.weight(.semibold)).foregroundStyle(Obsidian.gain)
             }
 
-            // Carte HD avec effet holo au glisser ; cadre doré pour les plus rares.
+            // Carte HD avec effet holo à l'inclinaison ; cadre doré pour les plus rares.
             HStack {
                 Spacer()
-                holoCard(d, gilded: tier == .top)
+                HoloCard(url: d.card.imageUrl, name: d.card.name, gilded: tier == .top)
                 Spacer()
             }
 
@@ -89,7 +87,7 @@ struct CardDetailSheetView: View {
                             let active = selectedCondition == cp.condition
                             Button {
                                 selectedCondition = cp.condition
-                                purchaseText = String(format: "%.2f", Double(cp.priceCents) / 100.0)
+                                purchaseText = cp.priceCents > 0 ? String(format: "%.2f", Double(cp.priceCents) / 100.0) : ""
                             } label: {
                                 VStack(spacing: 2) {
                                     Text(cp.condition).font(.caption.bold())
@@ -188,7 +186,7 @@ struct CardDetailSheetView: View {
                                     currency: "EUR"
                                 ) {
                                     addError = nil
-                                    feedback = "Vendue · Profit net : \(formatEuro(sold.realizedProfitCents))"
+                                    feedback = tr("Vendue · Profit net : \(formatEuro(sold.realizedProfitCents))")
                                     reloadDetail()
                                     store.refreshPortfolio()
                                 }
@@ -207,7 +205,7 @@ struct CardDetailSheetView: View {
     private func header(_ d: FfiCardDetail) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(d.card.nameFr)
+                Text(d.card.name)
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(Obsidian.textPrimary)
                     .lineLimit(2)
@@ -239,44 +237,11 @@ struct CardDetailSheetView: View {
         }
     }
 
-    private func holoCard(_ d: FfiCardDetail, gilded: Bool) -> some View {
-        CardThumb(url: d.card.imageUrl, width: 190)
-            .overlay(
-                LinearGradient(
-                    colors: [.clear, Color(hex: 0xD4AF6A).opacity(0.28), Color(hex: 0x10B981).opacity(0.28), .clear],
-                    startPoint: UnitPoint(x: 0.2 + tiltX * 0.4, y: 0.2 + tiltY * 0.4),
-                    endPoint: UnitPoint(x: 0.8 + tiltX * 0.4, y: 0.8 + tiltY * 0.4)
-                )
-                .blendMode(.screen)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            )
-            .overlay {
-                if gilded {
-                    RoundedRectangle(cornerRadius: 7)
-                        .stroke(LinearGradient(colors: goldGradientColors, startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 3)
-                        .padding(-2)
-                }
-            }
-            .rotation3DEffect(.degrees(Double(tiltX * 14)), axis: (x: 0, y: 1, z: 0))
-            .rotation3DEffect(.degrees(Double(-tiltY * 10)), axis: (x: 1, y: 0, z: 0))
-            .gesture(
-                DragGesture()
-                    .onChanged { v in
-                        tiltX = max(-1, min(1, v.translation.width / 120))
-                        tiltY = max(-1, min(1, v.translation.height / 120))
-                    }
-                    .onEnded { _ in
-                        withAnimation(.spring()) { tiltX = 0; tiltY = 0 }
-                    }
-            )
-            .accessibilityLabel(d.card.nameFr)
-    }
-
     /// « Voir la version japonaise » : même illustration, autre impression.
     private func otherVersionRow(_ other: FfiCard) -> some View {
         let japanese = other.setId.hasPrefix("pkmn-jp-")
         let setCode = japanese ? String(other.setId.dropFirst("pkmn-jp-".count)) : String(other.setId.dropFirst("pkmn-".count)).uppercased()
-        let setName = store.sets.first(where: { $0.id == other.setId })?.nameFr ?? setCode
+        let setName = store.sets.first(where: { $0.id == other.setId })?.name ?? setCode
         let sub = [setName, "#\(other.number)", other.marketPriceEurCents.map { formatEuro($0) }]
             .compactMap { $0 }
             .joined(separator: " · ")
@@ -306,11 +271,12 @@ struct CardDetailSheetView: View {
     // MARK: - Cote
 
     private func priceBlock(_ d: FfiCardDetail, nmPrice: Int64?) -> some View {
-        let provenance = Self.priceProvenance(source: d.priceSource, recordedAtIso: d.priceRecordedAtIso)
+        let provenance = Self.priceProvenance(source: d.priceSource, recordedAtIso: d.priceRecordedAtIso, noPriceReason: d.noPriceReason)
+        let estimated = d.priceSource == "cardmarket_estimate"
         var sources: [(String, String)] = []
-        if let t = d.trendEurCents { sources.append(("Cardmarket · tendance", formatEuro(t))) }
-        if let f = d.floorEurCents { sources.append(("Cardmarket · prix bas NM", formatEuro(f))) }
-        if let u = d.usdMarketCents { sources.append(("TCGplayer · marché US", String(format: "US$ %.2f", Double(u) / 100.0))) }
+        if let t = d.trendEurCents { sources.append((estimated ? tr("Cardmarket · estimation") : tr("Cardmarket · tendance"), formatEuro(t))) }
+        if let f = d.floorEurCents { sources.append((tr("Cardmarket · prix le plus bas"), formatEuro(f))) }
+        if let u = d.usdMarketCents { sources.append((tr("TCGplayer · marché US"), formatMoney(u, currency: "USD"))) }
 
         return HairlineCard {
             VStack(alignment: .leading, spacing: 2) {
@@ -323,6 +289,11 @@ struct CardDetailSheetView: View {
                 Text(provenance.text)
                     .font(.caption)
                     .foregroundStyle(provenance.stale ? Obsidian.danger : Obsidian.textMuted)
+                if estimated {
+                    Text("La tendance du jour est faussée par une vente atypique : cette cote est la médiane des autres prix connus.")
+                        .font(.caption2)
+                        .foregroundStyle(Obsidian.textMuted)
+                }
             }
             // Courbe de la cote, ventes du jour et prix le plus bas (historique publié chaque jour).
             MarketPriceChartView(itemKind: "card", catalogId: d.card.id)
@@ -368,7 +339,7 @@ struct CardDetailSheetView: View {
             }
             ForEach(cardAlerts, id: \.alertId) { alert in
                 HStack {
-                    Text("Alerte active : \(alert.direction == "below" ? "sous" : "au-dessus de") \(formatEuro(alert.thresholdCents))")
+                    Text(alert.direction == "below" ? "Alerte active : sous \(formatEuro(alert.thresholdCents))" : "Alerte active : au-dessus de \(formatEuro(alert.thresholdCents))")
                         .font(.caption)
                         .foregroundStyle(Obsidian.textSecondary)
                     Spacer()
@@ -401,7 +372,7 @@ struct CardDetailSheetView: View {
 
     /// Liens directs vers les marchés : Cardmarket et TCGplayer (moteur), eBay et Vinted (recherche).
     private func marketLinks(_ d: FfiCardDetail) -> some View {
-        let query = "\(d.card.nameFr) \(d.card.number.split(separator: "/").first.map(String.init) ?? d.card.number)"
+        let query = "\(d.card.name) \(d.card.number.split(separator: "/").first.map(String.init) ?? d.card.number)"
         let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
         return VStack(spacing: 8) {
             // Fiche Cardmarket exacte quand l'identifiant du produit est connu, sinon une recherche.
@@ -410,7 +381,7 @@ struct CardDetailSheetView: View {
                 linkChip("eBay", color: Obsidian.textSecondary) {
                     open("https://www.ebay.fr/sch/i.html?_nkw=\(encoded)")
                 }
-                linkChip("eBay vendus", color: Obsidian.textSecondary) {
+                linkChip(tr("eBay vendus"), color: Obsidian.textSecondary) {
                     open("https://www.ebay.fr/sch/i.html?_nkw=\(encoded)&LH_Sold=1&LH_Complete=1")
                 }
                 linkChip("Vinted", color: Obsidian.sky) {
@@ -484,10 +455,10 @@ struct CardDetailSheetView: View {
         do {
             _ = try store.engine.addCardToCollection(input: req)
             addError = nil
-            feedback = "Ajoutée (\(selectedLang) · \(selectedCondition))"
+            feedback = tr("Ajoutée (\(selectedLang) · \(selectedCondition))")
         } catch {
             feedback = nil
-            addError = "Ajout impossible : \(PriceDexStore.describe(error))"
+            addError = tr("Ajout impossible : \(PriceDexStore.describe(error))")
         }
         reloadDetail()
         store.refreshPortfolio()
@@ -503,11 +474,15 @@ struct CardDetailSheetView: View {
                 currency: "EUR"
             )
             cardAlerts = activeAlerts(for: currentId)
-            feedback = "Alerte active : \(d.card.nameFr) sous \(formatEuro(cents))"
+            feedback = tr("Alerte active : \(d.card.name) sous \(formatEuro(cents))")
             store.refreshPortfolio()
+            Task {
+                await PriceAlertNotifier.requestPermission()
+                await PriceAlertNotifier.notifyNewAlerts(engine: store.engine)
+            }
         } catch {
             feedback = nil
-            addError = "Alerte non créée : \(PriceDexStore.describe(error))"
+            addError = tr("Alerte non créée : \(PriceDexStore.describe(error))")
         }
     }
 
@@ -544,9 +519,9 @@ struct CardDetailSheetView: View {
     /// Ticket GitHub prérempli pour signaler une cote erronée.
     private func priceIssueURL(_ d: FfiCardDetail, shownCents: Int64?) -> URL? {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        let title = "Prix erroné : \(d.card.nameFr) #\(d.card.number)"
+        let title = "Prix erroné : \(d.card.name) #\(d.card.number)"
         let body = """
-        Carte : \(d.card.nameFr)
+        Carte : \(d.card.name)
         Identifiant : \(d.card.id)
         Prix affiché : \(shownCents.map { formatEuro($0) } ?? "—")
         Source : \(d.priceSource ?? "-")
@@ -562,15 +537,21 @@ struct CardDetailSheetView: View {
     }
 
     /// « Cardmarket · tendance · relevé le 12/12/2026 » ; signale un prix de plus de 7 jours.
-    static func priceProvenance(source: String?, recordedAtIso: String?) -> (text: String, stale: Bool) {
+    static func priceProvenance(source: String?, recordedAtIso: String?, noPriceReason: String? = nil) -> (text: String, stale: Bool) {
         let label: String
         switch source {
-        case "cardmarket_trend": label = "Cardmarket · tendance"
-        case "cardmarket_floor_nm": label = "Cardmarket · prix bas NM"
-        case "ebay_sold_avg": label = "eBay · ventes conclues"
+        case "cardmarket_trend": label = tr("Cardmarket · tendance")
+        case "cardmarket_estimate": label = tr("Cardmarket · estimation")
+        case "cardmarket_floor_nm": label = tr("Cardmarket · prix le plus bas")
+        case "ebay_sold_avg": label = tr("eBay · ventes conclues")
         case "tcgplayer_market": label = "TCGplayer · market"
         case "mercari_jp": label = "Mercari JP"
-        case .none: return ("Aucune cote relevée pour cette carte", false)
+        case .none:
+            switch noPriceReason {
+            case "japanese": return (tr("Cote non disponible pour les cartes japonaises"), false)
+            case "pocket": return (tr("Carte du jeu mobile Pocket : elle ne se vend pas, donc pas de cote"), false)
+            default: return (tr("Aucune cote relevée pour cette carte"), false)
+            }
         case .some(let other): label = other
         }
         let parser = ISO8601DateFormatter()
@@ -583,8 +564,42 @@ struct CardDetailSheetView: View {
         formatter.dateFormat = "dd/MM/yyyy"
         let ageDays = Int(Date().timeIntervalSince(date) / 86_400)
         if ageDays > 7 {
-            return ("\(label) · relevé le \(formatter.string(from: date)) (il y a \(ageDays) j)", true)
+            return (tr("\(label) · relevé le \(formatter.string(from: date)) (il y a \(ageDays) j)"), true)
         }
-        return ("\(label) · relevé le \(formatter.string(from: date))", false)
+        return (tr("\(label) · relevé le \(formatter.string(from: date))"), false)
+    }
+}
+
+/// Carte en grand : son reflet holo suit l'inclinaison du téléphone. Aucun geste sur l'image, sinon
+/// le doigt posé dessus empêcherait la fiche de défiler. Vue à part : elle seule se redessine.
+private struct HoloCard: View {
+    let url: String?
+    let name: String
+    let gilded: Bool
+    @StateObject private var tilt = DeviceTilt()
+
+    var body: some View {
+        CardThumb(url: url, width: 190)
+            .overlay(
+                LinearGradient(
+                    colors: [.clear, Color(hex: 0xD4AF6A).opacity(0.28), Color(hex: 0x10B981).opacity(0.28), .clear],
+                    startPoint: UnitPoint(x: 0.2 + tilt.x * 0.4, y: 0.2 + tilt.y * 0.4),
+                    endPoint: UnitPoint(x: 0.8 + tilt.x * 0.4, y: 0.8 + tilt.y * 0.4)
+                )
+                .blendMode(.screen)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            )
+            .overlay {
+                if gilded {
+                    RoundedRectangle(cornerRadius: 7)
+                        .stroke(LinearGradient(colors: goldGradientColors, startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 3)
+                        .padding(-2)
+                }
+            }
+            .rotation3DEffect(.degrees(Double(tilt.x * 14)), axis: (x: 0, y: 1, z: 0))
+            .rotation3DEffect(.degrees(Double(-tilt.y * 10)), axis: (x: 1, y: 0, z: 0))
+            .accessibilityLabel(Text(verbatim: name))
+            .onAppear { tilt.start() }
+            .onDisappear { tilt.stop() }
     }
 }

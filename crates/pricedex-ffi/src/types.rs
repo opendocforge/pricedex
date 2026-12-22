@@ -379,6 +379,9 @@ pub struct FfiCardDetail {
     pub price_recorded_at_iso: Option<String>,
     /// Finition du catalogue (`normal`, `holo`, `alt_art`…), proposée par défaut à l'ajout.
     pub default_finish: String,
+    /// Sans cote, pourquoi : `japanese` (aucune source de prix ouverte), `pocket` (carte du jeu mobile,
+    /// qui ne se vend pas) ou `unknown`. `None` quand la carte a une cote.
+    pub no_price_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

@@ -1,6 +1,6 @@
 # Politique de confidentialité de Pépite
 
-Dernière mise à jour : 21 décembre 2026
+Dernière mise à jour : 22 décembre 2026
 
 Cette politique décrit les données que l'application Pépite (Android et iOS) et son serveur
 traitent, pourquoi, et comment les supprimer. Elle est aussi servie par le serveur à l'adresse
@@ -15,14 +15,22 @@ Contact : [adresse e-mail de contact à compléter]
 - Votre collection reste sur votre téléphone, sauf si vous activez la synchronisation cloud.
 - Le scanner analyse les images sur l'appareil. Aucune photo n'est envoyée.
 - Pas de publicité, pas d'outil de mesure d'audience, pas de revente de données.
-- Vous pouvez supprimer votre compte cloud depuis l'application, à tout moment.
+- Vous pouvez supprimer votre compte cloud à tout moment, depuis l'application ou depuis la page
+  web [/account/delete](/account/delete).
 
 ## Données gardées sur votre appareil
 
 La collection, les classeurs, les alertes de prix, l'historique des échanges et les réglages sont
-enregistrés dans le stockage privé de l'application. Sur Android, ils ne sont pas inclus dans les
-sauvegardes automatiques. Sur iOS, ils font partie de la sauvegarde iCloud de l'appareil si vous
-l'avez activée. Ils disparaissent quand vous désinstallez l'application.
+enregistrés dans le stockage privé de l'application. Ils disparaissent quand vous la désinstallez.
+
+La sauvegarde de votre téléphone, si vous l'avez activée, les garde pour les retrouver après une
+réinstallation ou sur un nouvel appareil :
+
+- sur Android, une copie de la collection, des classeurs, des alertes et des échanges part dans la
+  sauvegarde de votre compte Google. Le compte cloud Pépite et ses jetons n'en font pas partie ;
+- sur iOS, ces données font partie de la sauvegarde iCloud de l'appareil.
+
+Pépite n'a pas accès à ces sauvegardes. Vous les gérez dans les réglages du téléphone.
 
 ## Caméra
 
@@ -33,23 +41,32 @@ techniques sur son propre fonctionnement (performances, erreurs), sans les image
 
 ## Notifications
 
-Les alertes de prix sont calculées sur le téléphone. Aucune donnée n'est envoyée pour les
-déclencher.
+Les alertes de prix sont calculées sur le téléphone, qui télécharge les cotes de temps en temps
+même quand l'application est fermée. Aucune donnée n'est envoyée pour les déclencher.
 
 ## Compte et synchronisation cloud (facultatif)
 
 Si vous créez un compte pour synchroniser plusieurs appareils, le serveur Pépite conserve :
 
-- votre adresse e-mail ;
+- votre adresse e-mail, et si elle a été vérifiée ;
 - une empreinte de votre mot de passe (Argon2) : le mot de passe lui-même n'est jamais conservé ;
 - des empreintes de vos jetons de session, valables 90 jours ;
 - votre collection : références des cartes et produits, langue, finition, état, gradation,
   quantité, prix d'achat, dates et notes.
 
 Ces données servent uniquement à la synchronisation. Elles sont gardées jusqu'à la suppression du
-compte. Le bouton « Supprimer mon compte », dans la synchronisation cloud, efface le compte, la
-collection en ligne et toutes les sessions ouvertes. La collection présente sur vos appareils
-n'est pas touchée.
+compte. Pour le supprimer :
+
+- dans l'application : synchronisation cloud, puis « Supprimer mon compte » ;
+- sans l'application : page [/account/delete](/account/delete) de ce serveur, avec l'adresse et le
+  mot de passe du compte.
+
+Le compte, la collection en ligne et toutes les sessions ouvertes sont effacés aussitôt. La
+collection présente sur vos appareils n'est pas touchée.
+
+L'adresse e-mail sert aussi à vous envoyer deux sortes de messages, et aucun autre : un lien pour
+vérifier l'adresse et un lien pour choisir un nouveau mot de passe. Ils sont envoyés par le
+service Brevo (France), qui reçoit pour cela l'adresse et le contenu du message.
 
 Si la connexion avec Google est activée sur le serveur, celui-ci vérifie votre jeton auprès de
 Google et n'en garde que l'adresse e-mail.

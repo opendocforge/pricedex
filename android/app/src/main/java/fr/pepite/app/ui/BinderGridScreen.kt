@@ -203,7 +203,7 @@ fun BinderGridScreen(
         val q = setSearch.trim()
         if (q.isEmpty()) byGame
         else byGame.filter {
-            it.nameFr.contains(q, ignoreCase = true) ||
+            it.name.contains(q, ignoreCase = true) ||
                 it.nameEn.contains(q, ignoreCase = true) ||
                 it.code.contains(q, ignoreCase = true) ||
                 it.series.contains(q, ignoreCase = true)
@@ -339,7 +339,7 @@ fun BinderGridScreen(
                                         ) {
                                             SetLogo(set, Modifier.width(44.dp).height(24.dp))
                                             Text(
-                                                text = set.nameFr,
+                                                text = set.name,
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = ObsidianPalette.TextPrimary,
                                                 maxLines = 1,
@@ -507,7 +507,7 @@ fun BinderGridScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "MES CLASSEURS (${customBinders.size})",
+                                    text = stringResource(R.string.my_binders_caps, customBinders.size),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ObsidianPalette.TextMuted,
                                     letterSpacing = 1.1.sp
@@ -640,7 +640,7 @@ fun BinderGridScreen(
                 val missingValueCents = setSlots.filter { it.ownedQuantity == 0u }.sumOf { it.marketPriceEurCents ?: 0L }
 
                 DetailTopBar(
-                    title = current.set.nameFr,
+                    title = current.set.name,
                     subtitle = "${current.set.series} · ${current.set.code}",
                     badge = "$ownedCount/${setSlots.size}",
                     listMode = listMode,
@@ -666,7 +666,7 @@ fun BinderGridScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = stringResource(R.string.binder_missing_value, String.format("%.2f €", missingValueCents / 100.0)),
+                        text = stringResource(R.string.binder_missing_value, formatCents(missingValueCents)),
                         style = MaterialTheme.typography.bodySmall,
                         color = ObsidianPalette.TextMuted
                     )
@@ -745,7 +745,7 @@ fun BinderGridScreen(
 
                 pendingQuickAddSlot?.let { slot ->
                     QuickAddCardDialog(
-                        cardName = slot.nameFr,
+                        cardName = slot.name,
                         cardNumber = slot.number,
                         defaultLanguage = if (current.set.id.startsWith("pkmn-jp-")) "JP" else preferredCardLanguage(),
                         marketPriceEurCents = slot.marketPriceEurCents,
@@ -886,7 +886,7 @@ fun BinderGridScreen(
 
                 pendingMasterSlot?.let { slot ->
                     QuickAddCardDialog(
-                        cardName = slot.nameFr,
+                        cardName = slot.name,
                         cardNumber = slot.number,
                         defaultLanguage = if (slot.cardId.startsWith("pkmn-jp-")) "JP" else preferredCardLanguage(),
                         marketPriceEurCents = slot.marketPriceEurCents,
@@ -933,7 +933,7 @@ fun BinderGridScreen(
                             ) {
                                 CardArtworkImage(
                                     imageUrl = slot.imageUrl,
-                                    cardName = slot.nameFr,
+                                    cardName = slot.name,
                                     cardNumber = "#${slot.pokedexNumber}",
                                     imageAlpha = if (owned) 1f else 0.30f,
                                     thumbnail = true,
@@ -958,7 +958,7 @@ fun BinderGridScreen(
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = slot.nameFr,
+                                text = slot.name,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = if (owned) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
@@ -1005,7 +1005,7 @@ fun BinderGridScreen(
                                 ) {
                                     CardArtworkImage(
                                         imageUrl = item.card.imageUrl,
-                                        cardName = item.card.nameFr,
+                                        cardName = item.card.name,
                                         cardNumber = item.card.number,
                                         thumbnail = true,
                                         modifier = Modifier.fillMaxSize()
@@ -1013,9 +1013,9 @@ fun BinderGridScreen(
                                     Icon(Icons.Rounded.Favorite, contentDescription = stringResource(R.string.favourite), tint = ObsidianPalette.Danger, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(15.dp))
                                 }
                                 Spacer(Modifier.height(4.dp))
-                                Text(item.card.nameFr, fontSize = 11.sp, color = ObsidianPalette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(item.card.name, fontSize = 11.sp, color = ObsidianPalette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 item.card.marketPriceEurCents?.let {
-                                    Text(String.format("%.2f €", it / 100.0), fontSize = 11.sp, color = ObsidianPalette.Gain)
+                                    Text(formatCents(it), fontSize = 11.sp, color = ObsidianPalette.Gain)
                                 }
                             }
                         }

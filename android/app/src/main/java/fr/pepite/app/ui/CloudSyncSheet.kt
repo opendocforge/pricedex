@@ -51,6 +51,11 @@ fun CloudSyncSheet(
     var statusIsError by remember { mutableStateOf(false) }
     var showAdvancedUrl by remember { mutableStateOf(false) }
     var confirmAccountDeletion by remember { mutableStateOf(false) }
+    // Bouton affiché seulement si le serveur sait envoyer l'e-mail.
+    var canResetPassword by remember { mutableStateOf(false) }
+    LaunchedEffect(session.serverUrl, session.isLoggedIn) {
+        if (!session.isLoggedIn) canResetPassword = CloudSyncClient.canResetPassword(session.serverUrl)
+    }
 
     if (confirmAccountDeletion) {
         AlertDialog(
@@ -379,6 +384,24 @@ fun CloudSyncSheet(
                         text = stringResource(if (isRegisterMode) R.string.cloud_register_and_sync else R.string.cloud_sign_in_and_sync),
                         fontWeight = FontWeight.SemiBold
                     )
+                }
+
+                if (canResetPassword && !isRegisterMode) {
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                isBusy = true
+                                val (ok, message) = CloudSyncClient.requestPasswordReset(context, serverUrl, email)
+                                statusIsError = !ok
+                                statusMessage = message
+                                isBusy = false
+                            }
+                        },
+                        enabled = !isBusy && email.contains("@"),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.forgot_password), color = ObsidianPalette.TextSecondary)
+                    }
                 }
             }
 

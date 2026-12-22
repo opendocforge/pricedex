@@ -174,9 +174,9 @@ fun PriceAlertsSheet(
                                     modifier = Modifier.padding(10.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("${card.nameFr} (${card.number})", fontSize = 13.sp, color = ObsidianPalette.TextPrimary)
+                                    Text("${card.name} (${card.number})", fontSize = 13.sp, color = ObsidianPalette.TextPrimary)
                                     card.marketPriceEurCents?.let {
-                                        Text(String.format("%.2f €", it / 100.0), fontSize = 12.sp, color = ObsidianPalette.Gain)
+                                        Text(formatCents(it), fontSize = 12.sp, color = ObsidianPalette.Gain)
                                     }
                                 }
                             }
@@ -189,9 +189,9 @@ fun PriceAlertsSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("${c.nameFr} · #${c.number}", fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary)
+                                Text("${c.name} · #${c.number}", fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary)
                                 c.marketPriceEurCents?.let {
-                                    Text(stringResource(R.string.current_price, String.format("%.2f €", it / 100.0)), fontSize = 12.sp, color = ObsidianPalette.Gain)
+                                    Text(stringResource(R.string.current_price, formatCents(it)), fontSize = 12.sp, color = ObsidianPalette.Gain)
                                 }
                             }
                             TextButton(onClick = { selectedCard = null }) {
@@ -238,10 +238,11 @@ fun PriceAlertsSheet(
                                 val cents = thresholdEurText.replace(',', '.').toDoubleOrNull()?.let { (it * 100.0).toLong() } ?: return@Button
                                 val dir = direction
                                 scope.launch {
-                                    val triggeredNow = runCatching {
+                                    runCatching {
                                         onEngine {
                                             engine.createPriceAlert(card.id, "FR", dir, cents, "EUR")
-                                            engine.checkTriggeredAlerts()
+                                            // Seuil déjà franchi : prévenir tout de suite.
+                                            PriceAlertWorker.notifyNewAlerts(context, engine)
                                         }
                                     }.getOrElse {
                                         statusMsg = context.getString(R.string.alert_not_created, it.message ?: it.javaClass.simpleName)
@@ -249,19 +250,12 @@ fun PriceAlertsSheet(
                                     }
                                     PriceAlertWorker.schedulePeriodicCheck(context)
                                     reload()
-                                    val amount = String.format("%.2f €", cents / 100.0)
+                                    val amount = formatCents(cents)
                                     statusMsg = context.getString(
                                         if (dir == "below") R.string.alert_active_below else R.string.alert_active_above,
-                                        card.nameFr,
+                                        card.name,
                                         amount
                                     )
-                                    if (triggeredNow.any { it.catalogId == card.id }) {
-                                        PriceAlertWorker.sendAlertNotification(
-                                            context,
-                                            context.getString(R.string.alert_reached_title, card.nameFr),
-                                            context.getString(R.string.alert_reached_body, amount)
-                                        )
-                                    }
                                 }
                             },
                             modifier = Modifier.height(52.dp),
@@ -284,7 +278,7 @@ fun PriceAlertsSheet(
             }
 
             Text(
-                text = "ALERTES ACTIVES (${alerts.size})",
+                text = stringResource(R.string.active_alerts_caps, alerts.size),
                 style = MaterialTheme.typography.labelSmall,
                 color = ObsidianPalette.TextMuted,
                 letterSpacing = 1.sp
@@ -311,9 +305,9 @@ fun PriceAlertsSheet(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(a.cardName, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary, fontSize = 13.sp)
                                 val op = if (a.direction == "above") "≥" else "≤"
-                                val cur = a.currentPriceCents?.let { String.format("%.2f €", it / 100.0) } ?: "—"
+                                val cur = a.currentPriceCents?.let { formatCents(it) } ?: "—"
                                 Text(
-                                    text = stringResource(R.string.alert_threshold_current, op, String.format("%.2f €", a.thresholdCents / 100.0), cur),
+                                    text = stringResource(R.string.alert_threshold_current, op, formatCents(a.thresholdCents), cur),
                                     fontSize = 11.sp,
                                     color = ObsidianPalette.TextSecondary
                                 )

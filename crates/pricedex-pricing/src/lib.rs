@@ -646,7 +646,7 @@ mod tests {
     #[test]
     fn grading_roi_uses_the_card_default_finish() {
         use pricedex_db::feed::{PriceFeed, PriceFeedEntry};
-        use pricedex_domain::{PriceQuote, PriceSource};
+        use pricedex_domain::PriceQuote;
 
         let db = PriceDexDb::open_in_memory().unwrap();
         seed_pokemon_starter_catalog(&db).unwrap();

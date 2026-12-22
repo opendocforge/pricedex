@@ -44,7 +44,7 @@ struct PlusView: View {
         let date = store.priceFeedUpdatedAt.map { raw -> String in
             let parts = raw.prefix(10).split(separator: "-")
             return parts.count == 3 ? "\(parts[2])/\(parts[1])/\(parts[0])" : String(raw.prefix(10))
-        } ?? "hors-ligne"
+        } ?? tr("hors-ligne")
         let cards = Int(stats?.totalCards ?? 0)
         let sets = Int(stats?.totalSets ?? 0)
         return [
@@ -59,11 +59,11 @@ struct PlusView: View {
             Entry(id: "trade", section: .collection, title: "Mode Échange (P2P · QR)", subtitle: "Compare un échange en direct avec QR code",
                   keywords: "échange trade qr", symbol: "arrow.left.arrow.right", kind: .route(.trade)),
             Entry(id: "alerts", section: .market, title: "Alertes de prix",
-                  subtitle: activeAlerts > 0 ? "\(activeAlerts) alerte\(activeAlerts > 1 ? "s" : "") active\(activeAlerts > 1 ? "s" : "")" : "Être prévenu quand une carte atteint ton seuil",
+                  subtitle: activeAlerts > 1 ? tr("\(activeAlerts) alertes actives") : activeAlerts == 1 ? tr("1 alerte active") : "Être prévenu quand une carte atteint ton seuil",
                   keywords: "alerte notification prix seuil", symbol: "bell.badge", kind: .route(.alerts)),
             Entry(id: "prices", section: .market,
                   title: store.isSyncingPrices ? "Actualisation des cotes…" : "Actualiser les cotes du marché",
-                  subtitle: "Dernière mise à jour : \(date) · \(formatCount(cards)) cartes (\(sets) extensions)",
+                  subtitle: tr("Dernière mise à jour : \(date) · \(formatCount(cards)) cartes (\(sets) extensions)"),
                   keywords: "cotes prix actualiser mise à jour refresh", symbol: "arrow.clockwise",
                   kind: .action({ Task { await store.syncPricesFromNetwork() } })),
             Entry(id: "currency", section: .market, title: "Devise d'affichage", subtitle: store.selectedCurrency,
@@ -96,7 +96,9 @@ struct PlusView: View {
         let terms = Self.normalize(query).split(separator: " ").map(String.init)
         guard !terms.isEmpty else { return entries }
         return entries.filter { e in
-            let hay = Self.normalize("\(e.title) \(e.subtitle) \(e.keywords)")
+            // Titre tel qu'il est affiché (traduit) en plus du français.
+            let shown = tr(String.LocalizationValue(e.title))
+            let hay = Self.normalize("\(shown) \(e.title) \(e.subtitle) \(e.keywords)")
             return terms.allSatisfy { hay.contains($0) }
         }
     }
@@ -150,7 +152,7 @@ struct PlusView: View {
                         }
                     }
 
-                    Text("Pépite v\(appVersion) · 100 % gratuit & hors-ligne · \(formatCount(stats?.hashedCards ?? 0)) empreintes visuelles")
+                    Text("Pépite v\(appVersion) · gratuit & hors-ligne · \(formatCount(stats?.hashedCards ?? 0)) empreintes visuelles")
                         .font(.caption2)
                         .foregroundStyle(Obsidian.textMuted)
                         .frame(maxWidth: .infinity)
@@ -409,10 +411,10 @@ private struct TradeBalanceCard: View {
         let delta = balance.deltaForMeCents
         let balanced = balance.imbalancePercent <= 5
         let verdict: (String, Color) = {
-            if !hasMine || !hasTheirs { return ("Pose des cartes des deux côtés pour comparer.", Obsidian.textMuted) }
-            if balanced { return ("Échange équilibré", Obsidian.gain) }
-            if delta > 0 { return ("Tu gagnes \(formatMoney(abs(delta), currency: balance.currency))", Obsidian.gain) }
-            return ("Tu donnes \(formatMoney(abs(delta), currency: balance.currency)) de plus", Obsidian.danger)
+            if !hasMine || !hasTheirs { return (tr("Pose des cartes des deux côtés pour comparer."), Obsidian.textMuted) }
+            if balanced { return (tr("Échange équilibré"), Obsidian.gain) }
+            if delta > 0 { return (tr("Tu gagnes \(formatMoney(abs(delta), currency: balance.currency))"), Obsidian.gain) }
+            return (tr("Tu donnes \(formatMoney(abs(delta), currency: balance.currency)) de plus"), Obsidian.danger)
         }()
         HairlineCard {
             HStack {
@@ -553,14 +555,14 @@ private struct TradeCardPicker: View {
                 ForEach(shown, id: \.id) { card in
                     Button { onPick(card) } label: {
                         HStack(spacing: 12) {
-                            CardArtwork(url: card.imageUrl, name: card.nameFr, cornerRadius: 5)
+                            CardArtwork(url: card.imageUrl, name: card.name, cornerRadius: 5)
                                 .frame(width: 38)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(card.nameFr).font(.subheadline.weight(.semibold)).foregroundStyle(Obsidian.textPrimary)
+                                Text(card.name).font(.subheadline.weight(.semibold)).foregroundStyle(Obsidian.textPrimary)
                                 Text("#\(card.number)").font(.caption).foregroundStyle(Obsidian.textMuted)
                             }
                             Spacer()
-                            Text(card.marketPriceEurCents.map { formatEuro($0) } ?? "Sans cote")
+                            Text(card.marketPriceEurCents.map { formatEuro($0) } ?? tr("Sans cote"))
                                 .font(.subheadline.weight(.semibold)).monospacedDigit()
                                 .foregroundStyle(card.marketPriceEurCents == nil ? Obsidian.danger : Obsidian.textPrimary)
                             Image(systemName: "plus.circle.fill").foregroundStyle(Obsidian.accent)
@@ -569,7 +571,7 @@ private struct TradeCardPicker: View {
                 }
             }
             .listStyle(.plain)
-            .searchable(text: $query, prompt: side == "mine" ? "Une carte de ma collection" : "Une carte du catalogue")
+            .searchable(text: $query, prompt: side == "mine" ? Text("Une carte de ma collection") : Text("Une carte du catalogue"))
             .onChange(of: query) { _, newValue in
                 let q = newValue.trimmingCharacters(in: .whitespaces)
                 results = q.isEmpty ? [] : ((try? store.engine.searchCardsByGame(query: q, game: nil, limit: 60)) ?? [])

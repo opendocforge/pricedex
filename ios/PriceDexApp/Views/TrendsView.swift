@@ -16,18 +16,25 @@ struct TrendsView: View {
 
     @State private var groups: [FfiTrendGroup]?
     @State private var loading = true
-    @State private var family = "cards"
-    @State private var windowDays: UInt32 = 7
-    @State private var showRisers = true
+    @State private var wantedFamily = "cards"
+    @State private var wantedWindow = 7
+    @State private var wantRisers = true
     @State private var selectedCard: CardRef?
     @State private var selectedSealed: SealedRef?
 
-    private var items: [FfiTrendItem] {
-        let group = groups?.first { $0.family == family && $0.windowDays == windowDays }
-        return (showRisers ? group?.risers : group?.fallers) ?? []
-    }
-
     var body: some View {
+        let choices = Dictionary(uniqueKeysWithValues: trendFamilies.map { ($0.code, TrendChoices(groups ?? [], family: $0.code)) })
+        let families = trendFamilies.filter { choices[$0.code]?.windows.isEmpty == false }
+        // Le choix de l'utilisateur est gardé, mais jamais au prix d'un écran vide.
+        let family = families.contains { $0.code == wantedFamily } ? wantedFamily : (families.first?.code ?? "")
+        let current = choices[family]
+        let windows = current?.windows ?? []
+        let windowDays = windows.contains(wantedWindow) ? wantedWindow : (windows.first ?? 7)
+        let risers = current?.risers(windowDays) ?? []
+        let fallers = current?.fallers(windowDays) ?? []
+        let showRisers = risers.isEmpty || fallers.isEmpty ? !risers.isEmpty : wantRisers
+        let items = showRisers ? risers : fallers
+
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
@@ -37,24 +44,26 @@ struct TrendsView: View {
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
-                            ForEach(trendFamilies, id: \.code) { f in
-                                FilterChip(label: f.label, active: family == f.code, filled: true) { family = f.code }
+                            ForEach(families, id: \.code) { f in
+                                FilterChip(label: f.label, active: family == f.code, filled: true) { wantedFamily = f.code }
                             }
                         }
                     }
 
-                    HStack(spacing: 8) {
-                        Picker("Sens", selection: $showRisers) {
-                            Text("Hausses").tag(true)
-                            Text("Baisses").tag(false)
+                    if !items.isEmpty {
+                        HStack(spacing: 8) {
+                            Picker("Sens", selection: Binding(get: { showRisers }, set: { wantRisers = $0 })) {
+                                if !risers.isEmpty { Text("Hausses").tag(true) }
+                                if !fallers.isEmpty { Text("Baisses").tag(false) }
+                            }
+                            .pickerStyle(.segmented)
+                            Picker("Période", selection: Binding(get: { windowDays }, set: { wantedWindow = $0 })) {
+                                if windows.contains(7) { Text("7 j").tag(7) }
+                                if windows.contains(30) { Text("30 j").tag(30) }
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(maxWidth: windows.count > 1 ? 130 : 70)
                         }
-                        .pickerStyle(.segmented)
-                        Picker("Période", selection: $windowDays) {
-                            Text("7 j").tag(UInt32(7))
-                            Text("30 j").tag(UInt32(30))
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(maxWidth: 130)
                     }
 
                     if groups == nil && loading {
@@ -128,6 +137,32 @@ struct TrendsView: View {
     }
 }
 
+/// Listes à proposer pour une famille : ni les listes vides, ni un 30 jours identique au 7 jours
+/// (même règle que sur Android).
+struct TrendChoices {
+    let windows: [Int]
+    private let byWindow: [Int: FfiTrendGroup]
+
+    init(_ groups: [FfiTrendGroup], family: String) {
+        let mine = Dictionary(groups.filter { $0.family == family }.map { (Int($0.windowDays), $0) },
+                              uniquingKeysWith: { first, _ in first })
+        func ids(_ g: FfiTrendGroup) -> [[String]] { [g.risers.map(\.catalogId), g.fallers.map(\.catalogId)] }
+        func filled(_ days: Int) -> FfiTrendGroup? {
+            mine[days].flatMap { $0.risers.isEmpty && $0.fallers.isEmpty ? nil : $0 }
+        }
+        let week = filled(7)
+        let month = filled(30)
+        var windows: [Int] = []
+        if week != nil { windows.append(7) }
+        if let month, week.map({ ids($0) != ids(month) }) ?? true { windows.append(30) }
+        self.windows = windows
+        self.byWindow = mine
+    }
+
+    func risers(_ window: Int) -> [FfiTrendItem] { byWindow[window]?.risers ?? [] }
+    func fallers(_ window: Int) -> [FfiTrendItem] { byWindow[window]?.fallers ?? [] }
+}
+
 /// Ligne d'une tendance : visuel, nom, extension, cote de départ → cote actuelle, variation.
 private struct TrendRow: View {
     let item: FfiTrendItem
@@ -170,7 +205,7 @@ private struct TrendRow: View {
                     .foregroundStyle(Obsidian.textPrimary)
                 HStack(spacing: 3) {
                     Image(systemName: up ? "arrow.up.right" : "arrow.down.right").font(.system(size: 10, weight: .bold))
-                    Text("\(up ? "+" : "−")\(String(format: "%.1f", abs(item.deltaPercent))) %")
+                    Text(verbatim: "\(up ? "+" : "−")\(String(format: "%.1f %%", locale: AppLanguage.locale, Double(abs(item.deltaPercent))))")
                         .font(.caption2.weight(.bold))
                         .monospacedDigit()
                 }
@@ -238,7 +273,7 @@ struct SealedDetailSheetView: View {
                         HStack(alignment: .top, spacing: 14) {
                             SealedThumb(sealedId: p.id, size: 96)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(p.nameFr)
+                                Text(p.name)
                                     .font(.headline)
                                     .foregroundStyle(Obsidian.textPrimary)
                                 Text("\(languageFlag(p.language)) \(sealedCategoryLabel(p.category))")
@@ -301,10 +336,10 @@ struct SealedDetailSheetView: View {
         )
         do {
             _ = try store.engine.addSealedToCollection(input: req)
-            feedback = "✓ \(p.nameFr) ajouté à ta collection"
+            feedback = tr("✓ \(p.name) ajouté à ta collection")
             store.refreshPortfolio()
         } catch {
-            store.addCardError = "\(p.nameFr) n'a pas été ajouté à la collection : \(PriceDexStore.describe(error))"
+            store.addCardError = tr("\(p.name) n'a pas été ajouté à la collection : \(PriceDexStore.describe(error))")
         }
     }
 }

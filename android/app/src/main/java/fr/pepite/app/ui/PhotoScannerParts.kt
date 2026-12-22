@@ -345,7 +345,7 @@ internal fun ScanResultPanel(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val top = outcome.candidates.first()
-    var chosen by remember(outcome) { mutableStateOf(ChosenCard(top.cardId, top.nameFr, top.number, top.confidence)) }
+    var chosen by remember(outcome) { mutableStateOf(ChosenCard(top.cardId, top.name, top.number, top.confidence)) }
     var detail by remember(chosen.id) { mutableStateOf<FfiCardDetail?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
     var setNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -357,7 +357,7 @@ internal fun ScanResultPanel(
         detail = onEngine { runCatching { engine.getCardDetail(chosen.id) }.getOrNull() }
     }
     LaunchedEffect(Unit) {
-        setNames = onEngine { runCatching { engine.listSets().associate { it.id to it.nameFr } }.getOrDefault(emptyMap()) }
+        setNames = onEngine { runCatching { engine.listSets().associate { it.id to it.name } }.getOrDefault(emptyMap()) }
     }
 
     val card = detail?.card
@@ -412,7 +412,7 @@ internal fun ScanResultPanel(
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            text = card?.nameFr ?: chosen.name,
+            text = card?.name ?: chosen.name,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = ObsidianPalette.TextPrimary,
@@ -513,7 +513,7 @@ internal fun ScanResultPanel(
 
     if (showAddDialog) {
         QuickAddCardDialog(
-            cardName = card?.nameFr ?: chosen.name,
+            cardName = card?.name ?: chosen.name,
             cardNumber = card?.number ?: chosen.number,
             defaultLanguage = language,
             marketPriceEurCents = card?.marketPriceEurCents,
@@ -663,9 +663,9 @@ private fun AlternativesList(
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         candidates.take(4).forEach { c ->
             AlternativeRow(
-                title = c.nameFr,
+                title = c.name,
                 subtitle = "#${c.number} · ${(c.confidence * 100).toInt()} %",
-                onClick = { onPick(ChosenCard(c.cardId, c.nameFr, c.number, c.confidence)) }
+                onClick = { onPick(ChosenCard(c.cardId, c.name, c.number, c.confidence)) }
             )
         }
         OutlinedTextField(
@@ -679,9 +679,9 @@ private fun AlternativesList(
         )
         results.take(6).forEach { card ->
             AlternativeRow(
-                title = card.nameFr,
+                title = card.name,
                 subtitle = listOfNotNull("#${card.number}", card.marketPriceEurCents?.let { formatCents(it) }).joinToString(" · "),
-                onClick = { onPick(ChosenCard(card.id, card.nameFr, card.number, null)) }
+                onClick = { onPick(ChosenCard(card.id, card.name, card.number, null)) }
             )
         }
     }

@@ -58,9 +58,6 @@ internal fun TrendsScreen(
     var groups by remember { mutableStateOf<List<FfiTrendGroup>?>(null) }
     var loading by remember { mutableStateOf(true) }
     var reloadKey by remember { mutableIntStateOf(0) }
-    var family by rememberSaveable { mutableStateOf("cards") }
-    var windowDays by rememberSaveable { mutableIntStateOf(7) }
-    var showRisers by rememberSaveable { mutableStateOf(true) }
 
     LaunchedEffect(reloadKey) {
         loading = true
@@ -70,8 +67,58 @@ internal fun TrendsScreen(
         loading = false
     }
 
-    val group = groups?.firstOrNull { it.family == family && it.windowDays.toInt() == windowDays }
-    val items = if (showRisers) group?.risers.orEmpty() else group?.fallers.orEmpty()
+    TrendsContent(
+        groups = groups,
+        loading = loading,
+        onRetry = { reloadKey++ },
+        onOpenCard = onOpenCard,
+        onOpenSealed = onOpenSealed
+    )
+}
+
+/** Listes à proposer pour une famille : ni les listes vides, ni un 30 jours identique au 7 jours. */
+internal class TrendChoices(groups: List<FfiTrendGroup>, family: String) {
+    private val byWindow = groups.filter { it.family == family }.associateBy { it.windowDays.toInt() }
+
+    val windows: List<Int> = buildList {
+        val week = byWindow[7]?.takeIf { it.hasItems() }
+        val month = byWindow[30]?.takeIf { it.hasItems() }
+        if (week != null) add(7)
+        if (month != null && (week == null || month.ids() != week.ids())) add(30)
+    }
+
+    fun risers(window: Int): List<FfiTrendItem> = byWindow[window]?.risers.orEmpty()
+    fun fallers(window: Int): List<FfiTrendItem> = byWindow[window]?.fallers.orEmpty()
+
+    private fun FfiTrendGroup.hasItems() = risers.isNotEmpty() || fallers.isNotEmpty()
+    private fun FfiTrendGroup.ids() = risers.map { it.catalogId } to fallers.map { it.catalogId }
+}
+
+/** Écran sans moteur ni réseau : il ne fait qu'afficher [groups] (testé dans TrendsContentTest). */
+@Composable
+internal fun TrendsContent(
+    groups: List<FfiTrendGroup>?,
+    loading: Boolean,
+    onRetry: () -> Unit,
+    onOpenCard: (String) -> Unit,
+    onOpenSealed: (String) -> Unit
+) {
+    var wantedFamily by rememberSaveable { mutableStateOf("cards") }
+    var wantedWindow by rememberSaveable { mutableIntStateOf(7) }
+    var wantRisers by rememberSaveable { mutableStateOf(true) }
+
+    val choices = remember(groups) {
+        TREND_FAMILIES.associate { (code, _) -> code to TrendChoices(groups.orEmpty(), code) }
+    }
+    val families = TREND_FAMILIES.filter { (code, _) -> choices.getValue(code).windows.isNotEmpty() }
+    // Le choix de l'utilisateur est gardé, mais jamais au prix d'un écran vide.
+    val family = wantedFamily.takeIf { f -> families.any { it.first == f } } ?: families.firstOrNull()?.first
+    val current = family?.let { choices.getValue(it) }
+    val windowDays = wantedWindow.takeIf { it in current?.windows.orEmpty() } ?: current?.windows?.firstOrNull() ?: 7
+    val risers = current?.risers(windowDays).orEmpty()
+    val fallers = current?.fallers(windowDays).orEmpty()
+    val showRisers = if (risers.isEmpty() || fallers.isEmpty()) risers.isNotEmpty() else wantRisers
+    val items = if (showRisers) risers else fallers
 
     Column(
         modifier = Modifier
@@ -92,11 +139,11 @@ internal fun TrendsScreen(
         )
         Spacer(Modifier.height(12.dp))
 
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(TREND_FAMILIES) { (code, label) ->
+        if (families.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(families) { (code, label) ->
                 val active = family == code
                 Surface(
-                    onClick = { family = code },
+                    onClick = { wantedFamily = code },
                     shape = RoundedCornerShape(9.dp),
                     color = if (active) ObsidianPalette.Accent else ObsidianPalette.Surface,
                     border = if (active) null else BorderStroke(1.dp, ObsidianPalette.Border)
@@ -113,27 +160,36 @@ internal fun TrendsScreen(
         }
         Spacer(Modifier.height(10.dp))
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Segmented(
-                options = listOf(true to stringResource(R.string.trends_risers), false to stringResource(R.string.trends_fallers)),
-                selected = showRisers,
-                onSelect = { showRisers = it },
-                modifier = Modifier.weight(1.4f)
-            )
-            Segmented(
-                options = listOf(7 to stringResource(R.string.trends_window_7), 30 to stringResource(R.string.trends_window_30)),
-                selected = windowDays,
-                onSelect = { windowDays = it },
-                modifier = Modifier.weight(1f)
-            )
+        val windows = current?.windows.orEmpty()
+        if (items.isNotEmpty()) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val directions = buildList {
+                    if (risers.isNotEmpty()) add(true to stringResource(R.string.trends_risers))
+                    if (fallers.isNotEmpty()) add(false to stringResource(R.string.trends_fallers))
+                }
+                Segmented(
+                    options = directions,
+                    selected = showRisers,
+                    onSelect = { wantRisers = it },
+                    modifier = Modifier.weight(1.4f)
+                )
+                Segmented(
+                    options = windows.map {
+                        it to stringResource(if (it == 7) R.string.trends_window_7 else R.string.trends_window_30)
+                    },
+                    selected = windowDays,
+                    onSelect = { wantedWindow = it },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
         }
-        Spacer(Modifier.height(10.dp))
 
         when {
             groups == null && loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text(stringResource(R.string.trends_loading), style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.TextMuted)
             }
-            groups == null -> EmptyTrends(stringResource(R.string.trends_unavailable), onRetry = { reloadKey++ }, modifier = Modifier.weight(1f))
+            groups == null -> EmptyTrends(stringResource(R.string.trends_unavailable), onRetry = onRetry, modifier = Modifier.weight(1f))
             items.isEmpty() -> EmptyTrends(stringResource(R.string.trends_empty), onRetry = null, modifier = Modifier.weight(1f))
             else -> LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),

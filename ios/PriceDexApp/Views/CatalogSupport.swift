@@ -22,19 +22,19 @@ enum CardGoal: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .collect: "Collectionner"
-        case .play: "Jouer"
-        case .invest: "Investir"
-        case .sell: "Vendre"
+        case .collect: tr("Collectionner")
+        case .play: tr("Jouer")
+        case .invest: tr("Investir")
+        case .sell: tr("Vendre")
         }
     }
 
     var hint: String {
         switch self {
-        case .collect: "Compléter mes séries et toutes les espèces"
-        case .play: "Gérer mes doublons et mes échanges"
-        case .invest: "Suivre la valeur et les cotes"
-        case .sell: "Être alerté au bon prix"
+        case .collect: tr("Compléter mes séries et toutes les espèces")
+        case .play: tr("Gérer mes doublons et mes échanges")
+        case .invest: tr("Suivre la valeur et les cotes")
+        case .sell: tr("Être alerté au bon prix")
         }
     }
 
@@ -139,7 +139,7 @@ private let isoDayParser: DateFormatter = {
 
 private let monthYearFormatter: DateFormatter = {
     let f = DateFormatter()
-    f.locale = Locale(identifier: "fr_FR")
+    f.locale = AppLanguage.locale
     f.dateFormat = "MMM yyyy"
     return f
 }()
@@ -163,21 +163,20 @@ func languageFlag(_ code: String) -> String {
     }
 }
 
-/// Nombre avec séparateur de milliers à la française (« 57 742 »), quelle que soit la langue de
-/// l'appareil : l'app est en français.
+/// Nombre avec séparateur de milliers (« 57 742 »), dans la langue de l'app.
 func formatCount<N: BinaryInteger>(_ value: N) -> String {
-    Int(value).formatted(.number.locale(Locale(identifier: "fr_FR")))
+    Int(value).formatted(.number.locale(AppLanguage.locale))
 }
 
-/// Prix court pour les grilles : « 4,50 € », « 12,5 € », « 199 € ».
+/// Prix court pour les grilles : « 4,50 € », « 12,5 € », « 199 € », « 1 235 € ».
 func formatCompactEuro(_ cents: Int64) -> String {
     if cents <= 0 { return "—" }
     let euros = Double(cents) / 100.0
     let digits = cents < 1_000 ? 2 : (cents < 10_000 ? 1 : 0)
-    return String(format: "%.\(digits)f €", locale: Locale(identifier: "fr_FR"), euros)
+    return euros.formatted(.number.precision(.fractionLength(digits)).locale(AppLanguage.locale)) + " €"
 }
 
-func cardsCountLabel(_ n: Int) -> String { n > 1 ? "\(n) cartes" : "\(n) carte" }
+func cardsCountLabel(_ n: Int) -> String { n > 1 ? tr("\(n) cartes") : tr("\(n) carte") }
 
 // MARK: - Alertes
 
@@ -344,14 +343,14 @@ struct CardArtwork: View {
 
 func sealedCategoryLabel(_ code: String) -> String {
     switch code {
-    case "booster_box": "Display Boosters"
-    case "elite_trainer_box": "Coffret Dresseur d'Élite (ETB)"
-    case "booster_bundle": "Bundle 6 Boosters"
-    case "collection_box": "Coffret Collection"
-    case "tin": "Pokébox / Tin"
+    case "booster_box": tr("Display Boosters")
+    case "elite_trainer_box": tr("Coffret Dresseur d'Élite (ETB)")
+    case "booster_bundle": tr("Bundle 6 Boosters")
+    case "collection_box": tr("Coffret Collection")
+    case "tin": tr("Pokébox / Tin")
     case "blister": "Booster / Blister / Deck"
-    case "case": "Case scellée"
-    default: "Produit scellé"
+    case "case": tr("Case scellée")
+    default: tr("Produit scellé")
     }
 }
 
@@ -396,7 +395,7 @@ func groupSealedBySet(_ products: [FfiSealedProduct], sets: [FfiCardSet], otherL
     }
     var names: [SetName] = []
     for set in sets {
-        for raw in Set([set.nameFr, set.nameEn]) where raw.count >= 4 || (raw.count >= 3 && raw.contains(where: \.isNumber)) {
+        for raw in Set([set.name, set.nameEn]) where raw.count >= 4 || (raw.count >= 3 && raw.contains(where: \.isNumber)) {
             let normalized = normalizeForMatch(raw)
             let words = normalized.split(separator: " ")
             if !words.isEmpty {
@@ -433,7 +432,7 @@ func groupSealedBySet(_ products: [FfiSealedProduct], sets: [FfiCardSet], otherL
     var others: [FfiSealedProduct] = []
     let setById = Dictionary(sets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     for product in products {
-        let matches = [bestMatch(product.nameFr), bestMatch(product.nameEn)].compactMap { $0 }
+        let matches = [bestMatch(product.name), bestMatch(product.nameEn)].compactMap { $0 }
         if let index = matches.min() {
             let match = names[index].set
             if bySet[match.id] == nil { order.append(match.id) }
@@ -446,7 +445,7 @@ func groupSealedBySet(_ products: [FfiSealedProduct], sets: [FfiCardSet], otherL
         .sorted { (setById[$0]?.releaseDate ?? "") > (setById[$1]?.releaseDate ?? "") }
         .compactMap { id -> SealedGroup? in
             guard let set = setById[id], let list = bySet[id] else { return nil }
-            return SealedGroup(id: id, title: set.nameFr, subtitle: formatReleaseMonth(set.releaseDate), products: list)
+            return SealedGroup(id: id, title: set.name, subtitle: formatReleaseMonth(set.releaseDate), products: list)
         }
     if !others.isEmpty {
         groups.append(SealedGroup(id: "other", title: otherLabel, subtitle: nil, products: others))

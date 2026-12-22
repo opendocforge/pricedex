@@ -91,7 +91,7 @@
     <string name="search_card_alert_hint">Rechercher une carte (ex. Noctali, Dracaufeu…)</string>
     <string name="change">Changer</string>
     <string name="target_threshold_eur">Seuil cible (€)</string>
-    <string name="price_alerts_caps">ALERTES DE PRIX · WORKMANAGER</string>
+    <string name="price_alerts_caps">ALERTES DE PRIX</string>
     <string name="auto_monitoring">Surveillance automatique</string>
     <string name="no_alerts">Aucune alerte configurée. Crée une alerte ci-dessus pour être notifié automatiquement.</string>
     <string name="cd_trade_qr">QR code d\'échange Pépite</string>
@@ -281,7 +281,7 @@
     <string name="err_sale_not_saved">Vente non enregistrée</string>
     <string name="sold_net_profit">Vendue · Profit net : %1$s</string>
     <string name="source_cardmarket_trend">Cardmarket · tendance</string>
-    <string name="source_cardmarket_floor">Cardmarket · prix bas NM</string>
+    <string name="source_cardmarket_floor">Cardmarket · prix le plus bas</string>
     <string name="source_ebay_sold">eBay · ventes conclues</string>
     <string name="no_price_recorded">Aucune cote relevée pour cette carte</string>
     <string name="price_recorded_on">%1$s · relevé le %2$s</string>
@@ -293,12 +293,9 @@
     <string name="alert_not_created">Alerte non créée : %1$s</string>
     <string name="alert_active_below">Alerte active : %1$s sous %2$s</string>
     <string name="alert_active_above">Alerte active : %1$s au-dessus de %2$s</string>
-    <string name="alert_reached_title">Alerte atteinte : %1$s</string>
-    <string name="alert_reached_body">La cote actuelle franchit ton seuil de %1$s.</string>
     <string name="alert_threshold_current">Seuil %1$s %2$s · Actuel %3$s</string>
     <string name="alert_threshold_reached">Seuil atteint !</string>
     <string name="alert_delete_failed">Suppression impossible : %1$s</string>
-    <string name="alert_notification_body">%1$s : %2$s (seuil %3$s)</string>
     <string name="alerts_channel_name">Alertes de prix TCG</string>
     <string name="alerts_channel_description">Notifications quand une carte atteint ton seuil cible.</string>
     <plurals name="alerts_triggered_title">
@@ -677,8 +674,8 @@
     <string name="chart_a11y_summary">Graphique des prix : %1$s %% depuis le %4$s, de %2$s à %3$s.</string>
     <string name="chart_legend_trend">Cote</string>
     <string name="chart_legend_sales">Ventes du jour</string>
-    <string name="chart_legend_low">À partir de</string>
-    <string name="chart_low_label">à partir de %1$s</string>
+    <string name="chart_legend_low">Prix le plus bas</string>
+    <string name="chart_low_label">le plus bas : %1$s</string>
     <string name="chart_caption_catalog">Valeur indicative du catalogue, figée : pas encore de cote de marché pour ce produit.</string>
     <string name="chart_caption_none">Pas encore de cote pour ce produit.</string>
     <string name="chart_caption_building">Historique en construction : Pépite relève la cote chaque jour.</string>
@@ -713,4 +710,18 @@
     <string name="prices_sync_short">Synchro %1$s</string>
     <string name="prices_sync_running_short">Synchro…</string>
     <string name="prices_offline_short">Hors ligne · %1$s</string>
+    <string name="app_language">fr</string>
+    <string name="source_cardmarket_estimate">Cardmarket · estimation</string>
+    <string name="price_estimate_note">La tendance du jour est faussée par une vente atypique : cette cote est la médiane des autres prix connus.</string>
+    <string name="no_price_japanese">Cote non disponible pour les cartes japonaises</string>
+    <string name="no_price_pocket">Carte du jeu mobile Pocket : elle ne se vend pas, donc pas de cote</string>
+    <string name="estimate_value">Estimation (%1$s)</string>
+    <string name="market_price_inline">Cote %1$s</string>
+    <string name="sold_for">Vendue %1$s</string>
+    <string name="my_binders_caps">MES CLASSEURS (%1$d)</string>
+    <string name="active_alerts_caps">ALERTES ACTIVES (%1$d)</string>
+    <string name="alert_body_below">%1$s : passée sous ton seuil de %2$s.</string>
+    <string name="alert_body_above">%1$s : passée au-dessus de ton seuil de %2$s.</string>
+    <string name="forgot_password">Mot de passe oublié ?</string>
+    <string name="password_reset_sent">Si un compte existe pour cette adresse, un lien vient d\'y être envoyé. Pense aux indésirables.</string>
 </resources>

@@ -141,7 +141,7 @@ internal fun ObsidianPortfolioScreen(
 
     val sortedEntries = remember(summary.entries, sortMode, cardLookup, sealedLookup) {
         sortPortfolioEntries(summary.entries, sortMode) { entry ->
-            cardLookup[entry.catalogId]?.nameFr ?: sealedLookup[entry.catalogId]?.nameFr ?: entry.catalogId
+            cardLookup[entry.catalogId]?.name ?: sealedLookup[entry.catalogId]?.name ?: entry.catalogId
         }
     }
     val isPositive = summary.unrealizedPnlCents >= 0L
@@ -497,7 +497,7 @@ internal fun ObsidianPortfolioScreen(
                     rowEntries.forEach { entry ->
                         val cardMeta = cardLookup[entry.catalogId]
                         val sealedMeta = if (entry.itemKind != "card") sealedLookup[entry.catalogId] else null
-                        val displayName = cardMeta?.nameFr ?: sealedMeta?.nameFr ?: entry.catalogId
+                        val displayName = cardMeta?.name ?: sealedMeta?.name ?: entry.catalogId
                         val imageUrl = cardMeta?.imageUrl ?: sealedMeta?.let { sealedImageUrl(it.id) }
                         val fallbackLabel = cardMeta?.number ?: "BOX"
                         val isHighValue = entry.totalMarketValueCents >= 10_000L
@@ -599,7 +599,7 @@ internal fun ObsidianPortfolioScreen(
             items(sortedEntries, key = { it.entryId }) { entry ->
                 val cardMeta = cardLookup[entry.catalogId]
                 val sealedMeta = if (entry.itemKind != "card") sealedLookup[entry.catalogId] else null
-                val displayName = cardMeta?.nameFr ?: sealedMeta?.nameFr ?: entry.catalogId
+                val displayName = cardMeta?.name ?: sealedMeta?.name ?: entry.catalogId
                 HairlineCard(
                     cornerRadius = 14.dp,
                     modifier = Modifier.fillMaxWidth().clickable {
@@ -615,7 +615,7 @@ internal fun ObsidianPortfolioScreen(
                         if (cardMeta != null) {
                             CardArtworkImage(
                                 imageUrl = cardMeta.imageUrl,
-                                cardName = cardMeta.nameFr,
+                                cardName = cardMeta.name,
                                 cardNumber = cardMeta.number,
                                 thumbnail = true,
                                 compactPlaceholder = true,
@@ -624,7 +624,7 @@ internal fun ObsidianPortfolioScreen(
                         } else if (sealedMeta != null) {
                             CardArtworkImage(
                                 imageUrl = sealedImageUrl(sealedMeta.id),
-                                cardName = sealedMeta.nameFr,
+                                cardName = sealedMeta.name,
                                 cardNumber = "BOX",
                                 thumbnail = true,
                                 compactPlaceholder = true,

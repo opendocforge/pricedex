@@ -21,6 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -332,6 +335,7 @@ private fun PriceChartCanvas(
     val dots = ObsidianPalette.TextSecondary
     val grid = ObsidianPalette.BorderSubtle
     val surface = ObsidianPalette.Background
+    val plate = ObsidianPalette.SurfaceElevated.copy(alpha = 0.88f)
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = muted, fontSize = 10.sp)
     val lowLabel = lowCents?.let { stringResource(R.string.chart_low_label, euros(it)) }
@@ -383,9 +387,6 @@ private fun PriceChartCanvas(
             val gy = top + h * i / 2f
             drawLine(grid, Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1.dp.toPx())
         }
-        drawText(textMeasurer, euros(hi), topLeft = Offset(0f, 0f), style = labelStyle)
-        drawText(textMeasurer, euros(lo), topLeft = Offset(0f, bottom - 14.dp.toPx()), style = labelStyle)
-
         // Prix le plus bas proposé : tirets et libellé « à partir de ».
         if (lowCents != null && lowLabel != null) {
             val ly = y(lowCents)
@@ -396,9 +397,6 @@ private fun PriceChartCanvas(
                 strokeWidth = 1.2.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx()))
             )
-            val measured = textMeasurer.measure(lowLabel, labelStyle)
-            val ty = (ly - measured.size.height - 2.dp.toPx()).coerceAtLeast(0f)
-            drawText(measured, topLeft = Offset(size.width - measured.size.width, ty))
         }
 
         // Cote du jour : ligne et dégradé dessous.
@@ -433,6 +431,31 @@ private fun PriceChartCanvas(
         points.forEach { p ->
             val s = p.salesCents ?: return@forEach
             drawCircle(dots.copy(alpha = 0.75f), radius = 2.8.dp.toPx(), center = Offset(x(p.epochDay), y(s)))
+        }
+
+        // Étiquettes en dernier, sur un fond, à gauche : les points les plus récents sont à droite.
+        fun label(text: TextLayoutResult, topY: Float) {
+            val pad = 3.dp.toPx()
+            val y0 = topY.coerceIn(0f, size.height - text.size.height)
+            drawRoundRect(
+                color = plate,
+                topLeft = Offset(-pad, y0),
+                size = Size(text.size.width + pad * 2, text.size.height.toFloat()),
+                cornerRadius = CornerRadius(pad)
+            )
+            drawText(text, topLeft = Offset(0f, y0))
+        }
+        val hiText = textMeasurer.measure(euros(hi), labelStyle)
+        val lineH = hiText.size.height.toFloat()
+        label(hiText, 0f)
+        val lowTop = if (lowCents != null) y(lowCents) - lineH - 2.dp.toPx() else null
+        // « À partir de » dit déjà la borne basse quand elle est toute proche.
+        if (lowTop == null || lowTop < bottom - lineH * 2.2f) {
+            label(textMeasurer.measure(euros(lo), labelStyle), bottom - lineH)
+        }
+        if (lowTop != null && lowLabel != null) {
+            // Sous le tiret quand la borne haute occupe déjà la place au-dessus.
+            label(textMeasurer.measure(lowLabel, labelStyle), if (lowTop < lineH) lowTop + lineH + 4.dp.toPx() else lowTop)
         }
 
         // Jour touché : repère vertical.

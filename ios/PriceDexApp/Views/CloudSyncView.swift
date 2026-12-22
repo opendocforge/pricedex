@@ -29,7 +29,7 @@ struct CloudSyncSheetView: View {
                         }
                         Spacer()
                         StatusPill(
-                            text: store.isCloudLoggedIn ? "Connecté" : "Hors compte",
+                            text: store.isCloudLoggedIn ? tr("Connecté") : tr("Hors compte"),
                             color: store.isCloudLoggedIn ? Obsidian.gain : Obsidian.textSecondary
                         )
                     }
@@ -39,7 +39,7 @@ struct CloudSyncSheetView: View {
                             Text(store.cloudEmail ?? "")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Obsidian.textPrimary)
-                            Text(store.cloudLastSync.map { "Dernière synchro : \($0)" } ?? "Pas encore synchronisé")
+                            Text(store.cloudLastSync.map { tr("Dernière synchro : \($0)") } ?? tr("Pas encore synchronisé"))
                                 .font(.caption)
                                 .foregroundStyle(Obsidian.textSecondary)
                         }
@@ -136,6 +136,18 @@ struct CloudSyncSheetView: View {
                         }
                         .buttonStyle(PrimaryButtonStyle())
                         .disabled(store.isCloudBusy || !email.contains("@") || password.count < 8)
+
+                        if store.canResetPassword && !isRegister {
+                            Button {
+                                Task { await store.requestPasswordReset(email: email) }
+                            } label: {
+                                Text("Mot de passe oublié ?")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Obsidian.textSecondary)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .disabled(store.isCloudBusy || !email.contains("@"))
+                        }
                     }
 
                     if let msg = store.cloudStatusMessage {
@@ -168,6 +180,8 @@ struct CloudSyncSheetView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .task {
+            if !store.isCloudLoggedIn { await store.refreshAuthFeatures() }
+        }
     }
 }

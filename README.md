@@ -64,12 +64,15 @@ Le serveur lit ces variables d'environnement :
 | `DATABASE_URL` | Postgres (Neon…) pour les comptes et la synchronisation | comptes cloud désactivés (503) |
 | `PRICEDEX_ALLOW_MEMORY_ACCOUNTS=1` | ouvre les comptes en mémoire, pour le développement local | — |
 | `GOOGLE_CLIENT_IDS` | identifiants clients OAuth acceptés comme audience, séparés par des virgules | connexion Google désactivée |
+| `BREVO_API_KEY` et `EMAIL_FROM` | envoi des e-mails : adresse à vérifier, mot de passe oublié (voir plus bas) | pas d'e-mail ; l'app masque « Mot de passe oublié ? » |
 | `PRICEDEX_ADMIN_TOKEN` | jeton exigé par `POST /api/v1/sync/prices/refresh` | route désactivée |
 | `PRICEDEX_CORS_ORIGINS` | sites web autorisés à appeler l'API depuis un navigateur | aucun (les apps mobiles n'en ont pas besoin) |
 
 Les jetons de session expirent après 90 jours et ne sont stockés que sous forme d'empreinte SHA-256. Une adresse est limitée à 60 tentatives de connexion ou d'inscription par quart d'heure, et un compte à 10 mots de passe faux. `POST /api/v1/auth/logout` révoque le jeton présenté.
 
-`DELETE /api/v1/auth/account` supprime le compte du jeton présenté, sa collection en ligne et toutes ses sessions ; les apps l'appellent depuis « Supprimer mon compte ». La politique de confidentialité ([`PRIVACY.md`](PRIVACY.md)) est servie sur `/privacy` : c'est l'adresse à donner aux fiches Google Play et App Store, après avoir complété le responsable et le contact.
+`DELETE /api/v1/auth/account` supprime le compte du jeton présenté, sa collection en ligne et toutes ses sessions ; les apps l'appellent depuis « Supprimer mon compte ». La politique de confidentialité ([`PRIVACY.md`](PRIVACY.md)) est servie sur `/privacy` : c'est l'adresse à donner aux fiches Google Play et App Store, après avoir complété le responsable et le contact. La page `/account/delete` permet de supprimer son compte sans l'app ; Google Play demande son adresse dans « Sécurité des données ».
+
+Pour les e-mails, il faut un compte [Brevo](https://www.brevo.com) (300 messages gratuits par jour) : y valider l'adresse d'expédition, créer une clé d'API, puis renseigner `BREVO_API_KEY` et `EMAIL_FROM` (par exemple `Pépite <compte@mondomaine.fr>`) chez l'hébergeur. La clé ne va jamais dans le dépôt.
 
 ## Application iOS
 
@@ -79,7 +82,11 @@ Les jetons de session expirent après 90 jours et ne sont stockés que sous form
 2. déclarer les deux identifiants et l'App Group dans le compte Apple Developer ;
 3. `make ios-project`, puis ouvrir `ios/PriceDex.xcodeproj`.
 
-La CI macOS génère ce projet et compile l'app pour le simulateur, sans signature.
+La CI macOS génère ce projet avec Xcode 26 (exigé par l'App Store), lance les tests de `ios/PriceDexTests` sur le simulateur et compile l'app pour un vrai iPhone, sans signature. Elle vérifie aussi le manifeste de confidentialité (`scripts/check-ios-app.py`) et que chaque phrase a sa traduction anglaise (`scripts/check-ios-english.py`).
+
+## Mesurer le scanner sur de vraies photos
+
+`cargo run --release -p pricedex-ffi --example scan_photos -- <dossier>` passe des photos de cartes au moteur de l'app et donne le taux de réussite par situation (pochette, classeur, reflet…), avec sa marge d'erreur. Le mode d'emploi est en tête de `crates/pricedex-ffi/examples/scan_photos.rs`. Il faut environ 300 photos variées pour un chiffre solide. Les photos restent hors du dépôt : elles montrent des illustrations protégées.
 
 ## Signature de l'APK de publication
 

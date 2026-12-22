@@ -52,13 +52,10 @@ fun QuickAddCardDialog(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val price = marketPriceEurCents?.takeIf { it > 0L }
+                    ?.let { stringResource(R.string.market_price_inline, formatCents(it)) }
                 Text(
-                    text = buildString {
-                        append("#$cardNumber")
-                        marketPriceEurCents?.takeIf { it > 0L }?.let {
-                            append(" · Cote ${String.format("%.2f €", it / 100.0)}")
-                        }
-                    },
+                    text = listOfNotNull("#$cardNumber", price).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = ObsidianPalette.TextMuted
                 )
@@ -104,7 +101,7 @@ fun QuickAddCardDialog(
                             modifier = Modifier.weight(1f)
                         ) {
                             Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                Text(stringResource(R.string.market_price_value, String.format("%.2f €", marketPriceEurCents / 100.0)), fontSize = 11.sp, color = ObsidianPalette.TextSecondary, maxLines = 1)
+                                Text(stringResource(R.string.market_price_value, formatCents(marketPriceEurCents)), fontSize = 11.sp, color = ObsidianPalette.TextSecondary, maxLines = 1)
                             }
                         }
                     }

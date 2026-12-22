@@ -48,19 +48,6 @@ fn to_sql(value: &Value) -> rusqlite::types::Value {
 }
 
 impl PriceDexDb {
-    /// `true` si l'utilisateur n'a encore rien saisi sur cet appareil.
-    pub fn has_no_user_data(&self) -> Result<bool, DbError> {
-        let conn = self.lock()?;
-        for table in ["collection_entries", "wishlist_items", "price_alerts", "sold_entries"] {
-            let any: bool =
-                conn.query_row(&format!("SELECT EXISTS(SELECT 1 FROM {table})"), [], |r| r.get(0))?;
-            if any {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
     /// Sauvegarde des données de l'utilisateur, en JSON.
     pub fn export_user_backup(&self) -> Result<String, DbError> {
         let conn = self.lock()?;
@@ -92,12 +79,11 @@ impl PriceDexDb {
         .map_err(|e| DbError::CorruptData(e.to_string()))
     }
 
-    /// Remet en place une sauvegarde sur une installation neuve. Rien n'est écrasé : si une
-    /// collection existe déjà, la sauvegarde est ignorée. Rend le nombre de lignes restaurées.
+    /// Remet en place une sauvegarde après une réinstallation. Rien n'est écrasé : ce qui a été
+    /// saisi entre-temps reste, la sauvegarde ne fait qu'ajouter ce qui manque. À appeler une fois
+    /// le catalogue installé (un classeur pointe vers son extension). Rend le nombre de lignes
+    /// restaurées.
     pub fn restore_user_backup(&self, json: &str) -> Result<usize, DbError> {
-        if !self.has_no_user_data()? {
-            return Ok(0);
-        }
         let backup: UserBackup =
             serde_json::from_str(json).map_err(|e| DbError::CorruptData(e.to_string()))?;
         if backup.version > BACKUP_VERSION {
@@ -155,7 +141,6 @@ mod tests {
     fn backup_restores_the_collection_on_a_new_device_only() {
         let old = PriceDexDb::open_in_memory().unwrap();
         seed_pokemon_starter_catalog(&old).unwrap();
-        assert!(old.has_no_user_data().unwrap());
         let now = Utc::now();
         old.upsert_collection_entry(&CollectionEntry {
             id: "e1".into(),
@@ -199,8 +184,16 @@ mod tests {
         assert_eq!(new.list_active_alerts().unwrap().len(), 1);
         assert_eq!(new.list_wishlist().unwrap().len(), 1);
 
-        // Une collection existe : la sauvegarde ne touche plus à rien.
+        // La même sauvegarde une seconde fois : rien ne change, rien n'est en double.
         assert_eq!(new.restore_user_backup(&json).unwrap(), 0);
+        // Une carte ajoutée avant la restauration est gardée.
+        let used = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&used).unwrap();
+        let mut other = entries[0].clone();
+        other.id = "e2".into();
+        used.upsert_collection_entry(&other).unwrap();
+        used.restore_user_backup(&json).unwrap();
+        assert_eq!(used.list_collection_entries(None).unwrap().len(), 2);
         assert!(PriceDexDb::open_in_memory().unwrap().restore_user_backup("pas du json").is_err());
     }
 }

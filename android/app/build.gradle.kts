@@ -9,12 +9,12 @@ plugins {
 
 android {
     namespace = "fr.pepite.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "fr.pepite.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         // Toujours croissant pour que chaque APK s'installe par-dessus le précédent : la CI le
         // calcule à partir de la date du commit (PRICEDEX_VERSION_CODE) ; 22 en build local.
         versionCode = providers.environmentVariable("PRICEDEX_VERSION_CODE").orNull?.toIntOrNull() ?: 22
@@ -67,42 +67,49 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
+    val composeBom = platform("androidx.compose:compose-bom:2026.06.01")
     implementation(composeBom)
-    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
+    implementation("androidx.core:core-ktx:1.18.0")
 
     // WorkManager for periodic background price sync & native local price-alert notifications
-    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation("androidx.work:work-runtime-ktx:2.11.2")
 
     // JNA runtime required by Mozilla UniFFI Kotlin bindings
-    implementation("net.java.dev.jna:jna:5.15.0@aar")
+    implementation("net.java.dev.jna:jna:5.19.1@aar")
 
     // Coil for async card artwork loading & disk caching
     implementation("io.coil-kt:coil-compose:2.7.0")
 
     // CameraX for real-time 60fps card scanning & pre-grading centering overlay
-    implementation("androidx.camera:camera-camera2:1.4.0")
-    implementation("androidx.camera:camera-lifecycle:1.4.0")
-    implementation("androidx.camera:camera-view:1.4.0")
+    implementation("androidx.camera:camera-camera2:1.6.2")
+    implementation("androidx.camera:camera-lifecycle:1.6.2")
+    implementation("androidx.camera:camera-view:1.6.2")
 
     // ML Kit on-device live Barcode/QR + Latin Text OCR (100% offline)
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
@@ -115,6 +122,13 @@ dependencies {
 
     // Tests unitaires JVM (logique pure : formatage, rangement des extensions) : gradle testDebugUnitTest
     testImplementation("junit:junit:4.13.2")
+    // Tests d'écran sans téléphone : Compose tourne sur la JVM grâce à Robolectric.
+    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation("androidx.test:core:1.7.0")
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation(composeBom)
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
 // Catalogue des cartes embarqué (assets/pricedex-catalog.db) : décrit par catalog/catalog.lock à la

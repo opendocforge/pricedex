@@ -681,6 +681,7 @@ async fn render_privacy_html() -> Html<String> {
         r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Pépite — Confidentialité</title><link rel="icon" type="image/png" href="/favicon.ico"><style>{css}
 body{{line-height:1.6;padding:32px 20px}}
 main{{max-width:720px;margin:0 auto}}
+a{{color:inherit}}
 .mark{{width:40px;height:40px}}
 h1{{font-size:30px;letter-spacing:-.5px}}
 h2{{font-size:18px;margin-top:32px}}
@@ -694,8 +695,17 @@ code{{background:var(--soft);border-radius:6px;padding:1px 6px;color:var(--fg)}}
 }
 
 /// Convertit le sous-ensemble de Markdown de `PRIVACY.md` : titres `#`/`##`, listes `- `
-/// (suite de ligne indentée), paragraphes et `code`. Le texte est échappé.
+/// (suite de ligne indentée), paragraphes, `code` et liens internes `[texte](/page)`. Le texte
+/// est échappé.
 fn markdown_to_html(markdown: &str) -> String {
+    /// `[texte](/page)` → lien ; seules les adresses du serveur lui-même sont acceptées.
+    fn links(text: &str) -> String {
+        let Some((before, rest)) = text.split_once('[') else { return text.to_string() };
+        if let Some((label, (path, after))) = rest.split_once("](/").and_then(|(l, r)| Some((l, r.split_once(')')?))) {
+            return format!("{before}<a href=\"/{path}\">{label}</a>{}", links(after));
+        }
+        format!("{before}[{}", links(rest))
+    }
     fn inline(text: &str) -> String {
         let escaped = html_escape(text);
         let mut out = String::new();
@@ -703,7 +713,7 @@ fn markdown_to_html(markdown: &str) -> String {
             if i % 2 == 1 {
                 out.push_str(&format!("<code>{part}</code>"));
             } else {
-                out.push_str(part);
+                out.push_str(&links(part));
             }
         }
         out
@@ -1083,6 +1093,9 @@ mod tests {
         assert!(page.contains("<li>votre collection : références des cartes et produits, langue,"));
         assert!(page.contains("l&#39;application"));
         assert!(page.contains("<code>/privacy</code>"));
+        assert!(page.contains("<a href=\"/account/delete\">/account/delete</a>"));
+        // Un crochet seul (champ à compléter) reste tel quel.
+        assert!(page.contains("[nom ou raison sociale à compléter]"));
         assert!(!page.contains("## "));
     }
 

@@ -13,6 +13,9 @@ private struct EngineBox: @unchecked Sendable {
 
 @MainActor
 final class PriceDexStore: ObservableObject {
+    /// Un seul moteur (donc une seule base ouverte) pour l'app et l'actualisation en arrière-plan.
+    static let shared = PriceDexStore()
+
     let engine: PriceDexEngine
 
     static let defaultPriceFeedURL = URL(
@@ -56,6 +59,8 @@ final class PriceDexStore: ObservableObject {
     @Published var cloudLastSync: String?
     @Published var cloudStatusMessage: String?
     @Published var isCloudBusy: Bool = false
+    /// Le serveur sait envoyer un lien pour changer de mot de passe.
+    @Published var canResetPassword: Bool = false
 
     var isCloudLoggedIn: Bool {
         guard let t = cloudToken, !t.isEmpty, let e = cloudEmail, !e.isEmpty else { return false }
@@ -75,6 +80,8 @@ final class PriceDexStore: ObservableObject {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         let dbPath = docs.appendingPathComponent("pricedex.db").path
         self.engine = try! PriceDexEngine(dbPath: dbPath)
+        // Noms des cartes et libellés du moteur dans la langue de l'app.
+        engine.setLanguage(language: AppLanguage.code)
 
         // Le catalogue embarqué (57 757 cartes) et ses cotes s'installent en tâche de fond après
         // l'ouverture : quelques secondes sur un téléphone, que l'app ne doit pas passer figée.
@@ -117,7 +124,7 @@ final class PriceDexStore: ObservableObject {
             if needsCatalog { UserDefaults.standard.set(true, forKey: Self.catalogMarker) }
             catalogError = nil
         case .failure(let error):
-            catalogError = "Installation du catalogue incomplète : \(Self.describe(error))"
+            catalogError = tr("Installation du catalogue incomplète : \(Self.describe(error))")
         }
         sets = (try? engine.listSets()) ?? sets
         cards = (try? engine.searchCardsByGame(query: searchQuery, game: selectedGame, limit: 300)) ?? cards
@@ -135,7 +142,7 @@ final class PriceDexStore: ObservableObject {
     }
 
     var shortPriceFeedDate: String {
-        guard let raw = priceFeedUpdatedAt, !raw.isEmpty else { return "hors-ligne" }
+        guard let raw = priceFeedUpdatedAt, !raw.isEmpty else { return tr("hors-ligne") }
         let parts = raw.prefix(10).split(separator: "-")
         return parts.count == 3 ? "\(parts[2])/\(parts[1])" : String(raw.prefix(10))
     }
@@ -163,7 +170,7 @@ final class PriceDexStore: ObservableObject {
         cloudEmail = nil
         cloudToken = nil
         cloudLastSync = nil
-        cloudStatusMessage = "Déconnecté."
+        cloudStatusMessage = tr("Déconnecté.")
         persistCloudSession()
     }
 
@@ -172,12 +179,12 @@ final class PriceDexStore: ObservableObject {
     func cloudDeleteAccount() async {
         guard !isCloudBusy, let token = cloudToken else { return }
         isCloudBusy = true
-        cloudStatusMessage = "Suppression du compte…"
+        cloudStatusMessage = tr("Suppression du compte…")
         defer { isCloudBusy = false }
 
         let base = cloudServerUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: "\(base)/api/v1/auth/account") else {
-            cloudStatusMessage = "URL du serveur invalide"
+            cloudStatusMessage = tr("URL du serveur invalide")
             return
         }
         var req = URLRequest(url: url)
@@ -188,19 +195,19 @@ final class PriceDexStore: ObservableObject {
 
         guard let (_, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse else {
-            cloudStatusMessage = "Serveur injoignable. Le compte n'a pas été supprimé ; réessaie plus tard."
+            cloudStatusMessage = tr("Serveur injoignable. Le compte n'a pas été supprimé ; réessaie plus tard.")
             return
         }
         // 401 : compte déjà supprimé ou session expirée ; il ne reste rien à effacer avec ce jeton.
         guard http.statusCode == 204 || http.statusCode == 401 else {
-            cloudStatusMessage = "Le serveur a refusé la suppression (HTTP \(http.statusCode)). Réessaie plus tard."
+            cloudStatusMessage = tr("Le serveur a refusé la suppression (HTTP \(http.statusCode)). Réessaie plus tard.")
             return
         }
         cloudEmail = nil
         cloudToken = nil
         cloudLastSync = nil
         persistCloudSession()
-        cloudStatusMessage = "Compte supprimé. La collection de ce téléphone est conservée."
+        cloudStatusMessage = tr("Compte supprimé. La collection de ce téléphone est conservée.")
     }
 
     /// Télécharge toutes les données du compte (export RGPD) dans un fichier JSON temporaire,
@@ -208,12 +215,12 @@ final class PriceDexStore: ObservableObject {
     func cloudExportAccount() async -> URL? {
         guard !isCloudBusy, let token = cloudToken else { return nil }
         isCloudBusy = true
-        cloudStatusMessage = "Téléchargement des données du compte…"
+        cloudStatusMessage = tr("Téléchargement des données du compte…")
         defer { isCloudBusy = false }
 
         let base = cloudServerUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: "\(base)/api/v1/auth/account") else {
-            cloudStatusMessage = "URL du serveur invalide"
+            cloudStatusMessage = tr("URL du serveur invalide")
             return nil
         }
         var req = URLRequest(url: url)
@@ -225,35 +232,35 @@ final class PriceDexStore: ObservableObject {
 
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse else {
-            cloudStatusMessage = "Serveur injoignable. Réessaie plus tard."
+            cloudStatusMessage = tr("Serveur injoignable. Réessaie plus tard.")
             return nil
         }
         guard http.statusCode == 200 else {
-            cloudStatusMessage = "Export impossible (HTTP \(http.statusCode))."
+            cloudStatusMessage = tr("Export impossible (HTTP \(http.statusCode)).")
             return nil
         }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("pepite-compte.json")
         do {
             try data.write(to: file, options: .atomic)
         } catch {
-            cloudStatusMessage = "Export impossible : \(error.localizedDescription)"
+            cloudStatusMessage = tr("Export impossible : \(error.localizedDescription)")
             return nil
         }
-        cloudStatusMessage = "Données téléchargées : choisis où les enregistrer ou les envoyer."
+        cloudStatusMessage = tr("Données téléchargées : choisis où les enregistrer ou les envoyer.")
         return file
     }
 
     func cloudAuthenticate(email: String, password: String, isRegister: Bool) async {
         guard !isCloudBusy else { return }
         isCloudBusy = true
-        cloudStatusMessage = "Connexion au serveur Render…"
+        cloudStatusMessage = tr("Connexion au serveur Render…")
         defer { isCloudBusy = false }
 
         let base = cloudServerUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let path = isRegister ? "/api/v1/auth/register" : "/api/v1/auth/login"
         guard let url = URL(string: "\(base)\(path)"),
-              let body = try? JSONSerialization.data(withJSONObject: ["email": email.trimmingCharacters(in: .whitespaces), "password": password]) else {
-            cloudStatusMessage = "URL ou identifiants invalides"
+              let body = try? JSONSerialization.data(withJSONObject: ["email": email.trimmingCharacters(in: .whitespaces), "password": password, "lang": AppLanguage.code]) else {
+            cloudStatusMessage = tr("URL ou identifiants invalides")
             return
         }
         var req = URLRequest(url: url)
@@ -265,7 +272,7 @@ final class PriceDexStore: ObservableObject {
 
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse else {
-            cloudStatusMessage = "Serveur injoignable"
+            cloudStatusMessage = tr("Serveur injoignable")
             return
         }
         guard (200...299).contains(http.statusCode),
@@ -286,20 +293,68 @@ final class PriceDexStore: ObservableObject {
     /// Messages du serveur traduits pour l'utilisateur.
     static func translateServerError(_ raw: String) -> String {
         let lower = raw.lowercased()
-        if lower.contains("already exists") { return "Ce compte existe déjà. Essaie de te connecter." }
-        if lower.contains("invalid credentials") { return "Email ou mot de passe incorrect." }
-        if lower.contains("min 8") { return "Email invalide ou mot de passe trop court (8 car. min)." }
-        if lower.contains("too many attempts") { return "Trop d'essais. Réessaie dans 15 minutes." }
+        if lower.contains("already exists") { return tr("Ce compte existe déjà. Essaie de te connecter.") }
+        if lower.contains("invalid credentials") { return tr("Email ou mot de passe incorrect.") }
+        if lower.contains("min 8") { return tr("Email invalide ou mot de passe trop court (8 car. min).") }
+        if lower.contains("too many attempts") { return tr("Trop d'essais. Réessaie dans 15 minutes.") }
         if lower.contains("cloud accounts disabled") {
-            return "Ce serveur n'a pas de stockage durable : la synchronisation y est désactivée."
+            return tr("Ce serveur n'a pas de stockage durable : la synchronisation y est désactivée.")
         }
         return raw
+    }
+
+    private var cloudBase: String {
+        cloudServerUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
+
+    /// Demande au serveur s'il peut envoyer des e-mails : sans cela, « Mot de passe oublié » reste masqué.
+    func refreshAuthFeatures() async {
+        guard let url = URL(string: "\(cloudBase)/api/v1/auth/features") else { return }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 65
+        req.setValue(pricedexUserAgent, forHTTPHeaderField: "User-Agent")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            canResetPassword = false
+            return
+        }
+        canResetPassword = obj["password_reset"] as? Bool ?? false
+    }
+
+    /// Demande un lien pour choisir un nouveau mot de passe. La réponse est la même que le compte
+    /// existe ou non, pour ne pas révéler qui est inscrit.
+    func requestPasswordReset(email: String) async {
+        guard !isCloudBusy else { return }
+        isCloudBusy = true
+        defer { isCloudBusy = false }
+        guard let url = URL(string: "\(cloudBase)/api/v1/auth/password/forgot"),
+              let body = try? JSONSerialization.data(withJSONObject: [
+                  "email": email.trimmingCharacters(in: .whitespaces), "lang": AppLanguage.code,
+              ]) else {
+            cloudStatusMessage = tr("URL du serveur invalide")
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 65
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(pricedexUserAgent, forHTTPHeaderField: "User-Agent")
+        req.httpBody = body
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse else {
+            cloudStatusMessage = tr("Serveur injoignable. Réessaie plus tard.")
+            return
+        }
+        cloudStatusMessage = (200...299).contains(http.statusCode)
+            ? tr("Si un compte existe pour cette adresse, un lien vient d'y être envoyé. Pense aux indésirables.")
+            : Self.translateServerError(String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)")
     }
 
     func syncCloudCollection() async {
         guard let token = cloudToken, !token.isEmpty, !isCloudBusy else { return }
         isCloudBusy = true
-        cloudStatusMessage = "Synchronisation (réveil Render si en veille)…"
+        cloudStatusMessage = tr("Synchronisation (réveil Render si en veille)…")
         defer { isCloudBusy = false }
 
         let base = cloudServerUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -308,7 +363,7 @@ final class PriceDexStore: ObservableObject {
               let localData = localJson.data(using: .utf8),
               let entriesObj = try? JSONSerialization.jsonObject(with: localData),
               let body = try? JSONSerialization.data(withJSONObject: ["entries": entriesObj]) else {
-            cloudStatusMessage = "Erreur d'export local"
+            cloudStatusMessage = tr("Erreur d'export local")
             return
         }
         var req = URLRequest(url: url)
@@ -321,11 +376,11 @@ final class PriceDexStore: ObservableObject {
 
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse else {
-            cloudStatusMessage = "Serveur injoignable"
+            cloudStatusMessage = tr("Serveur injoignable")
             return
         }
         if http.statusCode == 401 {
-            cloudStatusMessage = "Session expirée (Render a peut-être redémarré). Reconnecte-toi."
+            cloudStatusMessage = tr("Session expirée (Render a peut-être redémarré). Reconnecte-toi.")
             return
         }
         guard (200...299).contains(http.statusCode),
@@ -333,16 +388,16 @@ final class PriceDexStore: ObservableObject {
               let remoteEntries = obj["entries"],
               let remoteData = try? JSONSerialization.data(withJSONObject: remoteEntries),
               let remoteStr = String(data: remoteData, encoding: .utf8) else {
-            cloudStatusMessage = "Échec synchro HTTP \(http.statusCode)"
+            cloudStatusMessage = tr("Échec synchro HTTP \(http.statusCode)")
             return
         }
         let merged = (try? engine.mergeSyncJson(payloadJson: remoteStr)) ?? 0
         let totalCloud = obj["total_cloud_entries"] as? Int ?? 0
         let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "fr_FR")
-        fmt.dateFormat = "dd/MM 'à' HH:mm"
+        fmt.locale = AppLanguage.locale
+        fmt.setLocalizedDateFormatFromTemplate("ddMMHHmm")
         cloudLastSync = fmt.string(from: Date())
-        cloudStatusMessage = "Synchronisé · \(totalCloud) élément(s) cloud (\(merged) reçu(s))"
+        cloudStatusMessage = tr("Synchronisé · \(totalCloud) élément(s) cloud (\(Int(merged)) reçu(s))")
         persistCloudSession()
         refreshPortfolio()
     }
@@ -366,6 +421,7 @@ final class PriceDexStore: ObservableObject {
             refreshPortfolio()
             cards = (try? engine.searchCardsByGame(query: searchQuery, game: selectedGame, limit: 300)) ?? cards
         }
+        await PriceAlertNotifier.notifyNewAlerts(engine: engine)
     }
 
     func setCurrency(_ currency: String) {
@@ -411,7 +467,7 @@ final class PriceDexStore: ObservableObject {
     func addCard(_ card: FfiCard) -> Bool {
         quickAddCard(
             cardId: card.id,
-            name: card.nameFr,
+            name: card.name,
             purchasePriceCents: card.marketPriceEurCents,
             notes: nil
         )
@@ -421,7 +477,7 @@ final class PriceDexStore: ObservableObject {
     func addBinderSlot(_ slot: FfiBinderSlot) -> Bool {
         quickAddCard(
             cardId: slot.cardId,
-            name: slot.nameFr,
+            name: slot.name,
             purchasePriceCents: slot.marketPriceEurCents,
             notes: nil
         )
@@ -434,7 +490,7 @@ final class PriceDexStore: ObservableObject {
             cardId: cardId,
             name: name,
             purchasePriceCents: nil,
-            notes: "Ajouté par scanner (\(language))",
+            notes: tr("Ajouté par scanner (\(language))"),
             language: language
         )
     }
@@ -462,7 +518,7 @@ final class PriceDexStore: ObservableObject {
             )
             _ = try engine.addCardToCollection(input: req)
         } catch {
-            addCardError = "\(name) n'a pas été ajoutée à la collection : \(Self.describe(error))"
+            addCardError = tr("\(name) n'a pas été ajoutée à la collection : \(Self.describe(error))")
             return false
         }
         refreshPortfolio()
@@ -521,7 +577,7 @@ final class PriceDexStore: ObservableObject {
             sessionId: trade.sessionId,
             side: side,
             catalogId: card.id,
-            displayName: "\(card.nameFr) (\(card.number))",
+            displayName: "\(card.name) (\(card.number))",
             unitValueCents: value,
             quantity: 1
         ) {

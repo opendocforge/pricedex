@@ -36,4 +36,6 @@ GAME FREAK ou The Pokémon Company. Ces textes s'en tiennent donc à un usage de
 
 - Politique de confidentialité : `https://pricedex-api-1iqs.onrender.com/privacy` (en ligne une fois
   le serveur redéployé).
+- Suppression du compte, demandée par Google Play dans « Sécurité des données » :
+  `https://pricedex-api-1iqs.onrender.com/account/delete` (même condition).
 - Contact : une adresse e-mail dédiée au support, à créer.

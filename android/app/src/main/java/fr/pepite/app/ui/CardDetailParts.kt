@@ -19,7 +19,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -52,7 +51,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -141,12 +139,6 @@ internal fun HoloTiltCardImage(
             .widthIn(max = 296.dp)
             .aspectRatio(63f / 88f)
             .clickable(onClick = onClick)
-            .pointerInput(Unit) {
-                detectDragGestures { _, drag ->
-                    tiltX = (tiltX + drag.x / 180f).coerceIn(-1f, 1f)
-                    tiltY = (tiltY + drag.y / 180f).coerceIn(-1f, 1f)
-                }
-            }
             .graphicsLayer {
                 rotationY = tiltX * 14f
                 rotationX = -tiltY * 10f
@@ -182,23 +174,25 @@ internal fun HoloTiltCardImage(
     }
 }
 
-internal fun formatEuroCents(cents: Long): String {
-    val sign = if (cents < 0) "-" else ""
-    val abs = kotlin.math.abs(cents)
-    return "$sign${String.format("%.2f €", abs / 100.0)}"
-}
+internal fun formatEuroCents(cents: Long): String = formatCents(cents)
 
 internal data class PriceProvenance(val text: String, val stale: Boolean)
 
 /** « Cardmarket · tendance · relevé le 12/12/2026 » ; signale un prix de plus de 7 jours. */
-internal fun priceProvenance(context: android.content.Context, source: String?, recordedAtIso: String?): PriceProvenance {
+internal fun priceProvenance(
+    context: android.content.Context,
+    source: String?,
+    recordedAtIso: String?,
+    noPriceText: Int = R.string.no_price_recorded
+): PriceProvenance {
     val sourceLabel = when (source) {
         "cardmarket_trend" -> context.getString(R.string.source_cardmarket_trend)
+        "cardmarket_estimate" -> context.getString(R.string.source_cardmarket_estimate)
         "cardmarket_floor_nm" -> context.getString(R.string.source_cardmarket_floor)
         "ebay_sold_avg" -> context.getString(R.string.source_ebay_sold)
         "tcgplayer_market" -> "TCGplayer · market"
         "mercari_jp" -> "Mercari JP"
-        null -> return PriceProvenance(context.getString(R.string.no_price_recorded), stale = false)
+        null -> return PriceProvenance(context.getString(noPriceText), stale = false)
         else -> source
     }
     val recordedAt = recordedAtIso?.let { runCatching { java.time.OffsetDateTime.parse(it) }.getOrNull() }
@@ -210,6 +204,13 @@ internal fun priceProvenance(context: android.content.Context, source: String?, 
     } else {
         PriceProvenance(context.getString(R.string.price_recorded_on, sourceLabel, date), stale = false)
     }
+}
+
+/** Pourquoi une carte n'a pas de cote (voir `no_price_reason` côté moteur). */
+internal fun noPriceText(reason: String?): Int = when (reason) {
+    "japanese" -> R.string.no_price_japanese
+    "pocket" -> R.string.no_price_pocket
+    else -> R.string.no_price_recorded
 }
 
 /** Rang de rareté, d'après les libellés FR/EN/JP du catalogue. */
@@ -276,7 +277,7 @@ internal fun OtherVersionRow(other: FfiCard, onClick: () -> Unit) {
         ) {
             CardArtworkImage(
                 imageUrl = other.imageUrl,
-                cardName = other.nameFr,
+                cardName = other.name,
                 cardNumber = other.number,
                 compactPlaceholder = true,
                 modifier = Modifier.width(34.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(4.dp))
@@ -406,10 +407,10 @@ internal fun CollapsibleSection(title: String, initiallyExpanded: Boolean, conte
 /** Ticket GitHub prérempli pour signaler une cote erronée. */
 internal fun priceIssueUrl(context: Context, detail: FfiCardDetail, shownCents: Long): String {
     val card = detail.card
-    val title = context.getString(R.string.price_issue_title, card.nameFr, card.number)
+    val title = context.getString(R.string.price_issue_title, card.name, card.number)
     val body = context.getString(
         R.string.price_issue_body,
-        card.nameFr,
+        card.name,
         card.id,
         formatEuroCents(shownCents),
         detail.priceSource ?: "-",
