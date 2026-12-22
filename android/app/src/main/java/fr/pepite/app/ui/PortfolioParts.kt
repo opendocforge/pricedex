@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import fr.pepite.app.R
 import fr.pepite.app.ui.theme.HairlineCard
 import fr.pepite.app.ui.theme.ObsidianPalette
+import uniffi.pricedex_ffi.FfiCardSet
 
 // Éléments de l'accueil : répartition, raccourcis, premiers pas, tri de la galerie.
 
@@ -125,10 +127,11 @@ internal data class HomeCounts(
     val wishlist: Int = 0,
     val duplicates: Int = 0,
     val alerts: Int = 0,
-    val pinnedBinder: Pair<String, String>? = null
+    val pinnedBinder: Pair<String, String>? = null,
+    val pinnedSet: FfiCardSet? = null
 )
 
-private enum class HomeShortcut { POKEDEX, WISHLIST, DUPLICATES, BINDER, TRADES, ALERTS }
+private enum class HomeShortcut { POKEDEX, WISHLIST, DUPLICATES, BINDER, SET, TRADES, ALERTS }
 
 /** Raccourcis sous la valeur, dans l'ordre des objectifs choisis à la prise en main. */
 @Composable
@@ -141,16 +144,19 @@ internal fun HomeShortcuts(
     onOpenWishlist: () -> Unit,
     onOpenDuplicates: () -> Unit,
     onOpenBinder: (String) -> Unit,
+    onOpenSet: (String) -> Unit,
     onOpenTrade: () -> Unit,
     onOpenAlerts: () -> Unit
 ) {
     val order = buildList {
-        if (CardGoal.COLLECT in goals) addAll(listOf(HomeShortcut.WISHLIST, HomeShortcut.BINDER, HomeShortcut.DUPLICATES))
+        if (CardGoal.COLLECT in goals) addAll(listOf(HomeShortcut.WISHLIST, HomeShortcut.SET, HomeShortcut.BINDER, HomeShortcut.DUPLICATES))
         if (CardGoal.PLAY in goals) addAll(listOf(HomeShortcut.DUPLICATES, HomeShortcut.TRADES))
         if (CardGoal.INVEST in goals) add(HomeShortcut.ALERTS)
         if (CardGoal.SELL in goals) addAll(listOf(HomeShortcut.ALERTS, HomeShortcut.DUPLICATES))
-        addAll(listOf(HomeShortcut.POKEDEX, HomeShortcut.DUPLICATES, HomeShortcut.WISHLIST, HomeShortcut.BINDER, HomeShortcut.ALERTS))
-    }.distinct().filter { it != HomeShortcut.BINDER || counts.pinnedBinder != null }
+        addAll(listOf(HomeShortcut.POKEDEX, HomeShortcut.DUPLICATES, HomeShortcut.WISHLIST, HomeShortcut.SET, HomeShortcut.BINDER, HomeShortcut.ALERTS))
+    }.distinct().filter {
+        (it != HomeShortcut.BINDER || counts.pinnedBinder != null) && (it != HomeShortcut.SET || counts.pinnedSet != null)
+    }
 
     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(order) { shortcut ->
@@ -160,6 +166,9 @@ internal fun HomeShortcuts(
                 HomeShortcut.DUPLICATES -> ShortcutChip(Icons.Rounded.ContentCopy, "${stringResource(R.string.duplicates)} ${counts.duplicates}", onOpenDuplicates)
                 HomeShortcut.BINDER -> counts.pinnedBinder?.let { (id, name) ->
                     ShortcutChip(Icons.Rounded.Folder, stringResource(R.string.shortcut_pinned_binder, name)) { onOpenBinder(id) }
+                }
+                HomeShortcut.SET -> counts.pinnedSet?.let { set ->
+                    ShortcutChip(Icons.Filled.PushPin, stringResource(R.string.shortcut_pinned_binder, set.name)) { onOpenSet(set.id) }
                 }
                 HomeShortcut.TRADES -> ShortcutChip(Icons.Rounded.SwapHoriz, stringResource(R.string.shortcut_trades), onOpenTrade)
                 HomeShortcut.ALERTS -> ShortcutChip(Icons.Rounded.NotificationsNone, "${stringResource(R.string.shortcut_alerts)} ${counts.alerts}", onOpenAlerts)

@@ -85,7 +85,7 @@
 "Il le scanne avec Pépite et voit la même table, côtés inversés." = "They scan it with Pépite and see the same table, sides swapped.";
 "Impossible d'analyser les bordures — réessaie" = "Couldn't analyse the edges — try again";
 "Impossible d'ouvrir cette image" = "Couldn't open this image";
-"Installation du catalogue (57 757 cartes)…" = "Installing the catalog (57,757 cards)…";
+"Installation du catalogue…" = "Installing the catalog…";
 "Je donne" = "I give";
 "Je n'ai pas de carte sous la main" = "I don't have a card at hand";
 "Je reçois" = "I get";
@@ -542,3 +542,8 @@
 "Nom ou numéro" = "Name or number";
 "%@, possédée" = "%@, owned";
 "%@, manquante" = "%@, missing";
+"Extension suivie" = "Followed set";
+"%lld / %lld cartes" = "%lld / %lld cards";
+"Ajoute une carte, ou épingle une extension depuis sa page." = "Add a card, or pin a set from its page.";
+"Hausses et baisses, 30 jours" = "Price moves, 30 days";
+"Aucune de tes cartes n'a encore bougé de prix." = "None of your cards has changed price yet.";

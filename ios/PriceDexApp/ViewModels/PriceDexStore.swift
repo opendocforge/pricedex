@@ -91,7 +91,7 @@ final class PriceDexStore: ObservableObject {
         // Noms des cartes et libellés du moteur dans la langue de l'app.
         engine.setLanguage(language: AppLanguage.code)
 
-        // Le catalogue embarqué (57 757 cartes) et ses cotes s'installent en tâche de fond après
+        // Le catalogue embarqué et ses cotes s'installent en tâche de fond après
         // l'ouverture : quelques secondes sur un téléphone, que l'app ne doit pas passer figée.
         let needsCatalog = !defaults.bool(forKey: Self.catalogMarker)
             && Bundle.main.path(forResource: "pricedex-catalog", ofType: "db") != nil
@@ -487,7 +487,7 @@ final class PriceDexStore: ObservableObject {
     func togglePrivacy() {
         privacyMode.toggle()
         UserDefaults.standard.set(privacyMode, forKey: "pricedex_privacy_mode")
-        persistWidgetSnapshot()
+        updateWidgets()
     }
 
     func setGame(_ game: String?) {
@@ -505,12 +505,27 @@ final class PriceDexStore: ObservableObject {
         refreshPortfolio()
     }
 
-    private func persistWidgetSnapshot() {
+    /// Widgets de l'écran d'accueil : à rappeler quand ce qu'ils montrent change.
+    func updateWidgets() {
         let d = WidgetSnapshot.defaults
         d.set(formatMoney(portfolio.totalMarketValueCents, currency: selectedCurrency, hidden: privacyMode), forKey: WidgetSnapshot.valueKey)
         d.set(portfolio.roiPercent, forKey: WidgetSnapshot.roiKey)
         d.set(privacyMode, forKey: WidgetSnapshot.privacyKey)
-        WidgetCenter.shared.reloadTimelines(ofKind: WidgetSnapshot.widgetKind)
+        WidgetSnapshot.save(WidgetContent(
+            set: followedSet(
+                pinnedId: UserDefaults.standard.string(forKey: PrefKeys.pinnedSet) ?? "",
+                sets: sets, ownedBySet: (try? engine.ownedCardCountBySet()) ?? [:]
+            ),
+            movers: (analytics?.topMovers ?? []).prefix(PriceMoversCard.shown).map { mover in
+                let cents = engine.convertEurCents(amountEurCents: mover.currentCents, toCurrency: selectedCurrency)
+                return .init(
+                    id: mover.cardId, name: mover.name,
+                    price: privacyMode ? nil : formatMoney(cents, currency: selectedCurrency),
+                    change: formatPercent(Double(mover.deltaPercent)), up: mover.deltaPercent >= 0
+                )
+            }
+        ))
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     @discardableResult
@@ -656,7 +671,7 @@ final class PriceDexStore: ObservableObject {
         tradeHistory = (try? engine.listTradeHistory()) ?? []
         alerts = (try? engine.checkTriggeredAlerts()) ?? []
         revision += 1
-        persistWidgetSnapshot()
+        updateWidgets()
     }
 
     /// Retire un objet de la collection (demandé depuis l'accueil ou l'onglet Collection).

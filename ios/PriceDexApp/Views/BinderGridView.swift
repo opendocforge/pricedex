@@ -522,6 +522,7 @@ struct SetDetailView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     pinnedSetId = pinned ? "" : setId
+                    store.updateWidgets()
                 } label: {
                     Image(systemName: pinned ? "pin.fill" : "pin")
                 }

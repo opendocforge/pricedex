@@ -70,7 +70,7 @@ struct ContentView: View {
                 // Premier lancement : le catalogue complet s'installe pendant que l'app est utilisable.
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Installation du catalogue (57 757 cartes)…")
+                    Text("Installation du catalogue…")
                         .font(.app(.caption, .medium))
                         .foregroundStyle(Obsidian.textPrimary)
                 }
@@ -116,6 +116,9 @@ struct ContentView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(store.addCardError ?? "")
+        }
+        .onOpenURL { url in
+            if let link = WidgetLink(url) { nav.follow(link) }
         }
         .sheet(item: $nav.cardToOpen) { ref in
             CardDetailSheetView(cardId: ref.id).environmentObject(store)

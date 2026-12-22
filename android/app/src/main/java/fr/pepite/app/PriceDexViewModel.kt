@@ -102,7 +102,7 @@ class PriceDexViewModel(
     /** Incremented after each reload so that screens holding their own queries reload too. */
     var historyRevision by mutableIntStateOf(0)
         private set
-    /** True while the bundled catalogue (57 757 cards) is being installed on first launch. */
+    /** True while the bundled catalogue is being installed on first launch. */
     var isInstallingCatalog by mutableStateOf(EngineHolder.needsBundledData(application))
         private set
     var error by mutableStateOf<UserError?>(null)
@@ -405,17 +405,10 @@ class PriceDexViewModel(
         }
     }
 
-    private fun pushWidgetSnapshot() {
-        val summary = portfolio
-        val positive = summary.unrealizedPnlCents >= 0L
-        PriceDexWidgetProvider.updateSnapshot(
-            context = context,
-            valueText = formatMoney(summary.totalMarketValueCents, selectedCurrency, false),
-            roiText = "${if (positive) "+" else ""}${String.format("%.1f", summary.roiPercent)} %",
-            roiPositive = positive,
-            pokedexText = text(R.string.widget_pokedex, analytics.pokedexOwned.toInt(), analytics.pokedexTotal.toInt()),
-            updatedText = text(R.string.widget_prices_date, PriceFeedClient.formatShortDate(priceFeedUpdatedAt)),
-            privacyMode = privacyMode
+    /** Widgets de l'écran d'accueil : à rappeler quand ce qu'ils montrent change. */
+    fun pushWidgetSnapshot() {
+        WidgetSnapshot.update(
+            context, engine, portfolio, analytics, sets, ownedBySet, priceFeedUpdatedAt, selectedCurrency, privacyMode
         )
     }
 

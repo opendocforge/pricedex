@@ -49,6 +49,22 @@ final class StyleScreens: XCTestCase {
         }
         Appearance.shared.setStyle(.bourse)
         Appearance.shared.setDark(false)
+        let movers: [WidgetContent.Mover] = [
+            .init(id: "1", name: "Dracaufeu-ex", price: "142,00 €", change: "+12,4 %", up: true),
+            .init(id: "2", name: "Amphinobi et Zoroark-GX", price: "1 238,50 €", change: "+108,1 %", up: true),
+            .init(id: "3", name: "Pikachu", price: nil, change: "−6,3 %", up: false),
+        ]
+        func widget<Content: View>(_ content: Content, width: CGFloat) -> some View {
+            content.padding(16).frame(width: width, height: 158).background(RoundedRectangle(cornerRadius: 22).fill(.black))
+        }
+        try await draw("\(folder)/ecran-widgets.png", VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 20) {
+                widget(FollowedSetCard(set: .init(id: "a", name: "Écarlate et Violet : Flammes Obsidiennes", owned: 128, total: 230, percent: 56)), width: 158)
+                widget(FollowedSetCard(set: nil), width: 158)
+            }
+            widget(PriceMoversCard(movers: movers), width: 338)
+            widget(PriceMoversCard(movers: []), width: 338)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.gray))
         try await draw("\(folder)/ecran-especes.png", screen(NavigationStack { SpeciesIndexView() }))
 
         let photo = UIGraphicsImageRenderer(size: CGSize(width: 63, height: 88)).image { context in

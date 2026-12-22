@@ -78,7 +78,7 @@ Pour les e-mails, il faut un compte [Brevo](https://www.brevo.com) (300 messages
 
 ## Application iOS
 
-`ios/project.yml` décrit le projet Xcode : l'app `fr.pepite.app` et son widget `fr.pepite.app.widget`. Les deux partagent l'App Group `group.fr.pepite.app`, par lequel l'app transmet la valeur de la collection au widget. Avant la première compilation sur un appareil :
+`ios/project.yml` décrit le projet Xcode : l'app `fr.pepite.app` et ses widgets `fr.pepite.app.widget`. Les deux partagent l'App Group `group.fr.pepite.app`, par lequel l'app transmet aux widgets ce qu'ils montrent (valeur de la collection, extension épinglée, hausses et baisses). Avant la première compilation sur un appareil :
 
 1. renseigner `DEVELOPMENT_TEAM` dans `ios/project.yml` (ou dans Xcode, Signing & Capabilities) ;
 2. déclarer les deux identifiants et l'App Group dans le compte Apple Developer ;

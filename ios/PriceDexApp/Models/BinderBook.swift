@@ -18,12 +18,30 @@ struct SetBinder: Identifiable, Equatable {
     var progress: Double { total == 0 ? 0 : Double(owned) / Double(total) }
     var missing: Int { total - owned }
 
-    /// « 16 % » ; jamais « 0 % » pour un classeur commencé ni « 100 % » avant la dernière carte.
-    var percent: Int {
-        if owned == 0 { return 0 }
-        if missing == 0 { return 100 }
-        return min(max(Int((progress * 100).rounded()), 1), 99)
+    var percent: Int { completionPercent(owned: owned, total: total) }
+}
+
+/// « 16 % » ; jamais « 0 % » pour une extension commencée ni « 100 % » avant la dernière carte.
+func completionPercent(owned: Int, total: Int) -> Int {
+    if owned == 0 || total == 0 { return 0 }
+    if owned >= total { return 100 }
+    return min(max(Int((Double(owned) / Double(total) * 100).rounded()), 1), 99)
+}
+
+/// Extension montrée par le widget : celle épinglée depuis sa page ; à défaut, la plus avancée de
+/// celles qui restent à finir.
+func followedSet(pinnedId: String, sets: [FfiCardSet], ownedBySet: [String: UInt32]) -> WidgetContent.FollowedSet? {
+    func of(_ set: FfiCardSet) -> WidgetContent.FollowedSet {
+        let owned = Int(ownedBySet[set.id] ?? 0)
+        let total = max(Int(set.totalCards), owned)
+        return .init(id: set.id, name: set.name, owned: owned, total: total, percent: completionPercent(owned: owned, total: total))
     }
+    if let pinned = sets.first(where: { $0.id == pinnedId }) { return of(pinned) }
+    let started = sets.filter { (ownedBySet[$0.id] ?? 0) > 0 }.map(of).sorted { a, b in
+        let (x, y) = (a.owned * b.total, b.owned * a.total)
+        return x != y ? x > y : a.owned > b.owned
+    }
+    return started.first { $0.owned < $0.total } ?? started.first
 }
 
 /// Un classeur par extension commencée, le plus avancé d'abord. La couleur suit l'ordre d'arrivée

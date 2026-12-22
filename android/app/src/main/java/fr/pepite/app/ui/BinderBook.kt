@@ -25,13 +25,36 @@ internal data class SetBinder(
     val progress: Float get() = if (total == 0) 0f else owned.toFloat() / total
     val missing: Int get() = total - owned
 
-    /** « 16 % » ; jamais « 0 % » pour un classeur commencé ni « 100 % » avant la dernière carte. */
-    val percent: Int
-        get() = when {
-            owned == 0 -> 0
-            missing == 0 -> 100
-            else -> Math.round(progress * 100).coerceIn(1, 99)
-        }
+    val percent: Int get() = completionPercent(owned, total)
+}
+
+/** « 16 % » ; jamais « 0 % » pour une extension commencée ni « 100 % » avant la dernière carte. */
+internal fun completionPercent(owned: Int, total: Int): Int = when {
+    owned == 0 || total == 0 -> 0
+    owned >= total -> 100
+    else -> Math.round(owned * 100f / total).coerceIn(1, 99)
+}
+
+/** Extension épinglée depuis sa page : raccourci de l'accueil et widget « Extension suivie ». */
+internal const val PINNED_SET_KEY = "pinned_set_id"
+
+/** Avancement de l'extension montrée par le widget. */
+@Immutable
+internal data class FollowedSet(val id: String, val name: String, val owned: Int, val total: Int) {
+    val missing: Int get() = total - owned
+    val percent: Int get() = completionPercent(owned, total)
+}
+
+/** L'extension épinglée ; à défaut, la plus avancée de celles qui restent à finir. */
+internal fun followedSet(pinnedId: String?, sets: List<FfiCardSet>, ownedBySet: Map<String, Int>): FollowedSet? {
+    fun of(set: FfiCardSet): FollowedSet {
+        val owned = ownedBySet[set.id] ?: 0
+        return FollowedSet(set.id, set.name, owned, set.totalCards.toInt().coerceAtLeast(owned))
+    }
+    sets.firstOrNull { it.id == pinnedId }?.let { return of(it) }
+    val started = sets.filter { (ownedBySet[it.id] ?: 0) > 0 }.map(::of)
+    val order = compareBy<FollowedSet>({ it.owned.toDouble() / it.total }, { it.owned })
+    return started.filter { it.missing > 0 }.maxWithOrNull(order) ?: started.maxWithOrNull(order)
 }
 
 /**

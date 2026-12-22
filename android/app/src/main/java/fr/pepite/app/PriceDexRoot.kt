@@ -51,6 +51,7 @@ import fr.pepite.app.ui.PriceAlertsSheet
 import fr.pepite.app.ui.QuickAddCardDialog
 import fr.pepite.app.ui.ScannerScreen
 import fr.pepite.app.ui.SealedDetailSheet
+import fr.pepite.app.ui.SetRequest
 import fr.pepite.app.ui.ShareCollectionSheet
 import fr.pepite.app.ui.ToolsAndSettingsScreen
 import fr.pepite.app.ui.TrendsScreen
@@ -66,7 +67,9 @@ private data class NavDestination(@StringRes val label: Int, val icon: ImageVect
 fun PriceDexRoot(
     engine: PriceDexEngine,
     cardToOpen: String? = null,
-    onCardOpened: () -> Unit = {}
+    onCardOpened: () -> Unit = {},
+    setToOpen: String? = null,
+    onSetOpened: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val vm: PriceDexViewModel = viewModel(
@@ -82,6 +85,7 @@ fun PriceDexRoot(
     var showShareSheet by remember { mutableStateOf(false) }
     var collectionJump by remember { mutableStateOf<CollectionQuickJump?>(null) }
     var collectionBinderId by remember { mutableStateOf<String?>(null) }
+    var collectionSet by remember { mutableStateOf<SetRequest?>(null) }
     // La loupe de l'accueil ouvre Collection avec le champ de recherche prêt à taper.
     var searchRequested by remember { mutableStateOf(false) }
     var selectedCardIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
@@ -167,6 +171,7 @@ fun PriceDexRoot(
         if (idx != 1) {
             collectionJump = null
             collectionBinderId = null
+            collectionSet = null
         }
         if (idx != 4) showTradeRoom = false
         selectedTab = idx
@@ -181,6 +186,21 @@ fun PriceDexRoot(
     fun jumpInCollection(jump: CollectionQuickJump) {
         goToTab(1)
         collectionJump = jump
+    }
+    fun openSet(setId: String) {
+        val set = vm.sets.firstOrNull { it.id == setId } ?: return
+        goToTab(1)
+        collectionSet = SetRequest(set)
+    }
+    // Widget « Extension suivie » touché : sa page s'ouvre dès que les extensions sont chargées.
+    LaunchedEffect(setToOpen, vm.sets.isEmpty()) {
+        val id = setToOpen ?: return@LaunchedEffect
+        if (vm.sets.isEmpty()) return@LaunchedEffect
+        showAlertsSheet = false
+        selectedCardIdForDetail = null
+        selectedSealedIdForDetail = null
+        openSet(id)
+        onSetOpened()
     }
 
     BackHandler(enabled = tabHistory.isNotEmpty() || selectedTab != 0) {
@@ -351,6 +371,7 @@ fun PriceDexRoot(
                             goToTab(1)
                             collectionBinderId = binderId
                         },
+                        onOpenSet = ::openSet,
                         onOpenTrade = {
                             goToTab(4)
                             showTradeRoom = true
@@ -385,6 +406,8 @@ fun PriceDexRoot(
                     refreshTrigger = historyRevision,
                     initialQuickJump = collectionJump,
                     initialCustomBinderId = collectionBinderId,
+                    initialSet = collectionSet,
+                    onPinnedSetChanged = vm::pushWidgetSnapshot,
                     onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
                     onCollectionUpdated = { refreshAll() },
                     onQuickAddCard = vm::quickAddCard,

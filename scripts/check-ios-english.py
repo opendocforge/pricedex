@@ -13,12 +13,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "ios"
 STRINGS = ROOT / "PriceDexApp/Resources/en.lproj/Localizable.strings"
+# Le widget a son propre fichier, qui couvre aussi les vues partagées avec l'app.
+WIDGET_STRINGS = ROOT / "PriceDexWidget/en.lproj/Localizable.strings"
 
 # Paramètres dont le littéral est traduit par SwiftUI ou par `uiText`.
 CALLS = (
     "tr|uiText|Text|Label|Button|Picker|Toggle|TextField|SecureField|Section|SectionLabel|Menu|Link"
     r"|CollapsibleSection|FilterChip|ListTile|FirstStep|Entry|LedgerRow|PriceField|choices|EmptyListMessage|legendItem"
-    r"|\.navigationTitle|\.alert|\.confirmationDialog|\.accessibilityLabel|\.accessibilityHint|\.searchable"
+    r"|\.navigationTitle|\.alert|\.confirmationDialog|\.accessibilityLabel|\.accessibilityHint|\.searchable|\.configurationDisplayName|\.description"
 )
 # Identiques dans les deux langues : noms propres, sigles, marques.
 SAME = {
@@ -61,12 +63,12 @@ def is_integer(expr: str) -> bool:
                              r"|(?:binder|selected)\.(?:owned|total)", expr.strip()))
 
 
-def main() -> int:
-    text = STRINGS.read_text(encoding="utf-8")
+def check(strings: Path, files: list[Path]) -> int:
+    text = strings.read_text(encoding="utf-8")
     keys = set(re.findall(r'^"((?:[^"\\]|\\.)*)"\s*=', text, re.M))
     dup = [k for k in keys if len(re.findall(r'^"' + re.escape(k) + r'"\s*=', text, re.M)) > 1]
     missing, used = [], set()
-    for path in sorted((ROOT / "PriceDexApp").rglob("*.swift")):
+    for path in files:
         if "Generated" in path.parts:
             continue
         src = "\n".join("" if line.strip().startswith("//") else line for line in path.read_text(encoding="utf-8").split("\n"))
@@ -93,8 +95,14 @@ def main() -> int:
         print("sans traduction :", line)
     for key in sorted(dup):
         print("clé en double :", key)
-    print(f"{len(keys)} traductions, {len(set(missing))} phrase(s) sans traduction")
+    print(f"{strings.relative_to(ROOT).parts[0]} : {len(keys)} traductions, {len(set(missing))} phrase(s) sans traduction")
     return 1 if missing or dup else 0
+
+
+def main() -> int:
+    app = sorted((ROOT / "PriceDexApp").rglob("*.swift"))
+    widget = sorted([*(ROOT / "PriceDexWidget").rglob("*.swift"), *(ROOT / "PriceDexApp/Shared").rglob("*.swift")])
+    return check(STRINGS, app) | check(WIDGET_STRINGS, widget)
 
 
 if __name__ == "__main__":

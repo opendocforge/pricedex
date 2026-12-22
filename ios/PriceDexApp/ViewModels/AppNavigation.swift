@@ -46,6 +46,18 @@ final class AppNavigation: ObservableObject {
         cardToOpen = CardRef(id: id)
     }
 
+    /// Widget touché.
+    func follow(_ link: WidgetLink) {
+        switch link {
+        case .card(let id): openCard(id)
+        case .set(let id):
+            showCloudSheet = false
+            showImportSheet = false
+            cardToOpen = nil
+            openInCollection(.set(id))
+        }
+    }
+
     func openSearch() {
         focusSearch = true
         tab = 1

@@ -2,3 +2,11 @@
 "Mode discret" = "Discreet mode";
 "Patrimoine Pépite" = "Pépite collection value";
 "Suis la valeur de ta collection TCG depuis ton écran d'accueil." = "Track the value of your TCG collection from your Home Screen.";
+"Extension suivie" = "Followed set";
+"%lld / %lld cartes" = "%lld / %lld cards";
+"Ajoute une carte, ou épingle une extension depuis sa page." = "Add a card, or pin a set from its page.";
+"Hausses et baisses, 30 jours" = "Price moves, 30 days";
+"Aucune de tes cartes n'a encore bougé de prix." = "None of your cards has changed price yet.";
+"Où tu en es dans l'extension épinglée." = "How far you are in your pinned set.";
+"Hausses et baisses" = "Price moves";
+"Tes cartes qui ont le plus bougé en 30 jours." = "Your cards that moved the most in 30 days.";

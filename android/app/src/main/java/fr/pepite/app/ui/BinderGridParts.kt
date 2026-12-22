@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Add
@@ -54,7 +56,10 @@ internal fun DetailTopBar(
     onBack: () -> Unit,
     /** null : cet écran n'a pas d'affichage en liste. */
     listMode: Boolean? = null,
-    onToggleList: () -> Unit = {}
+    onToggleList: () -> Unit = {},
+    /** null : cet écran ne s'épingle pas. */
+    pinned: Boolean? = null,
+    onTogglePin: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -98,6 +103,21 @@ internal fun DetailTopBar(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (pinned != null) {
+                Surface(
+                    onClick = onTogglePin,
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (pinned) ObsidianPalette.AccentTint else ObsidianPalette.Surface,
+                    border = BorderStroke(1.dp, if (pinned) ObsidianPalette.Accent else ObsidianPalette.Border)
+                ) {
+                    Icon(
+                        imageVector = if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                        contentDescription = stringResource(if (pinned) R.string.unpin_from_home else R.string.pin_to_home),
+                        tint = if (pinned) ObsidianPalette.Accent else ObsidianPalette.TextSecondary,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp).size(15.dp)
+                    )
+                }
+            }
             if (listMode != null) {
                 Surface(
                     onClick = onToggleList,

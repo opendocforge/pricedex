@@ -40,6 +40,7 @@ class PriceAlertWorker(
             if (!EngineHolder.needsBundledData(applicationContext)) PriceFeedClient.syncCatalog(engine)
             runCatching { PriceFeedClient.syncFromNetwork(engine) }
             notifyNewAlerts(applicationContext, engine)
+            runCatching { WidgetSnapshot.refresh(applicationContext, engine) }
             CollectionBackup.write(applicationContext, engine)
             Result.success()
         } catch (_: Exception) {

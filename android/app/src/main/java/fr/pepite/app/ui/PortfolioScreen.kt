@@ -114,6 +114,7 @@ internal class HomeActions(
     val onOpenWishlist: () -> Unit,
     val onOpenDuplicates: () -> Unit,
     val onOpenBinder: (String) -> Unit,
+    val onOpenSet: (String) -> Unit,
     val onOpenTrade: () -> Unit,
     val onOpenScanner: () -> Unit,
     val onOpenSync: () -> Unit,
@@ -143,16 +144,18 @@ internal fun PortfolioScreen(
 ) {
     val context = LocalContext.current
     // Raccourcis et premiers pas : comptes relus à chaque modification de la collection.
-    val counts by produceState(initialValue = HomeCounts(), historyRevision, summary.totalItems) {
+    val counts by produceState(initialValue = HomeCounts(), historyRevision, summary.totalItems, sets.size) {
         value = onEngine {
-            val pinnedId = context.getSharedPreferences("pricedex_prefs", Context.MODE_PRIVATE)
-                .getString(PINNED_BINDER_KEY, null)
+            val prefs = context.getSharedPreferences("pricedex_prefs", Context.MODE_PRIVATE)
+            val pinnedId = prefs.getString(PINNED_BINDER_KEY, null)
+            val pinnedSetId = prefs.getString(PINNED_SET_KEY, null)
             HomeCounts(
                 wishlist = runCatching { engine.listWishlist().size }.getOrDefault(0),
                 duplicates = runCatching { engine.listDuplicates().size }.getOrDefault(0),
                 alerts = runCatching { engine.listPriceAlerts().size }.getOrDefault(0),
                 pinnedBinder = pinnedId?.let { id -> runCatching { engine.listBinders() }.getOrDefault(emptyList()).firstOrNull { it.id == id } }
-                    ?.let { it.id to it.name }
+                    ?.let { it.id to it.name },
+                pinnedSet = pinnedSetId?.let { id -> sets.firstOrNull { it.id == id } }
             )
         }
     }
@@ -315,6 +318,7 @@ internal fun HomeFooter(data: HomeData, actions: HomeActions, modifier: Modifier
             onOpenWishlist = actions.onOpenWishlist,
             onOpenDuplicates = actions.onOpenDuplicates,
             onOpenBinder = actions.onOpenBinder,
+            onOpenSet = actions.onOpenSet,
             onOpenTrade = actions.onOpenTrade,
             onOpenAlerts = actions.onAlerts
         )

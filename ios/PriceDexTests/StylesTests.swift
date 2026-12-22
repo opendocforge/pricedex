@@ -154,6 +154,26 @@ final class StylesContentTests: XCTestCase {
         XCTAssertEqual(setBinders(items: [item("c", 1)], sets: [set("s1", 900)], ownedBySet: ["s1": 899]).first?.percent, 99)
     }
 
+    func testThePinnedSetComesFirstThenTheMostAdvancedUnfinishedOne() {
+        let sets = [set("a", 100), set("b", 50), set("c", 10), set("d", 200)]
+        let owned: [String: UInt32] = ["a": 60, "b": 40, "c": 10]
+        XCTAssertEqual(followedSet(pinnedId: "", sets: sets, ownedBySet: owned)?.id, "b")
+        let pinned = followedSet(pinnedId: "d", sets: sets, ownedBySet: owned)
+        XCTAssertEqual([pinned?.owned, pinned?.total, pinned?.percent], [0, 200, 0])
+        XCTAssertEqual(followedSet(pinnedId: "retirée", sets: sets, ownedBySet: owned)?.id, "b")
+        XCTAssertEqual(followedSet(pinnedId: "", sets: sets, ownedBySet: ["c": 10])?.percent, 100)
+        XCTAssertNil(followedSet(pinnedId: "", sets: sets, ownedBySet: [:]))
+        XCTAssertEqual(completionPercent(owned: 206, total: 207), 99)
+    }
+
+    func testAWidgetLinkComesBackAsItWas() throws {
+        for link in [WidgetLink.card("pkmn-sv03.5-199"), .set("pkmn-jp-SV2a"), .set("op-é 1")] {
+            XCTAssertEqual(WidgetLink(try XCTUnwrap(link.url)), link)
+        }
+        XCTAssertNil(WidgetLink(try XCTUnwrap(URL(string: "https://example.com/carte/x"))))
+        XCTAssertNil(WidgetLink(try XCTUnwrap(URL(string: "pepite://carte"))))
+    }
+
     func testGradedCardsStayOutOfTheBinderValue() {
         let binders = setBinders(items: [item("brute", 300), item("psa", 90_000, graded: "PSA 10")], sets: [set("s1", 10)], ownedBySet: ["s1": 2])
         XCTAssertEqual(binders.first?.valueCents, 300)

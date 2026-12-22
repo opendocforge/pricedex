@@ -60,6 +60,9 @@ import uniffi.pricedex_ffi.PriceDexEngine
 
 enum class CollectionQuickJump { POKEDEX, WISHLIST, DUPLICATES, MASTER }
 
+/** Extension à ouvrir, demandée hors de cet écran : chaque demande est neuve, même pour la même extension. */
+internal class SetRequest(val set: FfiCardSet)
+
 private sealed interface CollectionDest {
     data object Hub : CollectionDest
     /** Style Classeur : une extension commencée, page par page. */
@@ -84,6 +87,9 @@ internal fun BinderGridScreen(
     refreshTrigger: Int = 0,
     initialCustomBinderId: String? = null,
     initialQuickJump: CollectionQuickJump? = null,
+    initialSet: SetRequest? = null,
+    /** L'extension épinglée a changé : le widget qui la montre se met à jour. */
+    onPinnedSetChanged: () -> Unit = {},
     onOpenCard: (String) -> Unit,
     onCollectionUpdated: () -> Unit,
     /** One-tap add of a card (catalogue finish, no binder); the caller reloads and reports failures. */
@@ -116,8 +122,9 @@ internal fun BinderGridScreen(
         chosenView = HubView.SETS
         searchAsked = true
     }
-    var dest by remember(initialCustomBinderId, initialQuickJump) {
+    var dest by remember(initialCustomBinderId, initialQuickJump, initialSet) {
         val start: CollectionDest = when {
+            initialSet != null -> CollectionDest.SetDetail(initialSet.set)
             initialCustomBinderId != null -> CollectionDest.CustomBinderDetail(initialCustomBinderId)
             initialQuickJump == CollectionQuickJump.POKEDEX -> CollectionDest.Pokedex
             initialQuickJump == CollectionQuickJump.WISHLIST -> CollectionDest.Wishlist
@@ -144,6 +151,7 @@ internal fun BinderGridScreen(
     // Famille d'où l'on a ouvert une extension : le retour y ramène.
     var familyOrigin by remember { mutableStateOf<SeriesFamily?>(null) }
     var pinnedBinderId by remember { mutableStateOf(viewPrefs.getString(PINNED_BINDER_KEY, null)) }
+    var pinnedSetId by remember { mutableStateOf(viewPrefs.getString(PINNED_SET_KEY, null)) }
     val setListState = rememberLazyListState()
     var selectedGame by remember { mutableStateOf<String?>(null) }
     var setSearch by remember { mutableStateOf(catalogQuery) }
@@ -671,7 +679,13 @@ internal fun BinderGridScreen(
                     onToggleList = { toggleListMode() },
                     gridCols = gridCols,
                     onToggleCols = { cycleGridCols() },
-                    onBack = { backFromDetail() }
+                    onBack = { backFromDetail() },
+                    pinned = pinnedSetId == current.set.id,
+                    onTogglePin = {
+                        pinnedSetId = if (pinnedSetId == current.set.id) null else current.set.id
+                        viewPrefs.edit().putString(PINNED_SET_KEY, pinnedSetId).apply()
+                        onPinnedSetChanged()
+                    }
                 )
 
                 Spacer(Modifier.height(8.dp))

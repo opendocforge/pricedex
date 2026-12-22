@@ -2,7 +2,7 @@
 <resources>
     <string name="loading_collection">Chargement de ta collection…</string>
     <string name="cd_logo">Logo Pépite</string>
-    <string name="catalog_installing">Installation du catalogue complet (57 757 cartes)… La recherche s\'enrichit dans quelques secondes.</string>
+    <string name="catalog_installing">Installation du catalogue complet… La recherche s\'enrichit dans quelques secondes.</string>
     <string name="realized_profit_caps">PROFIT RÉALISÉ</string>
     <string name="national_pokedex_caps">INDEX DES ESPÈCES</string>
     <string name="export_csv">Exporter CSV</string>
@@ -873,4 +873,16 @@
     <string name="species_search_hint">Nom ou numéro</string>
     <string name="species_none">Aucune espèce trouvée.</string>
     <string name="species_none_owned">Ajoute une carte Pokémon : son espèce s\'allumera ici.</string>
+    <string name="widget_portfolio_name">Pépite · Patrimoine</string>
+    <string name="widget_set_name_label">Pépite · Extension suivie</string>
+    <string name="widget_movers_name_label">Pépite · Hausses et baisses</string>
+    <string name="widget_portfolio_description">La valeur de ta collection.</string>
+    <string name="widget_set_description">Où tu en es dans l\'extension épinglée.</string>
+    <string name="widget_movers_description">Tes cartes qui ont le plus bougé en 30 jours.</string>
+    <string name="widget_set_title">Extension suivie</string>
+    <string name="widget_set_percent">%1$d %%</string>
+    <string name="widget_set_count">%1$d / %2$d cartes</string>
+    <string name="widget_set_empty">Ajoute une carte, ou épingle une extension depuis sa page.</string>
+    <string name="widget_movers_title">Hausses et baisses, 30 jours</string>
+    <string name="widget_movers_empty">Aucune de tes cartes n\'a encore bougé de prix.</string>
 </resources>

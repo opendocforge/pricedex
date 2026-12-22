@@ -51,7 +51,7 @@ struct IndexedCard {
     illustrator_tokens: Vec<String>,
 }
 
-/// Pre-indexed offline scanner index built once across all 57,757+ catalog cards.
+/// Pre-indexed offline scanner index built once across the whole catalog.
 /// Enables sub-15 ms multi-zone OCR matching with zero inner-loop allocations.
 #[derive(Debug, Clone)]
 pub struct ScanIndex {
