@@ -424,7 +424,7 @@ private fun PriceSources(detail: FfiCardDetail, onReport: () -> Unit, modifier: 
     }
 }
 
-/** Prix par état, par variante et par note ; « ≈ » devant ce qui est calculé et non relevé. */
+/** Prix par état, par version et par note ; « ≈ » devant ce qui est calculé et non relevé. */
 @Composable
 private fun PriceTables(detail: FfiCardDetail, modifier: Modifier = Modifier) {
     if ((detail.card.marketPriceEurCents ?: 0L) > 0L && detail.conditionPrices.isNotEmpty()) {
@@ -438,13 +438,16 @@ private fun PriceTables(detail: FfiCardDetail, modifier: Modifier = Modifier) {
             }
         }
     }
-    if (detail.variantPrices.isNotEmpty()) {
+    if (detail.variantPrices.size > 1) {
         Box(modifier) {
             CollapsibleSection(stringResource(R.string.by_variant), initiallyExpanded = false) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(detail.variantPrices) { PriceCell(it.label, formatEuroCents(it.priceCents), it.isEstimate) }
+                    items(detail.variantPrices) {
+                        val label = if (it.usMarket) stringResource(R.string.variant_us, it.label) else it.label
+                        PriceCell(label, it.priceCents?.let { cents -> formatEuroCents(cents) } ?: "—", false)
+                    }
                 }
-                if (detail.variantPrices.any { it.isEstimate }) Legend(R.string.variant_estimate_legend)
+                if (detail.variantPrices.any { it.usMarket }) Legend(R.string.variant_us_legend)
             }
         }
     }

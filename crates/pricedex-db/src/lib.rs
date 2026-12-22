@@ -76,6 +76,8 @@ impl PriceDexDb {
             "ALTER TABLE price_alerts ADD COLUMN notified INTEGER NOT NULL DEFAULT 0",
             [],
         );
+        // Migration idempotente v0.14.0 : versions imprimées d'une carte.
+        let _ = conn.execute("ALTER TABLE market_refs ADD COLUMN versions TEXT", []);
         conn.execute(
             "INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('schema_version', '1')",
             [],
@@ -828,7 +830,8 @@ impl PriceDexDb {
             return Ok(exact);
         }
 
-        // Cote propre à cette finition (ex. la reverse d'une carte normale), venue du flux.
+        // Cote propre à cette finition (ex. la reverse d'une carte normale), venue du flux. À défaut de
+        // Cardmarket, son prix américain : la cote d'une autre version serait fausse.
         if graded_key.is_none() {
             let by_finish: Option<PriceQuote> = conn
                 .query_row(
@@ -836,8 +839,8 @@ impl PriceDexDb {
                     SELECT item_kind, catalog_id, language, finish, graded_key,
                            source, price_cents, currency, sales_30d, recorded_at
                     FROM finish_quotes
-                    WHERE item_kind = ?1 AND catalog_id = ?2 AND language = ?3 AND finish = ?4
-                    ORDER BY recorded_at DESC
+                    WHERE item_kind = ?1 AND catalog_id = ?2 AND language IN (?3, 'EN') AND finish = ?4
+                    ORDER BY language = ?3 DESC, recorded_at DESC
                     LIMIT 1
                     "#,
                     params![

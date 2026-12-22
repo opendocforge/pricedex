@@ -41,12 +41,12 @@ internal fun parseEuroCents(text: String): Long? =
 private fun priceText(cents: Long?): String = cents?.takeIf { it > 0L }?.let { String.format("%.2f", it / 100.0) }.orEmpty()
 
 @Composable
-private fun FieldLabel(text: String) {
+internal fun FieldLabel(text: String) {
     Text(text, fontSize = 12.sp, color = ObsidianPalette.TextSecondary)
 }
 
 @Composable
-private fun Choice(label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun Choice(label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         selected = active,
         onClick = onClick,
@@ -67,16 +67,32 @@ private fun Choice(label: String, active: Boolean, modifier: Modifier = Modifier
     }
 }
 
-/** Ajout d'un exemplaire : langue, état, variante, note, classeur et prix payé. */
+/** Prix proposé pour une version dans un état donné, d'après sa cote. */
+internal fun suggestedCents(detail: FfiCardDetail, finish: String, condition: String): Long? {
+    val price = detail.variantPrices.find { it.finish == finish }?.priceCents?.takeIf { it > 0L } ?: return null
+    val percent = detail.conditionPrices.find { it.condition == condition }?.multiplierPercent?.toLong() ?: 100L
+    return (price * percent + 50L) / 100L
+}
+
+/** Ajout d'un exemplaire : langue, état, version, note, classeur, quantité et prix payé. */
 @Composable
-internal fun AddCopyDialog(detail: FfiCardDetail, binders: List<FfiBinder>, onAdd: (FfiAddCardRequest) -> Unit, onDismiss: () -> Unit) {
+internal fun AddCopyDialog(
+    detail: FfiCardDetail,
+    binders: List<FfiBinder>,
+    onAdd: (FfiAddCardRequest) -> Unit,
+    onDismiss: () -> Unit,
+    initialLanguage: String = if (detail.card.setId.startsWith("pkmn-jp-")) "JP" else "FR",
+    initialFinish: String = detail.defaultFinish,
+    notes: String? = null
+) {
     val card = detail.card
-    var language by remember { mutableStateOf(if (card.setId.startsWith("pkmn-jp-")) "JP" else "FR") }
-    var finish by remember { mutableStateOf(detail.defaultFinish) }
+    var language by remember { mutableStateOf(initialLanguage) }
+    var finish by remember { mutableStateOf(initialFinish) }
     var condition by remember { mutableStateOf("NM") }
+    var quantity by remember { mutableIntStateOf(1) }
     var grade by remember { mutableStateOf<FfiGradedEstimate?>(null) }
     var binderId by remember { mutableStateOf<String?>(null) }
-    var paid by remember { mutableStateOf(priceText(card.marketPriceEurCents)) }
+    var paid by remember { mutableStateOf(priceText(suggestedCents(detail, initialFinish, "NM"))) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -95,13 +111,25 @@ internal fun AddCopyDialog(detail: FfiCardDetail, binders: List<FfiBinder>, onAd
                         Choice(option.condition, condition == option.condition, Modifier.weight(1f)) {
                             condition = option.condition
                             // Sans cote, l'état ne propose aucun prix : ne pas écrire « 0,00 ».
-                            if (option.priceCents > 0L) paid = priceText(option.priceCents)
+                            suggestedCents(detail, finish, condition)?.let { paid = priceText(it) }
                         }
                     }
                 }
-                FieldLabel(stringResource(R.string.variant))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(detail.variantPrices) { option -> Choice(option.label, finish == option.finish) { finish = option.finish } }
+                if (detail.variantPrices.size > 1) {
+                    FieldLabel(stringResource(R.string.variant))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(detail.variantPrices) { option ->
+                            Choice(option.label, finish == option.finish) {
+                                finish = option.finish
+                                // Une version sans cote : mieux vaut un champ vide que le prix d'une autre.
+                                paid = priceText(suggestedCents(detail, finish, condition))
+                            }
+                        }
+                    }
+                }
+                FieldLabel(stringResource(R.string.quantity))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (1..4).forEach { q -> Choice("×$q", quantity == q, Modifier.weight(1f)) { quantity = q } }
                 }
                 FieldLabel(stringResource(R.string.grading_optional))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -126,7 +154,7 @@ internal fun AddCopyDialog(detail: FfiCardDetail, binders: List<FfiBinder>, onAd
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     Choice(stringResource(R.string.zero_booster), parseEuroCents(paid) == 0L, Modifier.weight(1f)) { paid = "0.00" }
-                    card.marketPriceEurCents?.takeIf { it > 0L }?.let { market ->
+                    suggestedCents(detail, finish, "NM")?.let { market ->
                         Choice(stringResource(R.string.market_price_value, formatCents(market)), parseEuroCents(paid) == market, Modifier.weight(1f)) {
                             paid = priceText(market)
                         }
@@ -147,10 +175,10 @@ internal fun AddCopyDialog(detail: FfiCardDetail, binders: List<FfiBinder>, onAd
                             gradedCompany = grade?.company,
                             gradedScore = grade?.grade,
                             gradedCert = null,
-                            quantity = 1u,
+                            quantity = quantity.toUInt(),
                             purchasePriceCents = parseEuroCents(paid),
                             purchaseCurrency = "EUR",
-                            notes = null
+                            notes = notes
                         )
                     )
                 },

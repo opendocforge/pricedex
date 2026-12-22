@@ -43,6 +43,7 @@ use pricedex_importer::tcgplayer_cards::{
     card_market_cents, catalog_product_id, group_for_set, product_for_card, PricesByProduct,
     TcgProduct, POKEMON, POKEMON_JAPAN,
 };
+use pricedex_importer::versions::{GroupVersions, FIRST_EDITION_GROUPS};
 use serde::Deserialize;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -368,8 +369,10 @@ fn fix_card_products(
 #[derive(Default)]
 struct UsMarket {
     prices: PricesByProduct,
-    /// Extension du catalogue → produits de son groupe TCGplayer.
-    products: HashMap<String, Vec<TcgProduct>>,
+    /// Groupe TCGplayer → ses produits.
+    products: HashMap<u64, Vec<TcgProduct>>,
+    /// Extension du catalogue → son groupe TCGplayer.
+    group_of_set: HashMap<String, u64>,
 }
 
 /// Catégorie TCGplayer d'une extension du catalogue.
@@ -381,12 +384,32 @@ fn tcg_category(set_id: &str) -> u32 {
     }
 }
 
-/// Télécharge les prix de tous les groupes, et la liste des produits des seules extensions `sets`
-/// (celles qui ont des cartes à rattacher). tcgcsv.com demande une copie par jour au plus et des
-/// requêtes espacées : quelques-unes à la fois, une pause après chacune (voir `load_or_fetch`).
-async fn us_market(client: &reqwest::Client, dir: Option<&Path>, sets: &[&CardSet], cards: &[Card]) -> UsMarket {
+impl UsMarket {
+    /// Produits du groupe d'une extension.
+    fn products_of(&self, set_id: &str) -> &[TcgProduct] {
+        self.group_of_set.get(set_id).and_then(|g| self.products.get(g)).map_or(&[], Vec::as_slice)
+    }
+
+    /// Fiche d'une carte : celle de TCGdex ou du catalogue, sinon même numéro et même nom dans le
+    /// groupe de l'extension.
+    fn product_id(&self, card: &Card, known: Option<i64>) -> Option<i64> {
+        known
+            .or_else(|| catalog_product_id(&card.id, &card.set_id, card.image_url.as_deref()))
+            .or_else(|| Some(product_for_card(&card.number, &card.name_en, self.products_of(&card.set_id))?.product_id))
+    }
+}
+
+/// Télécharge les prix de tous les groupes, et la liste des produits des groupes Pokémon. tcgcsv.com
+/// demande une copie par jour au plus et des requêtes espacées : quelques-unes à la fois, une pause après
+/// chacune (voir `load_or_fetch`).
+async fn us_market(
+    client: &reqwest::Client,
+    dir: Option<&Path>,
+    sets: &[CardSet],
+    cards: &[Card],
+    entries: &[PriceFeedEntry],
+) -> UsMarket {
     let sem = Arc::new(Semaphore::new(4));
-    let mut set = JoinSet::new();
     let mut groups: Vec<(u32, u64, String)> = Vec::new();
     for category in TCGCSV_CATEGORIES {
         let url = format!("{TCGCSV_API}/{category}/groups");
@@ -397,61 +420,108 @@ async fn us_market(client: &reqwest::Client, dir: Option<&Path>, sets: &[&CardSe
             Err(e) => eprintln!("⚠ tcgcsv {e}"),
         }
     }
+    let mut price_lists = JoinSet::new();
+    let mut product_lists = JoinSet::new();
     for (category, group, _) in &groups {
-        let (client, sem, dir) = (client.clone(), sem.clone(), dir.map(Path::to_path_buf));
-        let (group, url) = (*group, format!("{TCGCSV_API}/{category}/{group}/prices"));
-        set.spawn(async move {
-            let _permit = sem.acquire_owned().await.ok()?;
-            let file = format!("prices-{group}.json");
-            let list = load_or_fetch::<TcgcsvList<TcgcsvPrice>>(&client, dir.as_deref(), &file, &url).await;
+        let (group, url) = (*group, format!("{TCGCSV_API}/{category}/{group}"));
+        let (c, s, d, u) = (client.clone(), sem.clone(), dir.map(Path::to_path_buf), url.clone());
+        price_lists.spawn(async move {
+            let _permit = s.acquire_owned().await.ok()?;
+            let (file, url) = (format!("prices-{group}.json"), format!("{u}/prices"));
+            let list = load_or_fetch::<TcgcsvList<TcgcsvPrice>>(&c, d.as_deref(), &file, &url).await;
+            Some((group, list.ok()?.results))
+        });
+        if ![POKEMON, POKEMON_JAPAN].contains(category) {
+            continue;
+        }
+        let (c, s, d) = (client.clone(), sem.clone(), dir.map(Path::to_path_buf));
+        product_lists.spawn(async move {
+            let _permit = s.acquire_owned().await.ok()?;
+            let (file, url) = (format!("products-{group}.json"), format!("{url}/products"));
+            let list = load_or_fetch::<TcgcsvList<TcgProduct>>(&c, d.as_deref(), &file, &url).await;
             Some((group, list.ok()?.results))
         });
     }
     let mut out = UsMarket::default();
-    let mut group_of: HashMap<i64, u64> = HashMap::new();
-    while let Some(res) = set.join_next().await {
-        let Ok(Some((group, prices))) = res else { continue };
+    while let Some(res) = price_lists.join_next().await {
+        let Ok(Some((_, prices))) = res else { continue };
         for p in prices {
-            group_of.insert(p.product_id, group);
             out.prices.entry(p.product_id).or_default().push(p);
         }
     }
+    let mut group_of: HashMap<i64, u64> = HashMap::new();
+    while let Some(res) = product_lists.join_next().await {
+        let Ok(Some((group, products))) = res else { continue };
+        group_of.extend(products.iter().map(|p| (p.product_id, group)));
+        out.products.insert(group, products);
+    }
 
     // Groupe d'une extension : celui de la plupart de ses cartes déjà reliées, sinon par son nom.
-    let mut votes: HashMap<&str, HashMap<u64, usize>> = HashMap::new();
+    let linked: HashMap<&str, i64> =
+        entries.iter().filter_map(|e| Some((e.catalog_id.as_str(), e.tcgplayer_id?))).collect();
+    let mut votes: HashMap<&str, BTreeMap<u64, usize>> = HashMap::new();
     for c in cards {
-        let product = catalog_product_id(&c.id, &c.set_id, c.image_url.as_deref());
+        let product = catalog_product_id(&c.id, &c.set_id, c.image_url.as_deref())
+            .or_else(|| linked.get(c.id.as_str()).copied());
         if let Some(group) = product.and_then(|p| group_of.get(&p)) {
             *votes.entry(c.set_id.as_str()).or_default().entry(*group).or_default() += 1;
         }
     }
-    let mut set = JoinSet::new();
     for s in sets {
         let category = tcg_category(&s.id);
-        let voted = votes.get(s.id.as_str()).and_then(|v| v.iter().max_by_key(|(_, n)| **n)).map(|(g, _)| *g);
         let named = || {
-            group_for_set(
-                &s.id,
-                &s.name_en,
-                groups.iter().filter(|(c, _, _)| *c == category).map(|(_, g, n)| (*g, n.as_str())),
-            )
+            let names = groups.iter().filter(|(c, _, _)| *c == category).map(|(_, g, n)| (*g, n.as_str()));
+            group_for_set(&s.id, &s.name_en, names)
         };
-        let Some(group) = voted.or_else(named) else { continue };
-        let (client, sem, dir, id) = (client.clone(), sem.clone(), dir.map(Path::to_path_buf), s.id.clone());
-        set.spawn(async move {
-            let _permit = sem.acquire_owned().await.ok()?;
-            let url = format!("{TCGCSV_API}/{category}/{group}/products");
-            let file = format!("products-{group}.json");
-            let list = load_or_fetch::<TcgcsvList<TcgProduct>>(&client, dir.as_deref(), &file, &url).await;
-            Some((id, list.ok()?.results))
-        });
-    }
-    while let Some(res) = set.join_next().await {
-        if let Ok(Some((id, products))) = res {
-            out.products.insert(id, products);
+        let voted = votes.get(s.id.as_str()).and_then(|v| v.iter().max_by_key(|(_, n)| **n)).map(|(g, _)| *g);
+        // Une carte ou deux ne décident pas pour l'extension quand un groupe porte son nom.
+        let few = votes.get(s.id.as_str()).is_some_and(|v| v.values().sum::<usize>() < 3);
+        let group = if few { named().or(voted) } else { voted.or_else(named) };
+        if let Some(group) = group {
+            out.group_of_set.insert(s.id.clone(), group);
         }
     }
     out
+}
+
+/// Note les versions imprimées de chaque carte (reverse, 1re édition, Poké Ball…) et leur prix américain.
+/// Renvoie le nombre de cartes en plusieurs versions.
+fn add_versions(entries: &mut [PriceFeedEntry], cards: &[Card], market: &UsMarket) -> usize {
+    let by_id: HashMap<&str, &Card> = cards.iter().map(|c| (c.id.as_str(), c)).collect();
+    let groups: HashMap<u64, GroupVersions> =
+        market.products.iter().map(|(g, products)| (*g, GroupVersions::new(products))).collect();
+    let product: HashMap<i64, (u64, &TcgProduct)> = market
+        .products
+        .iter()
+        .flat_map(|(g, products)| products.iter().map(|p| (p.product_id, (*g, p))))
+        .collect();
+    for e in entries.iter_mut() {
+        if let Some(card) = by_id.get(e.catalog_id.as_str()) {
+            e.tcgplayer_id = market.product_id(card, e.tcgplayer_id);
+        }
+    }
+    let own: HashSet<i64> = entries.iter().filter_map(|e| e.tcgplayer_id).collect();
+    let mut several = 0;
+    for e in entries.iter_mut() {
+        let Some(card) = by_id.get(e.catalog_id.as_str()) else { continue };
+        let Some((group, p)) = e.tcgplayer_id.and_then(|id| product.get(&id)) else { continue };
+        let mut versions = groups[group].of(p, card.default_finish, &market.prices, &own);
+        let apart = FIRST_EDITION_GROUPS.iter().find(|(set, _)| *set == card.set_id);
+        if let Some(first) = apart.and_then(|(_, g)| groups.get(g)?.first_edition(p, &market.prices)) {
+            versions.insert(CardFinish::FirstEdition, first);
+        }
+        several += usize::from(!versions.is_empty());
+        // Cardmarket a une colonne « reverse » pour toutes les cartes, même celles du Set de Base.
+        if !versions.contains_key(&CardFinish::ReverseHolo) {
+            e.cm_reverse_trend = None;
+        }
+        e.versions = Some(versions.into_iter().map(|(f, cents)| (f.as_str().to_string(), cents)).collect());
+        if e.tp_market_usd.is_none() {
+            let prices = market.prices.get(&p.product_id);
+            e.tp_market_usd = prices.and_then(|l| card_market_cents(l, card.default_finish != CardFinish::Normal));
+        }
+    }
+    several
 }
 
 fn tcgplayer_sealed(sealed: &[SealedProduct], market: &UsMarket) -> HashMap<String, i64> {
@@ -539,7 +609,7 @@ fn add_open_cards(
     let mut added = AddedCards::default();
     for set in open {
         let Some(list) = by_set.get(set.id.as_str()) else { continue };
-        let products = market.products.get(&set.id).map_or(&[][..], Vec::as_slice);
+        let products = market.products_of(&set.id);
         let names: HashMap<i64, &str> = products.iter().map(|p| (p.product_id, p.name.as_str())).collect();
         let tcg: HashMap<&str, i64> = list
             .iter()
@@ -1032,7 +1102,7 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
     let market = if cli.skip_tcgcsv {
         UsMarket::default()
     } else {
-        us_market(&client, cli.tcgcsv_dir.as_deref(), &open, &cards).await
+        us_market(&client, cli.tcgcsv_dir.as_deref(), &card_sets_list, &cards, &card_entries).await
     };
     eprintln!("✓ TCGplayer : {} produits cotés", market.prices.len());
     let sealed_tp = tcgplayer_sealed(&sealed, &market);
@@ -1061,6 +1131,9 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
             Vec::new()
         }
     };
+
+    let several = add_versions(&mut card_entries, &cards, &market);
+    eprintln!("✓ {several} cartes imprimées en plusieurs versions");
 
     // Fusion par identifiant du catalogue.
     let mut merged: BTreeMap<String, PriceFeedEntry> = BTreeMap::new();

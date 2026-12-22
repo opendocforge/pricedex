@@ -5277,7 +5277,12 @@ data class FfiScanCandidate (
     var `name`: kotlin.String, 
     var `number`: kotlin.String, 
     var `confidence`: kotlin.Float, 
-    var `matchedByOcr`: kotlin.Boolean
+    var `matchedByOcr`: kotlin.Boolean, 
+    /**
+     * Pour choisir d'un coup d'œil quand la première proposition n'est pas la bonne.
+     */
+    var `imageUrl`: kotlin.String?, 
+    var `setName`: kotlin.String
 ) {
     
     companion object
@@ -5294,6 +5299,8 @@ public object FfiConverterTypeFfiScanCandidate: FfiConverterRustBuffer<FfiScanCa
             FfiConverterString.read(buf),
             FfiConverterFloat.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -5302,7 +5309,9 @@ public object FfiConverterTypeFfiScanCandidate: FfiConverterRustBuffer<FfiScanCa
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterString.allocationSize(value.`number`) +
             FfiConverterFloat.allocationSize(value.`confidence`) +
-            FfiConverterBoolean.allocationSize(value.`matchedByOcr`)
+            FfiConverterBoolean.allocationSize(value.`matchedByOcr`) +
+            FfiConverterOptionalString.allocationSize(value.`imageUrl`) +
+            FfiConverterString.allocationSize(value.`setName`)
     )
 
     override fun write(value: FfiScanCandidate, buf: ByteBuffer) {
@@ -5311,6 +5320,8 @@ public object FfiConverterTypeFfiScanCandidate: FfiConverterRustBuffer<FfiScanCa
             FfiConverterString.write(value.`number`, buf)
             FfiConverterFloat.write(value.`confidence`, buf)
             FfiConverterBoolean.write(value.`matchedByOcr`, buf)
+            FfiConverterOptionalString.write(value.`imageUrl`, buf)
+            FfiConverterString.write(value.`setName`, buf)
     }
 }
 
@@ -5799,11 +5810,14 @@ public object FfiConverterTypeFfiTriggeredAlert: FfiConverterRustBuffer<FfiTrigg
 data class FfiVariantPrice (
     var `finish`: kotlin.String, 
     var `label`: kotlin.String, 
-    var `priceCents`: kotlin.Long, 
     /**
-     * Vrai quand le prix est déduit d'un coefficient, faux pour une cote relevée.
+     * `None` quand aucune vente de cette version n'est connue.
      */
-    var `isEstimate`: kotlin.Boolean
+    var `priceCents`: kotlin.Long?, 
+    /**
+     * Vrai pour un prix du marché américain (TCGplayer) converti, faux pour une cote Cardmarket.
+     */
+    var `usMarket`: kotlin.Boolean
 ) {
     
     companion object
@@ -5817,7 +5831,7 @@ public object FfiConverterTypeFfiVariantPrice: FfiConverterRustBuffer<FfiVariant
         return FfiVariantPrice(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
-            FfiConverterLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
             FfiConverterBoolean.read(buf),
         )
     }
@@ -5825,15 +5839,15 @@ public object FfiConverterTypeFfiVariantPrice: FfiConverterRustBuffer<FfiVariant
     override fun allocationSize(value: FfiVariantPrice) = (
             FfiConverterString.allocationSize(value.`finish`) +
             FfiConverterString.allocationSize(value.`label`) +
-            FfiConverterLong.allocationSize(value.`priceCents`) +
-            FfiConverterBoolean.allocationSize(value.`isEstimate`)
+            FfiConverterOptionalLong.allocationSize(value.`priceCents`) +
+            FfiConverterBoolean.allocationSize(value.`usMarket`)
     )
 
     override fun write(value: FfiVariantPrice, buf: ByteBuffer) {
             FfiConverterString.write(value.`finish`, buf)
             FfiConverterString.write(value.`label`, buf)
-            FfiConverterLong.write(value.`priceCents`, buf)
-            FfiConverterBoolean.write(value.`isEstimate`, buf)
+            FfiConverterOptionalLong.write(value.`priceCents`, buf)
+            FfiConverterBoolean.write(value.`usMarket`, buf)
     }
 }
 

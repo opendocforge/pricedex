@@ -5425,18 +5425,28 @@ public struct FfiScanCandidate {
     public var number: String
     public var confidence: Float
     public var matchedByOcr: Bool
+    /**
+     * Pour choisir d'un coup d'œil quand la première proposition n'est pas la bonne.
+     */
+    public var imageUrl: String?
+    public var setName: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(cardId: String, 
         /**
          * Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
-         */name: String, number: String, confidence: Float, matchedByOcr: Bool) {
+         */name: String, number: String, confidence: Float, matchedByOcr: Bool, 
+        /**
+         * Pour choisir d'un coup d'œil quand la première proposition n'est pas la bonne.
+         */imageUrl: String?, setName: String) {
         self.cardId = cardId
         self.name = name
         self.number = number
         self.confidence = confidence
         self.matchedByOcr = matchedByOcr
+        self.imageUrl = imageUrl
+        self.setName = setName
     }
 }
 
@@ -5459,6 +5469,12 @@ extension FfiScanCandidate: Equatable, Hashable {
         if lhs.matchedByOcr != rhs.matchedByOcr {
             return false
         }
+        if lhs.imageUrl != rhs.imageUrl {
+            return false
+        }
+        if lhs.setName != rhs.setName {
+            return false
+        }
         return true
     }
 
@@ -5468,6 +5484,8 @@ extension FfiScanCandidate: Equatable, Hashable {
         hasher.combine(number)
         hasher.combine(confidence)
         hasher.combine(matchedByOcr)
+        hasher.combine(imageUrl)
+        hasher.combine(setName)
     }
 }
 
@@ -5483,7 +5501,9 @@ public struct FfiConverterTypeFfiScanCandidate: FfiConverterRustBuffer {
                 name: FfiConverterString.read(from: &buf), 
                 number: FfiConverterString.read(from: &buf), 
                 confidence: FfiConverterFloat.read(from: &buf), 
-                matchedByOcr: FfiConverterBool.read(from: &buf)
+                matchedByOcr: FfiConverterBool.read(from: &buf), 
+                imageUrl: FfiConverterOptionString.read(from: &buf), 
+                setName: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -5493,6 +5513,8 @@ public struct FfiConverterTypeFfiScanCandidate: FfiConverterRustBuffer {
         FfiConverterString.write(value.number, into: &buf)
         FfiConverterFloat.write(value.confidence, into: &buf)
         FfiConverterBool.write(value.matchedByOcr, into: &buf)
+        FfiConverterOptionString.write(value.imageUrl, into: &buf)
+        FfiConverterString.write(value.setName, into: &buf)
     }
 }
 
@@ -6488,22 +6510,28 @@ public func FfiConverterTypeFfiTriggeredAlert_lower(_ value: FfiTriggeredAlert) 
 public struct FfiVariantPrice {
     public var finish: String
     public var label: String
-    public var priceCents: Int64
     /**
-     * Vrai quand le prix est déduit d'un coefficient, faux pour une cote relevée.
+     * `None` quand aucune vente de cette version n'est connue.
      */
-    public var isEstimate: Bool
+    public var priceCents: Int64?
+    /**
+     * Vrai pour un prix du marché américain (TCGplayer) converti, faux pour une cote Cardmarket.
+     */
+    public var usMarket: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(finish: String, label: String, priceCents: Int64, 
+    public init(finish: String, label: String, 
         /**
-         * Vrai quand le prix est déduit d'un coefficient, faux pour une cote relevée.
-         */isEstimate: Bool) {
+         * `None` quand aucune vente de cette version n'est connue.
+         */priceCents: Int64?, 
+        /**
+         * Vrai pour un prix du marché américain (TCGplayer) converti, faux pour une cote Cardmarket.
+         */usMarket: Bool) {
         self.finish = finish
         self.label = label
         self.priceCents = priceCents
-        self.isEstimate = isEstimate
+        self.usMarket = usMarket
     }
 }
 
@@ -6520,7 +6548,7 @@ extension FfiVariantPrice: Equatable, Hashable {
         if lhs.priceCents != rhs.priceCents {
             return false
         }
-        if lhs.isEstimate != rhs.isEstimate {
+        if lhs.usMarket != rhs.usMarket {
             return false
         }
         return true
@@ -6530,7 +6558,7 @@ extension FfiVariantPrice: Equatable, Hashable {
         hasher.combine(finish)
         hasher.combine(label)
         hasher.combine(priceCents)
-        hasher.combine(isEstimate)
+        hasher.combine(usMarket)
     }
 }
 
@@ -6544,16 +6572,16 @@ public struct FfiConverterTypeFfiVariantPrice: FfiConverterRustBuffer {
             try FfiVariantPrice(
                 finish: FfiConverterString.read(from: &buf), 
                 label: FfiConverterString.read(from: &buf), 
-                priceCents: FfiConverterInt64.read(from: &buf), 
-                isEstimate: FfiConverterBool.read(from: &buf)
+                priceCents: FfiConverterOptionInt64.read(from: &buf), 
+                usMarket: FfiConverterBool.read(from: &buf)
         )
     }
 
     public static func write(_ value: FfiVariantPrice, into buf: inout [UInt8]) {
         FfiConverterString.write(value.finish, into: &buf)
         FfiConverterString.write(value.label, into: &buf)
-        FfiConverterInt64.write(value.priceCents, into: &buf)
-        FfiConverterBool.write(value.isEstimate, into: &buf)
+        FfiConverterOptionInt64.write(value.priceCents, into: &buf)
+        FfiConverterBool.write(value.usMarket, into: &buf)
     }
 }
 

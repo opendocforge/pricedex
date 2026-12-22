@@ -4,7 +4,7 @@
 //! (Cardmarket EUR + TCGplayer USD), publié gratuitement sur la branche `price-feed`,
 //! puis appliqué hors-ligne dans la base SQLite de l'app via [`PriceDexDb::apply_price_feed`].
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use chrono::{DateTime, Duration, Utc};
 use pricedex_domain::{CardFinish, CardLanguage, Currency, ItemKind, PriceSource};
@@ -62,6 +62,10 @@ pub struct PriceFeedEntry {
     /// Identifiant du produit sur TCGplayer.
     #[serde(rename = "tp", default, skip_serializing_if = "Option::is_none")]
     pub tcgplayer_id: Option<i64>,
+    /// Autres versions imprimées de la carte (code de finition → prix TCGplayer en centimes de dollar, 0
+    /// sans vente connue). Vide : la carte n'existe qu'en une version. Absent : on ne sait pas.
+    #[serde(rename = "x", default, skip_serializing_if = "Option::is_none")]
+    pub versions: Option<BTreeMap<String, i64>>,
     /// `true` : la tendance publiée par Cardmarket était aberrante, `t` contient la médiane des
     /// autres prix (voir [`PriceFeedEntry::correct_outliers`]).
     #[serde(rename = "e", default, skip_serializing_if = "std::ops::Not::not")]
@@ -251,6 +255,13 @@ impl PriceDexDb {
                  price_cents = excluded.price_cents, currency = excluded.currency, \
                  recorded_at = excluded.recorded_at",
             )?;
+            let mut versions_stmt = tx.prepare(
+                "INSERT INTO market_refs (catalog_id, versions) VALUES (?1, ?2) \
+                 ON CONFLICT(catalog_id) DO UPDATE SET versions = excluded.versions",
+            )?;
+            let mut forget_versions = tx.prepare(
+                "DELETE FROM finish_quotes WHERE item_kind = ?1 AND catalog_id = ?2 AND language = ?3",
+            )?;
             let reverse = CardFinish::ReverseHolo.as_str();
 
             let normal = CardFinish::Normal.as_str().to_string();
@@ -356,6 +367,30 @@ impl PriceDexDb {
                         ])?;
                         stats.quotes_inserted += 1;
                         touched = true;
+                    }
+                }
+                if let Some(versions) = e.versions.as_ref().filter(|_| kind == card) {
+                    // Les codes d'une version plus récente du flux sont ignorés.
+                    let known: Vec<(&str, i64)> = versions
+                        .iter()
+                        .filter_map(|(code, cents)| Some((CardFinish::from_str_code(code)?.as_str(), *cents)))
+                        .filter(|(code, _)| *code != finish)
+                        .collect();
+                    let codes: Vec<&str> = known.iter().map(|(code, _)| *code).collect();
+                    versions_stmt.execute(params![e.catalog_id, codes.join(",")])?;
+                    forget_versions.execute(params![card, e.catalog_id, en])?;
+                    for (code, cents) in known.into_iter().filter(|(_, cents)| *cents > 0) {
+                        upsert_finish.execute(params![
+                            card,
+                            e.catalog_id,
+                            en,
+                            code,
+                            tp_src,
+                            cents,
+                            usd,
+                            now.to_rfc3339()
+                        ])?;
+                        stats.quotes_inserted += 1;
                     }
                 }
                 if touched {
@@ -616,6 +651,39 @@ mod tests {
 
         // Une finition sans cote propre retombe sur la cote de la carte.
         assert_eq!(quote(CardFinish::Holo).price_cents, 19);
+    }
+
+    #[test]
+    fn each_printed_version_has_its_own_price() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        let card = db.get_card("pkmn-base1-4").unwrap().unwrap();
+        let apply = |days: i64, versions: &[(&str, i64)]| {
+            let entry = PriceFeedEntry {
+                catalog_id: card.id.clone(),
+                cm_trend: Some(40_000),
+                versions: Some(versions.iter().map(|(code, cents)| (code.to_string(), *cents)).collect()),
+                ..Default::default()
+            };
+            let generated_at = Utc::now() - Duration::days(days);
+            let feed = PriceFeed { version: 1, generated_at, source: "test".into(), entries: vec![entry] };
+            db.apply_price_feed(&feed).unwrap();
+        };
+        let quote = |finish| {
+            let q = db.latest_price_quote(ItemKind::Card, &card.id, CardLanguage::Fr, finish, None).unwrap().unwrap();
+            (q.price_cents, q.currency)
+        };
+        // « holo » est la version du catalogue ; « 3d » viendrait d'une version plus récente du flux.
+        apply(1, &[("first_edition", 900_000), ("master_ball", 0), ("holo", 5), ("3d", 7)]);
+        let known = |db: &PriceDexDb| db.market_refs(&card.id).unwrap().versions;
+        assert_eq!(known(&db), Some(vec![CardFinish::FirstEdition, CardFinish::MasterBall]));
+        assert_eq!(quote(CardFinish::FirstEdition), (900_000, Currency::Usd));
+        assert_eq!(quote(card.default_finish), (40_000, Currency::Eur));
+
+        // Une version retirée du flux n'est plus proposée, et son prix est oublié.
+        apply(0, &[]);
+        assert_eq!(known(&db), Some(vec![]));
+        assert_eq!(quote(CardFinish::FirstEdition), (40_000, Currency::Eur));
     }
 
     #[test]

@@ -533,29 +533,41 @@ final class PriceDexStore: ObservableObject {
         )
     }
 
-    /// Ajout depuis le scanner photo, dans la langue de la carte reconnue.
-    @discardableResult
-    func addScannedCard(cardId: String, name: String, language: String) -> Bool {
-        quickAddCard(
-            cardId: cardId,
-            name: name,
-            purchasePriceCents: nil,
-            notes: tr("Ajouté par scanner (\(language))"),
-            language: language
-        )
+    /// Ajout depuis le scanner photo ; `nil` si la carte n'a pas pu être enregistrée (`addCardError` le dit).
+    func addScannedCard(_ request: FfiAddCardRequest, detail: FfiCardDetail) -> ScannedCard? {
+        do {
+            let entryId = try engine.addCardToCollection(input: request)
+            refreshPortfolio()
+            return ScannedCard(entryId: entryId, detail: detail, request: request)
+        } catch {
+            addCardError = tr("\(detail.card.name) n'a pas été ajoutée à la collection : \(Self.describe(error))")
+            return nil
+        }
     }
 
-    /// Ajout en un geste (recherche, classeur, scanner) : la finition est celle du catalogue,
+    /// Retire une carte ajoutée pendant la séance de scan.
+    func removeScannedCard(_ card: ScannedCard) -> Bool {
+        do {
+            _ = try engine.removeCollectionEntry(entryId: card.entryId)
+            refreshPortfolio()
+            return true
+        } catch {
+            addCardError = tr("\(card.name) n'a pas été retirée : \(Self.describe(error))")
+            return false
+        }
+    }
+
+    /// Ajout en un geste (recherche, classeur) : la finition est celle du catalogue,
     /// comme dans la fiche carte, et la carte n'est rangée dans aucun classeur, comme sur Android
     /// (un classeur imposé, « Master Set 151 », recevait même des cartes d'autres séries).
     /// En cas d'échec, `addCardError` porte le message à afficher et la fonction renvoie `false`.
-    private func quickAddCard(cardId: String, name: String, purchasePriceCents: Int64?, notes: String?, language: String = "FR") -> Bool {
+    private func quickAddCard(cardId: String, name: String, purchasePriceCents: Int64?, notes: String?) -> Bool {
         do {
             let finish = try engine.getCardDetail(cardId: cardId).defaultFinish
             let req = FfiAddCardRequest(
                 catalogId: cardId,
                 binderId: nil,
-                language: language,
+                language: "FR",
                 finish: finish,
                 condition: "NM",
                 gradedCompany: nil,

@@ -91,17 +91,35 @@ impl CardLanguage {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// Version d'une carte. L'ordre est celui de l'affichage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CardFinish {
     Normal,
-    ReverseHolo,
     Holo,
+    ReverseHolo,
+    /// Reverses à motif : Évolutions Prismatiques, Foudre Noire, Flamme Blanche…
+    PokeBall,
+    MasterBall,
+    EnergySymbol,
+    FriendBall,
+    LoveBall,
+    QuickBall,
+    DuskBall,
+    FirstEdition,
     FullArt,
     AltArt,
     SecretRare,
-    FirstEdition,
     StampedPromo,
+}
+
+/// Une finition inconnue (ajoutée par une version plus récente de l'app sur un autre appareil) ne doit
+/// pas bloquer toute la synchronisation.
+impl<'de> Deserialize<'de> for CardFinish {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let code = String::deserialize(deserializer)?;
+        Ok(Self::from_str_code(&code).unwrap_or(Self::Normal))
+    }
 }
 
 impl CardFinish {
@@ -115,6 +133,13 @@ impl CardFinish {
             Self::SecretRare => "secret_rare",
             Self::FirstEdition => "first_edition",
             Self::StampedPromo => "stamped_promo",
+            Self::PokeBall => "poke_ball",
+            Self::MasterBall => "master_ball",
+            Self::EnergySymbol => "energy_symbol",
+            Self::FriendBall => "friend_ball",
+            Self::LoveBall => "love_ball",
+            Self::QuickBall => "quick_ball",
+            Self::DuskBall => "dusk_ball",
         }
     }
 
@@ -128,6 +153,13 @@ impl CardFinish {
             "secret_rare" | "secret" => Some(Self::SecretRare),
             "first_edition" | "1st_ed" => Some(Self::FirstEdition),
             "stamped_promo" | "promo" => Some(Self::StampedPromo),
+            "poke_ball" | "pokeball_reverse" => Some(Self::PokeBall),
+            "master_ball" | "masterball_reverse" => Some(Self::MasterBall),
+            "energy_symbol" => Some(Self::EnergySymbol),
+            "friend_ball" => Some(Self::FriendBall),
+            "love_ball" => Some(Self::LoveBall),
+            "quick_ball" => Some(Self::QuickBall),
+            "dusk_ball" => Some(Self::DuskBall),
             _ => None,
         }
     }

@@ -3,6 +3,7 @@ pub mod catalog_builder;
 pub mod download;
 pub mod market_sources;
 pub mod tcgplayer_cards;
+pub mod versions;
 
 use std::collections::HashMap;
 

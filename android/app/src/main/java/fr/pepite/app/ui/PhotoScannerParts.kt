@@ -29,7 +29,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -92,6 +94,7 @@ import uniffi.pricedex_ffi.FfiCardDetail
 import uniffi.pricedex_ffi.FfiCardQuad
 import uniffi.pricedex_ffi.FfiFrameDetection
 import uniffi.pricedex_ffi.FfiScanCandidate
+import uniffi.pricedex_ffi.FfiVariantPrice
 import uniffi.pricedex_ffi.PriceDexEngine
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
@@ -339,21 +342,23 @@ internal fun ScanResultPanel(
     outcome: PhotoOutcome,
     onRescan: () -> Unit,
     onOpenCard: (String) -> Unit,
-    onCollectionUpdated: () -> Unit,
+    onAdded: (ScannedCard) -> Unit,
     modifier: Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val top = outcome.candidates.first()
-    var chosen by remember(outcome) { mutableStateOf(ChosenCard(top.cardId, top.name, top.number, top.confidence)) }
+    var chosen by remember(outcome) {
+        mutableStateOf(outcome.picked ?: outcome.candidates.first().let { ChosenCard(it.cardId, it.name, it.number, it.confidence) })
+    }
     var detail by remember(chosen.id) { mutableStateOf<FfiCardDetail?>(null) }
-    var refreshKey by remember { mutableIntStateOf(0) }
+    var finish by remember(chosen.id) { mutableStateOf<String?>(null) }
+    var adding by remember(chosen.id) { mutableStateOf(false) }
     var setNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var showAlternatives by remember(outcome) { mutableStateOf(top.confidence < SURE_CONFIDENCE) }
+    var showAlternatives by remember(outcome) { mutableStateOf(outcome.picked == null && outcome.confidence < SURE_CONFIDENCE) }
     var showAddDialog by remember { mutableStateOf(false) }
-    var addedMessage by remember(chosen.id) { mutableStateOf<String?>(null) }
+    var addError by remember(chosen.id) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(chosen.id, refreshKey) {
+    LaunchedEffect(chosen.id) {
         detail = onEngine { runCatching { engine.getCardDetail(chosen.id) }.getOrNull() }
     }
     LaunchedEffect(Unit) {
@@ -362,17 +367,106 @@ internal fun ScanResultPanel(
 
     val card = detail?.card
     val owned = detail?.ownedCopies?.sumOf { it.quantity.toInt() } ?: 0
-    val language = if (card?.setId?.startsWith("pkmn-jp-") == true) "JP" else outcome.signals.detectedLang
+    var chosenLanguage by remember(chosen.id) { mutableStateOf<String?>(null) }
+    var languageMenu by remember { mutableStateOf(false) }
+    val language = chosenLanguage ?: if (chosen.id.startsWith("pkmn-jp-")) "JP" else outcome.signals.detectedLang
     val revealStyle = remember { loadRevealStyle(context) }
+    val versions = detail?.variantPrices.orEmpty()
+    val version = versions.find { it.finish == (finish ?: detail?.defaultFinish) }
+    val marketCents = if (version != null) version.priceCents else card?.marketPriceEurCents
 
-    ResultSheet(modifier) {
-        val marketCents = card?.marketPriceEurCents
+    fun add(request: FfiAddCardRequest) {
+        val added = detail ?: return
+        if (adding) return
+        adding = true
+        scope.launch {
+            runCatching { onEngine { engine.addCardToCollection(request) } }
+                .onSuccess { entryId ->
+                    val option = added.variantPrices.find { it.finish == request.finish }
+                    val graded = added.gradedEstimates.find { it.company == request.gradedCompany && it.grade == request.gradedScore }
+                    onAdded(
+                        ScannedCard(
+                            entryId = entryId,
+                            cardId = request.catalogId,
+                            name = added.card.name,
+                            description = listOfNotNull(
+                                option?.label?.takeIf { added.variantPrices.size > 1 },
+                                request.language,
+                                graded?.label ?: request.condition
+                            ).joinToString(", "),
+                            imageUrl = added.card.imageUrl,
+                            quantity = request.quantity.toInt(),
+                            unitCents = graded?.estimatedEurCents ?: suggestedCents(added, request.finish, request.condition)
+                        )
+                    )
+                }
+                .onFailure {
+                    adding = false
+                    addError = context.getString(R.string.err_add_failed_detail, it.message ?: it.javaClass.simpleName)
+                }
+        }
+    }
+
+    val actions: @Composable ColumnScope.() -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = { showAddDialog = true },
+                enabled = detail != null && !adding,
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, ObsidianPalette.Border),
+                modifier = Modifier.height(52.dp)
+            ) {
+                Text(stringResource(R.string.scan_options), color = ObsidianPalette.TextPrimary)
+            }
+            Button(
+                onClick = {
+                    val current = detail ?: return@Button
+                    add(
+                        FfiAddCardRequest(
+                            catalogId = chosen.id,
+                            binderId = null,
+                            language = language,
+                            finish = version?.finish ?: current.defaultFinish,
+                            condition = "NM",
+                            gradedCompany = null,
+                            gradedScore = null,
+                            gradedCert = null,
+                            quantity = 1u,
+                            purchasePriceCents = null,
+                            purchaseCurrency = "EUR",
+                            notes = context.getString(R.string.notes_scanner_added, language)
+                        )
+                    )
+                },
+                enabled = detail != null && !adding,
+                colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Accent, contentColor = ObsidianPalette.OnAccent),
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.weight(1f).height(52.dp)
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.add), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        // Ce que le bouton enregistre, pour ne pas le découvrir après.
+        Text(
+            text = addError ?: stringResource(R.string.scan_add_as, language, "Near Mint"),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (addError != null) ObsidianPalette.Danger else ObsidianPalette.TextMuted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+
+    ResultSheet(modifier, footer = actions) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             // Animation choisie dans Plus (Holo, Éclat ou Révélation) ; rejouée si on choisit une autre carte.
             CardReveal(
                 revealKey = chosen.id,
                 style = revealStyle,
-                modifier = Modifier.width(168.dp).aspectRatio(63f / 88f)
+                // La liste des autres cartes a besoin de la place.
+                modifier = Modifier.width(if (showAlternatives) 104.dp else 168.dp).aspectRatio(63f / 88f)
             ) {
                 CardArtworkImage(
                     imageUrl = card?.imageUrl,
@@ -389,7 +483,7 @@ internal fun ScanResultPanel(
                 PepiteBadge(
                     revealKey = chosen.id,
                     delayMillis = revealStyle.badgeDelayMillis(),
-                    modifier = Modifier.align(Alignment.TopCenter).offset(x = 64.dp, y = (-6).dp)
+                    modifier = Modifier.align(Alignment.TopCenter).offset(x = if (showAlternatives) 40.dp else 64.dp, y = (-6).dp)
                 )
             }
             // La photo redressée, pour comparer d'un coup d'œil.
@@ -433,7 +527,7 @@ internal fun ScanResultPanel(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val shownCents = animatedCents(marketCents, chosen.id, revealStyle.priceDelayMillis())
+            val shownCents = animatedCents(marketCents, chosen.id, if (finish == null) revealStyle.priceDelayMillis() else 0)
             Text(
                 text = shownCents?.let { formatCents(it) } ?: stringResource(R.string.scan_no_price),
                 style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
@@ -441,12 +535,32 @@ internal fun ScanResultPanel(
                 color = ObsidianPalette.TextPrimary
             )
             Spacer(Modifier.width(8.dp))
-            PillLabel(language)
+            Box {
+                PillLabel(
+                    "$language ▾",
+                    Modifier.clip(RoundedCornerShape(50)).clickable(onClickLabel = stringResource(R.string.language_free)) { languageMenu = true }
+                )
+                DropdownMenu(languageMenu, onDismissRequest = { languageMenu = false }, containerColor = ObsidianPalette.Surface) {
+                    listOf("FR", "EN", "JP").forEach { code ->
+                        DropdownMenuItem(
+                            text = { Text(code, color = ObsidianPalette.TextPrimary) },
+                            onClick = {
+                                chosenLanguage = code
+                                languageMenu = false
+                            }
+                        )
+                    }
+                }
+            }
         }
-        if (owned > 0 || addedMessage != null) {
+        if (versions.size > 1) {
+            Spacer(Modifier.height(10.dp))
+            VersionPicker(versions, selected = version?.finish, onSelect = { finish = it })
+        }
+        if (owned > 0) {
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                PillLabel(addedMessage ?: stringResource(R.string.scan_photo_owned, owned), highlighted = true)
+                PillLabel(stringResource(R.string.scan_photo_owned, owned), highlighted = true)
             }
         }
         chosen.confidence?.let { conf ->
@@ -486,8 +600,7 @@ internal fun ScanResultPanel(
                 }
             )
         }
-
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
                 onClick = onRescan,
@@ -508,61 +621,33 @@ internal fun ScanResultPanel(
                 Text(stringResource(R.string.scan_photo_details), color = ObsidianPalette.TextPrimary)
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Button(
-            onClick = { showAddDialog = true },
-            colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Accent, contentColor = ObsidianPalette.OnAccent),
-            shape = RoundedCornerShape(50),
-            modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) {
-            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.add), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        }
     }
 
-    if (showAddDialog) {
-        QuickAddCardDialog(
-            cardName = card?.name ?: chosen.name,
-            cardNumber = card?.number ?: chosen.number,
-            defaultLanguage = language,
-            marketPriceEurCents = card?.marketPriceEurCents,
-            onDismiss = { showAddDialog = false },
-            onConfirm = { lang, cond, qty, paidCents ->
+    val current = detail
+    if (showAddDialog && current != null) {
+        AddCopyDialog(
+            detail = current,
+            binders = emptyList(),
+            initialLanguage = language,
+            initialFinish = version?.finish ?: current.defaultFinish,
+            notes = context.getString(R.string.notes_scanner_added, language),
+            onAdd = { request ->
                 showAddDialog = false
-                val cardId = chosen.id
-                scope.launch {
-                    runCatching {
-                        onEngine {
-                            engine.addCardToCollection(
-                                FfiAddCardRequest(
-                                    catalogId = cardId,
-                                    binderId = null,
-                                    language = lang,
-                                    finish = engine.getCardDetail(cardId).defaultFinish,
-                                    condition = cond,
-                                    gradedCompany = null,
-                                    gradedScore = null,
-                                    gradedCert = null,
-                                    quantity = qty,
-                                    purchasePriceCents = paidCents,
-                                    purchaseCurrency = "EUR",
-                                    notes = context.getString(R.string.notes_scanner_added, lang)
-                                )
-                            )
-                        }
-                    }.onSuccess {
-                        onCollectionUpdated()
-                        refreshKey++
-                        addedMessage = context.getString(R.string.scan_photo_added)
-                        delay(1600)
-                        addedMessage = null
-                    }.onFailure {
-                        addedMessage = context.getString(R.string.err_add_failed_detail, it.message ?: it.javaClass.simpleName)
-                    }
-                }
-            }
+                add(request)
+            },
+            onDismiss = { showAddDialog = false }
         )
+    }
+}
+
+/** Versions imprimées de la carte : l'appareil photo ne distingue pas une reverse d'une normale. */
+@Composable
+private fun VersionPicker(versions: List<FfiVariantPrice>, selected: String?, onSelect: (String) -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+    ) {
+        versions.forEach { Choice(it.label, it.finish == selected) { onSelect(it.finish) } }
     }
 }
 
@@ -572,7 +657,7 @@ internal fun NotFoundPanel(
     outcome: PhotoOutcome?,
     errorMessage: String?,
     onRescan: () -> Unit,
-    onOpenCard: (String) -> Unit,
+    onPick: (ChosenCard) -> Unit,
     modifier: Modifier
 ) {
     ResultSheet(modifier) {
@@ -597,7 +682,7 @@ internal fun NotFoundPanel(
             engine = engine,
             candidates = emptyList(),
             initialQuery = outcome?.signals?.detectedName ?: outcome?.signals?.detectedNumber ?: "",
-            onPick = { onOpenCard(it.id) }
+            onPick = onPick
         )
         Spacer(Modifier.height(12.dp))
         Button(
@@ -614,24 +699,35 @@ internal fun NotFoundPanel(
 }
 
 @Composable
-private fun ResultSheet(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+private fun ResultSheet(
+    modifier: Modifier,
+    /** Boutons toujours visibles, même quand le contenu défile. */
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
     Surface(
         modifier = modifier.fillMaxWidth().heightIn(max = 640.dp),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         color = ObsidianPalette.Background
     ) {
-        Column(
-            modifier = Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            content = content
-        )
+        Column {
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 18.dp, bottom = 12.dp),
+                content = content
+            )
+            if (footer != null) Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 14.dp), content = footer)
+        }
     }
 }
 
 @Composable
-private fun PillLabel(text: String, highlighted: Boolean = false) {
+private fun PillLabel(text: String, modifier: Modifier = Modifier, highlighted: Boolean = false) {
     Surface(
+        modifier = modifier,
         shape = RoundedCornerShape(50),
         color = if (highlighted) ObsidianPalette.GainTint else ObsidianPalette.SurfaceElevated,
         border = BorderStroke(1.dp, if (highlighted) ObsidianPalette.Gain.copy(alpha = 0.4f) else ObsidianPalette.Border)
@@ -661,6 +757,10 @@ private fun AlternativesList(
 ) {
     var query by remember(initialQuery) { mutableStateOf(initialQuery) }
     var results by remember { mutableStateOf<List<FfiCard>>(emptyList()) }
+    var setNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(Unit) {
+        setNames = onEngine { runCatching { engine.listSets().associate { it.id to it.name } }.getOrDefault(emptyMap()) }
+    }
     LaunchedEffect(query) {
         val q = query.trim()
         if (q.length < 2) {
@@ -674,7 +774,8 @@ private fun AlternativesList(
         candidates.take(4).forEach { c ->
             AlternativeRow(
                 title = c.name,
-                subtitle = "#${c.number} · ${(c.confidence * 100).toInt()} %",
+                subtitle = listOf(c.setName, "#${c.number}", "${(c.confidence * 100).toInt()} %").filter { it.isNotBlank() }.joinToString(", "),
+                imageUrl = c.imageUrl,
                 onClick = { onPick(ChosenCard(c.cardId, c.name, c.number, c.confidence)) }
             )
         }
@@ -690,7 +791,8 @@ private fun AlternativesList(
         results.take(6).forEach { card ->
             AlternativeRow(
                 title = card.name,
-                subtitle = listOfNotNull("#${card.number}", card.marketPriceEurCents?.let { formatCents(it) }).joinToString(" · "),
+                subtitle = listOfNotNull(setNames[card.setId], "#${card.number}", card.marketPriceEurCents?.let { formatCents(it) }).joinToString(", "),
+                imageUrl = card.imageUrl,
                 onClick = { onPick(ChosenCard(card.id, card.name, card.number, null)) }
             )
         }
@@ -698,7 +800,7 @@ private fun AlternativesList(
 }
 
 @Composable
-private fun AlternativeRow(title: String, subtitle: String, onClick: () -> Unit) {
+private fun AlternativeRow(title: String, subtitle: String, imageUrl: String?, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
@@ -706,10 +808,17 @@ private fun AlternativeRow(title: String, subtitle: String, onClick: () -> Unit)
         border = BorderStroke(1.dp, ObsidianPalette.Border),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            CardArtworkImage(
+                imageUrl = imageUrl,
+                cardName = title,
+                cardNumber = "",
+                thumbnail = true,
+                modifier = Modifier.width(40.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(4.dp))
+            )
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(title, color = ObsidianPalette.TextPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, color = ObsidianPalette.TextMuted, fontSize = 12.sp, maxLines = 1)
+                Text(subtitle, color = ObsidianPalette.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

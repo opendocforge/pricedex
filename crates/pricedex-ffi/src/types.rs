@@ -197,6 +197,9 @@ pub struct FfiScanCandidate {
     pub number: String,
     pub confidence: f32,
     pub matched_by_ocr: bool,
+    /// Pour choisir d'un coup d'œil quand la première proposition n'est pas la bonne.
+    pub image_url: Option<String>,
+    pub set_name: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -358,9 +361,10 @@ pub struct FfiOwnedCopy {
 pub struct FfiVariantPrice {
     pub finish: String,
     pub label: String,
-    pub price_cents: i64,
-    /// Vrai quand le prix est déduit d'un coefficient, faux pour une cote relevée.
-    pub is_estimate: bool,
+    /// `None` quand aucune vente de cette version n'est connue.
+    pub price_cents: Option<i64>,
+    /// Vrai pour un prix du marché américain (TCGplayer) converti, faux pour une cote Cardmarket.
+    pub us_market: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

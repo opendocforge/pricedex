@@ -40,12 +40,13 @@
     <string name="duplicates_subtitle">Cards owned 2+ times</string>
     <string name="artwork_missing">Artwork not archived</string>
     <string name="cardmarket_history">Cardmarket history</string>
-    <string name="variant_estimate_legend">≈ estimated from the catalogue finish; other prices are market quotes.</string>
+    <string name="variant_us_legend">US: American market price (TCGplayer), converted to euros.</string>
+    <string name="variant_us">%1$s, US</string>
     <string name="graded_estimate_legend">≈ estimate: raw price × a coefficient for the grade. Other prices are recorded graded sales.</string>
     <string name="no_copy_saved">No copy saved yet</string>
     <string name="language_free">Language (FR / EN / JP free)</string>
     <string name="condition">Condition</string>
-    <string name="variant">Variant</string>
+    <string name="variant">Version</string>
     <string name="grading_optional">Grading (optional)</string>
     <string name="raw">Raw</string>
     <string name="binder_optional">Binder (optional)</string>
@@ -476,8 +477,19 @@
     <string name="scan_photo_wrong">Not the right card?</string>
     <string name="scan_photo_rescan">Scan again</string>
     <string name="scan_photo_details">View details</string>
-    <string name="scan_photo_added">Added ✓</string>
     <string name="scan_photo_retry">Try again</string>
+    <string name="scan_version">Version</string>
+    <string name="scan_add_as">%1$s, %2$s, no purchase price</string>
+    <string name="scan_options">Options</string>
+    <string name="scan_next_card">Added. Place the next card</string>
+    <string name="scan_undo">Undo</string>
+    <string name="scan_session_title">Scanned cards</string>
+    <string name="scan_session_hint">They are already in your collection.</string>
+    <string name="scan_session_open">See the scanned cards</string>
+    <plurals name="scan_session_count">
+        <item quantity="one">%1$d card</item>
+        <item quantity="other">%1$d cards</item>
+    </plurals>
     <!-- Fiche carte : lot 1 -->
     <string name="see_japanese_version">See the Japanese version</string>
     <string name="see_french_version">See the French version</string>
@@ -786,6 +798,6 @@
     <string name="chart_bought">Bought %1$s</string>
     <string name="chart_bought_average">Average buy %1$s</string>
     <string name="by_condition">Price by condition (estimate)</string>
-    <string name="by_variant">Price by variant</string>
+    <string name="by_variant">Price by version</string>
     <string name="graded_estimates">Graded card prices</string>
 </resources>

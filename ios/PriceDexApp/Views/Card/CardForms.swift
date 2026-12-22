@@ -26,11 +26,12 @@ private struct PriceField: View {
     }
 }
 
-/// Ajout d'un exemplaire : langue, état, variante, note, classeur et prix payé.
+/// Ajout d'un exemplaire : langue, état, version, note, classeur, quantité et prix payé.
 struct AddCopySheet: View {
     @Environment(\.dismiss) private var dismiss
     let detail: FfiCardDetail
     let binders: [FfiBinder]
+    let notes: String?
     let onAdd: (FfiAddCardRequest) -> Void
 
     @State private var language: String
@@ -38,15 +39,25 @@ struct AddCopySheet: View {
     @State private var condition = "NM"
     @State private var gradeLabel: String?
     @State private var binderId: String?
+    @State private var quantity = 1
     @State private var paid: String
 
-    init(detail: FfiCardDetail, binders: [FfiBinder], onAdd: @escaping (FfiAddCardRequest) -> Void) {
+    init(
+        detail: FfiCardDetail,
+        binders: [FfiBinder],
+        language: String? = nil,
+        finish: String? = nil,
+        notes: String? = nil,
+        onAdd: @escaping (FfiAddCardRequest) -> Void
+    ) {
         self.detail = detail
         self.binders = binders
+        self.notes = notes
         self.onAdd = onAdd
-        _language = State(initialValue: defaultAddLanguage(forCardId: detail.card.setId))
-        _finish = State(initialValue: detail.defaultFinish)
-        _paid = State(initialValue: priceText(detail.card.marketPriceEurCents))
+        let version = finish ?? detail.defaultFinish
+        _language = State(initialValue: language ?? defaultAddLanguage(forCardId: detail.card.setId))
+        _finish = State(initialValue: version)
+        _paid = State(initialValue: priceText(suggestedCents(detail, finish: version, condition: "NM")))
     }
 
     var body: some View {
@@ -63,16 +74,25 @@ struct AddCopySheet: View {
                             FilterChip(label: option.condition, active: condition == option.condition) {
                                 condition = option.condition
                                 // Sans cote, l'état ne propose aucun prix : ne pas écrire « 0,00 ».
-                                if option.priceCents > 0 { paid = priceText(option.priceCents) }
+                                if let cents = suggestedCents(detail, finish: finish, condition: condition) { paid = priceText(cents) }
                             }
                             .accessibilityLabel(Text(verbatim: conditionName(option.condition)))
                         }
                     }
-                    if !detail.variantPrices.isEmpty {
-                        choices("Variante") {
+                    if detail.variantPrices.count > 1 {
+                        choices("Version") {
                             ForEach(detail.variantPrices, id: \.finish) { option in
-                                FilterChip(label: option.label, active: finish == option.finish) { finish = option.finish }
+                                FilterChip(label: option.label, active: finish == option.finish) {
+                                    finish = option.finish
+                                    // Une version sans cote : mieux vaut un champ vide que le prix d'une autre.
+                                    paid = priceText(suggestedCents(detail, finish: finish, condition: condition))
+                                }
                             }
+                        }
+                    }
+                    choices("Quantité") {
+                        ForEach(1..<5, id: \.self) { n in
+                            FilterChip(label: "×\(n)", active: quantity == n) { quantity = n }
                         }
                     }
                     choices("Gradation (optionnel)") {
@@ -92,7 +112,7 @@ struct AddCopySheet: View {
                     PriceField(title: "Prix payé (€)", text: $paid, prompt: "Ex. 12.50 ou 0 si tirée en booster")
                     HStack(spacing: 8) {
                         FilterChip(label: "0 € (Booster)", active: parseEuroCents(paid) == 0) { paid = "0" }
-                        if let market = detail.card.marketPriceEurCents, market > 0 {
+                        if let market = suggestedCents(detail, finish: finish, condition: "NM") {
                             FilterChip(label: tr("Cote (\(formatEuro(market)))"), active: parseEuroCents(paid) == market) { paid = priceText(market) }
                         }
                     }
@@ -130,10 +150,10 @@ struct AddCopySheet: View {
             gradedCompany: grade?.company,
             gradedScore: grade?.grade,
             gradedCert: nil,
-            quantity: 1,
+            quantity: UInt32(quantity),
             purchasePriceCents: parseEuroCents(paid),
             purchaseCurrency: "EUR",
-            notes: nil
+            notes: notes
         ))
     }
 }

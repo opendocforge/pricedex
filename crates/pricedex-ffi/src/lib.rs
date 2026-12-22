@@ -1179,81 +1179,41 @@ impl PriceDexEngine {
             })
             .collect();
 
-        // Par variante : la finition du catalogue porte la cote de la carte ; une autre finition
-        // aussi quand le flux en donne une (la reverse, via Cardmarket). Les autres lignes sont
-        // estimées par coefficient, relativement à la finition du catalogue.
-        let finish_eur: Vec<(CardFinish, i64)> = self
+        // Versions : celle du catalogue porte la cote de la carte ; les autres ont la leur, Cardmarket
+        // pour la reverse, sinon le marché américain.
+        let mut finish_quotes = self
             .db
             .finish_quotes(ItemKind::Card, &card.id, CardLanguage::Fr)
-            .map_err(|e| FfiError::Database { msg: e.to_string() })?
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        finish_quotes.extend(
+            self.db
+                .finish_quotes(ItemKind::Card, &card.id, CardLanguage::En)
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?,
+        );
+        let printed = self.db.market_refs(&card.id).unwrap_or_default().versions;
+        let mut finishes = printed.unwrap_or_else(|| usual_versions(&card));
+        finishes.extend(finish_quotes.iter().map(|q| q.finish));
+        finishes.push(card.default_finish);
+        finishes.sort_unstable();
+        finishes.dedup();
+        let variant_prices: Vec<FfiVariantPrice> = finishes
             .into_iter()
-            .filter(|q| q.finish != card.default_finish)
-            .map(|q| {
-                let eur = self
-                    .fx
-                    .convert_minor(q.price_cents, q.currency, Currency::Eur);
-                (q.finish, eur)
+            .map(|finish| {
+                let (price_cents, currency) = if finish == card.default_finish {
+                    (reference_eur, reference_quote.map(|q| q.currency))
+                } else {
+                    let quote = finish_quotes.iter().find(|q| q.finish == finish);
+                    let eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
+                    (eur, quote.map(|q| q.currency))
+                };
+                FfiVariantPrice {
+                    finish: finish.as_str().to_string(),
+                    label: finish_label(finish, self.english()).to_string(),
+                    price_cents,
+                    us_market: currency == Some(Currency::Usd),
+                }
             })
             .collect();
-        let real_price = |finish: CardFinish| {
-            if finish == card.default_finish {
-                reference_eur
-            } else {
-                finish_eur
-                    .iter()
-                    .find(|(f, _)| *f == finish)
-                    .map(|(_, eur)| *eur)
-            }
-        };
-        let variant_defs = {
-            use CardFinish::{FirstEdition, Holo, Normal, ReverseHolo};
-            [
-                (Some(Normal), "normal", "Normal", 1.00f64),
-                (Some(ReverseHolo), "reverse_holo", "Reverse Holo", 1.25),
-                (Some(Holo), "holo", "Holo", 1.15),
-                (None, "pokeball_reverse", "Poké Ball Rev.", 1.85),
-                (None, "masterball_reverse", "Master Ball Rev.", 3.60),
-                (
-                    Some(FirstEdition),
-                    "first_edition",
-                    finish_label(FirstEdition, self.english()),
-                    2.40,
-                ),
-            ]
-        };
-        let default_mult = variant_defs
-            .iter()
-            .find(|(finish, ..)| *finish == Some(card.default_finish))
-            .map(|(.., mult)| *mult);
-        let variant_prices: Vec<FfiVariantPrice> = match default_mult {
-            Some(default_mult) => variant_defs
-                .iter()
-                .map(|(finish, code, label, mult)| {
-                    let real = finish.and_then(real_price);
-                    FfiVariantPrice {
-                        finish: (*code).to_string(),
-                        label: (*label).to_string(),
-                        price_cents: real.unwrap_or_else(|| {
-                            (base_nm as f64 * mult / default_mult).round() as i64
-                        }),
-                        is_estimate: real.is_none(),
-                    }
-                })
-                .collect(),
-            // Full art, illustration alternative, secrète, promo : pas de version normale ou
-            // reverse à estimer. Seules les cotes relevées sont montrées.
-            None => std::iter::once((card.default_finish, reference_eur))
-                .chain(finish_eur.iter().map(|(f, eur)| (*f, Some(*eur))))
-                .filter_map(|(finish, eur)| {
-                    eur.map(|price_cents| FfiVariantPrice {
-                        finish: finish.as_str().to_string(),
-                        label: finish_label(finish, self.english()).to_string(),
-                        price_cents,
-                        is_estimate: false,
-                    })
-                })
-                .collect(),
-        };
 
         // Même coefficient que la valeur d'un exemplaire gradé dans la collection.
         let graded_defs = [
@@ -2113,20 +2073,49 @@ fn english_roi_verdict(roi: &pricedex_pricing::GradingRoiEstimate) -> String {
     }
 }
 
+/// Extensions Wizards imprimées aussi en 1re édition.
+const FIRST_EDITION_SETS: [&str; 10] =
+    ["base1", "base2", "base3", "base5", "gym1", "gym2", "neo1", "neo2", "neo3", "neo4"];
+
+/// Versions probables d'une carte tant que le flux n'a pas donné la liste exacte.
+fn usual_versions(card: &Card) -> Vec<CardFinish> {
+    let Some(set) = card.set_id.strip_prefix("pkmn-").filter(|s| !s.starts_with("jp-")) else {
+        return Vec::new();
+    };
+    if FIRST_EDITION_SETS.contains(&set) {
+        vec![CardFinish::FirstEdition]
+    } else if matches!(card.default_finish, CardFinish::Normal | CardFinish::Holo) {
+        vec![CardFinish::ReverseHolo]
+    } else {
+        Vec::new()
+    }
+}
+
 /// Libellé d'une finition pour la fiche carte.
 fn finish_label(finish: CardFinish, english: bool) -> &'static str {
     match finish {
         CardFinish::AltArt if english => "Alt. art",
         CardFinish::SecretRare if english => "Secret rare",
-        CardFinish::FirstEdition if english => "1st Edition",
+        CardFinish::FirstEdition if english => "1st edition",
         CardFinish::StampedPromo if english => "Stamped promo",
+        CardFinish::EnergySymbol if english => "Energy symbol",
+        CardFinish::FriendBall if english => "Friend Ball",
+        CardFinish::QuickBall if english => "Quick Ball",
+        CardFinish::DuskBall if english => "Dusk Ball",
         CardFinish::Normal => "Normal",
-        CardFinish::ReverseHolo => "Reverse Holo",
+        CardFinish::ReverseHolo => "Reverse",
+        CardFinish::PokeBall => "Poké Ball",
+        CardFinish::MasterBall => "Master Ball",
+        CardFinish::EnergySymbol => "Symbole Énergie",
+        CardFinish::FriendBall => "Copain Ball",
+        CardFinish::LoveBall => "Love Ball",
+        CardFinish::QuickBall => "Rapide Ball",
+        CardFinish::DuskBall => "Sombre Ball",
         CardFinish::Holo => "Holo",
         CardFinish::FullArt => "Full Art",
         CardFinish::AltArt => "Illustration alt.",
         CardFinish::SecretRare => "Secrète",
-        CardFinish::FirstEdition => "1ère Édition",
+        CardFinish::FirstEdition => "1re édition",
         CardFinish::StampedPromo => "Promo tamponnée",
     }
 }
@@ -2229,12 +2218,18 @@ impl PriceDexEngine {
     fn to_ffi_candidates(&self, matches: Vec<pricedex_vision::ScanCandidate>) -> Vec<FfiScanCandidate> {
         matches
             .into_iter()
-            .map(|m| FfiScanCandidate {
-                name: self.shown_by_id(&m.card_id, m.name_fr),
-                card_id: m.card_id,
-                number: m.number,
-                confidence: m.confidence,
-                matched_by_ocr: m.matched_by_ocr,
+            .map(|m| {
+                let card = self.db.get_card_by_id(&m.card_id).ok().flatten();
+                let set = card.as_ref().and_then(|c| self.db.get_set(&c.set_id).ok().flatten());
+                FfiScanCandidate {
+                    name: self.shown_by_id(&m.card_id, m.name_fr),
+                    card_id: m.card_id,
+                    number: m.number,
+                    confidence: m.confidence,
+                    matched_by_ocr: m.matched_by_ocr,
+                    image_url: card.and_then(|c| c.image_url),
+                    set_name: set.map(|s| self.shown(s.name_fr, &s.name_en)).unwrap_or_default(),
+                }
             })
             .collect()
     }
@@ -2629,46 +2624,58 @@ mod tests {
     }
 
     #[test]
-    fn variant_prices_use_real_quotes_and_mark_estimates() {
+    fn only_printed_versions_are_offered_with_their_own_price() {
         let engine = PriceDexEngine::open_in_memory().unwrap();
+        let versions = |engine: &PriceDexEngine, id: &str| -> Vec<(String, Option<i64>, bool)> {
+            let detail = engine.get_card_detail(id.into()).unwrap();
+            detail.variant_prices.into_iter().map(|v| (v.finish, v.price_cents, v.us_market)).collect()
+        };
+        // Avant le premier flux : la 1re édition du Set de Base est proposée, sans prix inventé.
+        let known: Vec<String> = versions(&engine, "pkmn-base1-4").into_iter().map(|v| v.0).collect();
+        assert_eq!(known, ["holo", "first_edition"]);
+
         let feed = serde_json::json!({
             "version": 1,
             "generated_at": chrono::Utc::now().to_rfc3339(),
             "source": "test",
-            "entries": [{ "i": "pkmn-base1-4", "t": 30000, "rt": 41000 }]
+            "entries": [{
+                "i": "pkmn-base1-4", "t": 30000,
+                "x": { "first_edition": 108000, "reverse_holo": 0 }
+            }]
         });
         engine.apply_price_feed_json(feed.to_string()).unwrap();
-
-        // Carte holo : la ligne Holo porte la cote, la reverse vient du flux, le reste est estimé
-        // relativement à la holo.
-        let detail = engine.get_card_detail("pkmn-base1-4".into()).unwrap();
-        assert_eq!(detail.default_finish, "holo");
-        let row = |finish: &str| {
-            detail
-                .variant_prices
-                .iter()
-                .find(|v| v.finish == finish)
-                .cloned()
-                .unwrap()
-        };
-        let holo = row("holo");
-        assert_eq!((holo.price_cents, holo.is_estimate), (30000, false));
-        let reverse = row("reverse_holo");
-        assert_eq!((reverse.price_cents, reverse.is_estimate), (41000, false));
-        let normal = row("normal");
-        assert!(normal.is_estimate);
-        assert_eq!(normal.price_cents, (30000.0f64 / 1.15).round() as i64);
-
-        // Illustration alternative : aucune version normale ou reverse inventée.
-        let alt = engine.get_card_detail("pkmn-sv3pt5-199".into()).unwrap();
-        assert_eq!(alt.default_finish, "alt_art");
-        assert_eq!(alt.variant_prices.len(), 1);
-        assert_eq!(alt.variant_prices[0].finish, "alt_art");
-        assert!(!alt.variant_prices[0].is_estimate);
         assert_eq!(
-            alt.variant_prices[0].price_cents,
-            alt.card.market_price_eur_cents.unwrap()
+            versions(&engine, "pkmn-base1-4"),
+            [
+                ("holo".to_string(), Some(30_000), false),
+                ("reverse_holo".to_string(), None, false),
+                ("first_edition".to_string(), Some(100_000), true),
+            ]
         );
+
+        // Un exemplaire en 1re édition vaut le prix de la 1re édition.
+        engine
+            .add_card_to_collection(FfiAddCardRequest {
+                catalog_id: "pkmn-base1-4".into(),
+                binder_id: None,
+                language: "FR".into(),
+                finish: "first_edition".into(),
+                condition: "NM".into(),
+                graded_company: None,
+                graded_score: None,
+                graded_cert: None,
+                quantity: 1,
+                purchase_price_cents: None,
+                purchase_currency: "EUR".into(),
+                notes: None,
+            })
+            .unwrap();
+        let total = engine.get_portfolio_summary("EUR".into(), None).unwrap().total_market_value_cents;
+        assert_eq!(total, 100_000);
+
+        // Illustration alternative : une seule version.
+        let alt = engine.get_card_detail("pkmn-sv3pt5-199".into()).unwrap();
+        assert_eq!(versions(&engine, "pkmn-sv3pt5-199"), [("alt_art".into(), alt.card.market_price_eur_cents, false)]);
     }
     #[test]
     fn photo_scan_straightens_a_tilted_card_and_does_not_invent_a_name() {

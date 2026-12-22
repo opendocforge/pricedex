@@ -138,7 +138,9 @@ internal data class PhotoOutcome(
     val photoQuad: FfiCardQuad,
     val detected: Boolean,
     val candidates: List<FfiScanCandidate>,
-    val signals: OcrLiveSignals
+    val signals: OcrLiveSignals,
+    /** Carte cherchée à la main quand la photo n'a rien donné. */
+    val picked: ChosenCard? = null
 ) {
     /** Probabilité que la première proposition soit la bonne. */
     val confidence: Float get() = candidates.firstOrNull()?.confidence ?: 0f
@@ -222,6 +224,11 @@ fun CardPhotoScanner(
     val lastFrameMs = remember { AtomicLong(0L) }
     val lastFocusMs = remember { AtomicLong(0L) }
     val tracker = remember { SteadinessTracker() }
+    val gate = remember { NextCardGate() }
+    // Cartes ajoutées depuis l'ouverture du scanner.
+    val session = remember { mutableStateListOf<ScannedCard>() }
+    var awaitingNext by remember { mutableStateOf(false) }
+    var showSession by remember { mutableStateOf(false) }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     val textRecognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     val japaneseRecognizer = remember { TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()) }
@@ -245,6 +252,17 @@ fun CardPhotoScanner(
         tracker.reset()
         phase = PhotoPhase.AIMING
         liveEnabled.set(true)
+    }
+
+    /** Retire de la collection une carte ajoutée pendant cette séance. */
+    fun remove(card: ScannedCard) {
+        scope.launch {
+            runCatching { onEngine { engine.removeCollectionEntry(card.entryId) } }.onSuccess {
+                session.remove(card)
+                if (session.isEmpty()) showSession = false
+                onCollectionUpdated()
+            }
+        }
     }
 
     /** Cherche la carte dans la photo, la redresse, lit son texte et l'identifie. */
@@ -353,6 +371,8 @@ fun CardPhotoScanner(
     // Prise de vue automatique quand la carte reste immobile dans le cadre.
     fun onFrameDetection(d: FfiFrameDetection?, now: Long) {
         if (!liveEnabled.get() || (phase != PhotoPhase.AIMING && phase != PhotoPhase.STEADY)) return
+        awaitingNext = gate.blocks(d?.quad?.points(), d?.frameWidth?.toFloat() ?: 0f, now)
+        if (awaitingNext) return
         val usable = d != null && d.confidence >= 0.45f &&
             d.quad.area() >= 0.08f * d.frameWidth.toFloat() * d.frameHeight.toFloat()
         if (usable && phase == PhotoPhase.AIMING) focusOn(d, now)
@@ -391,10 +411,11 @@ fun CardPhotoScanner(
         }
     }
 
+    Column(modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Box(
-        modifier = modifier
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f)
             .clip(RoundedCornerShape(24.dp))
             .background(ObsidianPalette.Backdrop)
     ) {
@@ -520,14 +541,20 @@ fun CardPhotoScanner(
 
             StatusBubble(
                 text = when (phase) {
-                    PhotoPhase.AIMING -> stringResource(if (cameraReady) R.string.scan_photo_place else R.string.scan_photo_starting)
+                    PhotoPhase.AIMING -> stringResource(
+                        when {
+                            awaitingNext -> R.string.scan_next_card
+                            cameraReady -> R.string.scan_photo_place
+                            else -> R.string.scan_photo_starting
+                        }
+                    )
                     PhotoPhase.STEADY -> stringResource(R.string.scan_photo_hold)
                     PhotoPhase.CAPTURING -> stringResource(R.string.scan_photo_capturing)
                     PhotoPhase.ANALYZING -> stringResource(R.string.scan_photo_analyzing)
                     PhotoPhase.RESULT -> stringResource(R.string.scan_photo_found)
                     PhotoPhase.NOT_FOUND -> stringResource(R.string.scan_photo_not_found)
                 },
-                active = phase == PhotoPhase.STEADY || phase == PhotoPhase.RESULT,
+                active = phase == PhotoPhase.STEADY || phase == PhotoPhase.RESULT || awaitingNext,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
             )
 
@@ -560,7 +587,14 @@ fun CardPhotoScanner(
                 outcome = o,
                 onRescan = { resetToAiming() },
                 onOpenCard = onOpenCard,
-                onCollectionUpdated = onCollectionUpdated,
+                onAdded = { added ->
+                    session.add(added)
+                    onCollectionUpdated()
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    gate.arm()
+                    awaitingNext = true
+                    resetToAiming()
+                },
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         } else if (phase == PhotoPhase.NOT_FOUND) {
@@ -569,10 +603,34 @@ fun CardPhotoScanner(
                 outcome = o,
                 errorMessage = errorMessage,
                 onRescan = { resetToAiming() },
-                onOpenCard = onOpenCard,
+                onPick = { picked ->
+                    // La carte cherchée à la main s'ajoute comme une carte reconnue, sans quitter le scanner.
+                    if (o == null) {
+                        onOpenCard(picked.id)
+                    } else {
+                        outcome = o.copy(picked = picked)
+                        phase = PhotoPhase.RESULT
+                    }
+                },
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
+    }
+    if (session.isNotEmpty()) {
+        ScanSessionStrip(session, onOpen = { showSession = true }, onUndo = { remove(session.last()) })
+    }
+    }
+
+    if (showSession && session.isNotEmpty()) {
+        ScanSessionSheet(
+            cards = session,
+            onRemove = ::remove,
+            onOpenCard = { id ->
+                showSession = false
+                onOpenCard(id)
+            },
+            onDismiss = { showSession = false }
+        )
     }
 }
 

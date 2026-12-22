@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
-use pricedex_domain::{ItemKind, TcgGame};
+use pricedex_domain::{CardFinish, ItemKind, TcgGame};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -462,6 +462,8 @@ pub struct MarketRefs {
     /// Nom exact du produit sur Cardmarket (en anglais, comme sur le site).
     pub cardmarket_name: Option<String>,
     pub tcgplayer_product_id: Option<i64>,
+    /// Versions imprimées en plus de celle du catalogue ; `None` quand le flux ne les connaît pas.
+    pub versions: Option<Vec<CardFinish>>,
 }
 
 /// Lien Cardmarket et indique s'il ouvre la fiche exacte (sinon une recherche).
@@ -539,7 +541,7 @@ impl PriceDexDb {
         let conn = self.lock()?;
         let refs = conn
             .query_row(
-                "SELECT ptcg_id, cm_product_id, cm_name, tcgplayer_id FROM market_refs \
+                "SELECT ptcg_id, cm_product_id, cm_name, tcgplayer_id, versions FROM market_refs \
                  WHERE catalog_id = ?1",
                 params![catalog_id],
                 |r| {
@@ -548,6 +550,9 @@ impl PriceDexDb {
                         cardmarket_product_id: r.get::<_, Option<i64>>(1)?.filter(|id| *id > 0),
                         cardmarket_name: r.get(2)?,
                         tcgplayer_product_id: r.get(3)?,
+                        versions: r.get::<_, Option<String>>(4)?.map(|codes| {
+                            codes.split(',').filter_map(CardFinish::from_str_code).collect()
+                        }),
                     })
                 },
             )

@@ -138,6 +138,8 @@ CREATE TABLE IF NOT EXISTS market_refs (
     ptcg_id TEXT,
     cm_product_id INTEGER,
     cm_name TEXT,
+    -- Autres versions imprimées de la carte (« reverse_holo,first_edition ») ; NULL si inconnues.
+    versions TEXT,
     tcgplayer_id INTEGER
 );
 

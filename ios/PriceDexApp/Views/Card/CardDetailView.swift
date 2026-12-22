@@ -256,7 +256,7 @@ struct CardDetailSheetView: View {
         }
     }
 
-    /// Prix par état, par variante et par note ; « ≈ » devant ce qui est calculé et non relevé.
+    /// Prix par état, par version et par note ; « ≈ » devant ce qui est calculé et non relevé.
     @ViewBuilder
     private func priceTables(_ d: FfiCardDetail) -> some View {
         if (d.card.marketPriceEurCents ?? 0) > 0, !d.conditionPrices.isEmpty {
@@ -269,15 +269,21 @@ struct CardDetailSheetView: View {
                 }
             }
         }
-        if !d.variantPrices.isEmpty {
-            CollapsibleSection("Prix par variante", initiallyExpanded: false) {
+        if d.variantPrices.count > 1 {
+            CollapsibleSection("Prix par version", initiallyExpanded: false) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(d.variantPrices, id: \.finish) { PriceCell(label: $0.label, price: formatEuro($0.priceCents), estimate: $0.isEstimate) }
+                        ForEach(d.variantPrices, id: \.finish) { version in
+                            PriceCell(
+                                label: version.usMarket ? tr("\(version.label), É.-U.") : version.label,
+                                price: version.priceCents.map(formatEuro) ?? "—",
+                                estimate: false
+                            )
+                        }
                     }
                 }
-                if d.variantPrices.contains(where: \.isEstimate) {
-                    Text("≈ estimation à partir de la finition du catalogue ; les autres prix sont des cotes relevées.")
+                if d.variantPrices.contains(where: \.usMarket) {
+                    Text("É.-U. : prix du marché américain (TCGplayer), converti en euros.")
                         .font(.app(.footnote))
                         .foregroundStyle(Obsidian.textMuted)
                 }

@@ -23,6 +23,20 @@ bon produit par l'ordre des numéros, mais ne le retient que si son prix confirm
 Les règles et leurs seuils sont dans `crates/pricedex-db/src/feed.rs` (`correct_outliers`) et dans
 `pricedex-importer`.
 
+## Versions d'une carte (reverse, 1re édition, Poké Ball…)
+
+L'app ne propose que les versions réellement imprimées, chacune avec un prix relevé : aucun coefficient.
+
+- La cote principale est celle de la version du catalogue (`t`), la reverse vient de Cardmarket (`rt`).
+- Les autres versions viennent de TCGplayer : ses sous-types (« Reverse Holofoil », « 1st Edition »…) et
+  ses fiches séparées pour les motifs (« Poke Ball Pattern », « Master Ball Pattern »…). Le champ `x` du
+  flux donne, pour chaque version, son prix en centimes de dollar ; 0 = imprimée mais aucune vente connue,
+  `{}` = une seule version, champ absent = on ne sait pas.
+- L'app convertit ces prix en euros et les signale « É.-U. ».
+- Les cartes japonaises à motif sont des cartes à part dans le catalogue : elles ne sont pas répétées ici.
+
+Les règles sont dans `crates/pricedex-importer/src/versions.rs`.
+
 ## Extensions sans lien Cardmarket exact
 
 Sur 242 extensions non japonaises, 15 viennent du jeu mobile Pokémon Pocket (cartes numériques, sans

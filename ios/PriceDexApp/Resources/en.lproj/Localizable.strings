@@ -182,7 +182,8 @@
 "Évolution du prix" = "Price history";
 "Être prévenu quand une carte atteint ton seuil" = "Get notified when a card hits your threshold";
 "≈ estimation : prix brut × un coefficient selon la note. Les autres prix sont des ventes gradées relevées." = "≈ estimate: raw price × a factor based on the grade. The other prices are recorded graded sales.";
-"≈ estimation à partir de la finition du catalogue ; les autres prix sont des cotes relevées." = "≈ estimate based on the catalog finish; the other prices are recorded market prices.";
+"É.-U. : prix du marché américain (TCGplayer), converti en euros." = "US: American market price (TCGplayer), converted to euros.";
+"%@, É.-U." = "%@, US";
 
 "Tendances indisponibles hors ligne. Elles sont publiées chaque jour avec les prix." = "Trends aren't available offline. They're published every day with the prices.";
 "Pas encore assez d'historique pour cette famille : les tendances s'étoffent chaque jour." = "Not enough history for this family yet: trends fill in a little more every day.";
@@ -269,7 +270,14 @@
 "Rapproche la carte, évite les reflets, ou cherche-la par son nom." = "Move closer, avoid glare, or search for it by name.";
 "Allumer la lampe" = "Turn on the light";
 "sans prix" = "no price";
-"Ajoutée à ta collection" = "Added to your collection";
+"Ajoutée. Place la carte suivante" = "Added. Place the next card";
+"%@, Near Mint, sans prix d'achat" = "%@, Near Mint, no purchase price";
+"Options" = "Options";
+"1 carte" = "1 card";
+"Cartes scannées" = "Scanned cards";
+"Voir les cartes scannées" = "See the scanned cards";
+"%@. Elles sont déjà dans ta collection." = "%@. They are already in your collection.";
+"Retirer %@" = "Remove %@";
 "Plutôt PSA 9" = "More like PSA 9";
 "1 alerte active" = "1 active alert";
 "Pose des cartes des deux côtés pour comparer." = "Put cards on both sides to compare.";
@@ -381,7 +389,7 @@
 "TCGplayer, États-Unis" = "TCGplayer, United States";
 "eBay, ventes conclues" = "eBay, sold listings";
 "Prix par état (estimation)" = "Price by condition (estimate)";
-"Prix par variante" = "Price by variant";
+"Prix par version" = "Price by version";
 "Prix des cartes gradées" = "Graded card prices";
 "Ajoutée (%@, %@)" = "Added (%@, %@)";
 "Vente non enregistrée" = "Sale not saved";
@@ -391,7 +399,8 @@
 "%@, relevé le %@ (il y a %lld j)" = "%@, recorded on %@ (%lld days ago)";
 "%@, relevé le %@" = "%@, recorded on %@";
 "État" = "Condition";
-"Variante" = "Variant";
+"Version" = "Version";
+"Quantité" = "Quantity";
 "Gradation (optionnel)" = "Grading (optional)";
 "Classeur (optionnel)" = "Binder (optional)";
 "Brute" = "Raw";

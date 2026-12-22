@@ -40,12 +40,13 @@
     <string name="duplicates_subtitle">Cartes possédées en 2+ exemplaires</string>
     <string name="artwork_missing">Visuel non archivé</string>
     <string name="cardmarket_history">Historique Cardmarket</string>
-    <string name="variant_estimate_legend">≈ estimation à partir de la finition du catalogue ; les autres prix sont des cotes relevées.</string>
+    <string name="variant_us_legend">É.-U. : prix du marché américain (TCGplayer), converti en euros.</string>
+    <string name="variant_us">%1$s, É.-U.</string>
     <string name="graded_estimate_legend">≈ estimation : prix brut × un coefficient selon la note. Les autres prix sont des ventes gradées relevées.</string>
     <string name="no_copy_saved">Aucun exemplaire enregistré</string>
     <string name="language_free">Langue (FR / EN / JP gratuits)</string>
     <string name="condition">État</string>
-    <string name="variant">Variante</string>
+    <string name="variant">Version</string>
     <string name="grading_optional">Gradation (optionnel)</string>
     <string name="raw">Brute</string>
     <string name="binder_optional">Classeur (optionnel)</string>
@@ -488,8 +489,20 @@
     <string name="scan_photo_wrong">Pas la bonne carte ?</string>
     <string name="scan_photo_rescan">Re-scanner</string>
     <string name="scan_photo_details">Voir la fiche</string>
-    <string name="scan_photo_added">Ajoutée ✓</string>
     <string name="scan_photo_retry">Réessayer</string>
+    <string name="scan_version">Version</string>
+    <string name="scan_add_as">%1$s, %2$s, sans prix d\'achat</string>
+    <string name="scan_options">Options</string>
+    <string name="scan_next_card">Ajoutée. Place la carte suivante</string>
+    <string name="scan_undo">Annuler</string>
+    <string name="scan_session_title">Cartes scannées</string>
+    <string name="scan_session_hint">Elles sont déjà dans ta collection.</string>
+    <string name="scan_session_open">Voir les cartes scannées</string>
+    <plurals name="scan_session_count">
+        <item quantity="one">%1$d carte</item>
+        <item quantity="many">%1$d cartes</item>
+        <item quantity="other">%1$d cartes</item>
+    </plurals>
     <!-- Fiche carte : lot 1 -->
     <string name="see_japanese_version">Voir la version japonaise</string>
     <string name="see_french_version">Voir la version française</string>
@@ -813,6 +826,6 @@
     <string name="chart_bought">Achetée %1$s</string>
     <string name="chart_bought_average">Achat moyen %1$s</string>
     <string name="by_condition">Prix par état (estimation)</string>
-    <string name="by_variant">Prix par variante</string>
+    <string name="by_variant">Prix par version</string>
     <string name="graded_estimates">Prix des cartes gradées</string>
 </resources>
