@@ -73,8 +73,9 @@ struct BinderGridView: View {
     }
 
     private var hubView: HubView {
-        let view = chosenView ?? (store.ownedItems.isEmpty ? .sets : .cards)
-        return HubView.tabs(Appearance.shared.style).contains(view) ? view : .cards
+        let tabs = HubView.tabs(Appearance.shared.style)
+        if let view = chosenView ?? (store.ownedItems.isEmpty ? .sets : nil), tabs.contains(view) { return view }
+        return tabs[0]
     }
 
     private var title: String {
@@ -95,7 +96,7 @@ struct BinderGridView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HubTabBar(selected: hubView) { chosenView = $0 }
                         switch hubView {
-                        case .cards, .sealed:
+                        case .shelf, .cards, .sealed:
                             OwnedView(view: hubView, onOpen: open)
                         case .sets:
                             VStack(alignment: .leading, spacing: 10) { extensions(proxy) }.padding(16)

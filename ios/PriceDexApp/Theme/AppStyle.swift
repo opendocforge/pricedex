@@ -26,7 +26,7 @@ enum AppStyle: String, CaseIterable, Identifiable {
     var pitch: String {
         switch self {
         case .bourse: tr("Sobre et précis. La valeur et la courbe d'abord.")
-        case .vitrine: tr("Une carte en grand. L'app prend ses couleurs.")
+        case .vitrine: tr("Une carte en grand, qui donne ses couleurs à l'app. Tes classeurs sur l'étagère.")
         case .classeur: tr("Tes pages et tes cases vides, comme en vrai.")
         }
     }
