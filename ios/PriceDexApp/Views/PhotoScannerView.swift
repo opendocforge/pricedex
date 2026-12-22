@@ -876,7 +876,7 @@ struct ChosenScanCard: Equatable {
     let confidence: Float?
 }
 
-private struct ScanResultPanel: View {
+struct ScanResultPanel: View {
     @EnvironmentObject var store: PriceDexStore
     let scan: IdentifiedScan
     let outlineFound: Bool

@@ -35,6 +35,9 @@ struct ImportReview {
 
     func lines(_ stage: ImportStage) -> [Int] { rows.indices.filter { rows[$0].stage == stage } }
 
+    /// Premier onglet qui a quelque chose à montrer.
+    var firstStage: ImportStage { ImportStage.allCases.first { !lines($0).isEmpty } ?? .ready }
+
     mutating func toggle(_ index: Int) {
         if kept.remove(index) == nil { kept.insert(index) }
     }

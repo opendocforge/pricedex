@@ -37,6 +37,56 @@ final class StyleScreens: XCTestCase {
         nav.tab = 0
     }
 
+    /// Écrans qu'on n'atteint qu'avec un appareil photo ou un fichier, et l'index des espèces.
+    func testDrawScannerImportAndSpecies() async throws {
+        guard let folder = ProcessInfo.processInfo.environment["PEPITE_CAPTURES"] else { throw XCTSkip("captures non demandées") }
+        let store = PriceDexStore.shared
+        func screen<Content: View>(_ content: Content) -> some View {
+            content.environmentObject(store).environmentObject(AppNavigation.shared)
+        }
+        func panel<Content: View>(_ content: Content) -> some View {
+            screen(content.frame(maxHeight: .infinity, alignment: .bottom).background(Color.gray))
+        }
+        Appearance.shared.setStyle(.bourse)
+        Appearance.shared.setDark(false)
+        try await draw("\(folder)/ecran-especes.png", screen(NavigationStack { SpeciesIndexView() }))
+
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 63, height: 88)).image { context in
+            UIColor.lightGray.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 63, height: 88))
+        }
+        func result(_ cardId: String, confidence: Float, slab: FfiSlabLabel? = nil) throws -> some View {
+            let card = try store.engine.getCardDetail(cardId: cardId).card
+            let others = try store.engine.searchCards(query: card.name, limit: 4).filter { $0.id != cardId }
+            let candidates = ([card] + others).enumerated().map { rank, found in
+                FfiScanCandidate(
+                    cardId: found.id, name: found.name, number: found.number, confidence: rank == 0 ? confidence : 0.2,
+                    matchedByOcr: false, imageUrl: found.imageUrl, setName: ""
+                )
+            }
+            return panel(ScanResultPanel(
+                scan: IdentifiedScan(card: photo, candidates: candidates, detectedName: card.name, detectedNumber: nil, slab: slab),
+                picked: nil, outlineFound: true, refreshKey: 0, maxHeight: 640, onRescan: {}, onOpenCard: { _ in }, onAdded: { _ in }
+            ))
+        }
+        try await draw("\(folder)/ecran-scan.png", try result("pkmn-sv08.5-001", confidence: 0.95))
+        try await draw("\(folder)/ecran-scan-incertain.png", try result("pkmn-base1-4", confidence: 0.4))
+        let slab = FfiSlabLabel(company: "PSA", grade: 9, certNumber: "12345678")
+        try await draw("\(folder)/ecran-scan-gradee.png", try result("pkmn-base1-4", confidence: 0.97, slab: slab))
+        let boxes = try store.engine.listSealedProducts().filter { $0.marketPriceEurCents != nil }.prefix(3)
+        for (name, confidence) in [("scelle", Float(0.95)), ("scelle-incertain", 0.4)] {
+            let candidates = boxes.map { FfiSealedCandidate(product: $0, confidence: confidence) }
+            try await draw("\(folder)/ecran-scan-\(name).png", panel(SealedResultPanel(
+                candidates: candidates, maxHeight: 640, onRescan: {}, onOpenSealed: { _ in }, onAdded: { _ in }
+            )))
+        }
+
+        try await draw("\(folder)/ecran-import.png", screen(CollectionImportView()))
+        let file = "Nom;Extension;Numéro;Quantité;Langue\nDracaufeu;Set de Base;4/102;1;FR\nNoeunoeuf;Évolutions Prismatiques;1/131;3;FR\nPikachu;;;1;FR\nCarte inventée;;999/999;1;FR\n"
+        let review = ImportReview(rows: try await store.readCollectionFile(Data(file.utf8)))
+        try await draw("\(folder)/ecran-import-relecture.png", screen(CollectionImportView(review: review)))
+    }
+
     /// Affiche la vue dans sa propre fenêtre, laisse aux images le temps d'arriver, puis l'enregistre.
     private func draw<Screen: View>(_ path: String, _ screen: Screen, height: CGFloat? = nil) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

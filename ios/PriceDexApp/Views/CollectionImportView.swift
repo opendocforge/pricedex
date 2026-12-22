@@ -15,6 +15,12 @@ struct CollectionImportView: View {
     @State private var pasting = false
     @State private var pastedText = ""
 
+    /// `review` : une liste déjà lue, à relire tout de suite.
+    init(review: ImportReview? = nil) {
+        _review = State(initialValue: review)
+        _stage = State(initialValue: review?.firstStage ?? .ready)
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -125,7 +131,7 @@ struct CollectionImportView: View {
                     errorText = tr("Ce fichier ne contient aucune carte.")
                 } else {
                     let fresh = ImportReview(rows: rows)
-                    stage = ImportStage.allCases.first { !fresh.lines($0).isEmpty } ?? .ready
+                    stage = fresh.firstStage
                     review = fresh
                 }
             } catch {
