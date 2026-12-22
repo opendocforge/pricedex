@@ -165,11 +165,19 @@ struct StatusPill: View {
     }
 }
 
+/// Libellé fixe passé en `String` (composants maison) : traduit quand `en.lproj` a une traduction,
+/// sinon affiché tel quel. Un libellé avec « % » est affiché sans passer par la traduction, qui
+/// le prendrait pour un format.
+func uiText(_ s: String) -> Text {
+    s.contains("%") ? Text(verbatim: s) : Text(LocalizedStringKey(s))
+}
+
 /// Libellé de section en petites capitales.
 struct SectionLabel: View {
     let text: String
     var body: some View {
-        Text(text.uppercased())
+        uiText(text)
+            .textCase(.uppercase)
             .font(.system(size: 11, weight: .semibold))
             .tracking(1.2)
             .foregroundStyle(Obsidian.textMuted)

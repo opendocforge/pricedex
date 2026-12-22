@@ -1,3 +1,6 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -109,4 +112,45 @@ dependencies {
 
     // ZXing Core for generating scannable QR codes in Trade Mode
     implementation("com.google.zxing:core:3.5.3")
+
+    // Tests unitaires JVM (logique pure : formatage, rangement des extensions) : gradle testDebugUnitTest
+    testImplementation("junit:junit:4.13.2")
 }
+
+// Catalogue des cartes embarqué (assets/pricedex-catalog.db) : décrit par catalog/catalog.lock à la
+// racine du dépôt, publié en pièce jointe d'une release GitHub. S'il manque, ou s'il n'a pas la
+// bonne empreinte, il est téléchargé et vérifié (SHA-256) avant la construction.
+val fetchCatalog by tasks.registering {
+    val lockFile = rootProject.file("../catalog/catalog.lock")
+    val target = file("src/main/assets/pricedex-catalog.db")
+    inputs.file(lockFile)
+    outputs.file(target)
+    doLast {
+        val lock = lockFile.readLines()
+            .filter { '=' in it && !it.startsWith("#") }
+            .associate { it.substringBefore('=') to it.substringAfter('=') }
+        val expected = lock.getValue("sha256")
+        fun sha256(f: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            f.inputStream().use { input ->
+                val buffer = ByteArray(1 shl 16)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+        if (target.exists() && sha256(target) == expected) return@doLast
+        val url = "https://github.com/${lock.getValue("repo")}/releases/download/${lock.getValue("tag")}/${lock.getValue("file")}"
+        logger.lifecycle("Téléchargement du catalogue : $url")
+        val tmp = File(temporaryDir, "pricedex-catalog.db")
+        URI(url).toURL().openStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+        val got = sha256(tmp)
+        check(got == expected) { "Empreinte inattendue pour $url : $got (attendu $expected)" }
+        target.parentFile.mkdirs()
+        tmp.copyTo(target, overwrite = true)
+    }
+}
+tasks.named("preBuild") { dependsOn(fetchCatalog) }

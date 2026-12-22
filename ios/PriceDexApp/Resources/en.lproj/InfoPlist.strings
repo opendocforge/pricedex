@@ -1,0 +1,3 @@
+/* Textes d'Info.plist en anglais. */
+"CFBundleDisplayName" = "Pépite";
+"NSCameraUsageDescription" = "Pépite uses the camera to scan your TCG cards, measure pre-grading centering (PSA/BGS) and read barcodes on sealed products or slab certificates.";

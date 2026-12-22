@@ -1,0 +1,32 @@
+Pépite tracks the value of your Pokémon card collection, like a portfolio app.
+
+SCAN YOUR CARDS
+• Take a photo: Pépite recognises the card, even offline.
+• Scan a whole 3×3 binder page at once.
+• Pre-grading: centering measurement to see if a card is worth grading.
+
+TRACK YOUR COLLECTION'S VALUE
+• Cardmarket prices first, updated every day.
+• A price chart on every card and sealed product, from 1 week to the full history.
+• Gains, cost basis and the split between raw cards, graded cards and sealed products.
+• Price alerts when a card crosses a threshold.
+
+SPOT THE TRENDS
+• The biggest risers and fallers over 7 and 30 days.
+• By family: cards, Elite Trainer Boxes, booster displays and other sealed products.
+
+ORGANISE YOUR COLLECTION
+• Over 57,000 cards in French, English and Japanese, and over 4,000 sealed products.
+• Binders by set, rarest cards first.
+• Wishlist, duplicates, CSV export, sharing as an image or PDF.
+
+TRADE IN PERSON
+• A trade table with the value of each side and a clear verdict.
+• Trade by QR code, with no account and no network.
+
+FREE AND PRIVATE
+• Every feature is free, with no limit on cards or scans.
+• Your data stays on your phone. Cloud backup is optional.
+• Discreet mode hides amounts.
+
+Pépite is an independent app, not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pokémon Company. Card names and images belong to their respective owners.

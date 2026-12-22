@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Onglet Collection : extensions par série (logos, époques, progression) et listes
-/// (wishlist, doublons, échanges, alertes).
+/// (wishlist, doublons, échanges, alertes). Son champ de recherche cherche aussi les cartes et
+/// les scellés du catalogue.
 struct BinderGridView: View {
     @EnvironmentObject var store: PriceDexStore
     @EnvironmentObject var nav: AppNavigation
@@ -9,6 +10,7 @@ struct BinderGridView: View {
     @State private var path: [AppRoute] = []
     @State private var hubTab = 0
     @State private var setSearch = ""
+    @FocusState private var searchFocused: Bool
     @State private var selectedGame: String?
     @State private var gameSets: [FfiCardSet]?
     @State private var collapsed: Set<String> = []
@@ -92,8 +94,11 @@ struct BinderGridView: View {
             .onAppear {
                 refreshCounts()
                 consumeJump()
+                consumeSearchFocus()
             }
             .onChange(of: nav.collectionJump) { _, _ in consumeJump() }
+            .onChange(of: setSearch) { _, query in store.search(query) }
+            .onChange(of: nav.focusSearch) { _, _ in consumeSearchFocus() }
             .onChange(of: store.portfolio.totalItems) { _, _ in refreshCounts() }
             .onChange(of: selectedGame) { _, game in
                 gameSets = game.map { (try? store.engine.listSetsByGame(game: $0)) ?? store.sets }
@@ -113,10 +118,12 @@ struct BinderGridView: View {
 
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Obsidian.textMuted)
-            TextField("Filtrer une extension (151, Skyridge, Eevee Heroes…)", text: $setSearch)
+            TextField("Carte, scellé ou extension (Dracaufeu, 151, ETB…)", text: $setSearch)
                 .font(.subheadline)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($searchFocused)
             if !setSearch.isEmpty {
                 Button { setSearch = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Obsidian.textMuted)
@@ -130,6 +137,55 @@ struct BinderGridView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Obsidian.border, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 12))
 
+        if isSearching {
+            searchResults
+        } else {
+            setList(groups: groups, items: items, proxy: proxy)
+        }
+    }
+
+    private var isSearching: Bool {
+        !setSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Recherche fusionnée : les extensions trouvées en tête, puis les cartes et les scellés du
+    /// catalogue (avec leurs filtres Cartes / Scellés et jeu), comme sur Android.
+    @ViewBuilder
+    private var searchResults: some View {
+        let found = filteredSets.sorted { ($0.releaseDate ?? "") > ($1.releaseDate ?? "") }.prefix(20)
+        if !found.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(found), id: \.id) { set in
+                        Button { path.append(.set(set.id)) } label: {
+                            HStack(spacing: 8) {
+                                SetLogoView(set: set).frame(width: 34, height: 22)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(set.nameFr)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Obsidian.textPrimary)
+                                        .lineLimit(1)
+                                    Text(set.code)
+                                        .font(.caption2)
+                                        .foregroundStyle(Obsidian.textMuted)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(Obsidian.surface)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Obsidian.border, lineWidth: 1))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        CatalogView()
+    }
+
+    @ViewBuilder
+    private func setList(groups: [(name: String, sets: [FfiCardSet])], items: [SetListItem], proxy: ScrollViewProxy) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(games, id: \.label) { game in
@@ -302,6 +358,15 @@ struct BinderGridView: View {
         if case .set = route { hubTab = 0 }
         path = [route]
     }
+
+    /// Recherche demandée depuis un autre onglet (accueil, prise en main) : champ prêt à taper.
+    private func consumeSearchFocus() {
+        guard nav.focusSearch else { return }
+        nav.focusSearch = false
+        hubTab = 0
+        path = []
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { searchFocused = true }
+    }
 }
 
 private struct ListTile: View {
@@ -317,10 +382,10 @@ private struct ListTile: View {
                 Image(systemName: symbol)
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(tint)
-                Text(title)
+                uiText(title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Obsidian.textPrimary)
-                Text(subtitle)
+                uiText(subtitle)
                     .font(.caption)
                     .foregroundStyle(Obsidian.textMuted)
                     .lineLimit(2, reservesSpace: true)

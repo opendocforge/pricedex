@@ -107,7 +107,7 @@ private struct OnboardingStep<Extra: View>: View {
                 .frame(width: 88, height: 88)
                 .background(Obsidian.accentTint)
                 .clipShape(RoundedRectangle(cornerRadius: 24))
-            Text(title)
+            uiText(title)
                 .font(.title2.weight(.bold))
                 .foregroundStyle(Obsidian.textPrimary)
                 .multilineTextAlignment(.center)

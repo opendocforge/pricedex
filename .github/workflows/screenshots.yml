@@ -1,0 +1,114 @@
+# Captures d'écran de l'app Android pour les fiches des stores (français et anglais, mode clair
+# et sombre), prises dans un émulateur avec une collection de démonstration.
+# Lancement : onglet Actions, « Captures d'écran », « Run workflow ». Résultat : l'artefact
+# « pepite-captures » (PNG sans transparence, 1080 × 1920, accepté par le Play Store).
+name: Captures d'écran
+
+on:
+  workflow_dispatch:
+  # Aussi quand les scripts de capture changent, pour les vérifier.
+  push:
+    branches: [main, "claude/**"]
+    paths:
+      - .github/workflows/screenshots.yml
+      - .github/screenshots/**
+      - crates/pricedex-ffi/examples/demo_collection.rs
+
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  captures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Rust library for the emulator (x86_64)
+        run: |
+          yes | sdkmanager "ndk;27.2.12479018" > /dev/null
+          NDK_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC_x86_64_linux_android="$NDK_BIN/x86_64-linux-android26-clang" \
+          AR_x86_64_linux_android="$NDK_BIN/llvm-ar" \
+          CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK_BIN/x86_64-linux-android26-clang" \
+          cargo build --release -p pricedex-ffi --lib --target x86_64-linux-android
+          mkdir -p android/app/src/main/jniLibs/x86_64
+          cp target/x86_64-linux-android/release/libpricedex_ffi.so android/app/src/main/jniLibs/x86_64/
+          sed -i 's/abiFilters += listOf("arm64-v8a")/abiFilters += listOf("x86_64")/' android/app/build.gradle.kts
+
+      - name: Demo collection
+        run: |
+          scripts/fetch-catalog.sh
+          A=android/app/src/main/assets
+          cargo run -q -p pricedex-ffi --example demo_collection -- "$PWD/demo.db" "$A/pricedex-catalog.db" "$A/prices.json"
+          python3 - demo.db .github/screenshots/backdate.sql <<'PY'
+          import sqlite3, sys
+          c = sqlite3.connect(sys.argv[1])
+          c.executescript(open(sys.argv[2]).read())
+          c.commit()
+          print("cotes :", c.execute("SELECT count(*) FROM price_quotes").fetchone()[0])
+          PY
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.8
+
+      - name: Debug APK
+        run: gradle -p android :app:assembleDebug --no-daemon
+
+      - name: Screens in the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          # 1080 × 1920 : le Play Store refuse les captures plus de deux fois plus hautes que larges.
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell settings put global hide_error_dialogs 1 || true
+            bash .github/screenshots/take-shots.sh fr-FR shots/fr-FR
+            bash .github/screenshots/take-shots.sh en-US shots/en-US
+
+      # Le Play Store refuse les PNG avec couche de transparence.
+      - name: Remove the alpha channel
+        if: always()
+        run: |
+          pip install --quiet pillow
+          python3 - <<'PY'
+          import pathlib
+          from PIL import Image
+          for p in sorted(pathlib.Path("shots").rglob("*.png")):
+              Image.open(p).convert("RGB").save(p)
+              print(p, Image.open(p).size)
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pepite-captures
+          path: shots/

@@ -7,6 +7,8 @@ options:
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
+  # Langue du code : le français ; l'anglais vient de PriceDexApp/Resources/en.lproj.
+  developmentLanguage: fr
 settings:
   base:
     MARKETING_VERSION: "0.13.0" # garder égal à la version du workspace Cargo
@@ -43,6 +45,8 @@ targets:
       path: PriceDexApp/Info.plist
       properties:
         CFBundleDisplayName: Pépite
+        CFBundleDevelopmentRegion: fr
+        CFBundleLocalizations: [fr, en]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSCameraUsageDescription: Pépite utilise la caméra pour scanner tes cartes TCG, mesurer le centrage de pré-gradation (PSA/BGS) et lire les codes-barres de produits scellés ou certificats de slabs.

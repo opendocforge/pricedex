@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Onglet Recherche : cartes et produits scellés, filtrés par jeu.
+/// Recherche dans le catalogue (cartes et produits scellés, filtrés par jeu), affichée dans
+/// l'onglet Collection sous les extensions trouvées.
 struct CatalogView: View {
     @EnvironmentObject var store: PriceDexStore
     @State private var selected: CardRef?
@@ -11,6 +12,7 @@ struct CatalogView: View {
     @State private var sealedGroups: [SealedGroup] = []
     @State private var groupingInProgress = false
     @State private var pendingSealed: FfiSealedProduct?
+    @State private var selectedSealed: SealedRef?
     @State private var feedback: String?
 
     private let games: [(code: String?, label: String)] = [
@@ -57,67 +59,60 @@ struct CatalogView: View {
         "\(sealedBySeries)|\(store.searchQuery)|\(store.selectedGame ?? "")|\(sealedProducts.count)"
     }
 
+    /// Résultats affichés dans l'onglet Collection quand la recherche n'est pas vide : la
+    /// requête vient du champ de recherche de la Collection (`store.searchQuery`).
     var body: some View {
-        let prompt = scope == 0 ? "Dracaufeu, Luffy, Elsa, 199/165…" : "ETB, Display, 151, Bundle…"
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    Picker("Rechercher", selection: $scope) {
-                        Text("Cartes").tag(0)
-                        Text("Scellés").tag(1)
-                    }
-                    .pickerStyle(.segmented)
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Rechercher", selection: $scope) {
+                Text("Cartes").tag(0)
+                Text("Scellés").tag(1)
+            }
+            .pickerStyle(.segmented)
 
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(games, id: \.label) { game in
-                                FilterChip(label: game.label, active: store.selectedGame == game.code, filled: true) {
-                                    store.setGame(game.code)
-                                }
-                            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(games, id: \.label) { game in
+                        FilterChip(label: game.label, active: store.selectedGame == game.code, filled: true) {
+                            store.setGame(game.code)
                         }
                     }
+                }
+            }
 
-                    if let fb = feedback {
-                        Text(fb).font(.caption.weight(.semibold)).foregroundStyle(Obsidian.gain)
-                    }
+            if let fb = feedback {
+                Text(fb).font(.caption.weight(.semibold)).foregroundStyle(Obsidian.gain)
+            }
 
-                    if scope == 0 {
-                        cardList
-                    } else {
-                        sealedSection
-                    }
-                }
-                .padding(16)
+            if scope == 0 {
+                cardList
+            } else {
+                sealedSection
             }
-            .background(Obsidian.background)
-            .searchable(text: Binding(
-                get: { store.searchQuery },
-                set: { store.search($0) }
-            ), prompt: Text(prompt))
-            .navigationTitle("Catalogue")
-            .sheet(item: $selected) { ref in
-                CardDetailSheetView(cardId: ref.id).environmentObject(store)
-            }
-            .confirmationDialog(
-                pendingSealed?.nameFr ?? "",
-                isPresented: Binding(get: { pendingSealed != nil }, set: { if !$0 { pendingSealed = nil } }),
-                titleVisibility: .visible
-            ) {
-                ForEach(["FR", "EN", "JP"], id: \.self) { lang in
-                    Button("Ajouter en \(languageFlag(lang)) \(lang)") {
-                        if let product = pendingSealed { addSealed(product, language: lang) }
-                    }
-                }
-                Button("Annuler", role: .cancel) {}
-            }
-            .onChange(of: scope) { _, newScope in
-                if newScope == 1 && sealedProducts.isEmpty {
-                    sealedProducts = (try? store.engine.listSealedProducts()) ?? []
-                }
-            }
-            .task(id: groupingKey) { await regroup() }
         }
+        .sheet(item: $selected) { ref in
+            CardDetailSheetView(cardId: ref.id).environmentObject(store)
+        }
+        .sheet(item: $selectedSealed) { ref in
+            SealedDetailSheetView(sealedId: ref.id).environmentObject(store)
+        }
+        .confirmationDialog(
+            pendingSealed?.nameFr ?? "",
+            isPresented: Binding(get: { pendingSealed != nil }, set: { if !$0 { pendingSealed = nil } }),
+            titleVisibility: .visible
+        ) {
+            ForEach(["FR", "EN", "JP"], id: \.self) { lang in
+                Button("Ajouter en \(languageFlag(lang)) \(lang)") {
+                    if let product = pendingSealed { addSealed(product, language: lang) }
+                }
+            }
+            Button("Annuler", role: .cancel) {}
+        }
+        .onChange(of: scope) { _, newScope in
+            if newScope == 1 && sealedProducts.isEmpty {
+                sealedProducts = (try? store.engine.listSealedProducts()) ?? []
+            }
+        }
+        .task(id: groupingKey) { await regroup() }
     }
 
     // MARK: - Cartes
@@ -280,6 +275,8 @@ struct CatalogView: View {
         .background(Obsidian.surface)
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Obsidian.border, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 12))
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .onTapGesture { selectedSealed = SealedRef(id: product.id) }
     }
 
     /// Rangement par série, calculé hors du fil principal (plusieurs milliers de produits).

@@ -374,7 +374,26 @@ fn ptcg_id_guesses(tcgdex_id: &str) -> Vec<String> {
     }
 }
 
-/// Extension pokemontcg.io de chaque extension du catalogue (hors japonaises).
+/// Extensions que les règles automatiques ne relient pas (identifiant et nom trop différents),
+/// vérifiées à la main sur la liste des extensions pokemontcg.io.
+const PTCG_MANUAL_SETS: &[(&str, &str)] = &[
+    ("pkmn-fut2020", "fut20"),  // Pokémon Futsal 2020 ↔ « Pokémon Futsal Collection »
+    ("pkmn-30th-c", "me55c"),   // 30th Classic Collection ↔ « 30th Celebration: Classic Collection »
+];
+
+/// Extension du jeu mobile Pokémon Pocket (A1, A2b, B1a, P-A…) : cartes numériques, absentes de
+/// Cardmarket comme de pokemontcg.io.
+pub fn is_digital_only_set(set_id: &str) -> bool {
+    let Some(raw) = set_id.strip_prefix("pkmn-") else { return false };
+    let mut chars = raw.chars();
+    match (chars.next(), chars.next()) {
+        (Some('A' | 'B'), Some(d)) if d.is_ascii_digit() => true,
+        (Some('P'), Some('-')) => true,
+        _ => false,
+    }
+}
+
+/// Extension pokemontcg.io de chaque extension du catalogue (hors japonaises et Pocket).
 pub fn map_sets_to_ptcg(ours: &[SetRef], theirs: &[PtcgSet]) -> HashMap<String, String> {
     let by_id: HashMap<&str, &PtcgSet> = theirs.iter().map(|s| (s.id.as_str(), s)).collect();
     let mut by_name: HashMap<String, Vec<&PtcgSet>> = HashMap::new();
@@ -384,7 +403,12 @@ pub fn map_sets_to_ptcg(ours: &[SetRef], theirs: &[PtcgSet]) -> HashMap<String, 
     let mut out = HashMap::new();
     for set in ours {
         let Some(raw) = set.id.strip_prefix("pkmn-") else { continue };
-        if raw.starts_with("jp-") {
+        if raw.starts_with("jp-") || is_digital_only_set(&set.id) {
+            continue;
+        }
+        let manual = PTCG_MANUAL_SETS.iter().find(|(o, _)| *o == set.id).map(|(_, t)| *t);
+        if let Some(id) = manual.filter(|t| by_id.contains_key(t)) {
+            out.insert(set.id.clone(), id.to_string());
             continue;
         }
         let name = compact(&set.name_en);
@@ -533,6 +557,7 @@ mod tests {
     fn catalog_sets_map_to_pokemontcg_ids() {
         let theirs = vec![
             PtcgSet { id: "base1".into(), name: "Base".into(), total: 102, printed_total: 102 },
+            PtcgSet { id: "fut20".into(), name: "Pokémon Futsal Collection".into(), total: 5, printed_total: 5 },
             PtcgSet { id: "sv3pt5".into(), name: "151".into(), total: 207, printed_total: 165 },
             PtcgSet { id: "sm35".into(), name: "Shining Legends".into(), total: 81, printed_total: 73 },
             PtcgSet { id: "base6".into(), name: "Legendary Collection".into(), total: 110, printed_total: 110 },
@@ -552,6 +577,8 @@ mod tests {
             set("pkmn-sv01", "Scarlet & Violet", 198, 258),
             set("pkmn-A1", "Genetic Apex", 286, 286),
             set("pkmn-jp-SV4a", "Shiny Treasure ex", 190, 360),
+            set("pkmn-fut2020", "Pokémon Futsal 2020", 5, 5),
+            set("pkmn-30th-c", "30th Classic Collection", 30, 30),
         ];
         let m = map_sets_to_ptcg(&ours, &theirs);
         assert_eq!(m.get("pkmn-base1").map(String::as_str), Some("base1"));
@@ -560,6 +587,11 @@ mod tests {
         assert_eq!(m.get("pkmn-lc").map(String::as_str), Some("base6"));
         assert_eq!(m.get("pkmn-sv01").map(String::as_str), Some("sv1"));
         assert_eq!(m.get("pkmn-A1"), None);
+        assert_eq!(m.get("pkmn-fut2020").map(String::as_str), Some("fut20"));
+        // Lien manuel vers une extension que pokemontcg.io n'a pas (encore) : ignoré.
+        assert_eq!(m.get("pkmn-30th-c"), None);
+        assert!(is_digital_only_set("pkmn-A2b") && is_digital_only_set("pkmn-B1a") && is_digital_only_set("pkmn-P-A"));
+        assert!(!is_digital_only_set("pkmn-base1") && !is_digital_only_set("pkmn-bw1") && !is_digital_only_set("pkmn-ba20"));
         assert_eq!(m.get("pkmn-jp-SV4a"), None);
         assert_eq!(ptcg_number("004/102"), "4");
         assert_eq!(ptcg_number("TG01/TG30"), "TG01");

@@ -1,0 +1,342 @@
+import Charts
+import SwiftUI
+
+/// Fenêtres du graphique : 1 semaine, 1, 3 et 6 mois, 1 an, tout l'historique.
+private enum ChartRange: String, CaseIterable, Identifiable {
+    case week = "1S", month = "1M", quarter = "3M", half = "6M", year = "1A", all = "MAX"
+
+    var id: String { rawValue }
+
+    var days: Int64? {
+        switch self {
+        case .week: 7
+        case .month: 30
+        case .quarter: 91
+        case .half: 182
+        case .year: 365
+        case .all: nil
+        }
+    }
+}
+
+/// Courbe de prix d'une carte ou d'un scellé (même rendu que sur Android) : la cote du jour
+/// (ligne), la moyenne des ventes Cardmarket du jour (points) et le prix le plus bas proposé
+/// (tirets, « à partir de »).
+///
+/// Les cotes déjà en base s'affichent tout de suite ; l'historique publié chaque jour sur la
+/// branche `price-feed` (`history/<extension>.json`) est lu ensuite et complète la courbe.
+struct MarketPriceChartView: View {
+    @EnvironmentObject var store: PriceDexStore
+    let itemKind: String
+    let catalogId: String
+
+    @State private var chart: FfiPriceChart?
+    @State private var range: ChartRange = .all
+    @State private var selectedDate: Date?
+
+    var body: some View {
+        Group {
+            if let chart {
+                content(chart)
+            }
+        }
+        .task(id: catalogId) { await load() }
+    }
+
+    @MainActor
+    private func load() async {
+        let ref = EngineRef(engine: store.engine)
+        let kind = itemKind
+        let id = catalogId
+        if let local = await runInBackground({ try? ref.engine.getPriceChart(itemKind: kind, catalogId: id, historyJson: nil) }) {
+            chart = local
+        }
+        let path = ref.engine.priceHistoryPath(itemKind: kind, catalogId: id)
+        guard let json = await PriceFeedClient.shared.fetch(path) else { return }
+        if let full = await runInBackground({ try? ref.engine.getPriceChart(itemKind: kind, catalogId: id, historyJson: json) }) {
+            chart = full
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ chart: FfiPriceChart) -> some View {
+        let all = chart.points.sorted { $0.epochDay < $1.epochDay }
+        let visible = Self.window(all, range: range)
+        let line = visible.filter { $0.priceCents != nil }
+        let first = line.first?.priceCents
+        let last = line.last?.priceCents
+        let up = first == nil || last == nil || (last ?? 0) >= (first ?? 0)
+        let color: Color = line.count < 2 ? Obsidian.textPrimary : (up ? Obsidian.gain : Obsidian.danger)
+        let selected = selectedDate.flatMap { Self.nearest(visible, to: $0) }
+
+        VStack(alignment: .leading, spacing: 8) {
+            headline(selected: selected, line: line, first: first, last: last, color: color)
+
+            if visible.isEmpty {
+                Text("Pas encore de cote pour ce produit.")
+                    .font(.caption)
+                    .foregroundStyle(Obsidian.textMuted)
+                    .frame(maxWidth: .infinity, minHeight: 120)
+            } else {
+                plot(visible: visible, line: line, lowCents: chart.lowCents, color: color, selected: selected)
+                    .frame(height: 170)
+                    // VoiceOver ne voit pas le dessin : il lit ce résumé à la place.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Self.summary(line: line, first: first, last: last))
+            }
+
+            HStack {
+                ForEach(ChartRange.allCases) { r in
+                    let active = r == range
+                    Button {
+                        range = r
+                        selectedDate = nil
+                    } label: {
+                        Text(r.rawValue)
+                            .font(.caption.weight(active ? .bold : .medium))
+                            .foregroundStyle(active ? Obsidian.textPrimary : Obsidian.textMuted)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(active ? Obsidian.accentTint : .clear)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                    if r != ChartRange.allCases.last { Spacer(minLength: 0) }
+                }
+            }
+
+            legend(visible: visible, hasLow: chart.lowCents != nil, color: color)
+
+            Text(Self.caption(chart, points: all))
+                .font(.caption2)
+                .foregroundStyle(Obsidian.textMuted)
+        }
+    }
+
+    /// Le point touché, sinon la variation sur la période affichée.
+    @ViewBuilder
+    private func headline(selected: FfiChartPoint?, line: [FfiChartPoint], first: Int64?, last: Int64?, color: Color) -> some View {
+        HStack(spacing: 8) {
+            if let sel = selected {
+                Text("\(Self.dayLabel(sel.day)) · \(sel.priceCents.map { formatEuro($0) } ?? "—")")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Obsidian.textPrimary)
+                if let sales = sel.salesCents {
+                    Text("ventes \(formatEuro(sales))")
+                        .font(.caption2)
+                        .foregroundStyle(Obsidian.textSecondary)
+                }
+                if sel.estimated {
+                    Text("moyenne").font(.caption2).foregroundStyle(Obsidian.textMuted)
+                }
+            } else if let first, let last, line.count >= 2 {
+                let delta = last - first
+                let pct = first > 0 ? Double(delta) * 100 / Double(first) : 0
+                Text("\(delta >= 0 ? "+" : "−")\(formatEuro(abs(delta))) (\(String(format: "%+.1f", pct)) %)")
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(color)
+                Text("depuis le \(Self.dayLabel(line[0].day))")
+                    .font(.caption2)
+                    .foregroundStyle(Obsidian.textMuted)
+            } else {
+                Text("Historique en construction")
+                    .font(.caption2)
+                    .foregroundStyle(Obsidian.textMuted)
+            }
+        }
+        .frame(minHeight: 18)
+    }
+
+    private func plot(visible: [FfiChartPoint], line: [FfiChartPoint], lowCents: Int64?, color: Color, selected: FfiChartPoint?) -> some View {
+        let values = visible.flatMap { [$0.priceCents, $0.salesCents].compactMap { $0 } } + [lowCents].compactMap { $0 }
+        var lo = Double(values.min() ?? 0) / 100
+        var hi = Double(values.max() ?? 100) / 100
+        if hi <= lo {
+            let margin = max(1, hi / 10)
+            hi += margin
+            lo = max(0, lo - margin)
+        } else {
+            let pad = (hi - lo) * 0.08
+            hi += pad
+            lo = max(0, lo - pad)
+        }
+        let sales = visible.filter { $0.salesCents != nil }
+
+        return Chart {
+            ForEach(line, id: \.epochDay) { p in
+                AreaMark(
+                    x: .value("Jour", Self.date(p)),
+                    yStart: .value("Bas", lo),
+                    yEnd: .value("Cote", Self.euros(p.priceCents ?? 0))
+                )
+                .foregroundStyle(LinearGradient(colors: [color.opacity(0.16), color.opacity(0)], startPoint: .top, endPoint: .bottom))
+                LineMark(x: .value("Jour", Self.date(p)), y: .value("Cote", Self.euros(p.priceCents ?? 0)))
+                    .foregroundStyle(color)
+                    .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                if p.estimated || line.count == 1 {
+                    // Point d'amorce (moyenne 30 ou 7 jours) : un rond creux.
+                    PointMark(x: .value("Jour", Self.date(p)), y: .value("Cote", Self.euros(p.priceCents ?? 0)))
+                        .symbol {
+                            Circle()
+                                .strokeBorder(color, lineWidth: 1.5)
+                                .background(Circle().fill(line.count == 1 ? color : Obsidian.background))
+                                .frame(width: 8, height: 8)
+                        }
+                }
+            }
+            // Ventes du jour (moyenne Cardmarket) : un point par jour.
+            ForEach(sales, id: \.epochDay) { p in
+                PointMark(x: .value("Jour", Self.date(p)), y: .value("Ventes", Self.euros(p.salesCents ?? 0)))
+                    .foregroundStyle(Obsidian.textSecondary.opacity(0.75))
+                    .symbolSize(24)
+            }
+            // Prix le plus bas proposé : tirets et libellé « à partir de ».
+            if let lowCents {
+                RuleMark(y: .value("À partir de", Self.euros(lowCents)))
+                    .foregroundStyle(Obsidian.textMuted)
+                    .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [6, 4]))
+                    .annotation(position: .top, alignment: .trailing) {
+                        Text("à partir de \(formatEuro(lowCents))")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Obsidian.textMuted)
+                    }
+            }
+            // Jour touché : repère vertical.
+            if let selected {
+                RuleMark(x: .value("Jour", Self.date(selected)))
+                    .foregroundStyle(Obsidian.textMuted)
+                    .lineStyle(StrokeStyle(lineWidth: 1))
+            }
+        }
+        .chartYScale(domain: lo...hi)
+        .chartXSelection(value: $selectedDate)
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                    .foregroundStyle(Obsidian.textMuted)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
+                AxisGridLine().foregroundStyle(Obsidian.borderSubtle)
+                AxisValueLabel {
+                    if let euros = value.as(Double.self) {
+                        Text(formatCompactEuro(Int64((euros * 100).rounded())))
+                            .font(.system(size: 10))
+                            .foregroundStyle(Obsidian.textMuted)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Légende : ce que montrent la ligne, les points et les tirets.
+    private func legend(visible: [FfiChartPoint], hasLow: Bool, color: Color) -> some View {
+        HStack(spacing: 14) {
+            legendItem("Cote") { Rectangle().fill(color).frame(width: 14, height: 2) }
+            if visible.contains(where: { $0.salesCents != nil }) {
+                legendItem("Ventes du jour") { Circle().fill(Obsidian.textSecondary).frame(width: 6, height: 6) }
+            }
+            if hasLow {
+                legendItem("À partir de") {
+                    HStack(spacing: 2) {
+                        ForEach(0..<3, id: \.self) { _ in Rectangle().fill(Obsidian.textMuted).frame(width: 3, height: 1.5) }
+                    }
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func legendItem<S: View>(_ label: String, @ViewBuilder swatch: () -> S) -> some View {
+        HStack(spacing: 5) {
+            swatch()
+            uiText(label).font(.caption2).foregroundStyle(Obsidian.textSecondary)
+        }
+    }
+
+    // MARK: - Calculs
+
+    private static func window(_ all: [FfiChartPoint], range: ChartRange) -> [FfiChartPoint] {
+        guard let days = range.days, let lastDay = all.last?.epochDay else { return all }
+        return all.filter { $0.epochDay >= lastDay - days }
+    }
+
+    private static func nearest(_ points: [FfiChartPoint], to date: Date) -> FfiChartPoint? {
+        let day = date.timeIntervalSince1970 / 86_400
+        return points.min { abs(Double($0.epochDay) - day) < abs(Double($1.epochDay) - day) }
+    }
+
+    private static func date(_ p: FfiChartPoint) -> Date {
+        Date(timeIntervalSince1970: TimeInterval(p.epochDay) * 86_400)
+    }
+
+    private static func euros(_ cents: Int64) -> Double { Double(cents) / 100 }
+
+    /// « 2026-12-21 » → « 21/12/26 ».
+    static func dayLabel(_ day: String) -> String {
+        let parts = day.split(separator: "-")
+        return parts.count == 3 ? "\(parts[2])/\(parts[1])/\(parts[0].suffix(2))" : day
+    }
+
+    private static func summary(line: [FfiChartPoint], first: Int64?, last: Int64?) -> String {
+        guard let first, let last, line.count >= 2 else { return "Graphique des prix : historique en construction." }
+        let pct = first > 0 ? Double(last - first) * 100 / Double(first) : 0
+        return "Graphique des prix : \(String(format: "%+.1f", pct)) % depuis le \(dayLabel(line[0].day)), de \(formatEuro(first)) à \(formatEuro(last))."
+    }
+
+    /// Légende écrite : d'où viennent les points et depuis quand la cote est relevée.
+    private static func caption(_ chart: FfiPriceChart, points: [FfiChartPoint]) -> String {
+        switch chart.source {
+        case "catalog":
+            return "Valeur indicative du catalogue, figée : pas encore de cote de marché pour ce produit."
+        case "none":
+            return "Pas encore de cote pour ce produit."
+        default:
+            let recorded = points.filter { !$0.estimated && $0.priceCents != nil }
+            var parts: [String] = []
+            if recorded.count < 2 {
+                parts.append("Historique en construction : Pépite relève la cote chaque jour.")
+            } else {
+                parts.append("Cote relevée chaque jour depuis le \(dayLabel(recorded[0].day)). Les points : moyenne des ventes Cardmarket du jour.")
+            }
+            if points.contains(where: { $0.estimated }) {
+                parts.append("Ronds creux : moyennes des ventes sur 30 et 7 jours, en attendant plus de relevés.")
+            }
+            if chart.source == "tcgplayer" {
+                parts.append("Pas de cote Cardmarket : prix TCGplayer converti en euros.")
+            }
+            return parts.joined(separator: " ")
+        }
+    }
+}
+
+/// Liens Cardmarket (fiche exacte quand elle est connue, sinon recherche) et TCGplayer.
+struct MarketLinkButtons: View {
+    @EnvironmentObject var store: PriceDexStore
+    @Environment(\.openURL) private var openURL
+    let itemKind: String
+    let catalogId: String
+
+    var body: some View {
+        let links = store.engine.marketLinks(itemKind: itemKind, catalogId: catalogId)
+        HStack(spacing: 8) {
+            Button {
+                if let url = URL(string: links.cardmarketUrl) { openURL(url) }
+            } label: {
+                Label(links.cardmarketExact ? "Voir sur Cardmarket" : "Chercher sur Cardmarket", systemImage: "cart")
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            if let tcg = links.tcgplayerUrl, let url = URL(string: tcg) {
+                Button { openURL(url) } label: {
+                    Text("TCGplayer").lineLimit(1).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(GhostButtonStyle())
+            }
+        }
+    }
+}

@@ -66,6 +66,18 @@ pub struct AuthResponse {
     pub bearer_token: String,
 }
 
+/// Export RGPD d'un compte (voir [`SyncStore::export_account`]).
+#[derive(Debug, Clone, Serialize)]
+pub struct AccountExport {
+    pub exported_at: DateTime<Utc>,
+    pub user_id: String,
+    pub email: String,
+    /// Inconnue pour le stockage en mémoire (développement local).
+    pub created_at: Option<DateTime<Utc>>,
+    pub open_sessions: u32,
+    pub collection: Vec<SyncEntry>,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 pub struct SyncCollectionPayload {
     /// Entrées et pierres tombales envoyées par l'appareil (ancien format accepté).
@@ -412,6 +424,86 @@ impl SyncStore {
             }
         }
         Ok(())
+    }
+
+    /// Toutes les données du compte, pour le droit d'accès et à la portabilité (RGPD, art. 15
+    /// et 20) : identifiant, e-mail, date de création, sessions ouvertes et collection
+    /// sauvegardée (entrées supprimées comprises, marquées `deleted`). Jamais le mot de passe,
+    /// même haché, ni les jetons.
+    pub async fn export_account(&self, bearer_token: &str) -> Result<AccountExport, String> {
+        let digest = token_digest(bearer_token);
+        match self {
+            Self::Postgres(pool) => {
+                let row = sqlx::query(
+                    "SELECT u.id, u.email, u.created_at FROM users u \
+                     JOIN auth_tokens t ON t.user_id = u.id \
+                     WHERE t.token = $1 AND t.created_at > NOW() - make_interval(days => $2)",
+                )
+                .bind(&digest)
+                .bind(TOKEN_TTL_DAYS as i32)
+                .fetch_optional(pool)
+                .await
+                .map_err(|e| format!("database error: {e}"))?
+                .ok_or_else(|| "unauthorized".to_string())?;
+                let user_id: String = row.get("id");
+                let email: String = row.get("email");
+                let created_at: DateTime<Utc> = row.get("created_at");
+
+                let open_sessions: i64 =
+                    sqlx::query("SELECT COUNT(*) AS n FROM auth_tokens WHERE user_id = $1")
+                        .bind(&user_id)
+                        .fetch_one(pool)
+                        .await
+                        .map_err(|e| format!("database error: {e}"))?
+                        .get("n");
+
+                let rows = sqlx::query(
+                    "SELECT payload FROM cloud_collection_entries \
+                     WHERE user_id = $1 ORDER BY updated_at DESC",
+                )
+                .bind(&user_id)
+                .fetch_all(pool)
+                .await
+                .map_err(|e| format!("database error: {e}"))?;
+                let mut entries = Vec::with_capacity(rows.len());
+                for r in rows {
+                    let payload: serde_json::Value = r.get("payload");
+                    entries.push(
+                        serde_json::from_value(payload)
+                            .map_err(|e| format!("serialization error: {e}"))?,
+                    );
+                }
+                Ok(AccountExport {
+                    exported_at: Utc::now(),
+                    user_id,
+                    email,
+                    created_at: Some(created_at),
+                    open_sessions: open_sessions.max(0) as u32,
+                    collection: entries,
+                })
+            }
+            Self::Memory(mem) => {
+                let tokens = mem.tokens_to_email.lock().map_err(|_| "lock poisoned")?;
+                let (email, issued_at) = tokens.get(&digest).cloned().ok_or("unauthorized")?;
+                if Utc::now() - issued_at > chrono::Duration::days(TOKEN_TTL_DAYS) {
+                    return Err("unauthorized".into());
+                }
+                let open_sessions = tokens.values().filter(|(owner, _)| *owner == email).count();
+                drop(tokens);
+                let users = mem.users_by_email.lock().map_err(|_| "lock poisoned")?;
+                let user = users.get(&email).ok_or("unauthorized")?;
+                let mut collection = user.entries.clone();
+                collection.sort_by_key(|e| std::cmp::Reverse(e.entry.updated_at));
+                Ok(AccountExport {
+                    exported_at: Utc::now(),
+                    user_id: user.user_id.clone(),
+                    email: user.email.clone(),
+                    created_at: None,
+                    open_sessions: open_sessions as u32,
+                    collection,
+                })
+            }
+        }
     }
 
     /// Supprime les jetons expirés (appelé à chaque connexion).
@@ -850,6 +942,35 @@ mod tests {
             .1 = Utc::now() - Duration::days(TOKEN_TTL_DAYS + 1);
         assert_eq!(
             store.sync_collection(&token, vec![]).await.unwrap_err(),
+            "unauthorized"
+        );
+    }
+
+    #[tokio::test]
+    async fn exporting_an_account_returns_its_data_but_no_secret() {
+        let store = SyncStore::default();
+        let email = "ondine@example.com";
+        let phone = store.register(email, "stari-stari-stari").await.unwrap();
+        let _tablet = store.login(email, "stari-stari-stari").await.unwrap();
+        store
+            .sync_collection(
+                &phone.bearer_token,
+                vec![item("e1", Utc::now(), false), item("e2", Utc::now(), true)],
+            )
+            .await
+            .unwrap();
+
+        let export = store.export_account(&phone.bearer_token).await.unwrap();
+        assert_eq!(export.email, email);
+        assert_eq!(export.user_id, phone.user_id);
+        assert_eq!(export.open_sessions, 2);
+        assert_eq!(export.collection.len(), 2);
+        let json = serde_json::to_string(&export).unwrap();
+        assert!(!json.contains(&phone.bearer_token));
+        assert!(!json.contains("argon2"));
+
+        assert_eq!(
+            store.export_account("pdx_inconnu").await.unwrap_err(),
             "unauthorized"
         );
     }

@@ -4172,7 +4172,12 @@ data class FfiGradedEstimate (
     var `label`: kotlin.String, 
     var `company`: kotlin.String, 
     var `grade`: kotlin.Float, 
-    var `estimatedEurCents`: kotlin.Long
+    var `estimatedEurCents`: kotlin.Long, 
+    /**
+     * Vrai quand aucune vente gradée n'est relevée : le prix est la cote brute multipliée par
+     * le coefficient de la note. Faux pour une cote gradée réelle.
+     */
+    var `isEstimate`: kotlin.Boolean
 ) {
     
     companion object
@@ -4188,6 +4193,7 @@ public object FfiConverterTypeFfiGradedEstimate: FfiConverterRustBuffer<FfiGrade
             FfiConverterString.read(buf),
             FfiConverterFloat.read(buf),
             FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -4195,7 +4201,8 @@ public object FfiConverterTypeFfiGradedEstimate: FfiConverterRustBuffer<FfiGrade
             FfiConverterString.allocationSize(value.`label`) +
             FfiConverterString.allocationSize(value.`company`) +
             FfiConverterFloat.allocationSize(value.`grade`) +
-            FfiConverterLong.allocationSize(value.`estimatedEurCents`)
+            FfiConverterLong.allocationSize(value.`estimatedEurCents`) +
+            FfiConverterBoolean.allocationSize(value.`isEstimate`)
     )
 
     override fun write(value: FfiGradedEstimate, buf: ByteBuffer) {
@@ -4203,6 +4210,7 @@ public object FfiConverterTypeFfiGradedEstimate: FfiConverterRustBuffer<FfiGrade
             FfiConverterString.write(value.`company`, buf)
             FfiConverterFloat.write(value.`grade`, buf)
             FfiConverterLong.write(value.`estimatedEurCents`, buf)
+            FfiConverterBoolean.write(value.`isEstimate`, buf)
     }
 }
 

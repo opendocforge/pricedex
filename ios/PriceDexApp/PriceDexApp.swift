@@ -8,6 +8,9 @@ struct PriceDexApp: App {
     @AppStorage(themeDarkKey) private var themeDark = false
 
     init() {
+        // Rapports de plantage locaux (MetricKit) : proposés à l'envoi au lancement suivant.
+        CrashLog.shared.install()
+
         // Couleurs dynamiques : barres claires en mode clair, noires en mode sombre.
         let tab = UITabBarAppearance()
         tab.configureWithOpaqueBackground()
@@ -40,11 +43,13 @@ struct PriceDexApp: App {
 struct ContentView: View {
     @EnvironmentObject var store: PriceDexStore
     @EnvironmentObject var nav: AppNavigation
+    @ObservedObject private var crashLog = CrashLog.shared
+    @State private var crashReportToShare: String?
     @AppStorage(themeDarkKey) private var themeDark = false
 
     var body: some View {
         TabView(selection: $nav.tab) {
-            PortfolioView(onSearch: { nav.tab = 3 })
+            PortfolioView(onSearch: { nav.openSearch() })
                 .tabItem { Label("Accueil", systemImage: "chart.line.uptrend.xyaxis") }
                 .tag(0)
             BinderGridView()
@@ -60,8 +65,9 @@ struct ContentView: View {
                     }
                 }
                 .tag(2)
-            CatalogView()
-                .tabItem { Label("Recherche", systemImage: "magnifyingglass") }
+            // La recherche est dans l'onglet Collection ; ici, les hausses et baisses du marché.
+            TrendsView()
+                .tabItem { Label("Tendances", systemImage: "chart.bar.xaxis") }
                 .tag(3)
             PlusView()
                 .tabItem { Label("Plus", systemImage: "slider.horizontal.3") }
@@ -93,6 +99,24 @@ struct ContentView: View {
         } message: {
             Text(store.catalogError ?? "")
         }
+        .alert("Pépite s'est fermée", isPresented: Binding(
+            get: { crashLog.pendingReport != nil && crashReportToShare == nil },
+            set: { if !$0 && crashReportToShare == nil { crashLog.discard() } }
+        )) {
+            Button("Envoyer le rapport") {
+                crashReportToShare = crashLog.pendingReport
+                crashLog.discard()
+            }
+            Button("Ignorer", role: .cancel) { crashLog.discard() }
+        } message: {
+            Text("L'app s'est fermée de façon inattendue lors de ta dernière visite. Le rapport ne contient que des informations techniques, aucune donnée de ta collection.")
+        }
+        .sheet(isPresented: Binding(
+            get: { crashReportToShare != nil },
+            set: { if !$0 { crashReportToShare = nil } }
+        )) {
+            ShareTextSheet(text: crashReportToShare ?? "")
+        }
         .alert("Ajout impossible", isPresented: Binding(
             get: { store.addCardError != nil },
             set: { if !$0 { store.addCardError = nil } }
@@ -110,7 +134,7 @@ struct ContentView: View {
                 switch exit {
                 case .home: nav.tab = 0
                 case .scanner: nav.tab = 2
-                case .search: nav.tab = 3
+                case .search: nav.openSearch()
                 }
             }
             .preferredColorScheme(themeDark ? .dark : .light)
@@ -584,7 +608,7 @@ private struct AllocationColumn: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(label).font(.caption).foregroundStyle(Obsidian.textMuted)
+            uiText(label).font(.caption).foregroundStyle(Obsidian.textMuted)
             Text(formatMoney(cents, currency: store.selectedCurrency, hidden: store.privacyMode))
                 .font(.subheadline.weight(.semibold)).monospacedDigit()
                 .foregroundStyle(Obsidian.textPrimary)

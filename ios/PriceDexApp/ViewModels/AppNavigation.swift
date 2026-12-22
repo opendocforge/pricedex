@@ -25,6 +25,13 @@ final class AppNavigation: ObservableObject {
     /// Prise en main : au premier lancement, puis sur demande (« Revoir le tuto »).
     @Published var showOnboarding = !UserDefaults.standard.bool(forKey: PrefKeys.onboardingDone)
     @Published var showCloudSheet = false
+    /// Champ de recherche de la Collection à activer (la recherche vit dans l'onglet Collection).
+    @Published var focusSearch = false
+
+    func openSearch() {
+        focusSearch = true
+        tab = 1
+    }
 
     func openInCollection(_ route: AppRoute) {
         collectionJump = route

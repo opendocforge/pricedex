@@ -1,4 +1,4 @@
-.PHONY: test check build server import-catalog bindgen-kotlin bindgen-swift bindgen android-libs ios-xcframework ios-project
+.PHONY: test check build server catalog import-catalog bindgen-kotlin bindgen-swift bindgen android-libs ios-xcframework ios-project
 
 test:
 	cargo test --workspace
@@ -11,6 +11,10 @@ build:
 
 server:
 	PRICEDEX_ALLOW_MEMORY_ACCOUNTS=1 cargo run -p pricedex-server
+
+# Catalogue embarqué dans les apps (release GitHub décrite par catalog/catalog.lock).
+catalog:
+	scripts/fetch-catalog.sh
 
 import-catalog:
 	cargo run -p pricedex-importer -- --output pricedex-catalog.db --sets sv03.5,sv08.5 --fetch-details

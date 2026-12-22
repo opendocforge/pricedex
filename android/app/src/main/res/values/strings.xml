@@ -4,7 +4,7 @@
     <string name="cd_logo">Pépite logo</string>
     <string name="catalog_installing">Installing the full catalogue (57,757 cards)… Search gets richer in a few seconds.</string>
     <string name="realized_profit_caps">REALISED PROFIT</string>
-    <string name="national_pokedex_caps">NATIONAL POKÉDEX</string>
+    <string name="national_pokedex_caps">SPECIES INDEX</string>
     <string name="export_csv">Export CSV</string>
     <string name="import_csv">Import CSV</string>
     <string name="csv_paste_hint">Paste your CSV (Pépite, PokéCardex or PokéItem)</string>
@@ -29,7 +29,7 @@
     <string name="favourite">Favourite</string>
     <string name="back">Back</string>
     <string name="quick_add">Quick add</string>
-    <string name="national_pokedex">National Pokédex</string>
+    <string name="national_pokedex">Species index</string>
     <string name="master_set">Master Set</string>
     <string name="master_set_subtitle">By Pokémon / character</string>
     <string name="wishlist">Wishlist</string>
@@ -45,6 +45,7 @@
     <string name="by_variant_caps">BY VARIANT</string>
     <string name="variant_estimate_legend">≈ estimated from the catalogue finish; other prices are market quotes.</string>
     <string name="graded_estimates_caps">GRADED ESTIMATES</string>
+    <string name="graded_estimate_legend">≈ estimate: raw price × a coefficient for the grade. Other prices are recorded graded sales.</string>
     <string name="no_copy_saved">No copy saved yet</string>
     <string name="add_card_help">Tap “Add to my collection” below to save your card (condition, FR/EN/JP language, grading, purchase price).</string>
     <string name="sold_f">Sold</string>
@@ -221,6 +222,10 @@
     <string name="crash_discard">Delete</string>
     <string name="crash_share_title">Send the crash report</string>
     <string name="delete_account">Delete my account</string>
+    <string name="export_account">Export my data</string>
+    <string name="export_account_progress">Downloading your account data…</string>
+    <string name="export_account_done">Data downloaded: choose where to save or send the file.</string>
+    <string name="export_account_failed">Export failed (code %1$d).</string>
     <string name="delete_account_title">Delete the cloud account?</string>
     <string name="delete_account_body">The account, the online collection and every signed-in device will be erased from the server. The collection on this phone is kept.</string>
     <string name="delete_account_progress">Deleting the account…</string>
@@ -307,6 +312,7 @@
     <string name="tools_refresh_prices">Refresh market prices</string>
     <string name="tools_prices_updated">Last update: %1$s · %2$d cards (%3$d sets)</string>
     <string name="tools_footer">Pépite v%1$s · 100%% free &amp; offline · %2$d visual fingerprints</string>
+    <string name="trademark_notice">Pépite is an independent app, not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pokémon Company. Card names and images belong to their respective owners.</string>
     <string name="trade_gap">Gap: %1$s (%2$s %%)</string>
     <string name="trade_confirm_transfer">Confirm &amp; transfer the cards</string>
     <string name="trade_finalize">Finalise the trade</string>
@@ -345,7 +351,7 @@
     <string name="csv_export_ready">pepite-collection.csv is ready to share.</string>
     <string name="csv_export_error">CSV export error: %1$s</string>
     <string name="sold_entries_caps">SALES (%1$d)</string>
-    <string name="widget_pokedex">Pokédex %1$d / %2$d</string>
+    <string name="widget_pokedex">Species %1$d / %2$d</string>
     <string name="sealed_estimated_value_caps">ESTIMATED VALUE (SEALED)</string>
     <string name="sealed_market_price_caps">MARKET PRICE (SEALED)</string>
     <string name="sealed_info_category">Category</string>
@@ -415,8 +421,8 @@
     <string name="share_png_footer">Made for free with Pépite</string>
     <string name="share_pdf_total">Total value: %1$s</string>
     <plurals name="share_png_subtitle">
-        <item quantity="one">%1$d card · Pokédex %2$d/%3$d</item>
-        <item quantity="other">%1$d cards · Pokédex %2$d/%3$d</item>
+        <item quantity="one">%1$d card · %2$d/%3$d species</item>
+        <item quantity="other">%1$d cards · %2$d/%3$d species</item>
     </plurals>
     <string name="scan_mode_card">Card</string>
     <string name="scan_mode_page">3×3 page</string>
@@ -535,7 +541,7 @@
     <string name="onboarding_goals_title">What do you do with your cards?</string>
     <string name="onboarding_goals_body">Pick as many as you like: the home screen adapts.</string>
     <string name="goal_collect">Collect</string>
-    <string name="goal_collect_hint">Complete my sets and my Pokédex</string>
+    <string name="goal_collect_hint">Complete my sets and every species</string>
     <string name="goal_play">Play</string>
     <string name="goal_play_hint">Manage duplicates and trades</string>
     <string name="goal_invest">Invest</string>
@@ -651,6 +657,7 @@
     <string name="chart_estimated_short">average</string>
     <string name="chart_since">since %1$s</string>
     <string name="chart_building_short">History being built</string>
+    <string name="chart_a11y_summary">Price chart: %1$s %% since %4$s, from %2$s to %3$s.</string>
     <string name="chart_legend_trend">Price</string>
     <string name="chart_legend_sales">Daily sales</string>
     <string name="chart_legend_low">From</string>

@@ -594,7 +594,7 @@ struct PhotoScannerView: View {
             Image(systemName: "camera.fill")
                 .font(.system(size: 34))
                 .foregroundStyle(Color.white.opacity(0.8))
-            Text(title)
+            uiText(title)
                 .font(.headline)
                 .foregroundStyle(.white)
             Text(text)
@@ -1156,11 +1156,11 @@ private struct ScanAlternativeRow: View {
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                uiText(title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Obsidian.textPrimary)
                     .lineLimit(1)
-                Text(subtitle)
+                uiText(subtitle)
                     .font(.caption)
                     .foregroundStyle(Obsidian.textMuted)
                     .lineLimit(1)

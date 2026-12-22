@@ -3434,14 +3434,24 @@ public struct FfiGradedEstimate {
     public var company: String
     public var grade: Float
     public var estimatedEurCents: Int64
+    /**
+     * Vrai quand aucune vente gradée n'est relevée : le prix est la cote brute multipliée par
+     * le coefficient de la note. Faux pour une cote gradée réelle.
+     */
+    public var isEstimate: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(label: String, company: String, grade: Float, estimatedEurCents: Int64) {
+    public init(label: String, company: String, grade: Float, estimatedEurCents: Int64, 
+        /**
+         * Vrai quand aucune vente gradée n'est relevée : le prix est la cote brute multipliée par
+         * le coefficient de la note. Faux pour une cote gradée réelle.
+         */isEstimate: Bool) {
         self.label = label
         self.company = company
         self.grade = grade
         self.estimatedEurCents = estimatedEurCents
+        self.isEstimate = isEstimate
     }
 }
 
@@ -3461,6 +3471,9 @@ extension FfiGradedEstimate: Equatable, Hashable {
         if lhs.estimatedEurCents != rhs.estimatedEurCents {
             return false
         }
+        if lhs.isEstimate != rhs.isEstimate {
+            return false
+        }
         return true
     }
 
@@ -3469,6 +3482,7 @@ extension FfiGradedEstimate: Equatable, Hashable {
         hasher.combine(company)
         hasher.combine(grade)
         hasher.combine(estimatedEurCents)
+        hasher.combine(isEstimate)
     }
 }
 
@@ -3483,7 +3497,8 @@ public struct FfiConverterTypeFfiGradedEstimate: FfiConverterRustBuffer {
                 label: FfiConverterString.read(from: &buf), 
                 company: FfiConverterString.read(from: &buf), 
                 grade: FfiConverterFloat.read(from: &buf), 
-                estimatedEurCents: FfiConverterInt64.read(from: &buf)
+                estimatedEurCents: FfiConverterInt64.read(from: &buf), 
+                isEstimate: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -3492,6 +3507,7 @@ public struct FfiConverterTypeFfiGradedEstimate: FfiConverterRustBuffer {
         FfiConverterString.write(value.company, into: &buf)
         FfiConverterFloat.write(value.grade, into: &buf)
         FfiConverterInt64.write(value.estimatedEurCents, into: &buf)
+        FfiConverterBool.write(value.isEstimate, into: &buf)
     }
 }
 

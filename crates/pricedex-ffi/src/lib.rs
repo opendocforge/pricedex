@@ -1238,6 +1238,7 @@ impl PriceDexEngine {
                     company: company_code.to_string(),
                     grade: *grade,
                     estimated_eur_cents: real_quote.unwrap_or_else(|| (base_nm as f64 * mult).round() as i64),
+                    is_estimate: real_quote.is_none(),
                 }
             })
             .collect();

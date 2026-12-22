@@ -203,6 +203,46 @@ final class PriceDexStore: ObservableObject {
         cloudStatusMessage = "Compte supprimé. La collection de ce téléphone est conservée."
     }
 
+    /// Télécharge toutes les données du compte (export RGPD) dans un fichier JSON temporaire,
+    /// à partager ou enregistrer. Renvoie l'adresse du fichier, ou nil en cas d'échec.
+    func cloudExportAccount() async -> URL? {
+        guard !isCloudBusy, let token = cloudToken else { return nil }
+        isCloudBusy = true
+        cloudStatusMessage = "Téléchargement des données du compte…"
+        defer { isCloudBusy = false }
+
+        let base = cloudServerUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/v1/auth/account") else {
+            cloudStatusMessage = "URL du serveur invalide"
+            return nil
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 65
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue(pricedexUserAgent, forHTTPHeaderField: "User-Agent")
+
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse else {
+            cloudStatusMessage = "Serveur injoignable. Réessaie plus tard."
+            return nil
+        }
+        guard http.statusCode == 200 else {
+            cloudStatusMessage = "Export impossible (HTTP \(http.statusCode))."
+            return nil
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("pepite-compte.json")
+        do {
+            try data.write(to: file, options: .atomic)
+        } catch {
+            cloudStatusMessage = "Export impossible : \(error.localizedDescription)"
+            return nil
+        }
+        cloudStatusMessage = "Données téléchargées : choisis où les enregistrer ou les envoyer."
+        return file
+    }
+
     func cloudAuthenticate(email: String, password: String, isRegister: Bool) async {
         guard !isCloudBusy else { return }
         isCloudBusy = true

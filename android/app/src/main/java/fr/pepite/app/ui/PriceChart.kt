@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.drawText
@@ -218,13 +220,29 @@ private fun PriceChartBody(chart: FfiPriceChart, modifier: Modifier) {
             }
         }
 
+        // TalkBack ne voit pas le dessin : il lit ce résumé à la place.
+        val summary = if (first != null && last != null && line.size >= 2) {
+            val pct = if (first > 0) (last - first) * 100.0 / first else 0.0
+            stringResource(
+                R.string.chart_a11y_summary,
+                String.format("%+.1f", pct),
+                euros(first),
+                euros(last),
+                dayLabel(line.first().day)
+            )
+        } else {
+            stringResource(R.string.chart_building_short)
+        }
         PriceChartCanvas(
             points = visible,
             lowCents = chart.lowCents,
             lineColor = lineColor,
             selected = selected,
             onSelect = { selected = it },
-            modifier = Modifier.fillMaxWidth().height(170.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(170.dp)
+                .semantics { contentDescription = summary }
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
