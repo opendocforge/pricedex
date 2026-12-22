@@ -21,6 +21,7 @@ struct BinderGridView: View {
     @State private var wishlistCount = 0
     @State private var duplicatesCount = 0
     @State private var alertCount = 0
+    @State private var speciesCounts = ""
 
     private let games: [(code: String?, label: String)] = [
         (nil, "Tous"),
@@ -362,6 +363,8 @@ struct BinderGridView: View {
     private var lists: some View {
         let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
         return LazyVGrid(columns: columns, spacing: 8) {
+            ListTile(symbol: "pawprint.fill", tint: Obsidian.accent, title: "Index des espèces",
+                     subtitle: speciesCounts, route: .species)
             ListTile(symbol: "heart.fill", tint: Obsidian.danger, title: "Wishlist",
                      subtitle: wishlistCount > 1 ? tr("\(wishlistCount) cartes suivies") : tr("\(wishlistCount) carte suivie"),
                      route: .wishlist)
@@ -383,6 +386,7 @@ struct BinderGridView: View {
         wishlistCount = ((try? store.engine.listWishlist()) ?? []).count
         duplicatesCount = ((try? store.engine.listDuplicates()) ?? []).count
         alertCount = ((try? store.engine.listPriceAlerts()) ?? []).filter { !$0.triggered }.count
+        speciesCounts = store.analytics.map { tr("\(Int($0.pokedexOwned)) sur \(Int($0.pokedexTotal))") } ?? ""
     }
 
     /// Ouvre l'écran demandé par l'accueil ou le menu Plus.

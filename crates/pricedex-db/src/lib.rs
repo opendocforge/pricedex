@@ -301,7 +301,7 @@ impl PriceDexDb {
     pub fn sample_image_url_by_set(&self) -> Result<HashMap<String, String>, DbError> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
-            "SELECT set_id, MIN(image_url) FROM cards WHERE image_url IS NOT NULL GROUP BY set_id",
+            "SELECT set_id, MIN(image_url) FROM cards WHERE image_url != '' GROUP BY set_id",
         )?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         rows.collect::<Result<HashMap<_, _>, _>>().map_err(DbError::from)
@@ -1356,7 +1356,8 @@ pub(crate) fn row_to_card(row: &rusqlite::Row<'_>) -> rusqlite::Result<Card> {
         illustrator: row.get(8)?,
         pokedex_number: row.get(9)?,
         default_finish: CardFinish::from_str_code(&finish_str).unwrap_or(CardFinish::Normal),
-        image_url: row.get(11)?,
+        // Vide : le catalogue montrait l'image d'une autre carte et n'en connaît pas de bonne.
+        image_url: row.get::<_, Option<String>>(11)?.filter(|url| !url.is_empty()),
         visual_hash,
     })
 }

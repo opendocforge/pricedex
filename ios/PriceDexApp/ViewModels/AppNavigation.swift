@@ -7,6 +7,7 @@ enum AppRoute: Hashable {
     case binder(String)
     /// Gradées ou scellés rangés hors des classeurs (style Classeur).
     case loose(sealed: Bool)
+    case species
     case wishlist
     case duplicates
     case alerts
@@ -70,6 +71,7 @@ struct RouteDestination: View {
         case .set(let id): SetDetailView(setId: id)
         case .binder(let id): OpenBinderView(setId: id)
         case .loose(let sealed): LooseItemsView(sealed: sealed)
+        case .species: SpeciesIndexView()
         case .wishlist: WishlistView()
         case .duplicates: DuplicatesView()
         case .alerts: PriceAlertsView()

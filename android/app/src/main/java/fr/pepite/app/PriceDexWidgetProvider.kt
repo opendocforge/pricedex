@@ -62,7 +62,7 @@ class PriceDexWidgetProvider : AppWidgetProvider() {
             val valueText = if (privacy) "••••••" else (prefs.getString(KEY_VALUE, "0.00 €") ?: "0.00 €")
             val roiText = if (privacy) context.getString(R.string.privacy_mode) else (prefs.getString(KEY_ROI, "+0.0 %") ?: "+0.0 %")
             val roiPos = prefs.getBoolean(KEY_ROI_POS, true)
-            val pokedex = prefs.getString(KEY_POKEDEX, "Pokédex 0 / 1025") ?: "Pokédex 0 / 1025"
+            val pokedex = prefs.getString(KEY_POKEDEX, null) ?: context.getString(R.string.widget_pokedex, 0, 1025)
             val updated = prefs.getString(KEY_UPDATED, null) ?: context.getString(R.string.widget_prices_offline)
 
             val views = RemoteViews(context.packageName, R.layout.widget_pricedex).apply {

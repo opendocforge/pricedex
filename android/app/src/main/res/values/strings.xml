@@ -834,4 +834,9 @@
     <string name="scan_sealed_kind">Sealed product</string>
     <string name="scan_sealed_unsure">Please check: this product looks like others.</string>
     <string name="scan_sealed_wrong">Not the right product?</string>
+    <string name="filter_all_species">All</string>
+    <string name="filter_owned_species">Owned</string>
+    <string name="species_search_hint">Name or number</string>
+    <string name="species_none">No species found.</string>
+    <string name="species_none_owned">Add a Pokémon card: its species will light up here.</string>
 </resources>

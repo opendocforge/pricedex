@@ -8,13 +8,14 @@ struct HomeCounts: Equatable {
 
 /// Raccourcis sous la valeur, dans l'ordre des objectifs choisis à la prise en main.
 struct HomeShortcuts: View {
+    @EnvironmentObject var store: PriceDexStore
     @EnvironmentObject var nav: AppNavigation
     @AppStorage(PrefKeys.pinnedSet) private var pinnedSetId = ""
     let goals: Set<CardGoal>
     let counts: HomeCounts
     let pinnedSetName: String?
 
-    private enum Shortcut: Hashable { case wishlist, duplicates, pinned, trades, alerts }
+    private enum Shortcut: Hashable { case species, wishlist, duplicates, pinned, trades, alerts }
 
     private var order: [Shortcut] {
         var list: [Shortcut] = []
@@ -22,7 +23,7 @@ struct HomeShortcuts: View {
         if goals.contains(.play) { list += [.duplicates, .trades] }
         if goals.contains(.invest) { list += [.alerts] }
         if goals.contains(.sell) { list += [.alerts, .duplicates] }
-        list += [.duplicates, .wishlist, .pinned, .alerts]
+        list += [.species, .duplicates, .wishlist, .pinned, .alerts]
         var seen = Set<Shortcut>()
         return list.filter { seen.insert($0).inserted && ($0 != .pinned || pinnedSetName != nil) }
     }
@@ -32,6 +33,8 @@ struct HomeShortcuts: View {
             HStack(spacing: 8) {
                 ForEach(order, id: \.self) { shortcut in
                     switch shortcut {
+                    case .species:
+                        chip("pawprint", "\(tr("Espèces")) \(speciesCount)") { nav.openInCollection(.species) }
                     case .wishlist:
                         chip("heart", "\(tr("Wishlist")) \(counts.wishlist)") { nav.openInCollection(.wishlist) }
                     case .duplicates:
@@ -46,6 +49,10 @@ struct HomeShortcuts: View {
                 }
             }
         }
+    }
+
+    private var speciesCount: String {
+        store.analytics.map { "\($0.pokedexOwned)/\($0.pokedexTotal)" } ?? ""
     }
 
     private func chip(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {

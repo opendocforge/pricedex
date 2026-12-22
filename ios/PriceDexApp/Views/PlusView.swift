@@ -47,6 +47,8 @@ struct PlusView: View {
         let cards = Int(stats?.totalCards ?? 0)
         let sets = Int(stats?.totalSets ?? 0)
         return [
+            Entry(id: "species", section: .collection, title: "Index des espèces", subtitle: "Toutes les espèces, cochées d'après ta collection",
+                  keywords: "pokedex espèces pokémon numéro national", symbol: "pawprint", kind: .route(.species)),
             Entry(id: "wishlist", section: .collection, title: "Wishlist", subtitle: "Les cartes que tu cherches",
                   keywords: "souhaits wishlist envies", symbol: "heart", tint: Obsidian.danger, kind: .route(.wishlist)),
             Entry(id: "duplicates", section: .collection, title: "Doublons", subtitle: "Cartes possédées en 2+ exemplaires",

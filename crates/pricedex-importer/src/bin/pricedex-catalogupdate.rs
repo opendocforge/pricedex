@@ -17,7 +17,7 @@ use clap::Parser;
 use pricedex_db::catalog_update::{to_hex, CatalogUpdate};
 use pricedex_db::feed::PriceFeed;
 use pricedex_db::PriceDexDb;
-use pricedex_importer::catalog_builder::{Builder, Group};
+use pricedex_importer::catalog_builder::{wrong_images, Builder, Group};
 use pricedex_importer::download::load_or_fetch;
 use pricedex_importer::market_sources::{TcgcsvGroup, TcgcsvList, TCGCSV_API};
 use pricedex_importer::tcgplayer_cards::{short_number, TcgProduct, POKEMON, POKEMON_JAPAN};
@@ -217,13 +217,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !previous.revision.is_empty() {
         db.apply_catalog_update(&previous)?;
     }
-    let products: HashMap<String, i64> = cli
+    let mut products: HashMap<String, i64> = cli
         .previous_feed
         .as_ref()
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|text| serde_json::from_str::<PriceFeed>(&text).ok())
         .map(|feed| feed.entries.into_iter().filter_map(|e| Some((e.catalog_id, e.tcgplayer_id?))).collect())
         .unwrap_or_default();
+    // Reliées à leur fiche par une image fautive.
+    for [id, ..] in wrong_images() {
+        products.remove(id);
+    }
     let before = (previous.sets.len(), previous.cards.len(), previous.merged_cards.len());
     let mut builder = Builder::new(
         db.list_sets(None)?,
@@ -231,6 +235,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         db.list_sealed_products()?.into_iter().map(|s| s.id).collect(),
         previous,
     );
+    builder.fix_images();
 
     let http = reqwest::Client::builder()
         .user_agent("catalog-update/1 (daily, free companion app)")

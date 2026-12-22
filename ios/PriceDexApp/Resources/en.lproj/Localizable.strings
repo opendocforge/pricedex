@@ -526,3 +526,15 @@
 "%@, %@, sans prix d'achat" = "%@, %@, no purchase price";
 "1 ajout" = "1 added";
 "%lld ajouts" = "%lld added";
+"Index des espèces" = "Species index";
+"Toutes les espèces, cochées d'après ta collection" = "Every species, ticked from your collection";
+"Espèces" = "Species";
+"sur %lld espèces" = "of %lld species";
+"Toutes" = "All";
+"Possédées" = "Owned";
+"Manquantes" = "Missing";
+"Aucune espèce trouvée." = "No species found.";
+"Ajoute une carte Pokémon : son espèce s'allumera ici." = "Add a Pokémon card: its species will light up here.";
+"Nom ou numéro" = "Name or number";
+"%@, possédée" = "%@, owned";
+"%@, manquante" = "%@, missing";

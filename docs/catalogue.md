@@ -29,8 +29,9 @@ Format et application : `crates/pricedex-db/src/catalog_update.rs`.
 2. lit les extensions japonaises, les raretés et les scellés de TCGplayer (copie publique tcgcsv.com, une
    fois par jour, partagée avec le flux de prix) ;
 3. fusionne les extensions japonaises présentes deux fois, sous le nom de TCGdex et sous celui de TCGplayer ;
-4. traduit les noms japonais à partir des cartes déjà traduites du catalogue ;
-5. télécharge l'image des nouvelles cartes le temps d'en calculer l'empreinte (elle n'est pas gardée).
+4. corrige les cartes livrées avec l'image d'une autre (liste dans `crates/pricedex-importer/data/card_images.tsv`) ;
+5. traduit les noms japonais à partir des cartes déjà traduites du catalogue ;
+6. télécharge l'image des nouvelles cartes le temps d'en calculer l'empreinte (elle n'est pas gardée).
 
 Une mise à jour plus petite que la précédente de plus de 10 % est refusée. En cas d'échec, celle de la veille
 reste en ligne et les prix sont publiés quand même, avec un avertissement dans le journal.

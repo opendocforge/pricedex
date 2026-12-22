@@ -103,6 +103,47 @@ pub struct CardMoverRecord {
     pub delta_percent: f32,
 }
 
+/// Nom de l'espèce : le plus fréquent parmi ses cartes, sans ce qui ne décrit qu'une carte
+/// (« Ectoplasma-ex », « Raichu d'Alola », « Flygon - 110/160 »).
+fn species_name<'a>(card_names: impl Iterator<Item = &'a str>) -> Option<String> {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for name in card_names.map(without_card_details).filter(|name| !name.is_empty()) {
+        *counts.entry(name).or_default() += 1;
+    }
+    counts.into_iter().max_by_key(|(name, n)| (*n, std::cmp::Reverse(*name))).map(|(name, _)| name.to_string())
+}
+
+fn without_card_details(name: &str) -> &str {
+    const RANKS: [&str; 14] =
+        ["ex", "EX", "GX", "V", "VMAX", "VSTAR", "V-UNION", "BREAK", "TURBO", "LV.X", "NIV.X", "G", "GL", "C"];
+    const FORMS_BEFORE: [&str; 12] = [
+        "Alolan ", "Galarian ", "Hisuian ", "Paldean ", "M ", "Mega ", "Méga-", "Méga ", "Single Strike ", "Rapid Strike ",
+        "Bloodmoon ", "Teal Mask ",
+    ];
+    const FORMS_AFTER: [&str; 11] = [
+        " d'Alola", " d’Alola", " de Galar", " de Hisui", " de Paldea", " obscur", " δ", " Poing Final", " Mille Poings",
+        " Lune Vermeille", " Masque Turquoise",
+    ];
+    let mut name = name.split(" - ").next().unwrap_or(name).split(" (").next().unwrap_or(name).trim();
+    loop {
+        let before = name;
+        for rank in RANKS {
+            if let Some(rest) = name.strip_suffix(rank).filter(|r| r.ends_with([' ', '-'])) {
+                name = rest.trim_end_matches([' ', '-']);
+            }
+        }
+        for form in FORMS_AFTER {
+            name = name.strip_suffix(form).unwrap_or(name);
+        }
+        for form in FORMS_BEFORE {
+            name = name.strip_prefix(form).unwrap_or(name);
+        }
+        if name == before {
+            return name;
+        }
+    }
+}
+
 impl PriceDexDb {
     pub fn get_card_by_id(&self, card_id: &str) -> Result<Option<Card>, DbError> {
         let conn = self.lock()?;
@@ -408,7 +449,7 @@ impl PriceDexDb {
             .collect::<Result<HashMap<_, _>, _>>()?;
 
         let mut card_stmt = conn.prepare(
-            "SELECT id, name_fr, name_en, pokedex_number, image_url \
+            "SELECT id, name_fr, name_en, pokedex_number, NULLIF(image_url, '') \
              FROM cards WHERE pokedex_number IS NOT NULL AND pokedex_number > 0 \
              ORDER BY pokedex_number ASC, \
                       CASE WHEN set_id LIKE 'pkmn-jp-%' THEN 1 ELSE 0 END, \
@@ -416,42 +457,46 @@ impl PriceDexDb {
                       id ASC",
         )?;
 
-        let mut by_dex: BTreeMap<u32, PokedexSlotRecord> = BTreeMap::new();
-        let rows = card_stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, u32>(3)?,
-                r.get::<_, Option<String>>(4)?,
-            ))
-        })?;
-
-        for row in rows {
-            let (id, name_fr, name_en, dex, image_url) = row?;
-            let qty = owned_map.get(&id).copied().unwrap_or(0);
-            by_dex
-                .entry(dex)
-                .and_modify(|slot| {
-                    slot.total_prints += 1;
-                    slot.owned_quantity += qty;
-                    if qty > 0 && slot.owned_quantity == qty && image_url.is_some() {
-                        slot.representative_card_id = id.clone();
-                        slot.image_url = image_url.clone();
-                    }
-                })
-                .or_insert(PokedexSlotRecord {
-                    pokedex_number: dex,
-                    name_fr,
-                    name_en,
-                    representative_card_id: id,
-                    image_url,
-                    owned_quantity: qty,
-                    total_prints: 1,
-                });
+        struct Print {
+            id: String,
+            name_fr: String,
+            name_en: String,
+            image_url: Option<String>,
+        }
+        let mut prints: BTreeMap<u32, Vec<Print>> = BTreeMap::new();
+        let mut rows = card_stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let print = Print { id: r.get(0)?, name_fr: r.get(1)?, name_en: r.get(2)?, image_url: r.get(4)? };
+            prints.entry(r.get(3)?).or_default().push(print);
         }
 
-        let slots: Vec<PokedexSlotRecord> = by_dex.into_values().collect();
+        let slots: Vec<PokedexSlotRecord> = prints
+            .into_iter()
+            .filter_map(|(pokedex_number, prints)| {
+                let name_en = species_name(prints.iter().map(|p| p.name_en.as_str()))?;
+                // Une carte non traduite porte son nom anglais : seules les autres donnent le nom français.
+                // « Togepi, Mélo et Toudoudou » : l'espèce s'appelle pareil dans les deux langues.
+                let translated = prints.iter().filter(|p| p.name_fr != p.name_en).map(|p| p.name_fr.as_str());
+                let same_name = |fr: &String| {
+                    fr.match_indices(&name_en).any(|(at, _)| !fr[at + name_en.len()..].starts_with(char::is_alphabetic))
+                };
+                let name_fr = species_name(translated).filter(|fr| !same_name(fr)).unwrap_or_else(|| name_en.clone());
+                let owned = |p: &Print| owned_map.get(&p.id).copied().unwrap_or(0);
+                // Une carte possédée, sinon une carte au nom de l'espèce, sinon la première.
+                let shown = (prints.iter().find(|p| owned(p) > 0 && p.image_url.is_some()))
+                    .or_else(|| prints.iter().find(|p| p.name_en == name_en && p.image_url.is_some()))
+                    .or(prints.first())?;
+                Some(PokedexSlotRecord {
+                    pokedex_number,
+                    name_fr,
+                    name_en,
+                    representative_card_id: shown.id.clone(),
+                    image_url: shown.image_url.clone(),
+                    owned_quantity: prints.iter().map(owned).sum(),
+                    total_prints: prints.len() as u32,
+                })
+            })
+            .collect();
         let owned_species = slots.iter().filter(|s| s.owned_quantity > 0).count() as u32;
         Ok((owned_species, slots))
     }
@@ -703,7 +748,7 @@ impl PriceDexDb {
                 FROM price_quotes
                 WHERE item_kind = 'card' AND language = 'FR' AND graded_key IS NULL AND source IN ('cardmarket_trend', 'cardmarket_estimate')
             )
-            SELECT c.id, c.name_fr, c.number, c.image_url,
+            SELECT c.id, c.name_fr, c.number, NULLIF(c.image_url, ''),
                    f.price_cents AS first_price,
                    l.price_cents AS last_price,
                    c.name_en
@@ -812,6 +857,21 @@ mod tests {
     use super::*;
     use crate::seed::seed_pokemon_starter_catalog;
     use pricedex_domain::{CardCondition, CardFinish};
+
+    #[test]
+    fn a_species_is_not_named_after_one_of_its_cards() {
+        let name = |cards: &[&str]| species_name(cards.iter().copied()).unwrap();
+        assert_eq!(name(&["Raichu d'Alola", "Raichu", "Raichu-GX"]), "Raichu");
+        assert_eq!(name(&["Ectoplasma-ex", "Ectoplasma", "Ectoplasma obscur"]), "Ectoplasma");
+        assert_eq!(name(&["Flygon - 110/160 (Cosmos Holo)", "Flygon", "Flygon ex"]), "Flygon");
+        assert_eq!(name(&["Thundurus - 052/198"]), "Thundurus");
+        assert_eq!(name(&["Arceus-VSTAR", "Arceus V"]), "Arceus");
+        // Ces noms contiennent un tiret, un point ou une lettre finale qui leur appartiennent.
+        assert_eq!(name(&["Ho-Oh ex", "Ho-Oh"]), "Ho-Oh");
+        assert_eq!(name(&["Porygon-Z", "Porygon-Z GX"]), "Porygon-Z");
+        assert_eq!(name(&["M. Mime", "M. Mime de Galar"]), "M. Mime");
+        assert_eq!(species_name(std::iter::empty()), None);
+    }
 
     #[test]
     fn wishlist_sold_duplicates_and_history_work() {

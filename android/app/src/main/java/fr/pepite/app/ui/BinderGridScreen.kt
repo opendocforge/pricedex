@@ -934,64 +934,7 @@ internal fun BinderGridScreen(
                     onBack = { dest = CollectionDest.Hub }
                 )
                 Spacer(Modifier.height(10.dp))
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(gridCols),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    // Clé en Int : un UInt n'entre pas dans un Bundle et fait planter la grille à l'affichage.
-                    items(pokedex.slots, key = { it.pokedexNumber.toInt() }) { slot ->
-                        val owned = slot.ownedQuantity > 0u
-                        Column(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(ObsidianPalette.Surface)
-                                .border(1.dp, if (owned) ObsidianPalette.Accent.copy(alpha = 0.6f) else ObsidianPalette.Border, RoundedCornerShape(10.dp))
-                                .clickable { onOpenCard(slot.representativeCardId) }
-                                .padding(5.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(RoundedCornerShape(6.dp)).background(ObsidianPalette.SurfaceElevated)
-                            ) {
-                                CardArtworkImage(
-                                    imageUrl = slot.imageUrl,
-                                    cardName = slot.name,
-                                    cardNumber = "#${slot.pokedexNumber}",
-                                    imageAlpha = if (owned) 1f else 0.30f,
-                                    thumbnail = true,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                Text(
-                                    text = "#${slot.pokedexNumber}",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ObsidianPalette.TextPrimary,
-                                    modifier = Modifier.align(Alignment.TopStart).padding(3.dp).background(ObsidianPalette.Background.copy(alpha = 0.78f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
-                                )
-                                if (owned) {
-                                    Text(
-                                        text = "×${slot.ownedQuantity}",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = ObsidianPalette.Background,
-                                        modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).background(ObsidianPalette.Accent, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = slot.name,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (owned) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
+                SpeciesIndex(pokedex.slots, gridCols, onOpenCard)
             }
 
             // ================= NIVEAU 2 : WISHLIST =================

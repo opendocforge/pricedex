@@ -239,6 +239,18 @@ pub fn sealed_category(name: &str) -> Option<SealedCategory> {
         .then_some(SealedCategory::CollectionBox)
 }
 
+/// Carte, image fautive, bon produit TCGplayer.
+pub fn wrong_images() -> impl Iterator<Item = [&'static str; 3]> {
+    include_str!("../data/card_images.tsv").lines().filter(|l| !l.starts_with('#')).filter_map(|line| {
+        let mut columns = line.split('\t');
+        Some([columns.next()?, columns.next()?, columns.next()?])
+    })
+}
+
+fn tcgplayer_image(product: i64) -> String {
+    format!("https://tcgplayer-cdn.tcgplayer.com/product/{product}_in_400x400.jpg")
+}
+
 /// Groupe TCGplayer et ses produits.
 pub struct Group {
     pub info: TcgcsvGroup,
@@ -435,6 +447,18 @@ impl Builder {
         for mut card in cards {
             card.name_jp = card.name_jp.or_else(|| names.get(&short_number(&card.number)).cloned());
             self.put_card(card);
+        }
+    }
+
+    /// Corrige les cartes livrées avec l'image d'une autre (`data/card_images.tsv`). Une image arrivée
+    /// depuis d'une autre source est gardée.
+    pub fn fix_images(&mut self) {
+        for [id, wrong, product] in wrong_images() {
+            let Some(card) = self.cards.get_mut(id).filter(|c| c.image_url.as_deref() == Some(wrong)) else { continue };
+            card.image_url = product.parse::<i64>().ok().map(tcgplayer_image);
+            // Vide, et non absent : l'app garde l'ancienne valeur d'un champ absent.
+            let image_url = card.image_url.clone().unwrap_or_default();
+            self.change(id).image_url = Some(image_url);
         }
     }
 
@@ -745,10 +769,7 @@ impl Builder {
             rarity: p.field("Rarity").unwrap_or_default().to_string(),
             illustrator: None,
             default_finish: CardFinish::Normal,
-            image_url: Some(format!(
-                "https://tcgplayer-cdn.tcgplayer.com/product/{}_in_400x400.jpg",
-                p.product_id
-            )),
+            image_url: Some(tcgplayer_image(p.product_id)),
             visual_hash: None,
         });
     }
@@ -880,7 +901,7 @@ mod tests {
             illustrator: None,
             pokedex_number: None,
             default_finish: CardFinish::Normal,
-            image_url: image.map(|p| format!("https://tcgplayer-cdn.tcgplayer.com/product/{p}_in_400x400.jpg")),
+            image_url: image.map(tcgplayer_image),
             visual_hash: None,
         }
     }
@@ -911,6 +932,23 @@ mod tests {
         let mut plain = card("pkmn-base1-41", "pkmn-base1", "41/102", "Otaria", "Seel", None);
         plain.pokedex_number = Some(86);
         vec![seel, koffing, plain]
+    }
+
+    #[test]
+    fn a_card_shown_with_the_image_of_another_is_corrected_once() {
+        let cards = vec![
+            card("pkmn-cel25cc-CC002", "pkmn-cel25cc", "CC002/25", "Dracaufeu", "Charizard", Some(250319)),
+            card("pkmn-2018sm-fr-1", "pkmn-2018sm-fr", "1/40", "Feuillajou", "Feuillajou", Some(180450)),
+            // Une bonne image arrivée entre-temps reste en place.
+            card("pkmn-2018sm-fr-2", "pkmn-2018sm-fr", "2/40", "Croquine", "Croquine", Some(1)),
+        ];
+        let mut b = Builder::new(Vec::new(), cards, HashSet::new(), CatalogUpdate::default());
+        b.fix_images();
+        assert_eq!(b.cards["pkmn-cel25cc-CC002"].image_url, Some(tcgplayer_image(250320)));
+        assert_eq!(b.cards["pkmn-2018sm-fr-1"].image_url, None);
+        let update = b.finish();
+        let images: Vec<_> = update.cards.iter().map(|c| (c.id.as_str(), c.image_url.clone())).collect();
+        assert_eq!(images, [("pkmn-2018sm-fr-1", Some(String::new())), ("pkmn-cel25cc-CC002", Some(tcgplayer_image(250320)))]);
     }
 
     #[test]

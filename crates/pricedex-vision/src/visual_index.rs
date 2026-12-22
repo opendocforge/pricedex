@@ -96,13 +96,16 @@ impl VisualIndex {
         Some(Self { grid_w, grid_h, dim, mean, projection, ids, vectors, norms })
     }
 
-    /// Fichier relisible par [`Self::parse`], avec ces vecteurs en plus (cartes nouvelles).
-    pub fn with_added(source: &[u8], added: &[(String, Signature)]) -> Option<Vec<u8>> {
+    /// Fichier relisible par [`Self::parse`], sans l'empreinte de `stale` (images corrigées) et avec
+    /// ces vecteurs en plus (cartes nouvelles).
+    pub fn with_added(source: &[u8], stale: &[String], added: &[(String, Signature)]) -> Option<Vec<u8>> {
         let index = Self::parse(source)?;
+        let stale: Vec<u64> = stale.iter().map(|id| id_key(id)).collect();
         let mut rows: Vec<(u64, Vec<i8>)> =
             index.ids.iter().copied().zip(index.vectors.chunks_exact(index.dim).map(<[i8]>::to_vec)).collect();
+        rows.retain(|(key, _)| !stale.contains(key));
         for (id, signature) in added {
-            if signature.len() == index.dim && index.position(id).is_none() {
+            if signature.len() == index.dim && (index.position(id).is_none() || stale.contains(&id_key(id))) {
                 rows.push((id_key(id), quantize(signature)));
             }
         }
@@ -812,7 +815,7 @@ mod tests {
         let base = VisualIndex::embedded();
         let face = face();
         let signature = base.signature_of(&DynamicImage::ImageRgb8(face.clone()));
-        let bytes = VisualIndex::with_added(source, &[("test-1".into(), signature)]).unwrap();
+        let bytes = VisualIndex::with_added(source, &[], &[("test-1".into(), signature)]).unwrap();
         let index = VisualIndex::parse(&bytes).unwrap();
         assert_eq!(index.len(), base.len() + 1);
         assert!(base.position("test-1").is_none());
@@ -847,7 +850,7 @@ mod tests {
         let product = DynamicImage::ImageRgb8(imageops::resize(&face(), 420, 300, imageops::FilterType::Triangle));
         let source = include_bytes!("../data/sealed-index.bin");
         let shipped = VisualIndex::embedded_sealed();
-        let bytes = VisualIndex::with_added(source, &[("boite-essai".into(), shipped.signature_of(&product))]).unwrap();
+        let bytes = VisualIndex::with_added(source, &[], &[("boite-essai".into(), shipped.signature_of(&product))]).unwrap();
         let index = VisualIndex::parse(&bytes).unwrap();
         let mut table = RgbImage::from_fn(900, 1200, |x, y| Rgb([(90 + (x * 7 + y * 3) % 30) as u8, 70, 60]));
         imageops::overlay(&mut table, &imageops::resize(&product.to_rgb8(), 640, 457, imageops::FilterType::Triangle), 150, 350);

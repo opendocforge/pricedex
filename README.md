@@ -98,6 +98,8 @@ Le scanner compare la photo à une empreinte de 64 octets par carte, rangée dan
 cargo run --release -p pricedex-importer --bin pricedex-visualindex -- --catalog catalogue.db
 ```
 
+Quand l'image d'une carte a été corrigée ou retirée, passer son identifiant à `--redo` pour refaire ou oublier son empreinte.
+
 `scripts/visual-index/train.py` réapprend tout l'index ; ce n'est utile que pour changer la méthode.
 
 ### Cartes gradées et produits scellés
