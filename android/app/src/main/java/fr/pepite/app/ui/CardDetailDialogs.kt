@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -80,7 +81,7 @@ internal fun AddCopyDialog(
     binders: List<FfiBinder>,
     onAdd: (FfiAddCardRequest) -> Unit,
     onDismiss: () -> Unit,
-    initialLanguage: String = if (detail.card.setId.startsWith("pkmn-jp-")) "JP" else "FR",
+    initialLanguage: String = defaultAddLanguage(LocalContext.current, detail.card.setId),
     initialFinish: String = detail.defaultFinish,
     initialGrade: SlabChoice? = null,
     notes: String? = null
@@ -111,7 +112,7 @@ internal fun AddCopyDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FieldLabel(stringResource(R.string.language_free))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("FR", "EN", "JP").forEach { code -> Choice(code, language == code, Modifier.weight(1f)) { language = code } }
+                    CARD_LANGUAGES.forEach { code -> Choice(code, language == code, Modifier.weight(1f)) { language = code } }
                 }
                 FieldLabel(stringResource(R.string.condition))
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

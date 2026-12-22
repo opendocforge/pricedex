@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use pricedex_domain::{
-    AlertDirection, Binder, BinderMode, BinderProgress, Card, CardCondition, CardFinish,
+    all_foreign_names, AlertDirection, Binder, BinderMode, BinderProgress, Card, CardCondition, CardFinish,
     CardLanguage, CardSet, CollectionEntry, Currency, GradedInfo, GradingCompany, ItemKind,
     PriceAlert, PriceQuote, PriceSource, SealedCategory, SealedProduct, SyncEntry, TcgGame,
 };
@@ -378,8 +378,11 @@ impl PriceDexDb {
             .map(|tok| format!("\"{tok}\"*"))
             .collect();
 
-        if !tokens.is_empty() {
-            let fts_query = tokens.join(" ");
+        // Rien sous ce nom en français, anglais ou japonais : peut-être « Glurak » ou « Poción ».
+        for fts_query in std::iter::once(tokens.join(" ")).chain(foreign_name_query(trimmed)) {
+            if tokens.is_empty() {
+                break;
+            }
             let sql = format!(
                 r#"
                 SELECT c.id, c.game, c.set_id, c.number, c.name_fr, c.name_en, c.name_jp, c.rarity,
@@ -1390,6 +1393,42 @@ fn write_collection_entry(conn: &Connection, entry: &CollectionEntry) -> Result<
     Ok(())
 }
 
+/// Recherche plein texte où chaque mot peut aussi désigner une carte par son nom allemand, italien ou
+/// espagnol : « glurak 4 » cherche « glurak » ou « Charizard », et « 4 ». `None` : aucun mot reconnu.
+fn foreign_name_query(query: &str) -> Option<String> {
+    /// Un mot courant (« energia ») désigne beaucoup de cartes : au-delà, la requête coûterait trop.
+    const MOST: usize = 200;
+    let query = collection_import::fold(query);
+    let mut known = false;
+    let words: Vec<String> = query
+        .split(' ')
+        .filter(|w| !w.is_empty())
+        .map(|word| {
+            let mut choices = vec![format!("\"{word}\"*")];
+            if word.len() >= 3 && !word.bytes().all(|b| b.is_ascii_digit()) {
+                let mut names: Vec<&str> = all_foreign_names()
+                    .filter(|(_, name)| collection_import::fold(name).split(' ').any(|w| w.starts_with(word)))
+                    .map(|(en, _)| en)
+                    .collect();
+                names.sort_by_key(|n| (n.len(), *n));
+                names.dedup();
+                // « Charizard » trouve déjà « Charizard ex » et « Dark Charizard ».
+                let mut kept: Vec<&str> = Vec::new();
+                for name in names {
+                    let covered = |k: &&str| format!(" {name} ").contains(&format!(" {k} "));
+                    if kept.len() < MOST && !kept.iter().any(covered) {
+                        kept.push(name);
+                    }
+                }
+                known |= !kept.is_empty();
+                choices.extend(kept.iter().map(|n| format!("name_en : \"{}\"", n.replace('"', ""))));
+            }
+            format!("({})", choices.join(" OR "))
+        })
+        .collect();
+    known.then(|| words.join(" AND "))
+}
+
 pub(crate) fn row_to_card(row: &rusqlite::Row<'_>) -> rusqlite::Result<Card> {
     let game_str: String = row.get(1)?;
     let finish_str: String = row.get(10)?;
@@ -1546,6 +1585,15 @@ mod tests {
 
         let by_number = db.search_cards("199/165", 10).unwrap();
         assert_eq!(by_number[0].id, "pkmn-sv3pt5-199");
+
+        // Le catalogue n'a que les noms français et anglais : les autres mènent à la même carte.
+        let mut german = db.search_cards("glurak ex", 10).unwrap();
+        german.sort_by(|a, b| a.id.cmp(&b.id));
+        let mut english = db.search_cards("charizard ex", 10).unwrap();
+        english.sort_by(|a, b| a.id.cmp(&b.id));
+        assert!(!german.is_empty() && german == english, "{german:?}");
+        assert_eq!(db.search_cards("Glurak 199", 10).unwrap()[0].id, "pkmn-sv3pt5-199");
+        assert!(db.search_cards("Glurak 999", 10).unwrap().is_empty());
 
         let sealed = db.find_sealed_by_ean("0820650556845").unwrap().unwrap();
         assert_eq!(sealed.id, "sealed-sv3pt5-etb-fr");

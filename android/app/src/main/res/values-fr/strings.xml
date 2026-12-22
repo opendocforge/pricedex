@@ -42,7 +42,7 @@
     <string name="variant_us">%1$s, É.-U.</string>
     <string name="graded_estimate_legend">≈ estimation : prix brut × un coefficient selon la note. Les autres prix sont des ventes gradées relevées.</string>
     <string name="no_copy_saved">Aucun exemplaire enregistré</string>
-    <string name="language_free">Langue (FR / EN / JP gratuits)</string>
+    <string name="language_free">Langue (toutes gratuites)</string>
     <string name="condition">État</string>
     <string name="variant">Version</string>
     <string name="grading_optional">Gradation (optionnel)</string>
@@ -73,7 +73,7 @@
     <string name="remove_from_collection_q">Retirer de ta collection ?</string>
     <string name="search_card_or_box_hint">Rechercher une carte ou un coffret (151, Pikachu, ETB…)</string>
     <string name="collection_preview">Ma collection</string>
-    <string name="empty_portfolio_help">Scanne ta première carte ou recherche-la parmi 55 000+ cartes (FR/EN/JP) et 4 200+ coffrets &amp; scellés.</string>
+    <string name="empty_portfolio_help">Scanne ta première carte ou recherche-la parmi 55 000+ cartes et 4 200+ coffrets &amp; scellés.</string>
     <string name="privacy_mode">Mode discret</string>
     <string name="price_alerts">Alertes de prix</string>
     <string name="enable_push">Activer Push</string>
@@ -115,8 +115,8 @@
     <string name="no_card_found">Aucune carte trouvée</string>
     <string name="no_sealed_found">Aucun produit scellé trouvé</string>
     <string name="unit_purchase_price_eur">Prix d\'achat unitaire (€)</string>
-    <string name="search_empty_help">Essaie un nom de carte (FR/EN/JP), un numéro (199/165) ou un coffret (ETB 151, Display…).</string>
-    <string name="search_no_card_help">Essaie un autre nom (FR/EN/JP), un numéro (ex. 199/165) ou change le filtre de jeu.</string>
+    <string name="search_empty_help">Essaie un nom de carte (FR, EN, JP, DE, IT ou ES), un numéro (199/165) ou un coffret (ETB 151, Display…).</string>
+    <string name="search_no_card_help">Essaie un autre nom (FR, EN, JP, DE, IT ou ES), un numéro (ex. 199/165) ou change le filtre de jeu.</string>
     <string name="search_no_sealed_help">Essaie « ETB », « Display », « Demi-Display », « 30e Anniversaire », « 151 », « Bundle » ou réinitialise les filtres.</string>
     <string name="price_unavailable">Cote non dispo</string>
     <string name="add_sealed">Ajouter scellé</string>
@@ -170,7 +170,7 @@
     <string name="retry">Réessayer</string>
     <string name="onboarding_later">Plus tard</string>
     <string name="onboarding_language_title">Tes cartes sont en quelle langue ?</string>
-    <string name="onboarding_language_body">Pépite cote séparément les cartes françaises, anglaises et japonaises. Choisis la langue proposée par défaut quand tu ajoutes une carte ; tu pourras la changer à chaque ajout.</string>
+    <string name="onboarding_language_body">Choisis la langue proposée par défaut quand tu ajoutes une carte. Tu pourras la changer à chaque ajout, et le scanner lit celle qui est imprimée sur la carte.</string>
     <string name="onboarding_scan_title">Scanne une carte</string>
     <string name="onboarding_scan_body">Pose la carte à plat et photographie-la : Pépite la retrouve, même hors ligne. Scanne autant que tu veux, tes photos restent sur ton téléphone.</string>
     <string name="onboarding_open_scanner">Ouvrir le scanner</string>

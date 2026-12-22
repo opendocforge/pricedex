@@ -42,7 +42,7 @@
     <string name="variant_us">%1$s, US</string>
     <string name="graded_estimate_legend">≈ estimate: raw price × a coefficient for the grade. Other prices are recorded graded sales.</string>
     <string name="no_copy_saved">No copy saved yet</string>
-    <string name="language_free">Language (FR / EN / JP free)</string>
+    <string name="language_free">Language (all free)</string>
     <string name="condition">Condition</string>
     <string name="variant">Version</string>
     <string name="grading_optional">Grading (optional)</string>
@@ -73,7 +73,7 @@
     <string name="remove_from_collection_q">Remove from your collection?</string>
     <string name="search_card_or_box_hint">Search a card or a box (151, Pikachu, ETB…)</string>
     <string name="collection_preview">My collection</string>
-    <string name="empty_portfolio_help">Scan your first card or look it up among 55,000+ cards (FR/EN/JP) and 4,200+ boxes &amp; sealed products.</string>
+    <string name="empty_portfolio_help">Scan your first card or look it up among 55,000+ cards and 4,200+ boxes &amp; sealed products.</string>
     <string name="privacy_mode">Privacy mode</string>
     <string name="price_alerts">Price alerts</string>
     <string name="enable_push">Enable push</string>
@@ -115,8 +115,8 @@
     <string name="no_card_found">No card found</string>
     <string name="no_sealed_found">No sealed product found</string>
     <string name="unit_purchase_price_eur">Unit purchase price (€)</string>
-    <string name="search_empty_help">Try a card name (FR/EN/JP), a number (199/165) or a box (ETB 151, Display…).</string>
-    <string name="search_no_card_help">Try another name (FR/EN/JP), a number (e.g. 199/165) or change the game filter.</string>
+    <string name="search_empty_help">Try a card name (FR, EN, JP, DE, IT or ES), a number (199/165) or a box (ETB 151, Display…).</string>
+    <string name="search_no_card_help">Try another name (FR, EN, JP, DE, IT or ES), a number (e.g. 199/165) or change the game filter.</string>
     <string name="search_no_sealed_help">Try “ETB”, “Display”, “Half Display”, “30th Anniversary”, “151”, “Bundle” or reset the filters.</string>
     <string name="price_unavailable">No price yet</string>
     <string name="add_sealed">Add sealed</string>
@@ -170,7 +170,7 @@
     <string name="retry">Retry</string>
     <string name="onboarding_later">Later</string>
     <string name="onboarding_language_title">Which language are your cards in?</string>
-    <string name="onboarding_language_body">Pépite prices French, English and Japanese cards separately. Pick the language suggested by default when you add a card; you can change it each time.</string>
+    <string name="onboarding_language_body">Pick the language suggested by default when you add a card. You can change it each time, and the scanner reads the one printed on the card.</string>
     <string name="onboarding_scan_title">Scan a card</string>
     <string name="onboarding_scan_body">Lay the card flat and take a photo: Pépite finds it, even offline. Scan as much as you like, your photos stay on your phone.</string>
     <string name="onboarding_open_scanner">Open the scanner</string>

@@ -785,7 +785,7 @@ internal fun BinderGridScreen(
                     QuickAddCardDialog(
                         cardName = slot.name,
                         cardNumber = slot.number,
-                        defaultLanguage = if (current.set.id.startsWith("pkmn-jp-")) "JP" else preferredCardLanguage(),
+                        defaultLanguage = defaultAddLanguage(context, current.set.id),
                         marketPriceEurCents = slot.marketPriceEurCents,
                         onDismiss = { pendingQuickAddSlot = null },
                         onConfirm = { lang, cond, qty, paidCents ->
@@ -926,7 +926,7 @@ internal fun BinderGridScreen(
                     QuickAddCardDialog(
                         cardName = slot.name,
                         cardNumber = slot.number,
-                        defaultLanguage = if (slot.cardId.startsWith("pkmn-jp-")) "JP" else preferredCardLanguage(),
+                        defaultLanguage = defaultAddLanguage(context, slot.cardId),
                         marketPriceEurCents = slot.marketPriceEurCents,
                         onDismiss = { pendingMasterSlot = null },
                         onConfirm = { lang, cond, qty, paidCents ->
@@ -1062,7 +1062,7 @@ internal fun BinderGridScreen(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("FR", "EN", "JP").forEach { lang ->
+                        CARD_LANGUAGES.forEach { lang ->
                             val active = newBinderLang == lang
                             Surface(
                                 onClick = { newBinderLang = lang },

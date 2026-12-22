@@ -65,13 +65,10 @@ enum class OnboardingExit { HOME, SCANNER, SEARCH }
 fun isOnboardingDone(context: Context): Boolean =
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ONBOARDING_DONE, false)
 
-/** Language pre-selected when adding a card that is not from a Japanese set (chosen at onboarding). */
-@Composable
-fun preferredCardLanguage(): String {
-    val context = LocalContext.current
-    return remember {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CARD_LANGUAGE, "FR") ?: "FR"
-    }
+/** Langue proposée à l'ajout : JP pour une extension japonaise, sinon celle choisie à la prise en main. */
+fun defaultAddLanguage(context: Context, cardId: String): String = when {
+    cardId.startsWith("pkmn-jp-") -> "JP"
+    else -> context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CARD_LANGUAGE, null) ?: "FR"
 }
 
 /**
@@ -148,8 +145,11 @@ fun OnboardingScreen(onFinish: (OnboardingExit) -> Unit) {
                 title = stringResource(R.string.onboarding_language_title),
                 body = stringResource(R.string.onboarding_language_body)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    listOf("FR", "EN", "JP").forEach { code ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    maxItemsInEachRow = 3
+                ) {
+                    CARD_LANGUAGES.forEach { code ->
                         val selected = language == code
                         FilterChip(
                             selected = selected,

@@ -171,7 +171,7 @@ struct BinderSpread: View {
 
     private func toggleWish(_ slot: FfiBinderSlot) {
         let price = (slot.marketPriceEurCents ?? 0) > 0 ? slot.marketPriceEurCents : nil
-        let language = selected.id.hasPrefix("pkmn-jp-") ? "JP" : "FR"
+        let language = defaultAddLanguage(forCardId: selected.id)
         guard let added = try? store.engine.toggleWishlist(cardId: slot.cardId, language: language, targetPriceCents: price) else { return }
         if added { wished.insert(slot.cardId) } else { wished.remove(slot.cardId) }
         store.refreshPortfolio()

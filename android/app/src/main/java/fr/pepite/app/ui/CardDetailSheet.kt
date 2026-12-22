@@ -211,7 +211,7 @@ private fun CardDetailContent(
                 onBack = onDismiss,
                 onAlert = { onCreateAlert(cardId) },
                 onToggleWish = {
-                    val language = if (card.setId.startsWith("pkmn-jp-")) "JP" else "FR"
+                    val language = defaultAddLanguage(context, card.setId)
                     change(context.getString(R.string.err_wishlist_unchanged)) {
                         engine.toggleWishlist(cardId, language, page.priceCents)
                         null

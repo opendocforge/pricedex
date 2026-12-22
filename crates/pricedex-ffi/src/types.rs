@@ -206,6 +206,9 @@ pub struct FfiScanCandidate {
     /// Pour choisir d'un coup d'œil quand la première proposition n'est pas la bonne.
     pub image_url: Option<String>,
     pub set_name: String,
+    /// Langue imprimée sur la carte (« FR », « EN », « JP », « DE », « IT », « ES »), si le texte lu le
+    /// dit ; sinon, celle que l'utilisateur ajoute d'habitude.
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

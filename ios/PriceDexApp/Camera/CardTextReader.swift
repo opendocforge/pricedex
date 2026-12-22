@@ -13,6 +13,9 @@ enum CardTextReader {
         let number: String?
     }
 
+    /// Langues des cartes en alphabet latin : leurs accents et leurs mots.
+    private static let latinLanguages = ["fr-FR", "en-US", "de-DE", "it-IT", "es-ES"]
+
     static func read(_ card: CGImage) -> Reading {
         let w = card.width
         let h = card.height
@@ -23,7 +26,7 @@ enum CardTextReader {
         let header = card.cropping(to: CGRect(x: 0, y: 0, width: w, height: headerH)).map { upscale($0, targetWidth: 1260) }
         let footer = card.cropping(to: CGRect(x: 0, y: footerY, width: w, height: h - footerY)).map { upscale($0, targetWidth: 1600) }
 
-        var headerText = header.map { recognize($0, languages: ["fr-FR", "en-US"]) } ?? ""
+        var headerText = header.map { recognize($0, languages: latinLanguages) } ?? ""
         // Les noms japonais (kana, kanji) demandent une seconde lecture en japonais.
         if let header {
             let japanese = recognize(header, languages: ["ja-JP"])
@@ -32,7 +35,7 @@ enum CardTextReader {
             }
         }
         let footerText = footer.map { recognize($0, languages: ["en-US"]) } ?? ""
-        let bodyText = recognize(card, languages: ["fr-FR", "en-US"])
+        let bodyText = recognize(card, languages: latinLanguages)
 
         var tagged = ""
         if !headerText.isEmpty { tagged += "[HEADER]\n\(headerText)\n" }

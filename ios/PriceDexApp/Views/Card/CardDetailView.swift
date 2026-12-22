@@ -174,7 +174,7 @@ struct CardDetailSheetView: View {
     private func wishButton(_ d: FfiCardDetail) -> some View {
         Button {
             let price = (d.card.marketPriceEurCents ?? 0) > 0 ? d.card.marketPriceEurCents : nil
-            let language = d.card.setId.hasPrefix("pkmn-jp-") ? "JP" : "FR"
+            let language = defaultAddLanguage(forCardId: d.card.setId)
             _ = try? store.engine.toggleWishlist(cardId: currentId, language: language, targetPriceCents: price)
             reloadDetail()
             store.refreshPortfolio()

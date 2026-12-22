@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use pricedex_domain::Card;
+use pricedex_domain::{foreign_names, Card, CardLanguage, FOREIGN_LANGUAGES};
 
+use crate::printed_language::LanguageCues;
 use crate::{fold_ascii_lower, ScanCandidate, VisualIndex};
 
 /// Set metadata attached to each card inside [`ScanIndex`] so the OCR matcher can use
@@ -39,6 +40,8 @@ struct IndexedCard {
     en_full: String,
     fr_base: String,
     en_base: String,
+    /// Noms allemand, italien et espagnol, quand ils diffèrent.
+    foreign: Vec<ForeignName>,
     name_jp: Option<String>,
     mechanic: MechanicKind,
     /// Normalized left-of-slash token (`199`, `GG1`, `XY107`, `SVP85`).
@@ -49,6 +52,53 @@ struct IndexedCard {
     printed_codes: Vec<String>,
     release_year: Option<i32>,
     illustrator_tokens: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+struct ForeignName {
+    language: CardLanguage,
+    full: String,
+    base: String,
+}
+
+impl IndexedCard {
+    /// Un de ses noms, dans n'importe quelle langue, vérifie la condition (nom entier, nom sans « ex », « V »…).
+    fn any_name(&self, test: impl Fn(&str, &str) -> bool) -> bool {
+        test(&self.fr_full, &self.fr_base)
+            || test(&self.en_full, &self.en_base)
+            || self.foreign.iter().any(|n| test(&n.full, &n.base))
+    }
+
+    /// Longueur du plus long nom que retient `length`.
+    fn longest(&self, length: impl Fn(&str, &str) -> usize) -> usize {
+        self.foreign
+            .iter()
+            .map(|n| length(&n.full, &n.base))
+            .chain([length(&self.fr_full, &self.fr_base), length(&self.en_full, &self.en_base)])
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Langue de la carte photographiée.
+    fn language(&self, q: &TextQuery) -> Option<CardLanguage> {
+        if self.is_jp {
+            return Some(CardLanguage::Jp);
+        }
+        let read = |full: &str, base: &str| {
+            (full.len() >= 3 && contains_word_phrase(&q.header_folded, full))
+                || (base.len() >= 3 && contains_word_phrase(&q.header_folded, base))
+        };
+        let english = read(&self.en_full, &self.en_base);
+        let own = |language: CardLanguage| self.foreign.iter().find(|n| n.language == language);
+        // Sans nom propre à une langue, la carte y porte son nom anglais.
+        let foreign = FOREIGN_LANGUAGES.into_iter().filter(|l| own(*l).map_or(english, |n| read(&n.full, &n.base)));
+        q.language_cues.language(
+            [(CardLanguage::Fr, read(&self.fr_full, &self.fr_base)), (CardLanguage::En, english)]
+                .into_iter()
+                .filter_map(|(language, named)| named.then_some(language))
+                .chain(foreign),
+        )
+    }
 }
 
 /// Pre-indexed offline scanner index built once across the whole catalog.
@@ -97,6 +147,7 @@ struct TextQuery {
     all_upper_tokens: HashSet<String>,
     has_jp_chars: bool,
     has_intl_marker: bool,
+    language_cues: LanguageCues,
     years: Vec<i32>,
     mechanics: OcrMechanics,
     header_words: Vec<String>,
@@ -156,6 +207,13 @@ impl ScanIndex {
             let en_full = fold_ascii_lower(&card.name_en);
             let (fr_base, mech_fr) = split_base_and_mechanic(&fr_full);
             let (en_base, mech_en) = split_base_and_mechanic(&en_full);
+            let foreign = foreign_names(&card.name_en)
+                .filter(|_| !card.set_id.starts_with("pkmn-jp-"))
+                .map(|(language, name)| {
+                    let full = fold_ascii_lower(name);
+                    ForeignName { language, base: split_base_and_mechanic(&full).0, full }
+                })
+                .collect();
             let mechanic = if mech_fr != MechanicKind::None {
                 mech_fr
             } else {
@@ -209,6 +267,7 @@ impl ScanIndex {
                 en_full,
                 fr_base,
                 en_base,
+                foreign,
                 name_jp: card.name_jp.clone(),
                 mechanic,
                 num_left,
@@ -250,7 +309,7 @@ impl ScanIndex {
         // Note brute, même au-delà de 1 : quatre indices concordants passent devant deux.
         scored.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| b.2.cmp(&a.2)));
         scored.truncate(top_k.max(1));
-        scored.into_iter().map(|(idx, score, _)| self.candidate(idx, score.clamp(0.0, 0.99), true)).collect()
+        scored.into_iter().map(|(idx, score, _)| self.candidate(idx, score.clamp(0.0, 0.99), true, Some(&query))).collect()
     }
 
     /// Identifie la carte d'une photo : ressemblance visuelle de chaque carte du catalogue
@@ -290,11 +349,11 @@ impl ScanIndex {
             .take(top_k.max(1))
             .map(|(idx, score, hit)| (idx, (score - top).exp() / total, hit))
             .take_while(|(_, confidence, _)| *confidence >= MIN_CONFIDENCE)
-            .map(|(idx, confidence, hit)| self.candidate(idx, confidence.min(0.99), hit))
+            .map(|(idx, confidence, hit)| self.candidate(idx, confidence.min(0.99), hit, query.as_ref()))
             .collect()
     }
 
-    fn candidate(&self, idx: usize, confidence: f32, matched_by_ocr: bool) -> ScanCandidate {
+    fn candidate(&self, idx: usize, confidence: f32, matched_by_ocr: bool, query: Option<&TextQuery>) -> ScanCandidate {
         let card = &self.cards[idx];
         ScanCandidate {
             card_id: card.card_id.clone(),
@@ -302,6 +361,7 @@ impl ScanIndex {
             number: card.number.clone(),
             confidence,
             matched_by_ocr,
+            language: query.and_then(|q| card.language(q)),
         }
     }
 
@@ -363,16 +423,14 @@ impl ScanIndex {
                 || ('\u{30A0}'..='\u{30FF}').contains(&ch)
                 || ('\u{4E00}'..='\u{9FFF}').contains(&ch)
         });
+        let language_cues = LanguageCues::read(&all_folded);
         let ocr_has_intl_lang_marker = footer_upper_tokens.iter().any(|t| {
             matches!(t.as_str(), "FR" | "EN" | "DE" | "ES" | "IT" | "PT")
         }) || contains_word_phrase(&all_folded, "pv")
             || contains_word_phrase(&all_folded, "hp")
-            || contains_word_phrase(&all_folded, "faiblesse")
-            || contains_word_phrase(&all_folded, "weakness")
-            || contains_word_phrase(&all_folded, "retraite")
-            || contains_word_phrase(&all_folded, "retreat")
             || contains_word_phrase(&all_folded, "dresseur")
-            || contains_word_phrase(&all_folded, "trainer");
+            || contains_word_phrase(&all_folded, "trainer")
+            || language_cues.language([]).is_some();
 
         let ocr_years = extract_copyright_years(&zones.footer_raw, &zones.all_raw);
         let ocr_mech = detect_mechanics_in_ocr(&header_folded, &all_folded);
@@ -419,6 +477,7 @@ impl ScanIndex {
             all_upper_tokens,
             has_jp_chars: ocr_has_jp_chars,
             has_intl_marker: ocr_has_intl_lang_marker,
+            language_cues,
             years: ocr_years,
             mechanics: ocr_mech,
             header_words,
@@ -506,21 +565,19 @@ fn score_text(idx: usize, card: &IndexedCard, q: &TextQuery) -> TextScore {
             .as_deref()
             .is_some_and(|jp| !jp.is_empty() && q.zones.all_raw.contains(jp));
 
-        let full_in_header = (card.fr_full.len() >= 3 && contains_word_phrase(&q.header_folded, &card.fr_full))
-            || (card.en_full.len() >= 3 && contains_word_phrase(&q.header_folded, &card.en_full));
+        let full_in_header = card.any_name(|full, _| full.len() >= 3 && contains_word_phrase(&q.header_folded, full));
 
         if full_in_header || jp_hit {
-            name_match_len = card.fr_full.len().max(card.en_full.len());
+            name_match_len = card.longest(|full, _| full.len());
             score += 0.44 + (name_match_len.min(18) as f32 * 0.003);
             name_matched = true;
             anchor_count += 1;
         } else {
             // Check base name in header (critical when holographic EX/V/VMAX/GX badge is missed by OCR!)
-            let base_in_header = (card.fr_base.len() >= 3 && contains_word_phrase(&q.header_folded, &card.fr_base))
-                || (card.en_base.len() >= 3 && contains_word_phrase(&q.header_folded, &card.en_base));
+            let base_in_header = card.any_name(|_, base| base.len() >= 3 && contains_word_phrase(&q.header_folded, base));
 
             if base_in_header {
-                name_match_len = card.fr_base.len().max(card.en_base.len());
+                name_match_len = card.longest(|_, base| base.len());
                 let mech_corroborated = card.mechanic != MechanicKind::None
                     && q.mechanics.matches(card.mechanic);
                 let mech_boost = if mech_corroborated { 0.43 } else if card.mechanic != MechanicKind::None { 0.34 } else { 0.42 };
@@ -530,8 +587,8 @@ fn score_text(idx: usize, card: &IndexedCard, q: &TextQuery) -> TextScore {
             } else if !q.header_words.is_empty() && (number_matched || set_matched || !card.fr_base.contains(' ')) {
                 // Fuzzy OCR tolerance (1 edit for len 5..=7, 2 edits for len >= 8) on single-word base names
                 // or first word of multi-word names when corroborated by number/set.
-                if fuzzy_header_name_hit(&q.header_words, &card.fr_base, &card.en_base) {
-                    name_match_len = card.fr_base.len().max(card.en_base.len());
+                if card.any_name(|_, base| fuzzy_header_name_hit(&q.header_words, base)) {
+                    name_match_len = card.longest(|_, base| base.len());
                     score += 0.30;
                     name_matched = true;
                     anchor_count += 1;
@@ -540,10 +597,9 @@ fn score_text(idx: usize, card: &IndexedCard, q: &TextQuery) -> TextScore {
 
             // Body fallback (only strong if number or set also matched, prevents attack-text false matches!)
             if !name_matched && !q.all_folded.is_empty() {
-                let full_in_body = (card.fr_full.len() >= 4 && contains_word_phrase(&q.all_folded, &card.fr_full))
-                    || (card.en_full.len() >= 4 && contains_word_phrase(&q.all_folded, &card.en_full));
+                let full_in_body = card.any_name(|full, _| full.len() >= 4 && contains_word_phrase(&q.all_folded, full));
                 if full_in_body {
-                    name_match_len = card.fr_full.len().max(card.en_full.len());
+                    name_match_len = card.longest(|full, _| full.len());
                     score += if number_matched || set_matched { 0.28 } else { 0.12 };
                     if number_matched || set_matched {
                         name_matched = true;
@@ -1071,33 +1127,23 @@ fn is_header_noise(word: &str) -> bool {
     )
 }
 
-fn fuzzy_header_name_hit(header_words: &[String], fr_base: &str, en_base: &str) -> bool {
-    for target in [fr_base, en_base] {
-        // Match single-word Pokémon names (len >= 5) directly against individual header words
-        if target.len() < 5 || target.contains(' ') {
-            continue;
-        }
-        let max_dist = if target.len() >= 8 { 2 } else { 1 };
-        let tb = target.as_bytes();
-        for hw in header_words {
-            let hb = hw.as_bytes();
-            let len_diff = hb.len().abs_diff(tb.len());
-            if len_diff > max_dist {
-                continue;
-            }
-            // Fast character-anchor filter: first or last char must match (eliminates 95% of non-matches in O(1))
-            if hb[0] != tb[0] && hb[hb.len() - 1] != tb[tb.len() - 1] {
-                continue;
-            }
-            if levenshtein_bounded(hb, tb, max_dist) <= max_dist {
-                return true;
-            }
-        }
+fn fuzzy_header_name_hit(header_words: &[String], target: &str) -> bool {
+    // Match single-word Pokémon names (len >= 5) directly against individual header words
+    if target.len() < 5 || target.contains(' ') {
+        return false;
     }
-    false
+    let max_dist = if target.len() >= 8 { 2 } else { 1 };
+    let tb = target.as_bytes();
+    header_words.iter().any(|hw| {
+        let hb = hw.as_bytes();
+        // Fast character-anchor filter: first or last char must match (eliminates 95% of non-matches in O(1))
+        hb.len().abs_diff(tb.len()) <= max_dist
+            && (hb[0] == tb[0] || hb[hb.len() - 1] == tb[tb.len() - 1])
+            && levenshtein_bounded(hb, tb, max_dist) <= max_dist
+    })
 }
 
-fn levenshtein_bounded(a: &[u8], b: &[u8], max_dist: usize) -> usize {
+pub(crate) fn levenshtein_bounded(a: &[u8], b: &[u8], max_dist: usize) -> usize {
     let m = a.len();
     let n = b.len();
     if m.abs_diff(n) > max_dist {
@@ -1288,6 +1334,42 @@ mod tests {
             illustrator: illustrator.map(str::to_string),
             pokedex_number: None,
             default_finish: CardFinish::Normal,
+            image_url: None,
+            visual_hash: None,
+        }
+    }
+
+    #[test]
+    fn a_german_card_is_found_by_its_own_name_and_says_its_language() {
+        let mut cards = vec![card_named("pkmn-sv03.5-6", "Dracaufeu-ex", "Charizard ex", "006/165")];
+        cards.push(card_named("pkmn-sv03.5-9", "Tortank-ex", "Blastoise ex", "009/165"));
+        let idx = ScanIndex::build(&cards, &HashMap::new(), VisualIndex::embedded());
+        let read = |text: &str| {
+            let best = idx.match_text(text, 3).into_iter().next().expect("une carte");
+            (best.card_id, best.language)
+        };
+        let german = "[HEADER]\nGlurak-ex KP 330\n[BODY]\nSchwäche Resistenz Rückzug";
+        assert_eq!(read(german), ("pkmn-sv03.5-6".into(), Some(CardLanguage::De)));
+        assert_eq!(read("[HEADER]\nTurtok-ex\n[BODY]"), ("pkmn-sv03.5-9".into(), Some(CardLanguage::De)));
+        // Même nom en anglais, en italien et en espagnol : seuls les mots de la carte tranchent.
+        assert_eq!(read("[HEADER]\nCharizard-ex PS 330\n[BODY]\nDebilidad").1, Some(CardLanguage::Es));
+        assert_eq!(read("[HEADER]\nCharizard-ex\n[BODY]").1, None);
+        assert_eq!(read("[HEADER]\nDracaufeu-ex\n[BODY]").1, Some(CardLanguage::Fr));
+    }
+
+    fn card_named(id: &str, fr: &str, en: &str, number: &str) -> Card {
+        Card {
+            id: id.into(),
+            game: pricedex_domain::TcgGame::Pokemon,
+            set_id: "pkmn-sv03.5".into(),
+            number: number.into(),
+            name_fr: fr.into(),
+            name_en: en.into(),
+            name_jp: None,
+            rarity: "Double Rare".into(),
+            illustrator: None,
+            pokedex_number: None,
+            default_finish: pricedex_domain::CardFinish::Holo,
             image_url: None,
             visual_hash: None,
         }

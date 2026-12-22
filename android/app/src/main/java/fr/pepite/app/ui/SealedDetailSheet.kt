@@ -512,7 +512,7 @@ fun SealedDetailSheet(
 
                     Text(stringResource(R.string.sealed_language), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("FR", "EN", "JP").forEach { code ->
+                        CARD_LANGUAGES.forEach { code ->
                             val active = selectedLang == code
                             Surface(
                                 onClick = { selectedLang = code },

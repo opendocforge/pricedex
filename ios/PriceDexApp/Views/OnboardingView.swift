@@ -39,9 +39,9 @@ struct OnboardingView: View {
                     }
                 case 1:
                     OnboardingStep(symbol: "character.bubble", title: "Tes cartes sont en quelle langue ?",
-                                   bodyText: "Pépite cote séparément les cartes françaises, anglaises et japonaises. Choisis la langue proposée par défaut quand tu ajoutes une carte ; tu pourras la changer à chaque ajout.") {
-                        HStack(spacing: 10) {
-                            ForEach(["FR", "EN", "JP"], id: \.self) { code in
+                                   bodyText: "Choisis la langue proposée par défaut quand tu ajoutes une carte. Tu pourras la changer à chaque ajout, et le scanner lit celle qui est imprimée sur la carte.") {
+                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(84), spacing: 10), count: 3), spacing: 10) {
+                            ForEach(cardLanguages, id: \.self) { code in
                                 FilterChip(label: "\(languageFlag(code)) \(code)", active: language == code) { language = code }
                             }
                         }

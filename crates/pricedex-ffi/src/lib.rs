@@ -2176,6 +2176,7 @@ impl PriceDexEngine {
                     number: m.number,
                     confidence: m.confidence,
                     matched_by_ocr: m.matched_by_ocr,
+                    language: m.language.map(|l| l.as_str().to_string()),
                     image_url: card.and_then(|c| c.image_url),
                     set_name: set.map(|s| self.shown(s.name_fr, &s.name_en)).unwrap_or_default(),
                 }

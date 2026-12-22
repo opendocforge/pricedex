@@ -25,7 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import fr.pepite.app.ui.preferredCardLanguage
+import fr.pepite.app.ui.defaultAddLanguage
 import fr.pepite.app.ui.isOnboardingDone
 import fr.pepite.app.ui.cardGoals
 import fr.pepite.app.ui.OnboardingExit
@@ -514,7 +514,7 @@ fun PriceDexRoot(
                 QuickAddCardDialog(
                     cardName = card.name,
                     cardNumber = card.number,
-                    defaultLanguage = if (card.setId.startsWith("pkmn-jp-")) "JP" else preferredCardLanguage(),
+                    defaultLanguage = defaultAddLanguage(context, card.setId),
                     marketPriceEurCents = card.marketPriceEurCents,
                     onDismiss = { pendingAddCard = null },
                     onConfirm = { lang, cond, qty, paidCents ->

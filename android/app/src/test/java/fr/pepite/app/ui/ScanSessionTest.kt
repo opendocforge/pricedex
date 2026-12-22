@@ -14,6 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import uniffi.pricedex_ffi.FfiScanCandidate
 import uniffi.pricedex_ffi.FfiSlabLabel
 
 /** Scans enchaînés : jamais deux fois la même carte sans le vouloir, et tout peut être annulé. */
@@ -23,6 +24,18 @@ class ScanSessionTest {
     val compose = createComposeRule()
 
     private fun quad(x: Float) = listOf(Offset(x, 0f), Offset(x + 100f, 0f), Offset(x + 100f, 140f), Offset(x, 140f))
+
+    @Test
+    fun theLanguagePrintedOnTheCardWinsOverTheUsualOne() {
+        fun found(id: String, language: String?) = FfiScanCandidate(id, "", "", 0.9f, true, null, "", language)
+        val read = listOf(found("pkmn-base1-4", "DE"), found("pkmn-base1-5", null), found("pkmn-jp-SV2a-6", "JP"))
+        assertEquals("DE", scannedLanguage("pkmn-base1-4", read, "FR"))
+        // Une autre carte choisie à la main : la photo, elle, est toujours celle d'une carte allemande.
+        assertEquals("DE", scannedLanguage("pkmn-xy1-1", read, "FR"))
+        assertEquals("JP", scannedLanguage("pkmn-jp-SV2a-6", read, "FR"))
+        assertEquals("EN", scannedLanguage("pkmn-base1-4", listOf(found("pkmn-base1-4", null)), "EN"))
+        assertEquals("EN", scannedLanguage("pkmn-base1-4", listOf(found("pkmn-jp-SV2a-6", "JP")), "EN"))
+    }
 
     @Test
     fun theCardJustAddedIsNotPhotographedAgain() {

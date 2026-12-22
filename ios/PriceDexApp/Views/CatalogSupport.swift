@@ -134,12 +134,18 @@ func formatReleaseMonth(_ isoDate: String?) -> String? {
 /// Drapeau de la langue d'impression dont la cote est affichée.
 func priceFlag(_ cardId: String) -> String { cardId.hasPrefix("pkmn-jp-") ? "🇯🇵" : "🇫🇷" }
 
-/// Drapeau d'une langue de produit (FR, EN, JP).
+/// Langues proposées pour une carte ou un scellé, dans l'ordre des choix.
+let cardLanguages = ["FR", "EN", "JP", "DE", "IT", "ES"]
+
+/// Drapeau d'une langue de carte ou de produit.
 func languageFlag(_ code: String) -> String {
     switch code.uppercased() {
     case "JP", "JA": "🇯🇵"
     case "EN": "🇬🇧"
     case "FR": "🇫🇷"
+    case "DE": "🇩🇪"
+    case "IT": "🇮🇹"
+    case "ES": "🇪🇸"
     default: code.uppercased()
     }
 }

@@ -5604,7 +5604,12 @@ data class FfiScanCandidate (
      * Pour choisir d'un coup d'œil quand la première proposition n'est pas la bonne.
      */
     var `imageUrl`: kotlin.String?, 
-    var `setName`: kotlin.String
+    var `setName`: kotlin.String, 
+    /**
+     * Langue imprimée sur la carte (« FR », « EN », « JP », « DE », « IT », « ES »), si le texte lu le
+     * dit ; sinon, celle que l'utilisateur ajoute d'habitude.
+     */
+    var `language`: kotlin.String?
 ) {
     
     companion object
@@ -5623,6 +5628,7 @@ public object FfiConverterTypeFfiScanCandidate: FfiConverterRustBuffer<FfiScanCa
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -5633,7 +5639,8 @@ public object FfiConverterTypeFfiScanCandidate: FfiConverterRustBuffer<FfiScanCa
             FfiConverterFloat.allocationSize(value.`confidence`) +
             FfiConverterBoolean.allocationSize(value.`matchedByOcr`) +
             FfiConverterOptionalString.allocationSize(value.`imageUrl`) +
-            FfiConverterString.allocationSize(value.`setName`)
+            FfiConverterString.allocationSize(value.`setName`) +
+            FfiConverterOptionalString.allocationSize(value.`language`)
     )
 
     override fun write(value: FfiScanCandidate, buf: ByteBuffer) {
@@ -5644,6 +5651,7 @@ public object FfiConverterTypeFfiScanCandidate: FfiConverterRustBuffer<FfiScanCa
             FfiConverterBoolean.write(value.`matchedByOcr`, buf)
             FfiConverterOptionalString.write(value.`imageUrl`, buf)
             FfiConverterString.write(value.`setName`, buf)
+            FfiConverterOptionalString.write(value.`language`, buf)
     }
 }
 

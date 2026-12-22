@@ -127,7 +127,7 @@
 "Prendre la photo" = "Take the photo";
 "Produit introuvable dans le catalogue." = "Product not found in the catalog.";
 "Produit scellé" = "Sealed product";
-"Pépite cote séparément les cartes françaises, anglaises et japonaises. Choisis la langue proposée par défaut quand tu ajoutes une carte ; tu pourras la changer à chaque ajout." = "Pépite prices French, English and Japanese cards separately. Choose the default language offered when you add a card; you can change it each time.";
+"Choisis la langue proposée par défaut quand tu ajoutes une carte. Tu pourras la changer à chaque ajout, et le scanner lit celle qui est imprimée sur la carte." = "Choose the default language offered when you add a card. You can change it each time, and the scanner reads the one printed on the card.";
 "Pépite est une application indépendante, ni affiliée ni approuvée par Nintendo, Creatures, GAME FREAK ou The Pokémon Company. Les noms et images des cartes appartiennent à leurs détenteurs." = "Pépite is an independent app, neither affiliated with nor endorsed by Nintendo, Creatures, GAME FREAK or The Pokémon Company. Card names and images belong to their respective owners.";
 "Pépite s'est fermée" = "Pépite closed";
 "Période" = "Period";
@@ -473,7 +473,7 @@
 "Pas encore de cotes. Touche pour les charger." = "No prices yet. Tap to load them.";
 "Hors ligne, cotes du %@" = "Offline, prices as of %@";
 "Actualiser les cotes" = "Refresh prices";
-"Scanne ta première carte ou recherche-la parmi 55 000+ cartes (FR/EN/JP) et 4 200+ coffrets & scellés." = "Scan your first card or look it up among 55,000+ cards (FR/EN/JP) and 4,200+ boxes & sealed products.";
+"Scanne ta première carte ou recherche-la parmi 55 000+ cartes et 4 200+ coffrets & scellés." = "Scan your first card or look it up among 55,000+ cards and 4,200+ boxes & sealed products.";
 "%@ dans ta collection" = "%@ in your collection";
 "Changer de période" = "Change period";
 "Supprimer « %@ » de ton patrimoine ?" = "Remove “%@” from your collection?";

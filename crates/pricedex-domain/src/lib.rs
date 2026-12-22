@@ -1,3 +1,7 @@
+mod foreign_names;
+
+pub use foreign_names::{all_foreign_names, foreign_names, FOREIGN_LANGUAGES};
+
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;

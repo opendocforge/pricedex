@@ -336,6 +336,16 @@ internal fun CameraPermissionPrompt(onRequestPermission: () -> Unit, modifier: M
 // ---------------------------------------------------------------------------------------------
 // Résultat
 
+/**
+ * Langue de la carte photographiée : celle que révèle le texte imprimé, sinon `usual`. Choisir une autre
+ * carte dans la liste ne change pas la photo : la langue lue reste valable.
+ */
+internal fun scannedLanguage(cardId: String, candidates: List<FfiScanCandidate>, usual: String): String {
+    if (cardId.startsWith("pkmn-jp-")) return "JP"
+    val own = candidates.firstOrNull { it.cardId == cardId }?.language
+    return own ?: candidates.firstNotNullOfOrNull { c -> c.language?.takeIf { it != "JP" } } ?: usual
+}
+
 @Composable
 internal fun ScanResultPanel(
     engine: PriceDexEngine,
@@ -370,7 +380,7 @@ internal fun ScanResultPanel(
     val owned = detail?.ownedCopies?.sumOf { it.quantity.toInt() } ?: 0
     var chosenLanguage by remember(chosen.id) { mutableStateOf<String?>(null) }
     var languageMenu by remember { mutableStateOf(false) }
-    val language = chosenLanguage ?: if (chosen.id.startsWith("pkmn-jp-")) "JP" else outcome.signals.detectedLang
+    val language = chosenLanguage ?: scannedLanguage(chosen.id, outcome.candidates, defaultAddLanguage(context, chosen.id))
     val revealStyle = remember { loadRevealStyle(context) }
     val versions = detail?.variantPrices.orEmpty()
     val version = versions.find { it.finish == (finish ?: detail?.defaultFinish) }
@@ -550,7 +560,7 @@ internal fun ScanResultPanel(
                     Modifier.clip(RoundedCornerShape(50)).clickable(onClickLabel = stringResource(R.string.language_free)) { languageMenu = true }
                 )
                 DropdownMenu(languageMenu, onDismissRequest = { languageMenu = false }, containerColor = ObsidianPalette.Surface) {
-                    listOf("FR", "EN", "JP").forEach { code ->
+                    CARD_LANGUAGES.forEach { code ->
                         DropdownMenuItem(
                             text = { Text(code, color = ObsidianPalette.TextPrimary) },
                             onClick = {

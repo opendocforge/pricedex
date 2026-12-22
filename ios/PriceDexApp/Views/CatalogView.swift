@@ -100,7 +100,7 @@ struct CatalogView: View {
             isPresented: Binding(get: { pendingSealed != nil }, set: { if !$0 { pendingSealed = nil } }),
             titleVisibility: .visible
         ) {
-            ForEach(["FR", "EN", "JP"], id: \.self) { lang in
+            ForEach(cardLanguages, id: \.self) { lang in
                 Button("Ajouter en \(languageFlag(lang)) \(lang)") {
                     if let product = pendingSealed { addSealed(product, language: lang) }
                 }

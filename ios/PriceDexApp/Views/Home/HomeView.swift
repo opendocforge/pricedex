@@ -440,7 +440,7 @@ struct EmptyCollection: View {
     var body: some View {
         VStack(spacing: 10) {
             Text("Ta collection est prête").font(.app(.headline)).foregroundStyle(Obsidian.textPrimary)
-            Text("Scanne ta première carte ou recherche-la parmi 55 000+ cartes (FR/EN/JP) et 4 200+ coffrets & scellés.")
+            Text("Scanne ta première carte ou recherche-la parmi 55 000+ cartes et 4 200+ coffrets & scellés.")
                 .font(.app(.subheadline))
                 .foregroundStyle(Obsidian.textSecondary)
                 .multilineTextAlignment(.center)

@@ -11,7 +11,7 @@ use std::io::Cursor;
 use calamine::{Data, Reader};
 use chrono::{NaiveDate, Utc};
 use pricedex_domain::{
-    Card, CardCondition, CardFinish, CardLanguage, CollectionEntry, Currency, GradedInfo, GradingCompany, ItemKind,
+    foreign_names, Card, CardCondition, CardFinish, CardLanguage, CollectionEntry, Currency, GradedInfo, GradingCompany, ItemKind,
 };
 use uuid::Uuid;
 
@@ -409,7 +409,7 @@ fn version_columns(header: &[String], columns: &HashMap<Column, usize>) -> Vec<(
 struct Matcher {
     cards: Vec<Card>,
     /// Nom français et nom anglais, comparables.
-    names: Vec<[String; 2]>,
+    names: Vec<Vec<String>>,
     by_id: HashMap<String, usize>,
     by_number: HashMap<String, Vec<usize>>,
     by_name: HashMap<String, Vec<usize>>,
@@ -441,12 +441,24 @@ struct Clues<'a> {
     japanese: Option<bool>,
 }
 
+/// Noms français et anglais d'une carte, puis ceux qui changent en allemand, italien ou espagnol.
+fn names_of(card: &Card) -> Vec<String> {
+    let mut names = vec![fold(&card.name_fr)];
+    let foreign = foreign_names(&card.name_en).filter(|_| !is_japanese(card)).map(|(_, name)| fold(name));
+    for name in std::iter::once(fold(&card.name_en)).chain(foreign) {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
 impl Matcher {
     fn load(db: &PriceDexDb) -> Result<Self, DbError> {
         let cards = db.list_all_cards(usize::MAX)?;
         let sets = db.list_sets(None)?;
         let mut m = Matcher {
-            names: cards.iter().map(|c| [fold(&c.name_fr), fold(&c.name_en)]).collect(),
+            names: cards.iter().map(names_of).collect(),
             by_id: cards.iter().enumerate().map(|(i, c)| (c.id.clone(), i)).collect(),
             by_number: HashMap::new(),
             by_name: HashMap::new(),
@@ -465,10 +477,8 @@ impl Matcher {
         for (i, c) in m.cards.iter().enumerate() {
             m.by_number.entry(number_key(&c.number).0).or_default().push(i);
             m.by_set.entry(c.set_id.clone()).or_default().push(i);
-            let [fr, en] = &m.names[i];
-            m.by_name.entry(fr.clone()).or_default().push(i);
-            if en != fr {
-                m.by_name.entry(en.clone()).or_default().push(i);
+            for name in &m.names[i] {
+                m.by_name.entry(name.clone()).or_default().push(i);
             }
         }
         for s in &sets {
@@ -781,7 +791,7 @@ fn is_japanese(card: &Card) -> bool {
 // Textes
 
 /// Minuscules sans accents ni ponctuation : « Dracaufeu-ex » et « DRACAUFEU EX » deviennent égaux.
-fn fold(raw: &str) -> String {
+pub(crate) fn fold(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for c in raw.chars().flat_map(char::to_lowercase) {
         let folded: &str = match c {

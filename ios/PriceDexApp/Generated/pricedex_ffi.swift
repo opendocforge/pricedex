@@ -5886,6 +5886,11 @@ public struct FfiScanCandidate {
      */
     public var imageUrl: String?
     public var setName: String
+    /**
+     * Langue imprimée sur la carte (« FR », « EN », « JP », « DE », « IT », « ES »), si le texte lu le
+     * dit ; sinon, celle que l'utilisateur ajoute d'habitude.
+     */
+    public var language: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5895,7 +5900,11 @@ public struct FfiScanCandidate {
          */name: String, number: String, confidence: Float, matchedByOcr: Bool, 
         /**
          * Pour choisir d'un coup d'œil quand la première proposition n'est pas la bonne.
-         */imageUrl: String?, setName: String) {
+         */imageUrl: String?, setName: String, 
+        /**
+         * Langue imprimée sur la carte (« FR », « EN », « JP », « DE », « IT », « ES »), si le texte lu le
+         * dit ; sinon, celle que l'utilisateur ajoute d'habitude.
+         */language: String?) {
         self.cardId = cardId
         self.name = name
         self.number = number
@@ -5903,6 +5912,7 @@ public struct FfiScanCandidate {
         self.matchedByOcr = matchedByOcr
         self.imageUrl = imageUrl
         self.setName = setName
+        self.language = language
     }
 }
 
@@ -5931,6 +5941,9 @@ extension FfiScanCandidate: Equatable, Hashable {
         if lhs.setName != rhs.setName {
             return false
         }
+        if lhs.language != rhs.language {
+            return false
+        }
         return true
     }
 
@@ -5942,6 +5955,7 @@ extension FfiScanCandidate: Equatable, Hashable {
         hasher.combine(matchedByOcr)
         hasher.combine(imageUrl)
         hasher.combine(setName)
+        hasher.combine(language)
     }
 }
 
@@ -5959,7 +5973,8 @@ public struct FfiConverterTypeFfiScanCandidate: FfiConverterRustBuffer {
                 confidence: FfiConverterFloat.read(from: &buf), 
                 matchedByOcr: FfiConverterBool.read(from: &buf), 
                 imageUrl: FfiConverterOptionString.read(from: &buf), 
-                setName: FfiConverterString.read(from: &buf)
+                setName: FfiConverterString.read(from: &buf), 
+                language: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -5971,6 +5986,7 @@ public struct FfiConverterTypeFfiScanCandidate: FfiConverterRustBuffer {
         FfiConverterBool.write(value.matchedByOcr, into: &buf)
         FfiConverterOptionString.write(value.imageUrl, into: &buf)
         FfiConverterString.write(value.setName, into: &buf)
+        FfiConverterOptionString.write(value.language, into: &buf)
     }
 }
 

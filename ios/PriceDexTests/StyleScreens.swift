@@ -77,7 +77,7 @@ final class StyleScreens: XCTestCase {
             let candidates = ([card] + others).enumerated().map { rank, found in
                 FfiScanCandidate(
                     cardId: found.id, name: found.name, number: found.number, confidence: rank == 0 ? confidence : 0.2,
-                    matchedByOcr: false, imageUrl: found.imageUrl, setName: ""
+                    matchedByOcr: false, imageUrl: found.imageUrl, setName: "", language: rank == 0 ? "DE" : nil
                 )
             }
             return panel(ScanResultPanel(

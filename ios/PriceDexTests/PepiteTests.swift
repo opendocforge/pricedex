@@ -24,6 +24,19 @@ final class FormatTests: XCTestCase {
         XCTAssertEqual(plain(formatCompactEuro(123_456)), "1 235 €")
     }
 
+    func testTheLanguagePrintedOnTheCardWinsOverTheUsualOne() {
+        func found(_ id: String, _ language: String?) -> FfiScanCandidate {
+            FfiScanCandidate(cardId: id, name: "", number: "", confidence: 0.9, matchedByOcr: true,
+                             imageUrl: nil, setName: "", language: language)
+        }
+        let scan = IdentifiedScan(card: UIImage(), candidates: [found("pkmn-base1-4", "DE"), found("pkmn-base1-5", nil)],
+                                  detectedName: nil, detectedNumber: nil)
+        XCTAssertEqual(scan.language(forCardId: "pkmn-base1-4"), "DE")
+        // Une autre carte choisie à la main : la photo, elle, est toujours celle d'une carte allemande.
+        XCTAssertEqual(scan.language(forCardId: "pkmn-xy1-1"), "DE")
+        XCTAssertEqual(scan.language(forCardId: "pkmn-jp-SV2a-6"), "JP")
+    }
+
     func testCardsWithoutPriceSayWhy() {
         let pocket = CardDetailSheetView.priceProvenance(source: nil, recordedAtIso: nil, noPriceReason: "pocket")
         XCTAssertEqual(pocket.text, "Carte du jeu mobile Pocket : elle ne se vend pas, donc pas de cote")

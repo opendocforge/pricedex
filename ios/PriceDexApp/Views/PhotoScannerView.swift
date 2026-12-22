@@ -26,6 +26,15 @@ struct IdentifiedScan {
     var sealed: [FfiSealedCandidate] = []
 
     var confidence: Float { candidates.first?.confidence ?? sealed.first?.confidence ?? 0 }
+
+    /// Langue de la carte photographiée : celle que révèle le texte imprimé, sinon celle d'habitude.
+    /// Choisir une autre carte dans la liste ne change pas la photo : la langue lue reste valable.
+    func language(forCardId cardId: String) -> String {
+        if cardId.hasPrefix("pkmn-jp-") { return "JP" }
+        return candidates.first { $0.cardId == cardId }?.language
+            ?? candidates.compactMap(\.language).first { $0 != "JP" }
+            ?? defaultAddLanguage(forCardId: cardId)
+    }
 }
 
 struct PregradeScan {
@@ -922,7 +931,7 @@ struct ScanResultPanel: View {
         )
         _chosen = State(initialValue: first)
         _showAlternatives = State(initialValue: picked == nil && (top?.confidence ?? 0) < sureScanConfidence)
-        _language = State(initialValue: defaultAddLanguage(forCardId: first.id))
+        _language = State(initialValue: scan.language(forCardId: first.id))
         _slab = State(initialValue: scan.slab.map { SlabChoice($0) })
     }
 
@@ -1056,7 +1065,7 @@ struct ScanResultPanel: View {
                         detail = nil
                         finish = nil
                         chosen = picked
-                        language = defaultAddLanguage(forCardId: picked.id)
+                        language = scan.language(forCardId: picked.id)
                         showAlternatives = false
                     }
                 )
@@ -1132,7 +1141,7 @@ struct ScanResultPanel: View {
 
     private var languageMenu: some View {
         Menu {
-            ForEach(["FR", "EN", "JP"], id: \.self) { code in
+            ForEach(cardLanguages, id: \.self) { code in
                 Button("\(languageFlag(code)) \(code)") {
                     language = code
                 }

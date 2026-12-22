@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -75,6 +76,7 @@ internal fun BinderSpread(
     var pageIndex by remember(setId) { mutableIntStateOf(-1) }
     var wished by remember { mutableStateOf<Set<String>>(emptySet()) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     LaunchedEffect(setId, revision) {
         val loaded = onEngine { runCatching { engine.getBinderGrid(setId) }.getOrDefault(emptyList()) }.let(::BinderPages)
         wished = onEngine { runCatching { engine.listWishlist().map { it.card.id }.toSet() }.getOrDefault(emptySet()) }
@@ -82,7 +84,7 @@ internal fun BinderSpread(
         if (pageIndex < 0 || pageIndex >= loaded.count) pageIndex = loaded.fullest()
     }
     fun toggleWish(slot: FfiBinderSlot) {
-        val language = if (setId.startsWith("pkmn-jp-")) "JP" else "FR"
+        val language = defaultAddLanguage(context, setId)
         scope.launch {
             runCatching { onEngine { engine.toggleWishlist(slot.cardId, language, slot.marketPriceEurCents?.takeIf { it > 0L }) } }
                 .onSuccess { added ->

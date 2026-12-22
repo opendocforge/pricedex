@@ -212,18 +212,13 @@ impl PriceDexDb {
     ) -> Result<bool, DbError> {
         let conn = self.lock()?;
         let lang = language.as_str();
-        let exists: Option<i64> = conn
-            .query_row(
-                "SELECT 1 FROM wishlist_items WHERE catalog_id = ?1 AND language = ?2",
-                params![catalog_id, lang],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if exists.is_some() {
-            conn.execute(
-                "DELETE FROM wishlist_items WHERE catalog_id = ?1 AND language = ?2",
-                params![catalog_id, lang],
-            )?;
+        // Le cœur vaut pour la carte : souhaitée dans une autre langue, elle est retirée, pas doublée.
+        let mut removed =
+            conn.execute("DELETE FROM wishlist_items WHERE catalog_id = ?1 AND language = ?2", params![catalog_id, lang])?;
+        if removed == 0 {
+            removed = conn.execute("DELETE FROM wishlist_items WHERE catalog_id = ?1", params![catalog_id])?;
+        }
+        if removed > 0 {
             Ok(false)
         } else {
             conn.execute(
@@ -745,6 +740,10 @@ mod tests {
         assert!(db.is_in_wishlist("pkmn-sv3pt5-199").unwrap());
         assert_eq!(db.list_wishlist().unwrap().len(), 1);
         assert!(!db.toggle_wishlist("pkmn-sv3pt5-199", CardLanguage::Fr, None).unwrap());
+        // Souhaitée en allemand, retirée d'où que ce soit.
+        assert!(db.toggle_wishlist("pkmn-sv3pt5-199", CardLanguage::De, None).unwrap());
+        assert!(!db.toggle_wishlist("pkmn-sv3pt5-199", CardLanguage::Fr, None).unwrap());
+        assert!(!db.is_in_wishlist("pkmn-sv3pt5-199").unwrap());
         assert!(!db.is_in_wishlist("pkmn-sv3pt5-199").unwrap());
 
         // Add 2 copies -> duplicate + sell 1 copy -> realized profit
