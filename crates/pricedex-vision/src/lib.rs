@@ -1,10 +1,14 @@
 pub mod card_detect;
 pub mod ocr_index;
+mod printed_language;
 pub mod rectify;
+pub mod sealed_index;
+pub mod slab_label;
+pub mod tone;
 pub mod visual_index;
 
 use image::{imageops::FilterType, DynamicImage, GenericImageView, GrayImage};
-use pricedex_domain::GradingCompany;
+use pricedex_domain::{CardLanguage, GradingCompany};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -13,8 +17,11 @@ pub use card_detect::{
     CARD_ASPECT,
 };
 pub use ocr_index::{FusionWeights, ScanIndex, SetScanMeta};
-pub use visual_index::{locate_guided, locate_guided_in, GuidedLocation, Signature, VisualIndex, VisualMatch};
+pub use visual_index::{locate_guided, locate_guided_in, locate_product, stored_signature, GuidedLocation, ProductView, Signature, VisualIndex, VisualMatch};
 pub use rectify::{rectify_card_perspective, CardQuad, Point2f};
+pub use sealed_index::{SealedIndex, SealedMatch, SealedName};
+pub use slab_label::{read_slab_label, slab_label_view, SlabLabel};
+pub use tone::{card_tone, CardTone};
 
 #[derive(Debug, Error)]
 pub enum VisionError {
@@ -32,6 +39,8 @@ pub struct ScanCandidate {
     /// Probabilité que ce soit la bonne carte, entre 0 et 1.
     pub confidence: f32,
     pub matched_by_ocr: bool,
+    /// Langue imprimée, si le texte lu le dit.
+    pub language: Option<CardLanguage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -119,17 +128,18 @@ pub fn compute_dhash_from_flat_bytes(image_bytes: &[u8]) -> Result<u64, VisionEr
     Ok(compute_dhash(&img))
 }
 
-/// Folds French accents and punctuation into clean space-separated lowercase ASCII tokens.
+/// Folds accents and punctuation into clean space-separated lowercase ASCII tokens.
 pub(crate) fn fold_ascii_lower(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut prev_space = true;
     for ch in input.chars() {
         let mapped: Option<&str> = match ch {
             'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => Some("e"),
-            'à' | 'â' | 'ä' | 'À' | 'Â' | 'Ä' => Some("a"),
-            'î' | 'ï' | 'Î' | 'Ï' => Some("i"),
-            'ô' | 'ö' | 'Ô' | 'Ö' => Some("o"),
-            'ù' | 'û' | 'ü' | 'Ù' | 'Û' | 'Ü' => Some("u"),
+            'à' | 'á' | 'â' | 'ä' | 'ã' | 'À' | 'Á' | 'Â' | 'Ä' | 'Ã' => Some("a"),
+            'ì' | 'í' | 'î' | 'ï' | 'Ì' | 'Í' | 'Î' | 'Ï' => Some("i"),
+            'ò' | 'ó' | 'ô' | 'ö' | 'õ' | 'Ò' | 'Ó' | 'Ô' | 'Ö' | 'Õ' => Some("o"),
+            'ù' | 'ú' | 'û' | 'ü' | 'Ù' | 'Ú' | 'Û' | 'Ü' => Some("u"),
+            'ß' => Some("ss"),
             'ç' | 'Ç' => Some("c"),
             'œ' | 'Œ' => Some("oe"),
             'æ' | 'Æ' => Some("ae"),

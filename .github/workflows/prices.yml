@@ -11,6 +11,15 @@ on:
   schedule:
     - cron: "30 13 * * *" # 14h30 Paris (hiver), après la mise à jour Cardmarket de TCGdex
   workflow_dispatch:
+    inputs:
+      rebuild_catalog:
+        description: "Recalculer la mise à jour du catalogue sans repartir de celle de la veille"
+        type: boolean
+        default: false
+      rebuild_us_history:
+        description: "Relire toutes les archives des prix américains depuis février 2024"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -23,9 +32,9 @@ concurrency:
 jobs:
   feed:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 110
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
@@ -35,17 +44,48 @@ jobs:
           if git fetch --depth 1 origin price-feed; then
             git show FETCH_HEAD:status.json > /tmp/prev-status.json 2>/dev/null || true
             git show FETCH_HEAD:prices.json > /tmp/prev-prices.json 2>/dev/null || true
-            for dir in history refs; do
+            git show FETCH_HEAD:catalog-update.json > /tmp/prev-catalog.json 2>/dev/null || true
+            for dir in history refs us; do
               git archive FETCH_HEAD "$dir" 2>/dev/null | tar -x -C feed || echo "pas encore de $dir/"
             done
           fi
+          if [ -d feed/us ]; then cp -r feed/us /tmp/prev-us; fi
           ls feed
+
+      - name: Télécharger le catalogue livré
+        run: scripts/fetch-catalog.sh --out /tmp/catalog.db
+
+      # Une panne ici ne prive pas l'app de ses prix : le catalogue garde la mise à jour de la veille.
+      - name: Mettre à jour le catalogue
+        id: catalog
+        continue-on-error: true
+        # Sa propre limite : une source lente ne doit pas manger le temps des prix.
+        timeout-minutes: 40
+        env:
+          REBUILD: ${{ inputs.rebuild_catalog && 'oui' || '' }}
+        run: |
+          # « rebuild » repart de zéro, mais garde le fichier de la veille en secours.
+          previous=(--previous /tmp/prev-catalog.json)
+          if [ -n "$REBUILD" ]; then previous=(); fi
+          cargo run --release -p pricedex-importer --bin pricedex-catalogupdate -- \
+            --catalog /tmp/catalog.db "${previous[@]}" --previous-feed /tmp/prev-prices.json \
+            --tcgcsv-dir /tmp/tcgcsv --out feed/catalog-update.json --revision-out feed/catalog.json
+
+      - name: Garder le catalogue de la veille
+        # « failure », ou « cancelled » quand le temps est écoulé.
+        if: steps.catalog.outcome != 'success'
+        run: |
+          echo "::warning::Catalogue non mis à jour : celui de la veille est gardé."
+          rm -f feed/catalog-update.json feed/catalog.json
+          if [ -s /tmp/prev-catalog.json ]; then
+            cp /tmp/prev-catalog.json feed/catalog-update.json
+            jq -c '{v, revision}' feed/catalog-update.json > feed/catalog.json
+          fi
 
       - name: Générer prix, historique et tendances
         run: |
-          scripts/fetch-catalog.sh --out /tmp/catalog.db
           cargo run --release -p pricedex-importer --bin pricedex-pricefeed -- \
-            --catalog /tmp/catalog.db --out feed/prices.json --concurrency 16 \
+            --catalog /tmp/catalog.db --out feed/prices.json --concurrency 16 --tcgcsv-dir /tmp/tcgcsv \
             --history-dir feed/history --trends-out feed/trends.json \
             --ptcg-cache feed/refs/ptcg-ids.json --previous-feed /tmp/prev-prices.json
           jq '{generated_at, source, cards: (.entries | length), estimated: ([.entries[] | select(.e)] | length)}' \
@@ -88,6 +128,25 @@ jobs:
           fi
           test -s feed/trends.json || { echo "::error::trends.json manquant."; exit 1; }
 
+      # Prix américains, un relevé par semaine depuis février 2024 : tout la première fois (une dizaine
+      # de minutes), puis une archive par semaine. Une panne laisse l'historique de la veille.
+      - name: Compléter l'historique américain
+        id: us
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          REBUILD: ${{ inputs.rebuild_us_history && 'oui' || '' }}
+        run: |
+          cargo run --release -p pricedex-importer --bin pricedex-ushistory -- \
+            --catalog /tmp/catalog.db --feed feed/prices.json --dir feed/us ${REBUILD:+--rebuild}
+
+      - name: Garder l'historique américain de la veille
+        if: steps.us.outcome != 'success'
+        run: |
+          echo "::warning::Historique américain non complété : celui de la veille est gardé."
+          rm -rf feed/us
+          if [ -d /tmp/prev-us ]; then cp -r /tmp/prev-us feed/us; fi
+
       - name: Publier sur la branche price-feed
         run: |
           cd feed
@@ -95,6 +154,8 @@ jobs:
           git config user.name "pricedex-bot"
           git config user.email "pricedex-bot@users.noreply.github.com"
           git add prices.json status.json trends.json history refs
+          for f in catalog.json catalog-update.json; do if [ -s "$f" ]; then git add "$f"; fi; done
+          if [ -d us ]; then git add us; fi
           git commit -q -m "prix du $(date -u +%Y-%m-%d)"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" price-feed
 

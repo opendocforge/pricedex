@@ -20,6 +20,21 @@ struct IdentifiedScan {
     let candidates: [FfiScanCandidate]
     let detectedName: String?
     let detectedNumber: String?
+    /// Étiquette de gradation lue au-dessus de la carte.
+    var slab: FfiSlabLabel? = nil
+    /// Produits scellés proposés, quand la photo ne montre pas une carte.
+    var sealed: [FfiSealedCandidate] = []
+
+    var confidence: Float { candidates.first?.confidence ?? sealed.first?.confidence ?? 0 }
+
+    /// Langue de la carte photographiée : celle que révèle le texte imprimé, sinon celle d'habitude.
+    /// Choisir une autre carte dans la liste ne change pas la photo : la langue lue reste valable.
+    func language(forCardId cardId: String) -> String {
+        if cardId.hasPrefix("pkmn-jp-") { return "JP" }
+        return candidates.first { $0.cardId == cardId }?.language
+            ?? candidates.compactMap(\.language).first { $0 != "JP" }
+            ?? defaultAddLanguage(forCardId: cardId)
+    }
 }
 
 struct PregradeScan {
@@ -41,7 +56,7 @@ struct PhotoScanAnalysisResult {
     let pregrade: PregradeScan?
 
     /// Probabilité que la première proposition soit la bonne.
-    var confidence: Float { identified?.candidates.first?.confidence ?? 0 }
+    var confidence: Float { identified?.confidence ?? 0 }
 }
 
 /// En dessous, la réponse est présentée comme incertaine et une seconde photo est tentée.
@@ -153,17 +168,31 @@ enum PhotoScanAnalysis {
             } catch {
                 return .failure(PhotoScanFailure(message: PriceDexStore.describe(error)))
             }
-            let identified = IdentifiedScan(
+            var identified = IdentifiedScan(
                 card: cardImage,
                 candidates: candidates,
                 detectedName: reading.name,
                 detectedNumber: reading.number
             )
+            let best = candidates.first?.confidence ?? 0
+            if best < sureScanConfidence {
+                // Aucune carte sûre : peut-être une boîte, un coffret ou un booster.
+                let text = CardTextReader.plainText(upright.image)
+                let sealed = (try? engine.identifySealed(imageBytes: upright.jpeg, text: text, topK: 5)) ?? []
+                if let first = sealed.first, first.confidence > best {
+                    identified = IdentifiedScan(
+                        card: cardImage, candidates: [], detectedName: reading.name, detectedNumber: reading.number, sealed: sealed
+                    )
+                }
+            }
+            if identified.sealed.isEmpty, let label = located.labelJpeg.flatMap(UIImage.init(data:)) {
+                identified.slab = engine.readSlabLabel(text: CardTextReader.plainText(label))
+            }
             return .success(PhotoScanAnalysisResult(
                 photo: upright.image,
                 photoPixelSize: pixelSize,
                 quad: located.quad,
-                detected: located.detected,
+                detected: located.detected && identified.sealed.isEmpty,
                 identified: identified,
                 pregrade: nil
             ))
@@ -215,10 +244,16 @@ final class PhotoScanModel: ObservableObject {
     @Published private(set) var frozenPhoto: UIImage?
     @Published private(set) var errorMessage: String?
     @Published private(set) var torchOn = false
+    /// Cartes ajoutées depuis l'ouverture du scanner.
+    @Published private(set) var session: [ScannedCard] = []
+    /// Carte cherchée à la main quand la photo n'a rien donné.
+    @Published private(set) var picked: ChosenScanCard?
+    @Published private(set) var awaitingNext = false
 
     let purpose: PhotoScanPurpose
     let camera = CardCamera()
     private var tracker = SteadinessTracker()
+    private var gate = NextCardGate()
     private var engine: PriceDexEngine?
 
     /// Durée d'immobilité avant la prise de vue automatique.
@@ -272,6 +307,8 @@ final class PhotoScanModel: ObservableObject {
 
     func handleFrame(_ frame: FfiFrameDetection?) {
         guard isAiming, camera.isLiveDetectionEnabled else { return }
+        awaitingNext = gate.blocks(frame?.quad.corners, frameWidth: CGFloat(frame?.frameWidth ?? 0), now: CACurrentMediaTime())
+        guard !awaitingNext else { return }
         var usable: FfiFrameDetection?
         if let frame, frame.confidence >= 0.45 {
             let frameArea = CGFloat(frame.frameWidth) * CGFloat(frame.frameHeight)
@@ -352,7 +389,7 @@ final class PhotoScanModel: ObservableObject {
             result = analysis
             frozenPhoto = analysis.photo
             if let identified = analysis.identified {
-                if identified.candidates.isEmpty {
+                if identified.candidates.isEmpty && identified.sealed.isEmpty {
                     phase = .notFound
                 } else {
                     phase = .result
@@ -373,8 +410,30 @@ final class PhotoScanModel: ObservableObject {
         phase = .notFound
     }
 
+    /// Carte ajoutée : l'appareil photo est aussitôt prêt pour la suivante.
+    func added(_ card: ScannedCard) {
+        session.append(card)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        gate.arm()
+        awaitingNext = true
+        reset()
+    }
+
+    /// Retire de la collection une carte ajoutée pendant cette séance.
+    func remove(_ card: ScannedCard, store: PriceDexStore) {
+        guard store.removeScannedCard(card) else { return }
+        session.removeAll { $0.id == card.id }
+    }
+
+    /// La carte cherchée à la main s'ajoute comme une carte reconnue, sans quitter le scanner.
+    func pick(_ card: ChosenScanCard) {
+        picked = card
+        phase = .result
+    }
+
     func reset() {
         result = nil
+        picked = nil
         frozenPhoto = nil
         errorMessage = nil
         detection = nil
@@ -397,7 +456,9 @@ struct PhotoScannerView: View {
     @StateObject private var model: PhotoScanModel
     @State private var pickerItem: PhotosPickerItem? = nil
     @State private var detailRef: CardRef? = nil
+    @State private var sealedRef: CardRef? = nil
     @State private var refreshKey = 0
+    @State private var showSession = false
 
     private static let detectBlue = Color(hex: 0x38BDF8)
     private static let steadyGreen = Color(hex: 0x34D399)
@@ -407,18 +468,24 @@ struct PhotoScannerView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .bottom) {
-                viewfinder(size: geo.size)
-                if model.phase == .result || model.phase == .notFound {
-                    ScanPanelContainer(maxHeight: geo.size.height * 0.8) {
-                        resultPanel
+        VStack(spacing: 0) {
+            GeometryReader { geo in
+                ZStack(alignment: .bottom) {
+                    viewfinder(size: geo.size)
+                    if model.phase == .result || model.phase == .notFound {
+                        resultPanel(maxHeight: geo.size.height * 0.88)
+                            .transition(.move(edge: .bottom))
                     }
-                    .transition(.move(edge: .bottom))
                 }
             }
+            .background(Color.black)
+            if let last = model.session.last {
+                ScanSessionStrip(cards: model.session, onOpen: { showSession = true }, onUndo: { model.remove(last, store: store) })
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+            }
         }
-        .background(Color.black)
+        .background(Obsidian.background)
         .animation(.easeOut(duration: 0.22), value: model.phase)
         .onAppear { model.start(engine: store.engine) }
         .onDisappear { model.stop() }
@@ -427,6 +494,12 @@ struct PhotoScannerView: View {
         }
         .sheet(item: $detailRef, onDismiss: { refreshKey += 1 }) { ref in
             CardDetailSheetView(cardId: ref.id).environmentObject(store)
+        }
+        .sheet(item: $sealedRef) { ref in
+            SealedDetailSheetView(sealedId: ref.id).environmentObject(store)
+        }
+        .sheet(isPresented: $showSession) {
+            ScanSessionSheet(model: model).environmentObject(store)
         }
     }
 
@@ -554,6 +627,7 @@ struct PhotoScannerView: View {
         switch model.phase {
         case .aiming:
             if model.availability != .ready { return tr("Démarrage de la caméra…") }
+            if model.awaitingNext { return tr("Ajoutée. Place la carte suivante") }
             return pregrade ? tr("Aligne les 4 bordures dans le cadre") : tr("Place la carte dans le cadre")
         case .steady:
             return pregrade ? tr("Bords repérés · prends la photo") : tr("Ne bouge plus…")
@@ -569,9 +643,9 @@ struct PhotoScannerView: View {
     }
 
     private var statusBubble: some View {
-        let active = model.phase == .steady
+        let active = model.phase == .steady || model.awaitingNext
         return Text(statusText)
-            .font(.system(size: 14, weight: .semibold))
+            .font(.app(size: 14, .semibold))
             .foregroundStyle(.white)
             .lineLimit(1)
             .padding(.horizontal, 16)
@@ -630,10 +704,10 @@ struct PhotoScannerView: View {
                 .font(.system(size: 34))
                 .foregroundStyle(Color.white.opacity(0.8))
             uiText(title)
-                .font(.headline)
+                .font(.app(.headline))
                 .foregroundStyle(.white)
             Text(text)
-                .font(.subheadline)
+                .font(.app(.subheadline))
                 .foregroundStyle(Color.white.opacity(0.75))
                 .multilineTextAlignment(.center)
             if showSettings {
@@ -643,7 +717,7 @@ struct PhotoScannerView: View {
                     }
                 } label: {
                     Text("Ouvrir les Réglages")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.app(size: 15, .semibold))
                         .foregroundStyle(.black)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 10)
@@ -653,7 +727,7 @@ struct PhotoScannerView: View {
             }
             PhotosPicker(selection: $pickerItem, matching: .images) {
                 Label("Choisir une photo", systemImage: "photo.on.rectangle")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.app(size: 15, .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
@@ -668,30 +742,51 @@ struct PhotoScannerView: View {
     // MARK: Résultat
 
     @ViewBuilder
-    private var resultPanel: some View {
-        if model.phase == .result, let analysis = model.result, let identified = analysis.identified {
+    private func resultPanel(maxHeight: CGFloat) -> some View {
+        if model.phase == .result, let sealed = model.result?.identified?.sealed, !sealed.isEmpty {
+            SealedResultPanel(
+                candidates: sealed,
+                maxHeight: maxHeight,
+                onRescan: { model.reset() },
+                onOpenSealed: { sealedRef = CardRef(id: $0) },
+                onAdded: { model.added($0) }
+            )
+        } else if model.phase == .result, let analysis = model.result, let identified = analysis.identified {
             ScanResultPanel(
                 scan: identified,
+                picked: model.picked,
                 outlineFound: analysis.detected,
                 refreshKey: refreshKey,
+                maxHeight: maxHeight,
                 onRescan: { model.reset() },
-                onOpenCard: { detailRef = CardRef(id: $0) }
+                onOpenCard: { detailRef = CardRef(id: $0) },
+                onAdded: { model.added($0) }
             )
         } else if model.phase == .result, let analysis = model.result, let pregrade = analysis.pregrade {
-            PregradeResultPanel(
-                scan: pregrade,
-                edgesFound: analysis.detected,
-                onRescan: { model.reset() },
-                onOpenCard: { detailRef = CardRef(id: $0) }
-            )
+            ScanPanelContainer(maxHeight: maxHeight) {
+                PregradeResultPanel(
+                    scan: pregrade,
+                    edgesFound: analysis.detected,
+                    onRescan: { model.reset() },
+                    onOpenCard: { detailRef = CardRef(id: $0) }
+                )
+            }
         } else {
-            ScanNotFoundPanel(
-                purpose: model.purpose,
-                scan: model.result?.identified,
-                errorMessage: model.errorMessage,
-                onRescan: { model.reset() },
-                onOpenCard: { detailRef = CardRef(id: $0) }
-            )
+            ScanPanelContainer(maxHeight: maxHeight) {
+                ScanNotFoundPanel(
+                    purpose: model.purpose,
+                    scan: model.result?.identified,
+                    errorMessage: model.errorMessage,
+                    onRescan: { model.reset() },
+                    onPick: { card in
+                        if model.result?.identified == nil {
+                            detailRef = CardRef(id: card.id)
+                        } else {
+                            model.pick(card)
+                        }
+                    }
+                )
+            }
         }
     }
 
@@ -711,29 +806,42 @@ struct PhotoScannerView: View {
 
 // MARK: - Panneaux
 
-/// Feuille du bas, à la hauteur de son contenu (défilante au-delà de `maxHeight`).
-private struct ScanPanelContainer<Content: View>: View {
+/// Feuille du bas, à la hauteur de son contenu (défilante au-delà de `maxHeight`). Le pied, avec ses
+/// boutons, reste toujours visible.
+struct ScanPanelContainer<Content: View, Footer: View>: View {
     let maxHeight: CGFloat
     let content: Content
+    let footer: Footer
     @State private var contentHeight: CGFloat = 320
+    @State private var footerHeight: CGFloat = 0
 
-    init(maxHeight: CGFloat, @ViewBuilder content: () -> Content) {
+    init(maxHeight: CGFloat, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.maxHeight = maxHeight
         self.content = content()
+        self.footer = footer()
     }
 
     var body: some View {
-        ScrollView {
-            content
+        VStack(spacing: 0) {
+            ScrollView {
+                content
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 18)
+                    .background(
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: ScanPanelHeightKey.self, value: proxy.size.height)
+                        }
+                    )
+            }
+            .frame(height: max(min(contentHeight, maxHeight - footerHeight), 0))
+            footer
                 .padding(.horizontal, 20)
-                .padding(.vertical, 18)
                 .background(
                     GeometryReader { proxy in
-                        Color.clear.preference(key: ScanPanelHeightKey.self, value: proxy.size.height)
+                        Color.clear.preference(key: ScanPanelFooterHeightKey.self, value: proxy.size.height)
                     }
                 )
         }
-        .frame(height: min(contentHeight, maxHeight))
         .frame(maxWidth: .infinity)
         .background(Obsidian.background)
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24))
@@ -742,10 +850,28 @@ private struct ScanPanelContainer<Content: View>: View {
                 contentHeight = height
             }
         }
+        .onPreferenceChange(ScanPanelFooterHeightKey.self) { height in
+            MainActor.assumeIsolated {
+                footerHeight = height
+            }
+        }
+    }
+}
+
+extension ScanPanelContainer where Footer == EmptyView {
+    init(maxHeight: CGFloat, @ViewBuilder content: () -> Content) {
+        self.init(maxHeight: maxHeight, content: content) { EmptyView() }
     }
 }
 
 private struct ScanPanelHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct ScanPanelFooterHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
@@ -759,56 +885,96 @@ struct ChosenScanCard: Equatable {
     let confidence: Float?
 }
 
-private struct ScanResultPanel: View {
+struct ScanResultPanel: View {
     @EnvironmentObject var store: PriceDexStore
     let scan: IdentifiedScan
     let outlineFound: Bool
     let refreshKey: Int
+    let maxHeight: CGFloat
     let onRescan: () -> Void
     let onOpenCard: (String) -> Void
+    let onAdded: (ScannedCard) -> Void
 
     @State private var chosen: ChosenScanCard
     @State private var detail: FfiCardDetail? = nil
+    /// Version choisie à la main ; `nil` : celle du catalogue.
+    @State private var finish: String? = nil
     @State private var showAlternatives: Bool
+    @State private var showOptions = false
     @State private var language: String
-    @State private var addedMessage: String? = nil
+    @State private var slab: SlabChoice?
     @AppStorage(RevealStyle.storageKey) private var revealStyleRaw = RevealStyle.holo.rawValue
 
     init(
         scan: IdentifiedScan,
+        picked: ChosenScanCard?,
         outlineFound: Bool,
         refreshKey: Int,
+        maxHeight: CGFloat,
         onRescan: @escaping () -> Void,
-        onOpenCard: @escaping (String) -> Void
+        onOpenCard: @escaping (String) -> Void,
+        onAdded: @escaping (ScannedCard) -> Void
     ) {
         self.scan = scan
         self.outlineFound = outlineFound
         self.refreshKey = refreshKey
+        self.maxHeight = maxHeight
         self.onRescan = onRescan
         self.onOpenCard = onOpenCard
+        self.onAdded = onAdded
         let top = scan.candidates.first
-        let first = ChosenScanCard(
+        let first = picked ?? ChosenScanCard(
             id: top?.cardId ?? "",
             name: top?.name ?? "",
             number: top?.number ?? "",
             confidence: top?.confidence
         )
         _chosen = State(initialValue: first)
-        _showAlternatives = State(initialValue: (top?.confidence ?? 0) < sureScanConfidence)
-        _language = State(initialValue: defaultAddLanguage(forCardId: first.id))
+        _showAlternatives = State(initialValue: picked == nil && (top?.confidence ?? 0) < sureScanConfidence)
+        _language = State(initialValue: scan.language(forCardId: first.id))
+        _slab = State(initialValue: scan.slab.map { SlabChoice($0) })
     }
 
     var body: some View {
+        ScanPanelContainer(maxHeight: maxHeight) {
+            summary
+        } footer: {
+            actions
+        }
+        .task(id: "\(chosen.id)#\(refreshKey)") {
+            detail = try? store.engine.getCardDetail(cardId: chosen.id)
+        }
+        .sheet(isPresented: $showOptions) {
+            if let detail {
+                AddCopySheet(detail: detail, binders: [], language: language, finish: version?.finish, grade: slab, notes: scannerNote, onAdd: add)
+            }
+        }
+    }
+
+    /// Version affichée : son prix, et celle que « Ajouter » enregistre.
+    private var version: FfiVariantPrice? {
+        guard let detail else { return nil }
+        let wanted = finish ?? detail.defaultFinish
+        return detail.variantPrices.first { $0.finish == wanted }
+    }
+
+    /// Cote de la carte dans la note retenue.
+    private var gradedPrice: FfiGradedEstimate? {
+        slab.flatMap { detail?.gradedPrice($0) }
+    }
+
+    private var summary: some View {
         let card = detail?.card
         let owned = ownedCount
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             ZStack(alignment: .bottomLeading) {
                 // Apparition animée de la carte trouvée (Holo, Éclat ou Révélation, au choix dans Plus).
                 CardReveal(style: RevealStyle(rawValue: revealStyleRaw) ?? .holo, cornerRadius: 10, seed: chosen.id) {
                     CardArtwork(url: card?.imageUrl, name: chosen.name, cornerRadius: 10)
                 }
                 .id(chosen.id)
-                .frame(width: 168)
+                // La liste des autres cartes a besoin de la place.
+                .frame(width: showAlternatives ? 104 : 168)
                 .shadow(color: Color(hex: 0x38BDF8).opacity(0.35), radius: 14)
                 .frame(maxWidth: .infinity)
                 // La photo redressée, pour comparer d'un coup d'œil.
@@ -820,45 +986,62 @@ private struct ScanResultPanel: View {
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Obsidian.border, lineWidth: 1))
                     Text("Ta photo")
-                        .font(.system(size: 10))
+                        .font(.app(size: 10))
                         .foregroundStyle(Obsidian.textMuted)
                 }
                 .padding(.leading, 4)
             }
 
             Text(card?.name ?? chosen.name)
-                .font(.title2.bold())
+                .font(.app(.title2, .bold))
                 .foregroundStyle(Obsidian.textPrimary)
                 .multilineTextAlignment(.center)
                 .padding(.top, 14)
             Text(subtitle(card))
-                .font(.subheadline)
+                .font(.app(.subheadline))
                 .foregroundStyle(Obsidian.textSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.top, 2)
 
             HStack(spacing: 8) {
-                Text(priceText(card))
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(Obsidian.textPrimary)
+                // Sans note, pas de prix à montrer : elle se choisit juste en dessous.
+                if slab == nil || slab?.grade != nil {
+                    Text(priceText(card))
+                        .font(.app(size: 28, .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Obsidian.textPrimary)
+                }
                 languageMenu
             }
             .padding(.top, 10)
+            if gradedPrice?.isEstimate == true {
+                Text("Prix estimé d'après la carte non gradée")
+                    .font(.app(.footnote))
+                    .foregroundStyle(Obsidian.textMuted)
+            }
+            if let label = scan.slab {
+                SlabPicker(label: label, slab: $slab)
+                    .padding(.top, 10)
+            }
 
-            if owned > 0 || addedMessage != nil {
-                ScanPill(text: addedMessage ?? tr("Déjà dans ta collection · ×\(owned)"), highlighted: true)
+            if let versions = detail?.variantPrices, versions.count > 1 {
+                versionPicker(versions)
+                    .padding(.top, 10)
+            }
+            if owned > 0 {
+                ScanPill(text: tr("Déjà dans ta collection · ×\(owned)"), highlighted: true)
                     .padding(.top, 8)
             }
             if let confidence = chosen.confidence, confidence < sureScanConfidence {
                 Text("À vérifier : cette carte ressemble à d'autres.")
-                    .font(.footnote.weight(.semibold))
+                    .font(.app(.footnote, .semibold))
                     .foregroundStyle(Obsidian.accent)
                     .multilineTextAlignment(.center)
                     .padding(.top, 8)
             }
             if let confidence = chosen.confidence {
                 Text(confidenceText(confidence))
-                    .font(.system(size: 11))
+                    .font(.app(size: 11))
                     .foregroundStyle(Obsidian.textMuted)
                     .padding(.top, 6)
             }
@@ -867,7 +1050,7 @@ private struct ScanResultPanel: View {
                 showAlternatives.toggle()
             } label: {
                 Text("Pas la bonne carte ?")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.app(.subheadline, .semibold))
                     .foregroundStyle(Obsidian.textSecondary)
                     .padding(.vertical, 8)
             }
@@ -879,9 +1062,10 @@ private struct ScanResultPanel: View {
                     candidates: scan.candidates.filter { $0.cardId != chosen.id },
                     initialQuery: scan.detectedName ?? scan.detectedNumber ?? "",
                     onPick: { picked in
+                        detail = nil
+                        finish = nil
                         chosen = picked
-                        language = defaultAddLanguage(forCardId: picked.id)
-                        addedMessage = nil
+                        language = scan.language(forCardId: picked.id)
                         showAlternatives = false
                     }
                 )
@@ -902,21 +1086,52 @@ private struct ScanResultPanel: View {
                 .buttonStyle(GhostButtonStyle())
             }
             .padding(.top, 12)
+        }
+    }
 
-            Button {
-                add()
-            } label: {
-                Label("Ajouter", systemImage: "plus")
-                    .font(.system(size: 16, weight: .bold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
+    /// Versions imprimées de la carte : l'appareil photo ne distingue pas une reverse d'une normale.
+    private func versionPicker(_ versions: [FfiVariantPrice]) -> some View {
+        ViewThatFits(in: .horizontal) {
+            versionChips(versions)
+            ScrollView(.horizontal, showsIndicators: false) { versionChips(versions) }
+        }
+    }
+
+    private func versionChips(_ versions: [FfiVariantPrice]) -> some View {
+        HStack(spacing: 6) {
+            ForEach(versions, id: \.finish) { option in
+                FilterChip(label: option.label, active: option.finish == version?.finish) { finish = option.finish }
             }
-            .buttonStyle(PrimaryButtonStyle())
-            .padding(.top, 10)
         }
-        .task(id: "\(chosen.id)#\(refreshKey)") {
-            detail = try? store.engine.getCardDetail(cardId: chosen.id)
+        .padding(.vertical, 1)
+    }
+
+    private var actions: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    showOptions = true
+                } label: {
+                    Text("Options")
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(GhostButtonStyle())
+                Button(action: addAsShown) {
+                    Label("Ajouter", systemImage: "plus")
+                        .font(.app(size: 16, .bold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(slab != nil && slab?.grade == nil)
+            }
+            .disabled(detail == nil)
+            // Ce que le bouton enregistre, pour ne pas le découvrir après.
+            Text("\(language), \(slab?.title ?? "Near Mint"), sans prix d'achat")
+                .font(.app(.footnote))
+                .foregroundStyle(Obsidian.textMuted)
         }
+        .padding(.bottom, 14)
     }
 
     private var ownedCount: Int {
@@ -926,7 +1141,7 @@ private struct ScanResultPanel: View {
 
     private var languageMenu: some View {
         Menu {
-            ForEach(["FR", "EN", "JP"], id: \.self) { code in
+            ForEach(cardLanguages, id: \.self) { code in
                 Button("\(languageFlag(code)) \(code)") {
                     language = code
                 }
@@ -951,8 +1166,9 @@ private struct ScanResultPanel: View {
     }
 
     private func priceText(_ card: FfiCard?) -> String {
-        guard let cents = card?.marketPriceEurCents else { return tr("sans prix") }
-        return formatEuro(cents)
+        let raw = version.map(\.priceCents) ?? card?.marketPriceEurCents
+        let cents = slab == nil ? raw : gradedPrice?.estimatedEurCents
+        return cents.map(formatEuro) ?? tr("sans prix")
     }
 
     private func confidenceText(_ confidence: Float) -> String {
@@ -960,19 +1176,29 @@ private struct ScanResultPanel: View {
         return outlineFound ? tr("Confiance \(percent)") : tr("Confiance \(percent) · contour non trouvé")
     }
 
-    private func add() {
-        let name = detail?.card.name ?? chosen.name
-        guard store.addScannedCard(cardId: chosen.id, name: name, language: language) else { return }
-        detail = try? store.engine.getCardDetail(cardId: chosen.id)
-        addedMessage = tr("Ajoutée à ta collection")
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        let addedId = chosen.id
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_600_000_000)
-            if chosen.id == addedId {
-                addedMessage = nil
-            }
-        }
+    private var scannerNote: String { tr("Ajouté par scanner (\(language))") }
+
+    private func addAsShown() {
+        guard let detail else { return }
+        add(FfiAddCardRequest(
+            catalogId: chosen.id,
+            binderId: nil,
+            language: language,
+            finish: version?.finish ?? detail.defaultFinish,
+            condition: "NM",
+            gradedCompany: slab?.company,
+            gradedScore: slab?.grade,
+            gradedCert: slab?.cert,
+            quantity: 1,
+            purchasePriceCents: nil,
+            purchaseCurrency: "EUR",
+            notes: scannerNote
+        ))
+    }
+
+    private func add(_ request: FfiAddCardRequest) {
+        guard let detail, let card = store.addScannedCard(request, detail: detail) else { return }
+        onAdded(card)
     }
 }
 
@@ -987,30 +1213,30 @@ private struct PregradeResultPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center) {
                 Text("Note centrage \(Double(c.centeringSubgrade).formatted(.number.precision(.fractionLength(1)).locale(AppLanguage.locale)))/10")
-                    .font(.title3.bold())
+                    .font(.app(.title3, .bold))
                     .foregroundStyle(Obsidian.textPrimary)
                 Spacer()
                 ScanPill(text: c.psa10Eligible ? tr("Éligible PSA 10") : tr("Plutôt PSA 9"), highlighted: c.psa10Eligible)
             }
             Text("G/D \(percent(c.horizontalLeftPct))/\(percent(c.horizontalRightPct)) · H/B \(percent(c.verticalTopPct))/\(percent(c.verticalBottomPct))")
-                .font(.subheadline.weight(.semibold))
+                .font(.app(.subheadline, .semibold))
                 .foregroundStyle(Obsidian.textPrimary)
             if c.bgsBlackLabelEligible {
                 Text("Centrage compatible BGS Black Label")
-                    .font(.footnote)
+                    .font(.app(.footnote))
                     .foregroundStyle(Obsidian.gain)
             }
             Text(scan.cardLabel.map { tr("Carte : \($0)") } ?? tr("Carte non reconnue : la rentabilité de la gradation n'est pas estimée."))
-                .font(.footnote)
+                .font(.app(.footnote))
                 .foregroundStyle(Obsidian.textSecondary)
             if !edgesFound {
                 Text("Bords de la carte non trouvés : la mesure est approximative. Pose-la sur un fond uni et contrasté.")
-                    .font(.footnote)
+                    .font(.app(.footnote))
                     .foregroundStyle(Obsidian.danger)
             }
             if let roi = scan.roi {
                 Text(roi.verdict)
-                    .font(.footnote.weight(.semibold))
+                    .font(.app(.footnote, .semibold))
                     .foregroundStyle(roi.recommended ? Obsidian.gain : Obsidian.textSecondary)
             }
             HStack(spacing: 10) {
@@ -1044,28 +1270,28 @@ private struct ScanNotFoundPanel: View {
     let scan: IdentifiedScan?
     let errorMessage: String?
     let onRescan: () -> Void
-    let onOpenCard: (String) -> Void
+    let onPick: (ChosenScanCard) -> Void
 
     var body: some View {
         VStack(spacing: 8) {
             Text(purpose == .pregrade ? "Analyse impossible" : "Carte non reconnue")
-                .font(.title3.bold())
+                .font(.app(.title3, .bold))
                 .foregroundStyle(Obsidian.textPrimary)
             Text(errorMessage ?? defaultHint)
-                .font(.subheadline)
+                .font(.app(.subheadline))
                 .foregroundStyle(Obsidian.textSecondary)
                 .multilineTextAlignment(.center)
             if purpose == .identify {
                 ScanAlternativesList(
                     candidates: [],
                     initialQuery: scan?.detectedName ?? scan?.detectedNumber ?? "",
-                    onPick: { onOpenCard($0.id) }
+                    onPick: onPick
                 )
                 .padding(.top, 4)
             }
             Button(action: onRescan) {
                 Label("Réessayer", systemImage: "arrow.clockwise")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.app(size: 15, .bold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
             }
@@ -1088,8 +1314,6 @@ private struct ScanAlternativesList: View {
     let onPick: (ChosenScanCard) -> Void
     @State private var query: String
     @State private var results: [FfiCard] = []
-    /// Extension de chaque proposition : deux impressions d'une carte portent le même nom.
-    @State private var candidateSets: [String: String] = [:]
 
     init(candidates: [FfiScanCandidate], initialQuery: String, onPick: @escaping (ChosenScanCard) -> Void) {
         self.candidates = candidates
@@ -1102,7 +1326,8 @@ private struct ScanAlternativesList: View {
             ForEach(Array(candidates.prefix(4)), id: \.cardId) { candidate in
                 ScanAlternativeRow(
                     title: candidate.name,
-                    subtitle: candidateSubtitle(candidate)
+                    subtitle: candidateSubtitle(candidate),
+                    imageUrl: candidate.imageUrl
                 ) {
                     onPick(ChosenScanCard(
                         id: candidate.cardId,
@@ -1136,16 +1361,13 @@ private struct ScanAlternativesList: View {
             .background(RoundedRectangle(cornerRadius: 14).fill(Obsidian.surface))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Obsidian.border, lineWidth: 1))
             ForEach(Array(results.prefix(6)), id: \.id) { card in
-                ScanAlternativeRow(title: card.name, subtitle: resultSubtitle(card)) {
+                ScanAlternativeRow(title: card.name, subtitle: resultSubtitle(card), imageUrl: card.imageUrl) {
                     onPick(ChosenScanCard(id: card.id, name: card.name, number: card.number, confidence: nil))
                 }
             }
         }
         .task(id: query) {
             await search()
-        }
-        .task(id: candidates.map(\.cardId)) {
-            loadCandidateSets()
         }
     }
 
@@ -1154,27 +1376,16 @@ private struct ScanAlternativesList: View {
     }
 
     private func candidateSubtitle(_ candidate: FfiScanCandidate) -> String {
-        let parts = [candidateSets[candidate.cardId], "#\(candidate.number)", "\(Int(candidate.confidence * 100)) %"]
-        return parts.compactMap { $0 }.joined(separator: " · ")
-    }
-
-    @MainActor
-    private func loadCandidateSets() {
-        var names: [String: String] = [:]
-        for candidate in candidates.prefix(4) {
-            if let card = try? store.engine.getCardDetail(cardId: candidate.cardId).card {
-                names[candidate.cardId] = setName(card.setId)
-            }
-        }
-        candidateSets = names
+        let percent = Int(candidate.confidence * 100).formatted(.percent.locale(AppLanguage.locale))
+        return [candidate.setName, "#\(candidate.number)", percent].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private func resultSubtitle(_ card: FfiCard) -> String {
         var parts = [setName(card.setId), "#\(card.number)"]
         if let cents = card.marketPriceEurCents {
-            parts.append("\(priceFlag(card.id)) \(formatEuro(cents))")
+            parts.append(formatEuro(cents))
         }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: ", ")
     }
 
     @MainActor
@@ -1190,26 +1401,30 @@ private struct ScanAlternativesList: View {
     }
 }
 
-private struct ScanAlternativeRow: View {
+struct ScanAlternativeRow: View {
     let title: String
     let subtitle: String
+    let imageUrl: String?
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 2) {
-                uiText(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Obsidian.textPrimary)
-                    .lineLimit(1)
-                uiText(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(Obsidian.textMuted)
-                    .lineLimit(1)
+            HStack(spacing: 12) {
+                CardArtwork(url: imageUrl, cornerRadius: 4)
+                    .frame(width: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: title)
+                        .font(.app(.subheadline, .semibold))
+                        .foregroundStyle(Obsidian.textPrimary)
+                    Text(verbatim: subtitle)
+                        .font(.app(.caption))
+                        .foregroundStyle(Obsidian.textMuted)
+                }
+                .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 12).fill(Obsidian.surface))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Obsidian.border, lineWidth: 1))
             .contentShape(Rectangle())
@@ -1229,7 +1444,7 @@ private struct ScanPill: View {
                     .font(.system(size: 11, weight: .bold))
             }
             Text(text)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.app(size: 12, .semibold))
         }
         .foregroundStyle(highlighted ? Obsidian.gain : Obsidian.textSecondary)
         .padding(.horizontal, 10)

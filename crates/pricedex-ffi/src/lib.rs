@@ -14,22 +14,25 @@ use pricedex_domain::{
     PriceSource, TcgGame,
 };
 use pricedex_pricing::{
-    compute_portfolio, estimate_grading_roi, evaluate_price_alerts, take_new_alerts, FxRates,
-    LiquidityTier,
+    compute_portfolio, estimate_grading_roi, evaluate_price_alerts, portfolio_history, take_new_alerts,
+    value_entry,
+    FxRates, LiquidityTier,
 };
 use pricedex_trade::{FairnessVerdict, TradeLineItem, TradeSession, TradeSide};
 use pricedex_vision::{
-    analyze_card_centering_from_bytes, detect_card_luma, locate_guided, normalize_barcode,
-    parse_slab_qr_or_cert, rectify_card_perspective, CardQuad, Point2f, ScanIndex, SetScanMeta,
-    VisualIndex,
+    analyze_card_centering_from_bytes, detect_card_luma, locate_guided, rectify_card_perspective,
+    slab_label_view, CardQuad, Point2f, ScanIndex, SealedIndex, SetScanMeta, VisualIndex,
 };
 use uuid::Uuid;
 
 uniffi::setup_scaffolding!();
 
+mod collection_import;
+mod scan_sealed;
 mod set_logos;
 mod types;
 mod versions;
+pub use collection_import::*;
 pub use types::*;
 
 /// Main mobile engine object shared across Android (Kotlin) and iOS (Swift) via UniFFI.
@@ -39,7 +42,17 @@ pub struct PriceDexEngine {
     fx: FxRates,
     trades: Mutex<HashMap<String, TradeSession>>,
     scan_index: Mutex<Option<ScanIndex>>,
+    /// Index visuel livré avec l'app, complété des cartes arrivées avec les mises à jour.
+    visual: Mutex<Option<Arc<VisualIndex>>>,
+    sealed: Mutex<Option<Arc<SealedIndex>>>,
     english: AtomicBool,
+}
+
+/// Teinte dominante d'une image de carte (pixels RGBA, `width` par ligne) pour le style « Vitrine ».
+#[uniffi::export]
+pub fn card_tone(rgba: Vec<u8>, width: u32, dark: bool) -> FfiCardTone {
+    let tone = pricedex_vision::card_tone(&rgba, width as usize, dark);
+    FfiCardTone { ground: tone.ground, glow: tone.glow }
 }
 
 #[uniffi::export]
@@ -60,6 +73,8 @@ impl PriceDexEngine {
             fx: FxRates::default(),
             trades: Mutex::new(HashMap::new()),
             scan_index: Mutex::new(None),
+            visual: Mutex::new(None),
+            sealed: Mutex::new(None),
             english: AtomicBool::new(false),
         }))
     }
@@ -80,6 +95,8 @@ impl PriceDexEngine {
             fx: FxRates::default(),
             trades: Mutex::new(HashMap::new()),
             scan_index: Mutex::new(None),
+            visual: Mutex::new(None),
+            sealed: Mutex::new(None),
             english: AtomicBool::new(false),
         }))
     }
@@ -112,10 +129,25 @@ impl PriceDexEngine {
             .db
             .merge_catalog_from_path(&snapshot_path)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        if let Ok(mut guard) = self.scan_index.lock() {
-            *guard = None;
-        }
+        self.forget_scan_index();
         Ok(count as u32)
+    }
+
+    /// Révision de la dernière mise à jour du catalogue appliquée (`None` : catalogue d'origine).
+    /// Tant que `catalog.json` annonce la même, il n'y a rien à télécharger.
+    pub fn catalog_revision(&self) -> Option<String> {
+        self.db.catalog_revision().ok().flatten()
+    }
+
+    /// Applique `catalog-update.json` : nouvelles extensions et cartes, corrections, doublons
+    /// fusionnés. La collection suit. Rend le nombre de cartes ajoutées.
+    pub fn apply_catalog_update_json(&self, json: String) -> Result<u32, FfiError> {
+        let stats = self
+            .db
+            .apply_catalog_update_json(&json)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        self.forget_scan_index();
+        Ok(stats.cards_added as u32)
     }
 
     /// Applique le flux de prix quotidien (`prices.json` publié par GitHub Actions).
@@ -144,13 +176,7 @@ impl PriceDexEngine {
         for c in cards {
             let quote = self
                 .db
-                .latest_price_quote(
-                    ItemKind::Card,
-                    &c.id,
-                    CardLanguage::Fr,
-                    c.default_finish,
-                    None,
-                )
+                .latest_card_quote(&c.id, c.default_finish)
                 .map_err(|e| FfiError::Database { msg: e.to_string() })?;
             let (price_eur, sales_30d) = match quote {
                 Some(q) => (
@@ -170,7 +196,7 @@ impl PriceDexEngine {
                 name: self.shown(c.name_fr, &c.name_en),
                 name_en: c.name_en,
                 name_jp: c.name_jp,
-                rarity: c.rarity,
+                rarity: self.rarity_shown(&c.rarity),
                 illustrator: c.illustrator,
                 pokedex_number: c.pokedex_number,
                 image_url: c.image_url,
@@ -255,7 +281,7 @@ impl PriceDexEngine {
             let rarity_tier = pricedex_domain::rarity_tier(&c.rarity, &c.number, printed_total);
             let price_eur = self
                 .db
-                .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                .latest_card_quote(&c.id, c.default_finish)
                 .map_err(|e| FfiError::Database { msg: e.to_string() })?
                 .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
             let qty = owned_map.get(&c.id).copied().unwrap_or(0);
@@ -263,7 +289,7 @@ impl PriceDexEngine {
                 card_id: c.id,
                 number: c.number,
                 name: self.shown(c.name_fr, &c.name_en),
-                rarity: c.rarity,
+                rarity: self.rarity_shown(&c.rarity),
                 image_url: c.image_url,
                 owned_quantity: qty,
                 market_price_eur_cents: price_eur,
@@ -294,67 +320,9 @@ impl PriceDexEngine {
                     .get(&p.id)
                     .map(|usd| self.fx.convert_minor(*usd, Currency::Usd, Currency::Eur))
             });
-            out.push(FfiSealedProduct {
-                id: p.id,
-                name: self.shown(p.name_fr, &p.name_en),
-                name_en: p.name_en,
-                category: p.category.as_str().to_string(),
-                ean_barcode: p.ean_barcode,
-                language: p.language.as_str().to_string(),
-                market_price_is_estimate: quoted.is_none() && p.msrp_eur_cents.is_some(),
-                market_price_eur_cents: quoted.or(p.msrp_eur_cents),
-            });
+            out.push(self.shown_sealed(p, quoted));
         }
         Ok(out)
-    }
-
-    pub fn scan_sealed_barcode(
-        &self,
-        raw_barcode: String,
-    ) -> Result<Option<FfiSealedProduct>, FfiError> {
-        let Some(ean) = normalize_barcode(&raw_barcode) else {
-            return Ok(None);
-        };
-        let found = self
-            .db
-            .find_sealed_by_ean(&ean)
-            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        match found {
-            Some(p) => {
-                let quote = self
-                    .db
-                    .latest_price_quote(
-                        ItemKind::Sealed,
-                        &p.id,
-                        p.language,
-                        CardFinish::Normal,
-                        None,
-                    )
-                    .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-                let quoted = quote.map(|q| {
-                    self.fx
-                        .convert_minor(q.price_cents, q.currency, Currency::Eur)
-                });
-                Ok(Some(FfiSealedProduct {
-                    id: p.id,
-                    name: self.shown(p.name_fr, &p.name_en),
-                    name_en: p.name_en,
-                    category: p.category.as_str().to_string(),
-                    ean_barcode: p.ean_barcode,
-                    language: p.language.as_str().to_string(),
-                    market_price_is_estimate: quoted.is_none() && p.msrp_eur_cents.is_some(),
-                    market_price_eur_cents: quoted.or(p.msrp_eur_cents),
-                }))
-            }
-            None => Ok(None),
-        }
-    }
-
-    pub fn parse_slab_qr(&self, raw_qr: String) -> Option<FfiParsedSlab> {
-        parse_slab_qr_or_cert(&raw_qr).map(|p| FfiParsedSlab {
-            company: p.company.as_str().to_string(),
-            cert_number: p.cert_number,
-        })
     }
 
     /// Repère une carte sur une image de l'aperçu (plan Y d'une image YUV), pour dessiner son
@@ -386,16 +354,14 @@ impl PriceDexEngine {
     /// dépend la mesure du centrage, plutôt que sur le cadrage qui la reconnaît le mieux.
     pub fn locate_card_in_photo(&self, image_bytes: Vec<u8>, measure_edges: bool) -> Result<FfiLocatedCard, FfiError> {
         let img = image::load_from_memory(&image_bytes).map_err(|e| FfiError::Vision { msg: e.to_string() })?;
-        let located = locate_guided(&img, VisualIndex::embedded());
+        let located = locate_guided(&img, &*self.visual_index()?);
         let quad = if measure_edges { &located.edge } else { &located.quad };
         let (width, height) = straight_card_size(quad);
         let card = rectify_card_perspective(&img, quad, width, height);
-        let mut jpeg = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
-            .encode_image(&card.to_rgb8())
-            .map_err(|e| FfiError::Vision { msg: e.to_string() })?;
+        let label = if measure_edges { None } else { slab_label_view(&img, quad) };
         Ok(FfiLocatedCard {
-            card_jpeg: jpeg,
+            card_jpeg: jpeg_of(&card)?,
+            label_jpeg: label.map(|l| jpeg_of(&l)).transpose()?,
             quad: to_ffi_quad(quad),
             detected: located.detected,
             confidence: located.confidence,
@@ -414,11 +380,10 @@ impl PriceDexEngine {
         top_k: u32,
     ) -> Result<Vec<FfiScanCandidate>, FfiError> {
         let text = ocr_text_hint.as_deref();
-        let similarities = (!visual_signature.is_empty()).then(|| VisualIndex::embedded().similarities(&visual_signature));
-        self.with_scan_index(|index| match (&similarities, text) {
-            (Some(s), _) => index.match_photo(s, text, top_k as usize),
-            (None, Some(t)) => index.match_text(t, top_k as usize),
-            (None, None) => Vec::new(),
+        self.with_scan_index(|index, visual| match (visual_signature.is_empty(), text) {
+            (false, _) => index.match_photo(&visual.similarities(&visual_signature), text, top_k as usize),
+            (true, Some(t)) => index.match_text(t, top_k as usize),
+            (true, None) => Vec::new(),
         })
         .map(|m| self.to_ffi_candidates(m))
     }
@@ -645,6 +610,8 @@ impl PriceDexEngine {
                     liquidity_label: liquidity_label(e.liquidity_tier, self.english()).to_string(),
                     liquidity_score: e.liquidity_score,
                     added_at_unix: e.added_at_unix,
+                    graded_label: e.graded_label,
+                    other_version: e.other_version,
                 })
                 .collect(),
         })
@@ -683,14 +650,6 @@ impl PriceDexEngine {
         self.db
             .export_collection_csv()
             .map_err(|e| FfiError::Database { msg: e.to_string() })
-    }
-
-    pub fn import_csv(&self, csv_content: String, binder_id: Option<String>) -> Result<u32, FfiError> {
-        let count = self
-            .db
-            .import_collection_csv(&csv_content, binder_id)
-            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        Ok(count as u32)
     }
 
     pub fn export_sync_json(&self) -> Result<String, FfiError> {
@@ -988,16 +947,38 @@ impl PriceDexEngine {
 
     /// Courbe historique réelle du portefeuille (Valeur marché vs Capital investi).
     pub fn get_portfolio_history(&self, days: u32) -> Result<Vec<FfiPortfolioPoint>, FfiError> {
-        let pts = self
-            .db
-            .compute_portfolio_history(days)
+        let pts = portfolio_history(&self.db, days, &self.fx)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         Ok(pts
             .into_iter()
             .map(|p| FfiPortfolioPoint {
                 date_label: p.date_label,
+                epoch_day: p.epoch_day,
                 market_value_cents: p.market_value_cents,
                 invested_cents: p.invested_cents,
+            })
+            .collect())
+    }
+
+    /// Mini-courbe et variation de chaque carte brute et scellé de la collection, sur `days`
+    /// jours au plus. Rien n'est inventé : un objet sans deux relevés à des jours différents
+    /// n'a pas de variation.
+    pub fn owned_price_changes(&self, days: u32) -> Result<Vec<FfiPriceChange>, FfiError> {
+        let series = self
+            .db
+            .owned_price_series(days)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(series
+            .into_iter()
+            .map(|s| {
+                let change = s.change();
+                FfiPriceChange {
+                    item_kind: s.item_kind.as_str().to_string(),
+                    catalog_id: s.catalog_id,
+                    delta_percent: change.map(|(percent, _)| percent),
+                    span_days: change.map_or(0, |(_, span)| span),
+                    points: s.days.into_iter().map(|(_, cents)| cents).collect(),
+                }
             })
             .collect())
     }
@@ -1104,9 +1085,15 @@ impl PriceDexEngine {
             self.fx
                 .convert_minor(q.price_cents, q.currency, Currency::Eur)
         });
-        let reference_quote = trend_quote.or(floor_quote);
-        let reference_eur = trend_eur.or(floor_eur);
-        let usd_market = en_latest.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Usd));
+        let usd_market = en_latest
+            .as_ref()
+            .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Usd));
+        // Sans cote Cardmarket, le prix du marché américain converti en euros : le même que dans les
+        // listes et dans la valeur de la collection.
+        let reference_quote = trend_quote.or(floor_quote).or(en_latest.as_ref());
+        let reference_eur = trend_eur.or(floor_eur).or(en_latest
+            .as_ref()
+            .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur)));
 
         let cond_defs = [
             (CardCondition::NM, "Near Mint"),
@@ -1129,81 +1116,41 @@ impl PriceDexEngine {
             })
             .collect();
 
-        // Par variante : la finition du catalogue porte la cote de la carte ; une autre finition
-        // aussi quand le flux en donne une (la reverse, via Cardmarket). Les autres lignes sont
-        // estimées par coefficient, relativement à la finition du catalogue.
-        let finish_eur: Vec<(CardFinish, i64)> = self
+        // Versions : celle du catalogue porte la cote de la carte ; les autres ont la leur, Cardmarket
+        // pour la reverse, sinon le marché américain.
+        let mut finish_quotes = self
             .db
             .finish_quotes(ItemKind::Card, &card.id, CardLanguage::Fr)
-            .map_err(|e| FfiError::Database { msg: e.to_string() })?
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        finish_quotes.extend(
+            self.db
+                .finish_quotes(ItemKind::Card, &card.id, CardLanguage::En)
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?,
+        );
+        let printed = self.db.market_refs(&card.id).unwrap_or_default().versions;
+        let mut finishes = printed.unwrap_or_else(|| usual_versions(&card));
+        finishes.extend(finish_quotes.iter().map(|q| q.finish));
+        finishes.push(card.default_finish);
+        finishes.sort_unstable();
+        finishes.dedup();
+        let variant_prices: Vec<FfiVariantPrice> = finishes
             .into_iter()
-            .filter(|q| q.finish != card.default_finish)
-            .map(|q| {
-                let eur = self
-                    .fx
-                    .convert_minor(q.price_cents, q.currency, Currency::Eur);
-                (q.finish, eur)
+            .map(|finish| {
+                let (price_cents, currency) = if finish == card.default_finish {
+                    (reference_eur, reference_quote.map(|q| q.currency))
+                } else {
+                    let quote = finish_quotes.iter().find(|q| q.finish == finish);
+                    let eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
+                    (eur, quote.map(|q| q.currency))
+                };
+                FfiVariantPrice {
+                    finish: finish.as_str().to_string(),
+                    label: finish_label(finish, self.english()).to_string(),
+                    price_cents,
+                    us_market: currency == Some(Currency::Usd),
+                }
             })
             .collect();
-        let real_price = |finish: CardFinish| {
-            if finish == card.default_finish {
-                reference_eur
-            } else {
-                finish_eur
-                    .iter()
-                    .find(|(f, _)| *f == finish)
-                    .map(|(_, eur)| *eur)
-            }
-        };
-        let variant_defs = {
-            use CardFinish::{FirstEdition, Holo, Normal, ReverseHolo};
-            [
-                (Some(Normal), "normal", "Normal", 1.00f64),
-                (Some(ReverseHolo), "reverse_holo", "Reverse Holo", 1.25),
-                (Some(Holo), "holo", "Holo", 1.15),
-                (None, "pokeball_reverse", "Poké Ball Rev.", 1.85),
-                (None, "masterball_reverse", "Master Ball Rev.", 3.60),
-                (
-                    Some(FirstEdition),
-                    "first_edition",
-                    finish_label(FirstEdition, self.english()),
-                    2.40,
-                ),
-            ]
-        };
-        let default_mult = variant_defs
-            .iter()
-            .find(|(finish, ..)| *finish == Some(card.default_finish))
-            .map(|(.., mult)| *mult);
-        let variant_prices: Vec<FfiVariantPrice> = match default_mult {
-            Some(default_mult) => variant_defs
-                .iter()
-                .map(|(finish, code, label, mult)| {
-                    let real = finish.and_then(real_price);
-                    FfiVariantPrice {
-                        finish: (*code).to_string(),
-                        label: (*label).to_string(),
-                        price_cents: real.unwrap_or_else(|| {
-                            (base_nm as f64 * mult / default_mult).round() as i64
-                        }),
-                        is_estimate: real.is_none(),
-                    }
-                })
-                .collect(),
-            // Full art, illustration alternative, secrète, promo : pas de version normale ou
-            // reverse à estimer. Seules les cotes relevées sont montrées.
-            None => std::iter::once((card.default_finish, reference_eur))
-                .chain(finish_eur.iter().map(|(f, eur)| (*f, Some(*eur))))
-                .filter_map(|(finish, eur)| {
-                    eur.map(|price_cents| FfiVariantPrice {
-                        finish: finish.as_str().to_string(),
-                        label: finish_label(finish, self.english()).to_string(),
-                        price_cents,
-                        is_estimate: false,
-                    })
-                })
-                .collect(),
-        };
 
         // Même coefficient que la valeur d'un exemplaire gradé dans la collection.
         let graded_defs = [
@@ -1213,9 +1160,10 @@ impl PriceDexEngine {
             ("BGS 9.5", GradingCompany::Bgs, 9.5),
             ("CGC 10", GradingCompany::Cgc, 10.0),
         ];
+        // Ni cote gradée ni cote brute : aucun prix, plutôt que 0 €.
         let graded_estimates: Vec<FfiGradedEstimate> = graded_defs
             .iter()
-            .map(|(label, company, grade)| {
+            .filter_map(|(label, company, grade)| {
                 let company_code = company.as_str();
                 let mult = pricedex_domain::graded_value_multiplier(*company, *grade);
                 let gkey = format!("{company_code}:{grade:.1}");
@@ -1225,13 +1173,14 @@ impl PriceDexEngine {
                     .ok()
                     .flatten()
                     .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
-                FfiGradedEstimate {
+                let estimate = (base_nm > 0).then(|| (base_nm as f64 * mult).round() as i64);
+                Some(FfiGradedEstimate {
                     label: (*label).to_string(),
                     company: company_code.to_string(),
                     grade: *grade,
-                    estimated_eur_cents: real_quote.unwrap_or_else(|| (base_nm as f64 * mult).round() as i64),
+                    estimated_eur_cents: real_quote.or(estimate)?,
                     is_estimate: real_quote.is_none(),
-                }
+                })
             })
             .collect();
 
@@ -1251,19 +1200,27 @@ impl PriceDexEngine {
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         let owned_copies = owned
             .into_iter()
-            .map(|e| FfiOwnedCopy {
-                entry_id: e.id,
-                binder_id: e.binder_id,
-                language: e.language.as_str().to_string(),
-                finish: e.finish.as_str().to_string(),
-                condition: e.condition.as_str().to_string(),
-                graded_label: e
-                    .graded
-                    .map(|g| format!("{} {:.1}", g.company.as_str(), g.grade)),
-                quantity: e.quantity,
-                purchase_price_cents: e.purchase_price_cents,
+            .map(|e| {
+                // Même calcul que l'accueil : la valeur d'un exemplaire tient compte de son état ou de sa note.
+                let valued = value_entry(&self.db, &e, Currency::Eur, &self.fx)
+                    .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+                let value_cents =
+                    Some(valued.total_market_value_cents).filter(|cents| *cents > 0);
+                Ok(FfiOwnedCopy {
+                    entry_id: e.id,
+                    binder_id: e.binder_id,
+                    language: e.language.as_str().to_string(),
+                    finish: e.finish.as_str().to_string(),
+                    finish_label: finish_label(e.finish, self.english()).to_string(),
+                    condition: e.condition.as_str().to_string(),
+                    graded_label: valued.graded_label,
+                    quantity: e.quantity,
+                    purchase_price_cents: e.purchase_price_cents,
+                    value_cents,
+                    gain_cents: value_cents.and(valued.unrealized_pnl_cents),
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>, FfiError>>()?;
 
         let in_wishlist = self
             .db
@@ -1272,8 +1229,6 @@ impl PriceDexEngine {
 
         let no_price_reason = if reference_eur.is_some() {
             None
-        } else if card.set_id.starts_with("pkmn-jp-") {
-            Some("japanese")
         } else {
             let set = self
                 .db
@@ -1293,7 +1248,7 @@ impl PriceDexEngine {
                 name: self.shown(card.name_fr, &card.name_en),
                 name_en: card.name_en,
                 name_jp: card.name_jp,
-                rarity: card.rarity,
+                rarity: self.rarity_shown(&card.rarity),
                 illustrator: card.illustrator,
                 pokedex_number: card.pokedex_number,
                 image_url: card.image_url,
@@ -1319,30 +1274,24 @@ impl PriceDexEngine {
     /// Chemin du fichier d'historique d'un produit sur la branche `price-feed`
     /// (`history/pkmn-sv03.5.json`), à télécharger pour [`Self::get_price_chart`].
     pub fn price_history_path(&self, item_kind: String, catalog_id: String) -> String {
-        let kind = ItemKind::from_str_code(&item_kind).unwrap_or(ItemKind::Card);
-        let set_id = match kind {
-            ItemKind::Card => self
-                .db
-                .get_card_by_id(&catalog_id)
-                .ok()
-                .flatten()
-                .map(|c| c.set_id),
-            ItemKind::Sealed => None,
-        };
-        format!(
-            "history/{}.json",
-            pricedex_db::market::history_bucket(kind, &catalog_id, set_id.as_deref())
-        )
+        format!("history/{}.json", self.history_bucket(&item_kind, &catalog_id))
+    }
+
+    /// Même chose pour les prix américains, un par semaine depuis février 2024 (`us/pkmn-sv03.5.json`).
+    pub fn us_history_path(&self, item_kind: String, catalog_id: String) -> String {
+        format!("us/{}.json", self.history_bucket(&item_kind, &catalog_id))
     }
 
     /// Courbe de prix d'une carte ou d'un scellé : la cote de chaque jour (ligne) et la moyenne
     /// des ventes réelles du jour (points), depuis l'historique publié chaque jour
-    /// (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone.
+    /// (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone. Les prix
+    /// américains (`us_history_json`, facultatif) restent à part : ce n'est pas le même marché.
     pub fn get_price_chart(
         &self,
         item_kind: String,
         catalog_id: String,
         history_json: Option<String>,
+        us_history_json: Option<String>,
     ) -> Result<FfiPriceChart, FfiError> {
         use std::collections::BTreeMap;
         let kind = ItemKind::from_str_code(&item_kind).unwrap_or(ItemKind::Card);
@@ -1355,11 +1304,13 @@ impl PriceDexEngine {
             .db
             .price_history(kind, &catalog_id, CardLanguage::En, None)
             .map_err(db_err)?;
-        let remote: Vec<pricedex_db::market::HistoryPoint> = history_json
-            .as_deref()
-            .and_then(|j| serde_json::from_str::<pricedex_db::market::HistoryFile>(j).ok())
-            .map(|h| h.points(&catalog_id))
-            .unwrap_or_default();
+        let published = |json: &Option<String>| {
+            json.as_deref()
+                .and_then(|j| serde_json::from_str::<pricedex_db::market::HistoryFile>(j).ok())
+                .map(|h| h.points(&catalog_id))
+                .unwrap_or_default()
+        };
+        let remote = published(&history_json);
         let eur = |q: &PriceQuote| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur);
 
         #[derive(Default, Clone, Copy)]
@@ -1410,33 +1361,36 @@ impl PriceDexEngine {
         } else {
             "none"
         };
-        // Sans cote Cardmarket : prix TCGplayer (relevés du téléphone et historique publié).
-        if source == "none" {
-            for q in en.iter().filter(|q| q.source == PriceSource::TcgPlayerMarket) {
-                days.entry(q.recorded_at.date_naive()).or_default().price = Some(eur(q));
+        // Prix américains : archives, relevés du téléphone et historique publié.
+        let mut us_days: BTreeMap<chrono::NaiveDate, Day> = BTreeMap::new();
+        for q in en.iter().filter(|q| q.source == PriceSource::TcgPlayerMarket) {
+            us_days.entry(q.recorded_at.date_naive()).or_default().price = Some(eur(q));
+        }
+        for p in published(&us_history_json).iter().chain(&remote) {
+            if let Some(u) = p.usd_cents {
+                us_days.entry(p.day).or_default().price =
+                    Some(self.fx.convert_minor(u, Currency::Usd, Currency::Eur));
             }
-            for p in &remote {
-                if let Some(u) = p.usd_cents {
-                    days.entry(p.day).or_default().price =
-                        Some(self.fx.convert_minor(u, Currency::Usd, Currency::Eur));
-                }
-            }
-            if usd_latest.is_some() || !days.is_empty() {
-                source = "tcgplayer";
-            }
+        }
+        // Sans cote Cardmarket, ils font la courbe.
+        if source == "none" && !us_days.is_empty() {
+            days = std::mem::take(&mut us_days);
+            source = "tcgplayer";
         }
 
         let epoch = chrono::NaiveDate::from_ymd_opt(1970, 1, 1).expect("date valide");
-        let points: Vec<FfiChartPoint> = days
-            .iter()
-            .map(|(d, v)| FfiChartPoint {
-                day: d.format("%Y-%m-%d").to_string(),
-                epoch_day: (*d - epoch).num_days(),
-                price_cents: v.price,
-                sales_cents: v.sales,
-                estimated: v.estimated,
-            })
-            .collect();
+        let chart_points = |days: &BTreeMap<chrono::NaiveDate, Day>| -> Vec<FfiChartPoint> {
+            days.iter()
+                .map(|(d, v)| FfiChartPoint {
+                    day: d.format("%Y-%m-%d").to_string(),
+                    epoch_day: (*d - epoch).num_days(),
+                    price_cents: v.price,
+                    sales_cents: v.sales,
+                    estimated: v.estimated,
+                })
+                .collect()
+        };
+        let points = chart_points(&days);
 
         let mut current_cents = match source {
             "cardmarket" => current.map(eur),
@@ -1454,7 +1408,7 @@ impl PriceDexEngine {
                 .db
                 .get_sealed_product(&catalog_id)
                 .map_err(db_err)?
-                .and_then(|p| p.msrp_eur_cents);
+                .and_then(|p| p.catalog_value_cents());
             if current_cents.is_some() {
                 source = "catalog";
             }
@@ -1466,6 +1420,7 @@ impl PriceDexEngine {
             usd_market_eur_cents: usd_latest.map(eur).filter(|_| source == "cardmarket"),
             source: source.to_string(),
             recorded_at_iso,
+            us_points: chart_points(&us_days),
         })
     }
 
@@ -1496,7 +1451,8 @@ impl PriceDexEngine {
         });
         FfiMarketLinks {
             cardmarket_url: cm.url,
-            cardmarket_exact: cm.exact,
+            // Une carte sans fiche exacte s'ouvre sur une recherche par son nom.
+            cardmarket_exact: cm.exact && (kind == ItemKind::Sealed || refs.ptcg_id.is_some()),
             tcgplayer_url: tcgplayer_id.map(tcgplayer_link),
         }
     }
@@ -1590,7 +1546,7 @@ impl PriceDexEngine {
             if let Ok(Some(c)) = self.db.get_card_by_id(&w.catalog_id) {
                 let quote = self
                     .db
-                    .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                    .latest_card_quote(&c.id, c.default_finish)
                     .ok()
                     .flatten();
                 let (price_eur, sales) = match quote {
@@ -1609,7 +1565,7 @@ impl PriceDexEngine {
                         name: self.shown(c.name_fr, &c.name_en),
                         name_en: c.name_en,
                         name_jp: c.name_jp,
-                        rarity: c.rarity,
+                        rarity: self.rarity_shown(&c.rarity),
                         illustrator: c.illustrator,
                         pokedex_number: c.pokedex_number,
                         image_url: c.image_url,
@@ -1635,7 +1591,7 @@ impl PriceDexEngine {
             if let Ok(Some(c)) = self.db.get_card_by_id(&card_id) {
                 let quote = self
                     .db
-                    .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                    .latest_card_quote(&c.id, c.default_finish)
                     .ok()
                     .flatten();
                 let price_eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
@@ -1644,7 +1600,7 @@ impl PriceDexEngine {
                     card_id: c.id,
                     number: c.number,
                     name: self.shown(c.name_fr, &c.name_en),
-                    rarity: c.rarity,
+                    rarity: self.rarity_shown(&c.rarity),
                     image_url: c.image_url,
                     owned_quantity: qty,
                     market_price_eur_cents: price_eur,
@@ -1720,7 +1676,7 @@ impl PriceDexEngine {
     pub fn scan_binder_page(&self, image_bytes: Vec<u8>) -> Result<Vec<FfiBinderPageMatch>, FfiError> {
         let page = image::load_from_memory(&image_bytes).map_err(|e| FfiError::Vision { msg: e.to_string() })?;
         let matches = self
-            .with_scan_index(|index| pricedex_vision::scan_binder_page_3x3(&page, VisualIndex::embedded(), index))?
+            .with_scan_index(|index, visual| pricedex_vision::scan_binder_page_3x3(&page, visual, index))?
             .map_err(|e| FfiError::Vision { msg: e.to_string() })?;
         Ok(matches
             .into_iter()
@@ -1759,7 +1715,7 @@ impl PriceDexEngine {
         for c in cards {
             let quote = self
                 .db
-                .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                .latest_card_quote(&c.id, c.default_finish)
                 .map_err(|e| FfiError::Database { msg: e.to_string() })?;
             let (price_eur, sales_30d) = match quote {
                 Some(q) => (
@@ -1776,7 +1732,7 @@ impl PriceDexEngine {
                 name: self.shown(c.name_fr, &c.name_en),
                 name_en: c.name_en,
                 name_jp: c.name_jp,
-                rarity: c.rarity,
+                rarity: self.rarity_shown(&c.rarity),
                 illustrator: c.illustrator,
                 pokedex_number: c.pokedex_number,
                 image_url: c.image_url,
@@ -1812,7 +1768,7 @@ impl PriceDexEngine {
             let owned = owned_by_card.get(&c.id).copied().unwrap_or(0);
             let quote = self
                 .db
-                .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                .latest_card_quote(&c.id, c.default_finish)
                 .ok()
                 .flatten();
             let price_eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
@@ -1821,7 +1777,7 @@ impl PriceDexEngine {
                 card_id: c.id,
                 number: c.number,
                 name: self.shown(c.name_fr, &c.name_en),
-                rarity: c.rarity,
+                rarity: self.rarity_shown(&c.rarity),
                 image_url: c.image_url,
                 owned_quantity: owned,
                 market_price_eur_cents: price_eur,
@@ -1880,14 +1836,13 @@ impl PriceDexEngine {
         currency: String,
     ) -> Result<Vec<FfiPortfolioPoint>, FfiError> {
         let target = Currency::from_str_code(&currency).unwrap_or(Currency::Eur);
-        let pts = self
-            .db
-            .compute_portfolio_history(days)
+        let pts = portfolio_history(&self.db, days, &self.fx)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         Ok(pts
             .into_iter()
             .map(|p| FfiPortfolioPoint {
                 date_label: p.date_label,
+                epoch_day: p.epoch_day,
                 market_value_cents: self.fx.convert_minor(p.market_value_cents, Currency::Eur, target),
                 invested_cents: self.fx.convert_minor(p.invested_cents, Currency::Eur, target),
             })
@@ -1912,7 +1867,7 @@ impl PriceDexEngine {
                 .unwrap_or(CardFinish::Normal);
             let quote = self
                 .db
-                .latest_price_quote(ItemKind::Card, &a.catalog_id, a.language, finish, None)
+                .latest_shown_quote(ItemKind::Card, &a.catalog_id, a.language, finish)
                 .ok()
                 .flatten();
             let current_price_cents =
@@ -1969,7 +1924,7 @@ impl PriceDexEngine {
         for (c, qty) in rows {
             let quote = self
                 .db
-                .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                .latest_card_quote(&c.id, c.default_finish)
                 .ok()
                 .flatten();
             let price_eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
@@ -1978,7 +1933,7 @@ impl PriceDexEngine {
                 card_id: c.id,
                 number: c.number,
                 name: self.shown(c.name_fr, &c.name_en),
-                rarity: c.rarity,
+                rarity: self.rarity_shown(&c.rarity),
                 image_url: c.image_url,
                 owned_quantity: qty,
                 market_price_eur_cents: price_eur,
@@ -2042,7 +1997,9 @@ fn session_to_ffi_balance(session: &TradeSession, english: bool) -> FfiTradeBala
 fn english_roi_verdict(roi: &pricedex_pricing::GradingRoiEstimate) -> String {
     let eur = |cents: i64| cents as f64 / 100.0;
     let company = roi.company.as_str();
-    if roi.recommended {
+    if roi.raw_value_cents <= 0 {
+        "No price for this card: no way to tell whether grading would pay off.".into()
+    } else if roi.recommended {
         format!("Worth it: expected net gain of €{:.2} with {company}", eur(roi.expected_value_cents))
     } else if roi.net_profit_if_10_cents > 0 {
         format!(
@@ -2055,25 +2012,64 @@ fn english_roi_verdict(roi: &pricedex_pricing::GradingRoiEstimate) -> String {
     }
 }
 
+/// Extensions Wizards imprimées aussi en 1re édition.
+const FIRST_EDITION_SETS: [&str; 10] =
+    ["base1", "base2", "base3", "base5", "gym1", "gym2", "neo1", "neo2", "neo3", "neo4"];
+
+/// Versions probables d'une carte tant que le flux n'a pas donné la liste exacte.
+fn usual_versions(card: &Card) -> Vec<CardFinish> {
+    let Some(set) = card.set_id.strip_prefix("pkmn-").filter(|s| !s.starts_with("jp-")) else {
+        return Vec::new();
+    };
+    if FIRST_EDITION_SETS.contains(&set) {
+        vec![CardFinish::FirstEdition]
+    } else if matches!(card.default_finish, CardFinish::Normal | CardFinish::Holo) {
+        vec![CardFinish::ReverseHolo]
+    } else {
+        Vec::new()
+    }
+}
+
 /// Libellé d'une finition pour la fiche carte.
 fn finish_label(finish: CardFinish, english: bool) -> &'static str {
     match finish {
         CardFinish::AltArt if english => "Alt. art",
         CardFinish::SecretRare if english => "Secret rare",
-        CardFinish::FirstEdition if english => "1st Edition",
+        CardFinish::FirstEdition if english => "1st edition",
         CardFinish::StampedPromo if english => "Stamped promo",
+        CardFinish::EnergySymbol if english => "Energy symbol",
+        CardFinish::FriendBall if english => "Friend Ball",
+        CardFinish::QuickBall if english => "Quick Ball",
+        CardFinish::DuskBall if english => "Dusk Ball",
         CardFinish::Normal => "Normal",
-        CardFinish::ReverseHolo => "Reverse Holo",
+        CardFinish::ReverseHolo => "Reverse",
+        CardFinish::PokeBall => "Poké Ball",
+        CardFinish::MasterBall => "Master Ball",
+        CardFinish::EnergySymbol => "Symbole Énergie",
+        CardFinish::FriendBall => "Copain Ball",
+        CardFinish::LoveBall => "Love Ball",
+        CardFinish::QuickBall => "Rapide Ball",
+        CardFinish::DuskBall => "Sombre Ball",
         CardFinish::Holo => "Holo",
         CardFinish::FullArt => "Full Art",
         CardFinish::AltArt => "Illustration alt.",
         CardFinish::SecretRare => "Secrète",
-        CardFinish::FirstEdition => "1ère Édition",
+        CardFinish::FirstEdition => "1re édition",
         CardFinish::StampedPromo => "Promo tamponnée",
     }
 }
 
 impl PriceDexEngine {
+    /// Fichier d'historique d'un produit : son extension, ou un groupe pour un scellé.
+    fn history_bucket(&self, item_kind: &str, catalog_id: &str) -> String {
+        let kind = ItemKind::from_str_code(item_kind).unwrap_or(ItemKind::Card);
+        let set_id = match kind {
+            ItemKind::Card => self.db.get_card_by_id(catalog_id).ok().flatten().map(|c| c.set_id),
+            ItemKind::Sealed => None,
+        };
+        pricedex_db::market::history_bucket(kind, catalog_id, set_id.as_deref())
+    }
+
     fn english(&self) -> bool {
         self.english.load(Ordering::Relaxed)
     }
@@ -2085,6 +2081,10 @@ impl PriceDexEngine {
         } else {
             name_fr
         }
+    }
+
+    fn rarity_shown(&self, rarity: &str) -> String {
+        pricedex_domain::rarity_label(rarity, self.english())
     }
 
     /// Comme [`Self::shown`], quand seul le nom français est connu.
@@ -2117,7 +2117,7 @@ impl PriceDexEngine {
     fn card_with_price(&self, c: Card) -> Result<FfiCard, FfiError> {
         let quote = self
             .db
-            .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+            .latest_card_quote(&c.id, c.default_finish)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         let (price_eur, sales_30d) = match quote {
             Some(q) => (Some(self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur)), q.sales_30d),
@@ -2131,7 +2131,7 @@ impl PriceDexEngine {
             name: self.shown(c.name_fr, &c.name_en),
             name_en: c.name_en,
             name_jp: c.name_jp,
-            rarity: c.rarity,
+            rarity: self.rarity_shown(&c.rarity),
             illustrator: c.illustrator,
             pokedex_number: c.pokedex_number,
             image_url: c.image_url,
@@ -2167,21 +2167,30 @@ impl PriceDexEngine {
     fn to_ffi_candidates(&self, matches: Vec<pricedex_vision::ScanCandidate>) -> Vec<FfiScanCandidate> {
         matches
             .into_iter()
-            .map(|m| FfiScanCandidate {
-                name: self.shown_by_id(&m.card_id, m.name_fr),
-                card_id: m.card_id,
-                number: m.number,
-                confidence: m.confidence,
-                matched_by_ocr: m.matched_by_ocr,
+            .map(|m| {
+                let card = self.db.get_card_by_id(&m.card_id).ok().flatten();
+                let set = card.as_ref().and_then(|c| self.db.get_set(&c.set_id).ok().flatten());
+                FfiScanCandidate {
+                    name: self.shown_by_id(&m.card_id, m.name_fr),
+                    card_id: m.card_id,
+                    number: m.number,
+                    confidence: m.confidence,
+                    matched_by_ocr: m.matched_by_ocr,
+                    language: m.language.map(|l| l.as_str().to_string()),
+                    image_url: card.and_then(|c| c.image_url),
+                    set_name: set.map(|s| self.shown(s.name_fr, &s.name_en)).unwrap_or_default(),
+                }
             })
             .collect()
     }
 
     /// Construit l'index de reconnaissance au premier scan puis le réutilise.
-    fn with_scan_index<T>(&self, f: impl FnOnce(&ScanIndex) -> T) -> Result<T, FfiError> {
+    fn with_scan_index<T>(&self, f: impl FnOnce(&ScanIndex, &VisualIndex) -> T) -> Result<T, FfiError> {
         let mut idx_guard = self.scan_index.lock().map_err(|_| FfiError::Database {
             msg: "scan index mutex poisoned".into(),
         })?;
+        // Les deux index vont ensemble : le premier désigne ses cartes par leur place dans le second.
+        let visual = self.visual_index()?;
         if idx_guard.is_none() {
             let mut cards = self
                 .db
@@ -2207,10 +2216,41 @@ impl PriceDexEngine {
                     )
                 })
                 .collect();
-            *idx_guard = Some(ScanIndex::build(&cards, &set_meta, VisualIndex::embedded()));
+            *idx_guard = Some(ScanIndex::build(&cards, &set_meta, &visual));
         }
-        Ok(f(idx_guard.as_ref().expect("scan index initialized")))
+        Ok(f(idx_guard.as_ref().expect("scan index initialized"), &visual))
     }
+
+    fn visual_index(&self) -> Result<Arc<VisualIndex>, FfiError> {
+        let poisoned = |_| FfiError::Database { msg: "visual index mutex poisoned".into() };
+        let mut guard = self.visual.lock().map_err(poisoned)?;
+        if let Some(index) = guard.as_ref() {
+            return Ok(index.clone());
+        }
+        let added = self.db.card_vectors().map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let index = Arc::new(VisualIndex::embedded().extended(added));
+        *guard = Some(index.clone());
+        Ok(index)
+    }
+
+    /// À appeler quand le catalogue change : les deux index seront reconstruits au prochain scan.
+    fn forget_scan_index(&self) {
+        if let (Ok(mut scan), Ok(mut visual)) = (self.scan_index.lock(), self.visual.lock()) {
+            *scan = None;
+            *visual = None;
+        }
+        if let Ok(mut sealed) = self.sealed.lock() {
+            *sealed = None;
+        }
+    }
+}
+
+fn jpeg_of(image: &image::DynamicImage) -> Result<Vec<u8>, FfiError> {
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
+        .encode_image(&image.to_rgb8())
+        .map_err(|e| FfiError::Vision { msg: e.to_string() })?;
+    Ok(jpeg)
 }
 
 /// Taille de la carte redressée : celle qu'elle a dans la photo, entre 630 et 1260 px de large.
@@ -2357,6 +2397,14 @@ mod tests {
         let portfolio = engine.get_portfolio_summary("EUR".into(), None).unwrap();
         assert_eq!(portfolio.total_market_value_cents, 19800);
         assert_eq!(portfolio.unrealized_pnl_cents, 4800);
+
+        // La fiche donne la même valeur et la même plus-value que l'accueil, exemplaire par exemplaire.
+        let copies = engine.get_card_detail("pkmn-sv3pt5-199".into()).unwrap().owned_copies;
+        assert_eq!(copies.len(), 1);
+        assert_eq!(copies[0].value_cents, Some(19800));
+        assert_eq!(copies[0].gain_cents, Some(4800));
+        assert_eq!(copies[0].graded_label, None);
+        assert!(!copies[0].finish_label.is_empty());
 
         let trade = engine.create_trade_session("EUR".into()).unwrap();
         let updated = engine
@@ -2511,46 +2559,84 @@ mod tests {
     }
 
     #[test]
-    fn variant_prices_use_real_quotes_and_mark_estimates() {
+    fn us_price_is_used_everywhere_when_cardmarket_has_none() {
         let engine = PriceDexEngine::open_in_memory().unwrap();
         let feed = serde_json::json!({
             "version": 1,
             "generated_at": chrono::Utc::now().to_rfc3339(),
             "source": "test",
-            "entries": [{ "i": "pkmn-base1-4", "t": 30000, "rt": 41000 }]
+            "entries": [{ "i": "pkmn-base1-4", "u": 10800, "n": "Charizard [Fire Spin]" }]
         });
         engine.apply_price_feed_json(feed.to_string()).unwrap();
 
-        // Carte holo : la ligne Holo porte la cote, la reverse vient du flux, le reste est estimé
-        // relativement à la holo.
         let detail = engine.get_card_detail("pkmn-base1-4".into()).unwrap();
-        assert_eq!(detail.default_finish, "holo");
-        let row = |finish: &str| {
-            detail
-                .variant_prices
-                .iter()
-                .find(|v| v.finish == finish)
-                .cloned()
-                .unwrap()
-        };
-        let holo = row("holo");
-        assert_eq!((holo.price_cents, holo.is_estimate), (30000, false));
-        let reverse = row("reverse_holo");
-        assert_eq!((reverse.price_cents, reverse.is_estimate), (41000, false));
-        let normal = row("normal");
-        assert!(normal.is_estimate);
-        assert_eq!(normal.price_cents, (30000.0f64 / 1.15).round() as i64);
+        assert_eq!(detail.price_source.as_deref(), Some("tcgplayer_market"));
+        assert_eq!((detail.trend_eur_cents, detail.floor_eur_cents), (None, None));
+        assert_eq!(detail.usd_market_cents, Some(10_800));
+        assert_eq!(detail.card.market_price_eur_cents, Some(10_000));
+        assert_eq!(detail.no_price_reason, None);
+        let listed = engine.search_cards("Charizard".into(), 50).unwrap();
+        let listed = listed.iter().find(|c| c.id == "pkmn-base1-4").unwrap();
+        assert_eq!(listed.market_price_eur_cents, Some(10_000));
 
-        // Illustration alternative : aucune version normale ou reverse inventée.
-        let alt = engine.get_card_detail("pkmn-sv3pt5-199".into()).unwrap();
-        assert_eq!(alt.default_finish, "alt_art");
-        assert_eq!(alt.variant_prices.len(), 1);
-        assert_eq!(alt.variant_prices[0].finish, "alt_art");
-        assert!(!alt.variant_prices[0].is_estimate);
+        let links = engine.market_links("card".into(), "pkmn-base1-4".into());
+        assert!(!links.cardmarket_exact);
+        assert!(links.cardmarket_url.ends_with("searchString=Charizard"));
+    }
+
+    #[test]
+    fn only_printed_versions_are_offered_with_their_own_price() {
+        let engine = PriceDexEngine::open_in_memory().unwrap();
+        let versions = |engine: &PriceDexEngine, id: &str| -> Vec<(String, Option<i64>, bool)> {
+            let detail = engine.get_card_detail(id.into()).unwrap();
+            detail.variant_prices.into_iter().map(|v| (v.finish, v.price_cents, v.us_market)).collect()
+        };
+        // Avant le premier flux : la 1re édition du Set de Base est proposée, sans prix inventé.
+        let known: Vec<String> = versions(&engine, "pkmn-base1-4").into_iter().map(|v| v.0).collect();
+        assert_eq!(known, ["holo", "first_edition"]);
+
+        let feed = serde_json::json!({
+            "version": 1,
+            "generated_at": chrono::Utc::now().to_rfc3339(),
+            "source": "test",
+            "entries": [{
+                "i": "pkmn-base1-4", "t": 30000,
+                "x": { "first_edition": 108000, "reverse_holo": 0 }
+            }]
+        });
+        engine.apply_price_feed_json(feed.to_string()).unwrap();
         assert_eq!(
-            alt.variant_prices[0].price_cents,
-            alt.card.market_price_eur_cents.unwrap()
+            versions(&engine, "pkmn-base1-4"),
+            [
+                ("holo".to_string(), Some(30_000), false),
+                ("reverse_holo".to_string(), None, false),
+                ("first_edition".to_string(), Some(100_000), true),
+            ]
         );
+
+        // Un exemplaire en 1re édition vaut le prix de la 1re édition.
+        engine
+            .add_card_to_collection(FfiAddCardRequest {
+                catalog_id: "pkmn-base1-4".into(),
+                binder_id: None,
+                language: "FR".into(),
+                finish: "first_edition".into(),
+                condition: "NM".into(),
+                graded_company: None,
+                graded_score: None,
+                graded_cert: None,
+                quantity: 1,
+                purchase_price_cents: None,
+                purchase_currency: "EUR".into(),
+                notes: None,
+            })
+            .unwrap();
+        let total = engine.get_portfolio_summary("EUR".into(), None).unwrap().total_market_value_cents;
+        assert_eq!(total, 100_000);
+
+        // Illustration alternative : une seule version.
+        let alt = engine.get_card_detail("pkmn-sv3pt5-199".into()).unwrap();
+        assert_eq!(versions(&engine, "pkmn-sv3pt5-199"), [("alt_art".into(), alt.card.market_price_eur_cents, false)]);
     }
     #[test]
     fn photo_scan_straightens_a_tilted_card_and_does_not_invent_a_name() {
@@ -2663,7 +2749,7 @@ mod tests {
         }
         let json = serde_json::to_string(&history).unwrap();
         let chart = engine
-            .get_price_chart("card".into(), "pkmn-base1-4".into(), Some(json))
+            .get_price_chart("card".into(), "pkmn-base1-4".into(), Some(json), None)
             .unwrap();
         assert_eq!(chart.source, "cardmarket");
         assert_eq!(chart.current_cents, Some(30_000));
@@ -2680,6 +2766,36 @@ mod tests {
             engine.price_history_path("card".into(), "pkmn-base1-4".into()),
             "history/pkmn-base1.json"
         );
+        assert_eq!(engine.us_history_path("card".into(), "pkmn-base1-4".into()), "us/pkmn-base1.json");
+
+        // Archives américaines : à part de la cote Cardmarket, ou à sa place quand il n'y en a pas.
+        let mut archives = HistoryFile::new();
+        for (ago, usd) in [(14, 10_800), (7, 21_600)] {
+            let value = |id: &str| DayValue {
+                catalog_id: id.into(),
+                trend_cents: None,
+                sales_cents: None,
+                usd_cents: Some(usd),
+            };
+            archives.record_day(
+                (now - chrono::Duration::days(ago)).date_naive(),
+                &[value("pkmn-base1-4"), value("pkmn-base1-sans-cote")],
+            );
+        }
+        let us_json = serde_json::to_string(&archives).unwrap();
+        let prices = |points: &[FfiChartPoint]| points.iter().map(|p| p.price_cents.unwrap()).collect::<Vec<_>>();
+        let chart = engine
+            .get_price_chart("card".into(), "pkmn-base1-4".into(), None, Some(us_json.clone()))
+            .unwrap();
+        assert_eq!(prices(&chart.us_points)[..2], [10_000, 20_000]);
+        // Le relevé du téléphone termine la courbe.
+        assert_eq!(chart.us_points.last().unwrap().price_cents, Some(50_000));
+        assert!(chart.points.iter().all(|p| p.price_cents != Some(10_000)));
+        let alone = engine
+            .get_price_chart("card".into(), "pkmn-base1-sans-cote".into(), None, Some(us_json))
+            .unwrap();
+        assert_eq!((alone.source.as_str(), alone.us_points.len()), ("tcgplayer", 0));
+        assert_eq!(prices(&alone.points), [10_000, 20_000]);
 
         let links = engine.market_links("card".into(), "pkmn-base1-4".into());
         assert!(links.cardmarket_exact);
@@ -2746,4 +2862,45 @@ mod tests {
         assert!(summary.total_market_value_cents > 0);
     }
 
+
+    #[test]
+    fn a_photo_shows_the_label_above_the_card_and_never_invents_a_box() {
+        let engine = PriceDexEngine::open_in_memory().unwrap();
+        let table = image::RgbImage::from_fn(600, 800, |x, y| image::Rgb([(80 + (x * 5 + y * 3) % 40) as u8, 90, 70]));
+        let jpeg = jpeg_of(&image::DynamicImage::ImageRgb8(table)).unwrap();
+        // Rien à l'image : le cadre central sert de repli, l'étiquette serait au-dessus.
+        let located = engine.locate_card_in_photo(jpeg.clone(), false).unwrap();
+        assert!(!located.detected);
+        assert!(located.label_jpeg.is_none_or(|l| image::load_from_memory(&l).is_ok()));
+        assert!(engine.locate_card_in_photo(jpeg.clone(), true).unwrap().label_jpeg.is_none());
+        assert!(engine.identify_sealed(jpeg, "Liste de courses".into(), 6).unwrap().is_empty());
+
+        let label = engine.read_slab_label("2023 POKEMON MEW\nGEM MT\n10\nPSA\n91234567".into()).unwrap();
+        assert_eq!((label.company.as_str(), label.grade, label.cert_number.as_deref()), ("PSA", Some(10.0), Some("91234567")));
+    }
+
+    #[test]
+    fn an_imported_file_is_previewed_then_added_with_the_chosen_card() {
+        let engine = PriceDexEngine::open_in_memory().unwrap();
+        let file = "Nom;Extension;Numéro;Quantité;Version;Grade\n\
+                    Dracaufeu ex;151;199/165;2;Alt Art;\n\
+                    Dracaufeu ex;;;1;;PSA 10\n\
+                    Carte inconnue;151;999;1;;\n";
+        let rows = engine.read_collection_file(file.as_bytes().to_vec()).unwrap();
+        assert_eq!(engine.get_portfolio_summary("EUR".into(), None).unwrap().entries.len(), 0);
+        let quality: Vec<_> = rows.iter().map(|r| r.quality).collect();
+        assert_eq!(quality, [FfiImportMatch::Sure, FfiImportMatch::Check, FfiImportMatch::NotFound]);
+        let sure = rows[0].item.as_ref().unwrap();
+        assert_eq!(sure.catalog_id, "pkmn-sv3pt5-199");
+        assert!(sure.origin.ends_with("151, 199/165"));
+        assert_eq!(sure.details, "Illustration alt., FR, NM");
+        assert!(rows[1].item.as_ref().unwrap().details.ends_with("FR, PSA 10"));
+
+        let mut kept = rows.clone();
+        kept[1].item = rows[0].item.clone();
+        assert_eq!(engine.import_collection_rows(kept).unwrap(), 2);
+        let entries = engine.get_portfolio_summary("EUR".into(), None).unwrap().entries;
+        assert_eq!(entries.iter().map(|e| e.quantity).sum::<u32>(), 3);
+        assert!(engine.read_collection_file(b"pas une liste".to_vec()).is_err());
+    }
 }

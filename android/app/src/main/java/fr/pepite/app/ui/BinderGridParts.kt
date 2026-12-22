@@ -1,43 +1,28 @@
 package fr.pepite.app.ui
 
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.ui.res.stringResource
 import fr.pepite.app.R
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Pets
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -47,7 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,14 +40,9 @@ import coil.compose.AsyncImage
 import fr.pepite.app.ui.theme.HairlineCard
 import fr.pepite.app.ui.theme.ObsidianPalette
 import fr.pepite.app.ui.theme.StatusPill
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-import uniffi.pricedex_ffi.FfiBinder
 import uniffi.pricedex_ffi.FfiBinderSlot
 import uniffi.pricedex_ffi.FfiCardSet
-import uniffi.pricedex_ffi.FfiPokedexSummary
-import uniffi.pricedex_ffi.FfiWishlistItem
-import uniffi.pricedex_ffi.PriceDexEngine
 
 // Éléments de l'onglet Collection : barres, tuiles de cartes et d'extensions, collections en cours.
 
@@ -77,7 +56,10 @@ internal fun DetailTopBar(
     onBack: () -> Unit,
     /** null : cet écran n'a pas d'affichage en liste. */
     listMode: Boolean? = null,
-    onToggleList: () -> Unit = {}
+    onToggleList: () -> Unit = {},
+    /** null : cet écran ne s'épingle pas. */
+    pinned: Boolean? = null,
+    onTogglePin: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -121,6 +103,21 @@ internal fun DetailTopBar(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (pinned != null) {
+                Surface(
+                    onClick = onTogglePin,
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (pinned) ObsidianPalette.AccentTint else ObsidianPalette.Surface,
+                    border = BorderStroke(1.dp, if (pinned) ObsidianPalette.Accent else ObsidianPalette.Border)
+                ) {
+                    Icon(
+                        imageVector = if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                        contentDescription = stringResource(if (pinned) R.string.unpin_from_home else R.string.pin_to_home),
+                        tint = if (pinned) ObsidianPalette.Accent else ObsidianPalette.TextSecondary,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp).size(15.dp)
+                    )
+                }
+            }
             if (listMode != null) {
                 Surface(
                     onClick = onToggleList,
@@ -335,11 +332,9 @@ internal fun InProgressSets(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = stringResource(R.string.in_progress_title).uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = ObsidianPalette.Accent,
-                letterSpacing = 1.1.sp,
-                fontWeight = FontWeight.SemiBold,
+                text = stringResource(R.string.in_progress_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = ObsidianPalette.TextPrimary,
                 modifier = Modifier.weight(1f)
             )
             Text(

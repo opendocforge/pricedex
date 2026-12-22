@@ -39,7 +39,7 @@ struct TrendsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Les plus fortes variations de prix, mises à jour chaque jour.")
-                        .font(.caption)
+                        .font(.app(.caption))
                         .foregroundStyle(Obsidian.textMuted)
 
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -90,7 +90,7 @@ struct TrendsView: View {
                             }
                         }
                         Text("Variations de la cote Cardmarket, en euros. Information, pas un conseil en investissement : les variations passées ne présagent pas des prix futurs.")
-                            .font(.caption2)
+                            .font(.app(.caption2))
                             .foregroundStyle(Obsidian.textMuted)
                             .padding(.top, 4)
                     }
@@ -113,7 +113,7 @@ struct TrendsView: View {
     private func emptyState(_ message: String, retry: Bool) -> some View {
         VStack(spacing: 12) {
             uiText(message)
-                .font(.subheadline)
+                .font(.app(.subheadline))
                 .foregroundStyle(Obsidian.textSecondary)
                 .multilineTextAlignment(.center)
             if retry {
@@ -181,32 +181,32 @@ private struct TrendRow: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.app(.subheadline, .semibold))
                     .foregroundStyle(Obsidian.textPrimary)
                     .lineLimit(2)
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.caption2).foregroundStyle(Obsidian.textMuted).lineLimit(1)
+                    Text(subtitle).font(.app(.caption2)).foregroundStyle(Obsidian.textMuted).lineLimit(1)
                 }
                 Text("\(formatEuro(item.fromCents)) → \(formatEuro(item.toCents))")
-                    .font(.caption2)
+                    .font(.app(.caption2))
                     .monospacedDigit()
                     .foregroundStyle(Obsidian.textSecondary)
                 if !item.fromHistory {
                     Text("Estimation : moyenne des ventes sur 7 j comparée à 30 j")
-                        .font(.system(size: 10))
+                        .font(.app(size: 10))
                         .foregroundStyle(Obsidian.textMuted)
                 }
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 4) {
                 Text(formatEuro(item.toCents))
-                    .font(.subheadline.weight(.bold))
+                    .font(.app(.subheadline, .bold))
                     .monospacedDigit()
                     .foregroundStyle(Obsidian.textPrimary)
                 HStack(spacing: 3) {
                     Image(systemName: up ? "arrow.up.right" : "arrow.down.right").font(.system(size: 10, weight: .bold))
                     Text(verbatim: "\(up ? "+" : "−")\(String(format: "%.1f %%", locale: AppLanguage.locale, Double(abs(item.deltaPercent))))")
-                        .font(.caption2.weight(.bold))
+                        .font(.app(.caption2, .bold))
                         .monospacedDigit()
                 }
                 .foregroundStyle(color)
@@ -274,21 +274,21 @@ struct SealedDetailSheetView: View {
                             SealedThumb(sealedId: p.id, size: 96)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(p.name)
-                                    .font(.headline)
+                                    .font(.app(.headline))
                                     .foregroundStyle(Obsidian.textPrimary)
                                 Text("\(languageFlag(p.language)) \(sealedCategoryLabel(p.category))")
-                                    .font(.caption)
+                                    .font(.app(.caption))
                                     .foregroundStyle(Obsidian.textMuted)
                                 if let price = p.marketPriceEurCents {
                                     Text(p.marketPriceIsEstimate ? "≈ \(formatEuro(price))" : formatEuro(price))
-                                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                                        .font(.app(size: 24, .bold))
                                         .monospacedDigit()
                                         .foregroundStyle(p.marketPriceIsEstimate ? Obsidian.textSecondary : Obsidian.gain)
                                 }
                             }
                         }
                         if let fb = feedback {
-                            Text(fb).font(.caption.weight(.semibold)).foregroundStyle(Obsidian.gain)
+                            Text(fb).font(.app(.caption, .semibold)).foregroundStyle(Obsidian.gain)
                         }
                         HairlineCard {
                             SectionLabel(text: "Évolution du prix")
@@ -305,7 +305,7 @@ struct SealedDetailSheetView: View {
                     .padding(16)
                 } else {
                     Text("Produit introuvable dans le catalogue.")
-                        .font(.subheadline)
+                        .font(.app(.subheadline))
                         .foregroundStyle(Obsidian.textSecondary)
                         .padding(.vertical, 40)
                 }

@@ -1,1 +1,1 @@
-Nouveau : graphique des prix sur chaque carte et chaque scellé, et un onglet Tendances pour repérer les plus fortes hausses du marché.
+Nouveau : l'évolution des prix depuis 2024, le scan des cartes gradées et des produits scellés, et l'import de ta collection depuis une autre application.

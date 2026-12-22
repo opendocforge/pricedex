@@ -130,6 +130,11 @@ pub struct FfiPortfolioEntry {
     pub liquidity_score: u8,
     /// Date d'ajout à la collection, en secondes Unix (tri « Ajout récent »).
     pub added_at_unix: i64,
+    /// Note d'une carte gradée (« PSA 10 ») ; `None` pour une carte brute ou un scellé.
+    pub graded_label: Option<String>,
+    /// Reverse, 1re édition… : valeur de cette version, dont la variation n'est pas connue.
+    #[uniffi(default = false)]
+    pub other_version: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -178,6 +183,9 @@ pub struct FfiFrameDetection {
 pub struct FfiLocatedCard {
     /// Carte vue de face en JPEG (63:88, 630 px de large au moins), à l'endroit.
     pub card_jpeg: Vec<u8>,
+    /// Zone au-dessus de la carte, où se trouve l'étiquette d'un boîtier de gradation : à lire puis
+    /// à passer à `read_slab_label`. Absente quand elle sort de la photo.
+    pub label_jpeg: Option<Vec<u8>>,
     /// Coins de la carte dans la photo envoyée.
     pub quad: FfiCardQuad,
     /// Faux si aucun contour n'a été trouvé (le cadre central a servi de repli).
@@ -195,6 +203,12 @@ pub struct FfiScanCandidate {
     pub number: String,
     pub confidence: f32,
     pub matched_by_ocr: bool,
+    /// Pour choisir d'un coup d'œil quand la première proposition n'est pas la bonne.
+    pub image_url: Option<String>,
+    pub set_name: String,
+    /// Langue imprimée sur la carte (« FR », « EN », « JP », « DE », « IT », « ES »), si le texte lu le
+    /// dit ; sinon, celle que l'utilisateur ajoute d'habitude.
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -220,6 +234,21 @@ pub struct FfiGradingRoi {
     pub expected_value_cents: i64,
     pub recommended: bool,
     pub verdict: String,
+}
+
+/// Étiquette d'une carte gradée.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiSlabLabel {
+    pub company: String,
+    pub grade: Option<f32>,
+    pub cert_number: Option<String>,
+}
+
+/// Produit scellé proposé d'après une photo.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiSealedCandidate {
+    pub product: FfiSealedProduct,
+    pub confidence: f32,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -277,8 +306,33 @@ pub struct FfiTradeItem {
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiPortfolioPoint {
     pub date_label: String,
+    /// Jours écoulés depuis le 1er janvier 1970, pour placer un ajout sur la courbe.
+    pub epoch_day: i64,
     pub market_value_cents: i64,
     pub invested_cents: i64,
+}
+
+/// Couleurs du style « Vitrine », tirées de la carte montrée (0xRRGGBB).
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct FfiCardTone {
+    /// Fond : le texte blanc y reste lisible.
+    pub ground: u32,
+    /// Même teinte plus claire, pour le prix géant derrière la carte.
+    pub glow: u32,
+}
+
+/// Évolution de la cote d'un objet de la collection.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiPriceChange {
+    /// `card` ou `sealed`.
+    pub item_kind: String,
+    pub catalog_id: String,
+    /// Variation en pourcentage ; `None` avec moins de deux jours relevés.
+    pub delta_percent: Option<f32>,
+    /// Jours réellement couverts par la variation : moins que demandé tant que l'historique est court.
+    pub span_days: u32,
+    /// Une cote par jour relevé, en centimes d'euro, de la plus ancienne à la plus récente.
+    pub points: Vec<i64>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -314,19 +368,27 @@ pub struct FfiOwnedCopy {
     pub binder_id: Option<String>,
     pub language: String,
     pub finish: String,
+    /// Nom de la finition dans la langue de l'app (« Reverse Holo »).
+    pub finish_label: String,
     pub condition: String,
     pub graded_label: Option<String>,
     pub quantity: u32,
     pub purchase_price_cents: Option<i64>,
+    /// Valeur actuelle de la ligne (toute la quantité, en centimes d'euro) selon l'état ou la note ;
+    /// `None` sans cote.
+    pub value_cents: Option<i64>,
+    /// Plus ou moins-value de la ligne ; `None` sans cote ou sans prix d'achat.
+    pub gain_cents: Option<i64>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiVariantPrice {
     pub finish: String,
     pub label: String,
-    pub price_cents: i64,
-    /// Vrai quand le prix est déduit d'un coefficient, faux pour une cote relevée.
-    pub is_estimate: bool,
+    /// `None` quand aucune vente de cette version n'est connue.
+    pub price_cents: Option<i64>,
+    /// Vrai pour un prix du marché américain (TCGplayer) converti, faux pour une cote Cardmarket.
+    pub us_market: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -373,14 +435,15 @@ pub struct FfiCardDetail {
     pub graded_estimates: Vec<FfiGradedEstimate>,
     pub history: Vec<FfiCardPricePoint>,
     pub owned_copies: Vec<FfiOwnedCopy>,
-    /// Source of the reference price (`cardmarket_trend`, else `cardmarket_floor_nm`); `None` without a quote.
+    /// Source of the reference price (`cardmarket_trend`, else `cardmarket_floor_nm`, else
+    /// `tcgplayer_market`, the US market price converted to euros); `None` without a quote.
     pub price_source: Option<String>,
     /// When that quote was recorded (RFC 3339), so the UI can show how fresh the price is.
     pub price_recorded_at_iso: Option<String>,
     /// Finition du catalogue (`normal`, `holo`, `alt_art`…), proposée par défaut à l'ajout.
     pub default_finish: String,
-    /// Sans cote, pourquoi : `japanese` (aucune source de prix ouverte), `pocket` (carte du jeu mobile,
-    /// qui ne se vend pas) ou `unknown`. `None` quand la carte a une cote.
+    /// Sans cote, pourquoi : `pocket` (carte du jeu mobile, qui ne se vend pas) ou `unknown`. `None`
+    /// quand la carte a une cote.
     pub no_price_reason: Option<String>,
 }
 
@@ -488,6 +551,10 @@ pub struct FfiPriceChart {
     /// `cardmarket`, `tcgplayer`, `catalog` (valeur figée du catalogue) ou `none`.
     pub source: String,
     pub recorded_at_iso: Option<String>,
+    /// Prix des ventes aux États-Unis (TCGplayer) convertis en euros, un par semaine depuis février
+    /// 2024. Vide sans cote Cardmarket : ces prix sont alors dans `points`.
+    #[uniffi(default = [])]
+    pub us_points: Vec<FfiChartPoint>,
 }
 
 /// Liens vers les places de marché.

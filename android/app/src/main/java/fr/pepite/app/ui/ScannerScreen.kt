@@ -267,6 +267,7 @@ fun ScannerScreen(
                 hasCameraPermission = hasCameraPermission,
                 onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                 onOpenCard = onOpenCard,
+                onOpenSealed = onOpenSealed,
                 onCollectionUpdated = onCollectionUpdated,
                 modifier = Modifier.fillMaxWidth().weight(1f)
             )
@@ -614,7 +615,7 @@ fun ScannerScreen(
                                                 FfiAddCardRequest(
                                                     catalogId = m.cardId,
                                                     binderId = null,
-                                                    language = if (m.cardId.startsWith("pkmn-jp-")) "JP" else "FR",
+                                                    language = defaultAddLanguage(context, m.cardId),
                                                     finish = engine.getCardDetail(m.cardId).defaultFinish,
                                                     condition = "NM",
                                                     gradedCompany = null,

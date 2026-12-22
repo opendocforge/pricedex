@@ -7,7 +7,7 @@ Application TCG nouvelle génération (Pokémon TCG FR/EN/JP + architecture mult
 ## Architecture du Workspace
 
 - `crates/pricedex-domain` — Modèles multi-TCG (`Pokemon`, `OnePiece`, `Lorcana`, `YuGiOh`, `Magic`, `Riftbound`, `FleshAndBlood`), cartes, variantes, produits scellés, cartes gradées, classeurs guidés, cotes et alertes.
-- `crates/pricedex-db` — Base locale **offline-first SQLite + FTS5** (recherche instantanée hors-ligne par nom FR/EN/JP, numéro, code d'extension ou illustrateur), catalogue Pokémon de démarrage, progression de Master Set, et **import/export CSV ouvert**.
+- `crates/pricedex-db` — Base locale **offline-first SQLite + FTS5** (recherche instantanée hors-ligne par nom FR/EN/JP/DE/IT/ES, numéro, code d'extension ou illustrateur), catalogue Pokémon de démarrage, progression de Master Set, et **import (CSV, Excel) et export CSV ouverts** ([détails](docs/import-de-collection.md)).
 - `crates/pricedex-pricing` — Moteur **Portfolio & P&L** multi-devises, **Indice de liquidité** basé sur les ventes 30j, évaluateur d'alertes de prix, et **calculateur de ROI de gradation** (PSA / PCA / BGS / CGC).
 - `crates/pricedex-vision` — Vision par ordinateur **100 % Rust pur** : empreinte visuelle `dHash` pour le scan hors-ligne, **pré-gradation de centrage** (ratios G/D & H/B, éligibilité PSA 10 / BGS Black Label), parseur QR de certificats de slabs et normaliseur EAN/UPC.
 - `crates/pricedex-trade` — **Mode Échange (Trade Room)** avec calcul d'équilibre (±5 %) et encodage QR hors-ligne `pricedex://trade/...`.
@@ -55,6 +55,8 @@ make ios-project
 
 Voir [docs/sources-de-prix.md](docs/sources-de-prix.md) : d'où viennent les cotes, les extensions sans lien Cardmarket exact et le point sur les cotes japonaises.
 
+Voir [docs/catalogue.md](docs/catalogue.md) : comment les nouvelles extensions arrivent dans l'app et dans le scanner sans nouvelle version.
+
 ## Configuration du serveur
 
 Le serveur lit ces variables d'environnement :
@@ -76,7 +78,7 @@ Pour les e-mails, il faut un compte [Brevo](https://www.brevo.com) (300 messages
 
 ## Application iOS
 
-`ios/project.yml` décrit le projet Xcode : l'app `fr.pepite.app` et son widget `fr.pepite.app.widget`. Les deux partagent l'App Group `group.fr.pepite.app`, par lequel l'app transmet la valeur de la collection au widget. Avant la première compilation sur un appareil :
+`ios/project.yml` décrit le projet Xcode : l'app `fr.pepite.app` et ses widgets `fr.pepite.app.widget`. Les deux partagent l'App Group `group.fr.pepite.app`, par lequel l'app transmet aux widgets ce qu'ils montrent (valeur de la collection, extension épinglée, hausses et baisses). Avant la première compilation sur un appareil :
 
 1. renseigner `DEVELOPMENT_TEAM` dans `ios/project.yml` (ou dans Xcode, Signing & Capabilities) ;
 2. déclarer les deux identifiants et l'App Group dans le compte Apple Developer ;
@@ -96,7 +98,32 @@ Le scanner compare la photo à une empreinte de 64 octets par carte, rangée dan
 cargo run --release -p pricedex-importer --bin pricedex-visualindex -- --catalog catalogue.db
 ```
 
+Quand l'image d'une carte a été corrigée ou retirée, passer son identifiant à `--redo` pour refaire ou oublier son empreinte.
+
 `scripts/visual-index/train.py` réapprend tout l'index ; ce n'est utile que pour changer la méthode.
+
+Les cartes allemandes, italiennes et espagnoles partagent la fiche de la carte française ou anglaise (même numéro, même produit Cardmarket). Leurs noms sont dans `crates/pricedex-domain/data/foreign-names.tsv`, compilé dans l'app : la recherche, l'import et le scanner s'en servent. À refaire quand plusieurs extensions sont sorties :
+
+```bash
+scripts/foreign-names.py android/app/src/main/assets/pricedex-catalog.db
+```
+
+### Cartes gradées et produits scellés
+
+Quand la photo montre une carte dans son boîtier, le scanner lit l'étiquette au-dessus d'elle (société, note, numéro de certificat). Une note illisible n'est jamais devinée : l'app la demande. Quand aucune carte n'est reconnue avec certitude, il compare la photo aux boîtes, coffrets et boosters de `sealed-index.bin` et au texte imprimé dessus. Cet index se réapprend quand le catalogue gagne des produits :
+
+```bash
+python3 scripts/visual-index/sealed.py catalogue.db dossier-de-travail crates/pricedex-vision/data/sealed-index.bin
+```
+
+Mesures faites sur des photos fabriquées à partir d'images du catalogue, avec des étiquettes imitées ; elles restent à confirmer sur de vraies photos :
+
+| Situation | Résultat |
+| --- | --- |
+| Carte dans un boîtier (77 photos) | bonne carte 76 fois |
+| Étiquette (80 photos) | société lue 79 fois, note 70 fois, certificat 79 fois, aucune erreur de note ni de certificat |
+| Produit scellé, image seule (233 photos) | bon produit en premier 216 fois |
+| Produit scellé, image et texte (110 photos) | bon produit en premier 100 fois, rien de proposé 6 fois |
 
 ## Signature de l'APK de publication
 

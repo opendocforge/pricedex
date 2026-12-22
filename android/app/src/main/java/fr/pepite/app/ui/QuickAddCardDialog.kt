@@ -19,7 +19,7 @@ import fr.pepite.app.ui.theme.ObsidianPalette
 
 /**
  * Dialogue rapide d'ajout de carte permettant de saisir le prix payé réel (€),
- * la langue (FR/EN/JP), l'état (MT/NM/EX/GD/LP) et la quantité avant ajout.
+ * la langue, l'état (MT/NM/EX/GD/LP) et la quantité avant ajout.
  */
 @Composable
 fun QuickAddCardDialog(
@@ -109,7 +109,7 @@ fun QuickAddCardDialog(
 
                 Text(stringResource(R.string.language), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("FR", "EN", "JP").forEach { code ->
+                    CARD_LANGUAGES.forEach { code ->
                         val active = language == code
                         Surface(
                             onClick = { language = code },

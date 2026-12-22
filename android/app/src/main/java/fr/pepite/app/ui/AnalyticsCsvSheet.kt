@@ -1,7 +1,5 @@
 package fr.pepite.app.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.res.stringResource
 import fr.pepite.app.R
 import android.content.Intent
@@ -37,29 +35,12 @@ fun AnalyticsCsvSheet(
     engine: PriceDexEngine,
     analytics: FfiPortfolioAnalytics,
     onOpenCard: (String) -> Unit,
-    onCollectionImported: () -> Unit,
+    onImport: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var showImportBox by remember { mutableStateOf(false) }
-    var csvInput by remember { mutableStateOf("") }
     var statusMsg by remember { mutableStateOf<String?>(null) }
-    // Fichier exporté par PokéCardex, PokéItem ou PriceDex : lu puis placé dans la zone d'import.
-    val pickCsv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                runCatching {
-                    onEngine {
-                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                    }
-                }.onSuccess { text ->
-                    csvInput = text
-                    showImportBox = true
-                }.onFailure { statusMsg = context.getString(R.string.csv_read_error, it.message ?: it.javaClass.simpleName) }
-            }
-        }
-    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -161,7 +142,7 @@ fun AnalyticsCsvSheet(
                 }
 
                 OutlinedButton(
-                    onClick = { showImportBox = !showImportBox },
+                    onClick = onImport,
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, ObsidianPalette.Border)
@@ -169,52 +150,6 @@ fun AnalyticsCsvSheet(
                     Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp), tint = ObsidianPalette.TextPrimary)
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.import_csv), color = ObsidianPalette.TextPrimary, fontSize = 13.sp)
-                }
-            }
-
-            if (showImportBox) {
-                OutlinedButton(
-                    onClick = { pickCsv.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/vnd.ms-excel")) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, ObsidianPalette.Border)
-                ) {
-                    Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp), tint = ObsidianPalette.TextPrimary)
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.csv_pick_file), color = ObsidianPalette.TextPrimary)
-                }
-                OutlinedTextField(
-                    value = csvInput,
-                    onValueChange = { csvInput = it },
-                    label = { Text(stringResource(R.string.csv_paste_hint)) },
-                    minLines = 4,
-                    maxLines = 8,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
-                Button(
-                    onClick = {
-                        val input = csvInput
-                        scope.launch {
-                            runCatching { onEngine { engine.importCsv(input, null) } }
-                                .onSuccess { n ->
-                                    statusMsg = context.resources.getQuantityString(R.plurals.csv_imported, n.toInt(), n.toInt())
-                                    showImportBox = false
-                                    csvInput = ""
-                                    onCollectionImported()
-                                }
-                                .onFailure { statusMsg = context.getString(R.string.csv_import_error, it.message ?: it.javaClass.simpleName) }
-                        }
-                    },
-                    enabled = csvInput.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ObsidianPalette.Accent,
-                        contentColor = ObsidianPalette.Background
-                    )
-                ) {
-                    Text(stringResource(R.string.csv_import_confirm), fontWeight = FontWeight.SemiBold)
                 }
             }
 

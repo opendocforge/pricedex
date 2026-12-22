@@ -1,1 +1,1 @@
-New: a price chart on every card and sealed product, and a Trends tab to spot the market's biggest movers.
+New: price history since 2024, scanning of graded cards and sealed products, and importing your collection from another app.

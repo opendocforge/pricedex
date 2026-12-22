@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use chrono::{Duration, Utc};
+use chrono::{Duration, NaiveDate, Utc};
 use pricedex_domain::{Card, CardLanguage, CollectionEntry, Currency, ItemKind};
 use rusqlite::{params, OptionalExtension};
 use uuid::Uuid;
@@ -61,11 +61,25 @@ pub struct TradeHistoryRecord {
     pub currency: String,
 }
 
+/// Cotes d'un objet de la collection, une par jour relevé, de la plus ancienne à la plus récente.
 #[derive(Debug, Clone)]
-pub struct PortfolioHistoryPoint {
-    pub date_label: String,
-    pub market_value_cents: i64,
-    pub invested_cents: i64,
+pub struct OwnedPriceSeries {
+    pub item_kind: ItemKind,
+    pub catalog_id: String,
+    pub days: Vec<(NaiveDate, i64)>,
+}
+
+impl OwnedPriceSeries {
+    /// Variation en pourcentage entre le premier et le dernier jour, et nombre de jours couverts.
+    pub fn change(&self) -> Option<(f32, u32)> {
+        let (first_day, first) = *self.days.first()?;
+        let (last_day, last) = *self.days.last()?;
+        let span = u32::try_from((last_day - first_day).num_days()).ok()?;
+        if span == 0 || first <= 0 {
+            return None;
+        }
+        Some(((last - first) as f32 / first as f32 * 100.0, span))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -78,6 +92,47 @@ pub struct CardMoverRecord {
     pub previous_cents: i64,
     pub current_cents: i64,
     pub delta_percent: f32,
+}
+
+/// Nom de l'espèce : le plus fréquent parmi ses cartes, sans ce qui ne décrit qu'une carte
+/// (« Ectoplasma-ex », « Raichu d'Alola », « Flygon - 110/160 »).
+fn species_name<'a>(card_names: impl Iterator<Item = &'a str>) -> Option<String> {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for name in card_names.map(without_card_details).filter(|name| !name.is_empty()) {
+        *counts.entry(name).or_default() += 1;
+    }
+    counts.into_iter().max_by_key(|(name, n)| (*n, std::cmp::Reverse(*name))).map(|(name, _)| name.to_string())
+}
+
+fn without_card_details(name: &str) -> &str {
+    const RANKS: [&str; 14] =
+        ["ex", "EX", "GX", "V", "VMAX", "VSTAR", "V-UNION", "BREAK", "TURBO", "LV.X", "NIV.X", "G", "GL", "C"];
+    const FORMS_BEFORE: [&str; 12] = [
+        "Alolan ", "Galarian ", "Hisuian ", "Paldean ", "M ", "Mega ", "Méga-", "Méga ", "Single Strike ", "Rapid Strike ",
+        "Bloodmoon ", "Teal Mask ",
+    ];
+    const FORMS_AFTER: [&str; 11] = [
+        " d'Alola", " d’Alola", " de Galar", " de Hisui", " de Paldea", " obscur", " δ", " Poing Final", " Mille Poings",
+        " Lune Vermeille", " Masque Turquoise",
+    ];
+    let mut name = name.split(" - ").next().unwrap_or(name).split(" (").next().unwrap_or(name).trim();
+    loop {
+        let before = name;
+        for rank in RANKS {
+            if let Some(rest) = name.strip_suffix(rank).filter(|r| r.ends_with([' ', '-'])) {
+                name = rest.trim_end_matches([' ', '-']);
+            }
+        }
+        for form in FORMS_AFTER {
+            name = name.strip_suffix(form).unwrap_or(name);
+        }
+        for form in FORMS_BEFORE {
+            name = name.strip_prefix(form).unwrap_or(name);
+        }
+        if name == before {
+            return name;
+        }
+    }
 }
 
 impl PriceDexDb {
@@ -157,18 +212,13 @@ impl PriceDexDb {
     ) -> Result<bool, DbError> {
         let conn = self.lock()?;
         let lang = language.as_str();
-        let exists: Option<i64> = conn
-            .query_row(
-                "SELECT 1 FROM wishlist_items WHERE catalog_id = ?1 AND language = ?2",
-                params![catalog_id, lang],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if exists.is_some() {
-            conn.execute(
-                "DELETE FROM wishlist_items WHERE catalog_id = ?1 AND language = ?2",
-                params![catalog_id, lang],
-            )?;
+        // Le cœur vaut pour la carte : souhaitée dans une autre langue, elle est retirée, pas doublée.
+        let mut removed =
+            conn.execute("DELETE FROM wishlist_items WHERE catalog_id = ?1 AND language = ?2", params![catalog_id, lang])?;
+        if removed == 0 {
+            removed = conn.execute("DELETE FROM wishlist_items WHERE catalog_id = ?1", params![catalog_id])?;
+        }
+        if removed > 0 {
             Ok(false)
         } else {
             conn.execute(
@@ -385,7 +435,7 @@ impl PriceDexDb {
             .collect::<Result<HashMap<_, _>, _>>()?;
 
         let mut card_stmt = conn.prepare(
-            "SELECT id, name_fr, name_en, pokedex_number, image_url \
+            "SELECT id, name_fr, name_en, pokedex_number, NULLIF(image_url, '') \
              FROM cards WHERE pokedex_number IS NOT NULL AND pokedex_number > 0 \
              ORDER BY pokedex_number ASC, \
                       CASE WHEN set_id LIKE 'pkmn-jp-%' THEN 1 ELSE 0 END, \
@@ -393,42 +443,46 @@ impl PriceDexDb {
                       id ASC",
         )?;
 
-        let mut by_dex: BTreeMap<u32, PokedexSlotRecord> = BTreeMap::new();
-        let rows = card_stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, u32>(3)?,
-                r.get::<_, Option<String>>(4)?,
-            ))
-        })?;
-
-        for row in rows {
-            let (id, name_fr, name_en, dex, image_url) = row?;
-            let qty = owned_map.get(&id).copied().unwrap_or(0);
-            by_dex
-                .entry(dex)
-                .and_modify(|slot| {
-                    slot.total_prints += 1;
-                    slot.owned_quantity += qty;
-                    if qty > 0 && slot.owned_quantity == qty && image_url.is_some() {
-                        slot.representative_card_id = id.clone();
-                        slot.image_url = image_url.clone();
-                    }
-                })
-                .or_insert(PokedexSlotRecord {
-                    pokedex_number: dex,
-                    name_fr,
-                    name_en,
-                    representative_card_id: id,
-                    image_url,
-                    owned_quantity: qty,
-                    total_prints: 1,
-                });
+        struct Print {
+            id: String,
+            name_fr: String,
+            name_en: String,
+            image_url: Option<String>,
+        }
+        let mut prints: BTreeMap<u32, Vec<Print>> = BTreeMap::new();
+        let mut rows = card_stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let print = Print { id: r.get(0)?, name_fr: r.get(1)?, name_en: r.get(2)?, image_url: r.get(4)? };
+            prints.entry(r.get(3)?).or_default().push(print);
         }
 
-        let slots: Vec<PokedexSlotRecord> = by_dex.into_values().collect();
+        let slots: Vec<PokedexSlotRecord> = prints
+            .into_iter()
+            .filter_map(|(pokedex_number, prints)| {
+                let name_en = species_name(prints.iter().map(|p| p.name_en.as_str()))?;
+                // Une carte non traduite porte son nom anglais : seules les autres donnent le nom français.
+                // « Togepi, Mélo et Toudoudou » : l'espèce s'appelle pareil dans les deux langues.
+                let translated = prints.iter().filter(|p| p.name_fr != p.name_en).map(|p| p.name_fr.as_str());
+                let same_name = |fr: &String| {
+                    fr.match_indices(&name_en).any(|(at, _)| !fr[at + name_en.len()..].starts_with(char::is_alphabetic))
+                };
+                let name_fr = species_name(translated).filter(|fr| !same_name(fr)).unwrap_or_else(|| name_en.clone());
+                let owned = |p: &Print| owned_map.get(&p.id).copied().unwrap_or(0);
+                // Une carte possédée, sinon une carte au nom de l'espèce, sinon la première.
+                let shown = (prints.iter().find(|p| owned(p) > 0 && p.image_url.is_some()))
+                    .or_else(|| prints.iter().find(|p| p.name_en == name_en && p.image_url.is_some()))
+                    .or(prints.first())?;
+                Some(PokedexSlotRecord {
+                    pokedex_number,
+                    name_fr,
+                    name_en,
+                    representative_card_id: shown.id.clone(),
+                    image_url: shown.image_url.clone(),
+                    owned_quantity: prints.iter().map(owned).sum(),
+                    total_prints: prints.len() as u32,
+                })
+            })
+            .collect();
         let owned_species = slots.iter().filter(|s| s.owned_quantity > 0).count() as u32;
         Ok((owned_species, slots))
     }
@@ -497,162 +551,87 @@ impl PriceDexDb {
         rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
     }
 
-    /// Calcule la courbe historique réelle du portefeuille sur `days` jours (Valeur marché vs Investi)
-    /// à partir des `price_quotes` réelles en base.
-    pub fn compute_portfolio_history(&self, days: u32) -> Result<Vec<PortfolioHistoryPoint>, DbError> {
-        let entries = self.list_collection_entries(None)?;
-        let now = Utc::now();
-        let buckets: Vec<i64> = match days {
-            0..=7 => vec![7, 6, 5, 4, 3, 2, 1, 0],
-            8..=30 => vec![30, 25, 20, 15, 10, 7, 3, 0],
-            31..=90 => vec![90, 75, 60, 45, 30, 15, 7, 0],
-            _ => vec![365, 300, 240, 180, 120, 60, 30, 0],
-        };
-
-        let conn = self.lock()?;
-        let mut quote_stmt = conn.prepare(
-            r#"
-            SELECT price_cents
-            FROM price_quotes
-            WHERE item_kind = ?1
-              AND catalog_id = ?2
-              AND language = ?3
-              AND ((?4 IS NULL AND graded_key IS NULL) OR graded_key = ?4)
-              AND recorded_at <= ?5
-            ORDER BY recorded_at DESC
-            LIMIT 1
-            "#,
-        )?;
-        let mut earliest_stmt = conn.prepare(
-            r#"
-            SELECT price_cents
-            FROM price_quotes
-            WHERE item_kind = ?1
-              AND catalog_id = ?2
-              AND language = ?3
-              AND ((?4 IS NULL AND graded_key IS NULL) OR graded_key = ?4)
-            ORDER BY recorded_at ASC
-            LIMIT 1
-            "#,
-        )?;
-
-        let mut points = Vec::with_capacity(buckets.len());
-        for d in buckets {
-            let cutoff = now - Duration::days(d);
-            let cutoff_str = cutoff.to_rfc3339();
-            let mut market_sum = 0i64;
-            let mut invested_sum = 0i64;
-
-            for entry in &entries {
-                // Mêmes replis que la valeur affichée : cote Cardmarket, puis langue de
-                // l'exemplaire, puis EN ; pour une carte gradée sans cote à sa note, cote brute
-                // × coefficient de la note.
-                let gkey = entry
-                    .graded
-                    .as_ref()
-                    .map(pricedex_domain::format_graded_key);
-                let langs = pricedex_domain::valuation_languages(entry.language);
-                let raw_multiplier = match (&entry.graded, entry.item_kind) {
-                    (Some(g), ItemKind::Card) => {
-                        pricedex_domain::graded_value_multiplier(g.company, g.grade)
-                    }
-                    (None, ItemKind::Card) => entry.condition.price_multiplier(),
-                    _ => 1.0,
-                };
-                let mut candidates: Vec<(CardLanguage, Option<&str>, f64)> = Vec::new();
-                if let Some(key) = gkey.as_deref() {
-                    candidates.extend(langs.iter().map(|l| (*l, Some(key), 1.0)));
-                }
-                candidates.extend(langs.iter().map(|l| (*l, None, raw_multiplier)));
-
-                let mut unit = 0i64;
-                for (lang, key, multiplier) in candidates {
-                    let at_cutoff: Option<i64> = quote_stmt
-                        .query_row(
-                            params![
-                                entry.item_kind.as_str(),
-                                entry.catalog_id,
-                                lang.as_str(),
-                                key,
-                                cutoff_str
-                            ],
-                            |r| r.get(0),
-                        )
-                        .optional()?;
-                    let cents = match at_cutoff {
-                        Some(c) => Some(c),
-                        None => earliest_stmt
-                            .query_row(
-                                params![
-                                    entry.item_kind.as_str(),
-                                    entry.catalog_id,
-                                    lang.as_str(),
-                                    key
-                                ],
-                                |r| r.get(0),
-                            )
-                            .optional()?,
-                    };
-                    if let Some(c) = cents {
-                        unit = (c as f64 * multiplier).round() as i64;
-                        break;
-                    }
-                }
-                market_sum += unit * entry.quantity as i64;
-                if let Some(cost) = entry.purchase_price_cents {
-                    invested_sum += cost * entry.quantity as i64;
-                }
-            }
-
-            points.push(PortfolioHistoryPoint {
-                date_label: cutoff.format("%d/%m").to_string(),
-                market_value_cents: market_sum,
-                invested_cents: invested_sum,
-            });
-        }
-        Ok(points)
-    }
-
-    /// Top hausses et baisses du marché (en priorité parmi la collection, sinon tout le catalogue).
-    pub fn compute_top_movers(&self, limit: usize) -> Result<Vec<CardMoverRecord>, DbError> {
+    /// Cote Cardmarket jour par jour, sur `days` jours, des cartes et scellés de la collection.
+    /// Les moyennes d'amorce (30 et 7 jours) n'y sont pas : ce ne sont pas des relevés du jour.
+    /// Quand la cote passe de la tendance à l'estimation (ou l'inverse), la série repart de là :
+    /// comparer les deux montrerait une hausse ou une baisse qui n'a pas eu lieu.
+    pub fn owned_price_series(&self, days: u32) -> Result<Vec<OwnedPriceSeries>, DbError> {
+        let since = (Utc::now() - Duration::days(i64::from(days))).date_naive();
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
             r#"
-            WITH ranked AS (
-                SELECT catalog_id, price_cents, recorded_at,
-                       ROW_NUMBER() OVER (PARTITION BY catalog_id ORDER BY recorded_at ASC) AS rn_first,
-                       ROW_NUMBER() OVER (PARTITION BY catalog_id ORDER BY recorded_at DESC) AS rn_last
-                FROM price_quotes
-                WHERE item_kind = 'card' AND language = 'FR' AND graded_key IS NULL AND source IN ('cardmarket_trend', 'cardmarket_estimate')
-            )
-            SELECT c.id, c.name_fr, c.number, c.image_url,
-                   f.price_cents AS first_price,
-                   l.price_cents AS last_price,
-                   c.name_en
-            FROM cards c
-            JOIN ranked f ON f.catalog_id = c.id AND f.rn_first = 1
-            JOIN ranked l ON l.catalog_id = c.id AND l.rn_last = 1
-            WHERE f.price_cents >= 200 AND l.price_cents > 0 AND f.price_cents != l.price_cents
-            ORDER BY ABS(CAST(l.price_cents - f.price_cents AS REAL) / f.price_cents) DESC
-            LIMIT ?1
+            SELECT q.item_kind, q.catalog_id, substr(q.recorded_at, 1, 10) AS day, q.price_cents,
+                   q.source
+            FROM (SELECT DISTINCT item_kind, catalog_id FROM collection_entries) e
+            JOIN price_quotes q ON q.item_kind = e.item_kind AND q.catalog_id = e.catalog_id
+            WHERE q.language = 'FR'
+              AND q.graded_key IS NULL
+              AND q.source IN ('cardmarket_trend', 'cardmarket_estimate')
+              AND substr(q.recorded_at, 1, 10) >= ?1
+            ORDER BY q.item_kind, q.catalog_id, q.recorded_at
             "#,
         )?;
-        let rows = stmt.query_map(params![limit.max(1) as i64], |r| {
-            let prev: i64 = r.get(4)?;
-            let curr: i64 = r.get(5)?;
-            let delta = ((curr - prev) as f32 / prev as f32) * 100.0;
-            Ok(CardMoverRecord {
-                card_id: r.get(0)?,
-                name_fr: r.get(1)?,
-                name_en: r.get(6)?,
-                number: r.get(2)?,
-                image_url: r.get(3)?,
-                previous_cents: prev,
-                current_cents: curr,
-                delta_percent: delta,
-            })
-        })?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+        let mut rows = stmt.query(params![since.format("%Y-%m-%d").to_string()])?;
+        let mut series: Vec<OwnedPriceSeries> = Vec::new();
+        let mut last_source = String::new();
+        while let Some(r) = rows.next()? {
+            let kind: String = r.get(0)?;
+            let catalog_id: String = r.get(1)?;
+            let day: String = r.get(2)?;
+            let cents: i64 = r.get(3)?;
+            let source: String = r.get(4)?;
+            let (Some(item_kind), Ok(day)) =
+                (ItemKind::from_str_code(&kind), NaiveDate::parse_from_str(&day, "%Y-%m-%d"))
+            else {
+                continue;
+            };
+            let same = series
+                .last()
+                .is_some_and(|s| s.item_kind == item_kind && s.catalog_id == catalog_id);
+            if !same {
+                series.push(OwnedPriceSeries { item_kind, catalog_id, days: Vec::new() });
+            }
+            let current = &mut series.last_mut().expect("série ajoutée juste au-dessus").days;
+            if source != last_source {
+                current.clear();
+                last_source = source;
+            }
+            match current.last_mut() {
+                // Plusieurs relevés le même jour : le dernier fait foi.
+                Some(last) if last.0 == day => last.1 = cents,
+                _ => current.push((day, cents)),
+            }
+        }
+        Ok(series)
+    }
+
+    /// Plus fortes hausses et baisses des cartes de la collection sur 30 jours, d'après leurs relevés.
+    /// Celles du marché entier sont publiées avec les prix (onglet Tendances).
+    pub fn compute_top_movers(&self, limit: usize) -> Result<Vec<CardMoverRecord>, DbError> {
+        let mut moves: Vec<(f32, OwnedPriceSeries)> = self
+            .owned_price_series(30)?
+            .into_iter()
+            .filter(|s| s.item_kind == ItemKind::Card && s.days.first().is_some_and(|d| d.1 >= 200))
+            .filter_map(|s| Some((s.change()?.0, s)))
+            .filter(|(percent, _)| *percent != 0.0)
+            .collect();
+        moves.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+        moves.truncate(limit);
+        let mut out = Vec::with_capacity(moves.len());
+        for (delta_percent, series) in moves {
+            let Some(card) = self.get_card(&series.catalog_id)? else { continue };
+            out.push(CardMoverRecord {
+                card_id: card.id,
+                name_fr: card.name_fr,
+                name_en: card.name_en,
+                number: card.number,
+                image_url: card.image_url,
+                previous_cents: series.days.first().map_or(0, |d| d.1),
+                current_cents: series.days.last().map_or(0, |d| d.1),
+                delta_percent,
+            });
+        }
+        Ok(out)
     }
 
     /// Retourne toutes les cartes correspondant à un Pokémon précis (ex. « Dracaufeu ») sur toutes les extensions.
@@ -736,6 +715,21 @@ mod tests {
     use pricedex_domain::{CardCondition, CardFinish};
 
     #[test]
+    fn a_species_is_not_named_after_one_of_its_cards() {
+        let name = |cards: &[&str]| species_name(cards.iter().copied()).unwrap();
+        assert_eq!(name(&["Raichu d'Alola", "Raichu", "Raichu-GX"]), "Raichu");
+        assert_eq!(name(&["Ectoplasma-ex", "Ectoplasma", "Ectoplasma obscur"]), "Ectoplasma");
+        assert_eq!(name(&["Flygon - 110/160 (Cosmos Holo)", "Flygon", "Flygon ex"]), "Flygon");
+        assert_eq!(name(&["Thundurus - 052/198"]), "Thundurus");
+        assert_eq!(name(&["Arceus-VSTAR", "Arceus V"]), "Arceus");
+        // Ces noms contiennent un tiret, un point ou une lettre finale qui leur appartiennent.
+        assert_eq!(name(&["Ho-Oh ex", "Ho-Oh"]), "Ho-Oh");
+        assert_eq!(name(&["Porygon-Z", "Porygon-Z GX"]), "Porygon-Z");
+        assert_eq!(name(&["M. Mime", "M. Mime de Galar"]), "M. Mime");
+        assert_eq!(species_name(std::iter::empty()), None);
+    }
+
+    #[test]
     fn wishlist_sold_duplicates_and_history_work() {
         let db = PriceDexDb::open_in_memory().unwrap();
         seed_pokemon_starter_catalog(&db).unwrap();
@@ -746,6 +740,10 @@ mod tests {
         assert!(db.is_in_wishlist("pkmn-sv3pt5-199").unwrap());
         assert_eq!(db.list_wishlist().unwrap().len(), 1);
         assert!(!db.toggle_wishlist("pkmn-sv3pt5-199", CardLanguage::Fr, None).unwrap());
+        // Souhaitée en allemand, retirée d'où que ce soit.
+        assert!(db.toggle_wishlist("pkmn-sv3pt5-199", CardLanguage::De, None).unwrap());
+        assert!(!db.toggle_wishlist("pkmn-sv3pt5-199", CardLanguage::Fr, None).unwrap());
+        assert!(!db.is_in_wishlist("pkmn-sv3pt5-199").unwrap());
         assert!(!db.is_in_wishlist("pkmn-sv3pt5-199").unwrap());
 
         // Add 2 copies -> duplicate + sell 1 copy -> realized profit
@@ -779,10 +777,36 @@ mod tests {
             .unwrap()
             .contains("\"deleted\""));
 
-        // Portfolio history & trade log
-        let hist = db.compute_portfolio_history(30).unwrap();
-        assert_eq!(hist.len(), 8);
-        assert!(hist.last().unwrap().market_value_cents > 0);
+        // Mini-courbe d'une carte possédée : un point par jour, le dernier relevé du jour, et la
+        // série repart quand la source change.
+        let quote = |days_ago: i64, source, cents| pricedex_domain::PriceQuote {
+            item_kind: ItemKind::Card,
+            catalog_id: "pkmn-sv3pt5-199".into(),
+            language: CardLanguage::Fr,
+            finish: CardFinish::AltArt,
+            graded_key: None,
+            source,
+            price_cents: cents,
+            currency: Currency::Eur,
+            sales_30d: 0,
+            recorded_at: now - Duration::days(days_ago),
+        };
+        db.lock().unwrap().execute("DELETE FROM price_quotes", []).unwrap();
+        use pricedex_domain::PriceSource::{CardmarketAverage, CardmarketEstimate, CardmarketTrend};
+        db.insert_price_quote(&quote(40, CardmarketTrend, 5_000)).unwrap();
+        db.insert_price_quote(&quote(6, CardmarketEstimate, 90_000)).unwrap();
+        db.insert_price_quote(&quote(4, CardmarketTrend, 10_000)).unwrap();
+        db.insert_price_quote(&quote(3, CardmarketAverage, 77_000)).unwrap();
+        db.insert_price_quote(&quote(2, CardmarketTrend, 11_000)).unwrap();
+        db.insert_price_quote(&quote(0, CardmarketTrend, 12_500)).unwrap();
+        let series = db.owned_price_series(30).unwrap();
+        assert_eq!(series.len(), 1);
+        assert_eq!(series[0].days.iter().map(|d| d.1).collect::<Vec<_>>(), [10_000, 11_000, 12_500]);
+        assert_eq!(series[0].change(), Some((25.0, 4)));
+        assert_eq!(db.owned_price_series(1).unwrap()[0].change(), None);
+        let movers = db.compute_top_movers(5).unwrap();
+        assert_eq!(movers.len(), 1);
+        assert_eq!((movers[0].previous_cents, movers[0].current_cents), (10_000, 12_500));
 
         let tr = db
             .record_trade_history("PDX-42", 19800, 19500, "Dracaufeu ex", "Noctali", "EUR")

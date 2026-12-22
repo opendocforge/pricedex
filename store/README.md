@@ -29,6 +29,9 @@ GAME FREAK ou The Pokémon Company. Ces textes s'en tiennent donc à un usage de
   et sur les pages web du serveur.
 - Captures d'écran : préférer des cartes floutées ou des photos de ses propres cartes, plutôt que
   les visuels officiels en grand.
+- Pas de « gratuit » dans le nom, le sous-titre ni la description courte : Apple et Google refusent les
+  mentions de prix à ces endroits. La description longue peut le dire.
+- Les nombres de cartes et de scellés viennent du catalogue : les vérifier avant chaque envoi.
 - Les noms de concurrents (PokéItem, PokéCardex) ne figurent que dans l'app, pour l'import de leurs
   fichiers CSV, jamais dans les fiches.
 

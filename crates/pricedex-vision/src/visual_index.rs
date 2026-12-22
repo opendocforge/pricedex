@@ -56,6 +56,14 @@ impl VisualIndex {
         })
     }
 
+    /// Index des produits scellés livré avec l'app.
+    pub fn embedded_sealed() -> &'static VisualIndex {
+        static INDEX: OnceLock<VisualIndex> = OnceLock::new();
+        INDEX.get_or_init(|| {
+            Self::parse(include_bytes!("../data/sealed-index.bin")).expect("index des scellés embarqué illisible")
+        })
+    }
+
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let mut r = Reader { bytes, at: 0 };
         if r.take(4)? != MAGIC {
@@ -84,20 +92,20 @@ impl VisualIndex {
             .map(|b| u64::from_le_bytes(*b))
             .collect();
         let vectors: Vec<i8> = r.take(count.checked_mul(dim)?)?.iter().map(|&b| b as i8).collect();
-        let norms = vectors
-            .chunks_exact(dim)
-            .map(|v| (v.iter().map(|&x| i32::from(x) * i32::from(x)).sum::<i32>() as f32).sqrt().max(1.0))
-            .collect();
+        let norms = norms_of(&vectors, dim);
         Some(Self { grid_w, grid_h, dim, mean, projection, ids, vectors, norms })
     }
 
-    /// Fichier relisible par [`Self::parse`], avec ces vecteurs en plus (cartes nouvelles).
-    pub fn with_added(source: &[u8], added: &[(String, Signature)]) -> Option<Vec<u8>> {
+    /// Fichier relisible par [`Self::parse`], sans l'empreinte de `stale` (images corrigées) et avec
+    /// ces vecteurs en plus (cartes nouvelles).
+    pub fn with_added(source: &[u8], stale: &[String], added: &[(String, Signature)]) -> Option<Vec<u8>> {
         let index = Self::parse(source)?;
+        let stale: Vec<u64> = stale.iter().map(|id| id_key(id)).collect();
         let mut rows: Vec<(u64, Vec<i8>)> =
             index.ids.iter().copied().zip(index.vectors.chunks_exact(index.dim).map(<[i8]>::to_vec)).collect();
+        rows.retain(|(key, _)| !stale.contains(key));
         for (id, signature) in added {
-            if signature.len() == index.dim && index.position(id).is_none() {
+            if signature.len() == index.dim && (index.position(id).is_none() || stale.contains(&id_key(id))) {
                 rows.push((id_key(id), quantize(signature)));
             }
         }
@@ -114,6 +122,32 @@ impl VisualIndex {
             out.extend(v.iter().map(|&x| x as u8));
         }
         Some(out)
+    }
+
+    /// Cet index avec les cartes arrivées depuis la version de l'app. Un vecteur d'une autre taille
+    /// (index d'une autre génération) est ignoré.
+    pub fn extended(&self, added: impl IntoIterator<Item = (String, Vec<u8>)>) -> Self {
+        let known: Vec<(u64, &[i8])> = self.ids.iter().copied().zip(self.vectors.chunks_exact(self.dim)).collect();
+        let fresh: Vec<(u64, Vec<i8>)> = added
+            .into_iter()
+            .filter(|(id, v)| v.len() == self.dim && self.position(id).is_none())
+            .map(|(id, v)| (id_key(&id), v.into_iter().map(|b| b as i8).collect()))
+            .collect();
+        let mut rows = known;
+        rows.extend(fresh.iter().map(|(id, v)| (*id, v.as_slice())));
+        rows.sort_by_key(|r| r.0);
+        rows.dedup_by_key(|r| r.0);
+        let vectors: Vec<i8> = rows.iter().flat_map(|(_, v)| v.iter().copied()).collect();
+        Self {
+            grid_w: self.grid_w,
+            grid_h: self.grid_h,
+            dim: self.dim,
+            mean: self.mean.clone(),
+            projection: self.projection.clone(),
+            ids: rows.iter().map(|r| r.0).collect(),
+            norms: norms_of(&vectors, self.dim),
+            vectors,
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -236,6 +270,18 @@ impl<'a> Reader<'a> {
 /// FNV-1a 64 bits de l'identifiant de la carte.
 fn id_key(card_id: &str) -> u64 {
     card_id.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+}
+
+/// Empreinte telle qu'elle est stockée et publiée : un octet signé par direction.
+pub fn stored_signature(signature: &Signature) -> Vec<u8> {
+    quantize(signature).into_iter().map(|v| v as u8).collect()
+}
+
+fn norms_of(vectors: &[i8], dim: usize) -> Vec<f32> {
+    vectors
+        .chunks_exact(dim)
+        .map(|v| (v.iter().map(|&x| i32::from(x) * i32::from(x)).sum::<i32>() as f32).sqrt().max(1.0))
+        .collect()
 }
 
 fn quantize(v: &Signature) -> Vec<i8> {
@@ -540,9 +586,26 @@ const SIDES: [([usize; 2], f32, f32); 8] = [
     ([1, 2], -1.0, 0.0),
 ];
 
+/// Ce que l'on cherche : ce que coûte une déformation, et s'il faut aussi regarder tête en bas.
+#[derive(Clone, Copy)]
+struct Shape {
+    cost: fn(&Corners) -> f32,
+    flips: &'static [bool],
+}
+
+const CARD: Shape = Shape { cost: stretch_cost, flips: &[false, true] };
+/// Une boîte se photographie à l'endroit, et ses proportions ne sont pas connues d'avance.
+const PRODUCT: Shape = Shape { cost: skew_cost, flips: &[false] };
+
 /// Compare chaque départ au catalogue et ajuste les coins des meilleures pistes.
 fn follow(photo: &DynamicImage, index: &VisualIndex, starts: &[Corners], scales: &[f32]) -> Option<Track> {
-    let sampler = Sampler::new(photo, starts.iter().map(width_of).reduce(f32::min)?);
+    follow_all(photo, index, starts, scales, CARD).into_iter().next()
+}
+
+/// Les trois meilleures pistes, la plus ressemblante d'abord.
+fn follow_all(photo: &DynamicImage, index: &VisualIndex, starts: &[Corners], scales: &[f32], shape: Shape) -> Vec<Track> {
+    let Some(width) = starts.iter().map(width_of).reduce(f32::min) else { return Vec::new() };
+    let sampler = Sampler::new(photo, width);
     let mut view = vec![0u8; VIEW_W * VIEW_H * 3];
     let mut look = |q: &Corners| sampler.view(q, &mut view).then(|| index.signature(&view));
 
@@ -551,10 +614,10 @@ fn follow(photo: &DynamicImage, index: &VisualIndex, starts: &[Corners], scales:
         // Les premiers contours sont les plus probables : on les essaie à toutes les tailles.
         let scales = if rank < 2 { scales } else { &scales[..scales.len().min(2)] };
         for &f in scales {
-            for flip in [false, true] {
+            for &flip in shape.flips {
                 let q = if flip { turned(&scaled(start, f)) } else { scaled(start, f) };
                 let Some(signature) = look(&q) else { continue };
-                let cost = stretch_cost(&q);
+                let cost = (shape.cost)(&q);
                 for mut m in index.nearest(&signature, 3) {
                     m.similarity -= cost;
                     match tracks.iter_mut().find(|t| t.card == m.position) {
@@ -576,7 +639,7 @@ fn follow(photo: &DynamicImage, index: &VisualIndex, starts: &[Corners], scales:
         for _ in 0..4 {
             let before = t.similarity;
             let mut attempt = |t: &mut Track, q: Corners| {
-                if let Some(s) = look(&q).map(|s| index.similarity(t.card, &s) - stretch_cost(&q)) {
+                if let Some(s) = look(&q).map(|s| index.similarity(t.card, &s) - (shape.cost)(&q)) {
                     if s > t.similarity {
                         (t.quad, t.similarity) = (q, s);
                     }
@@ -627,8 +690,54 @@ fn follow(photo: &DynamicImage, index: &VisualIndex, starts: &[Corners], scales:
         climb(t, 0.02, Moves::Corners);
         climb(t, 0.008, Moves::Corners);
     }
-    best_first(&mut tracks, 1);
-    tracks.pop()
+    best_first(&mut tracks, 3);
+    tracks
+}
+
+/// Produit scellé trouvé dans une photo.
+pub struct ProductView {
+    pub quad: CardQuad,
+    /// Ressemblance de chaque produit de l'index, dans l'ordre de ses positions.
+    pub similarities: Vec<f32>,
+}
+
+/// Cherche dans la photo une boîte, un booster ou une tin de l'index des scellés : des cadres de
+/// toutes formes, au centre de la photo, sont comparés au catalogue puis ajustés.
+pub fn locate_product(photo: &DynamicImage, index: &VisualIndex) -> Option<ProductView> {
+    let (pw, ph) = (photo.width() as f32, photo.height() as f32);
+    let mut starts = Vec::new();
+    for aspect in [0.5f32, 0.6, 0.72, 0.86, 1.05, 1.3, 1.7] {
+        // La plus grande boîte de cette forme qui tient dans la photo.
+        let (w, h) = if pw / ph > aspect { (ph * aspect, ph) } else { (pw, pw / aspect) };
+        for size in [0.5f32, 0.64, 0.8, 0.96] {
+            let (w, h) = (w * size, h * size);
+            for (dx, dy) in GRID {
+                let (cx, cy) = (pw / 2.0 + dx * w, ph / 2.0 + dy * w);
+                let (x0, x1, y0, y1) = (cx - w / 2.0, cx + w / 2.0, cy - h / 2.0, cy + h / 2.0);
+                starts.push([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
+            }
+        }
+    }
+    let tracks = follow_all(photo, index, &starts, &[1.0], PRODUCT);
+    let sampler = Sampler::new(photo, width_of(&tracks.first()?.quad));
+    let mut view = vec![0u8; VIEW_W * VIEW_H * 3];
+    let mut similarities = vec![0f32; index.len()];
+    for t in &tracks {
+        if sampler.view(&t.quad, &mut view) {
+            for (best, s) in similarities.iter_mut().zip(index.similarities(&index.signature(&view))) {
+                *best = best.max(s);
+            }
+        }
+    }
+    Some(ProductView { quad: to_quad(&tracks[0].quad), similarities })
+}
+
+/// Coût d'un cadre qui n'est plus un rectangle vu presque de face.
+fn skew_cost(q: &Corners) -> f32 {
+    let side = |a: usize, b: usize| (q[a].0 - q[b].0).hypot(q[a].1 - q[b].1).max(1e-3);
+    let skew = (side(0, 2) / side(1, 3)).ln().abs() + (side(0, 1) / side(3, 2)).ln().abs() + (side(0, 3) / side(1, 2)).ln().abs();
+    let aspect = ((side(0, 1) + side(3, 2)) / (side(0, 3) + side(1, 2)) / 0.95).ln().abs();
+    0.4 * (skew - 0.2).max(0.0) + 0.5 * (aspect - 0.9).max(0.0)
 }
 
 const PLANE_SIDE: u32 = 512;
@@ -706,7 +815,7 @@ mod tests {
         let base = VisualIndex::embedded();
         let face = face();
         let signature = base.signature_of(&DynamicImage::ImageRgb8(face.clone()));
-        let bytes = VisualIndex::with_added(source, &[("test-1".into(), signature)]).unwrap();
+        let bytes = VisualIndex::with_added(source, &[], &[("test-1".into(), signature)]).unwrap();
         let index = VisualIndex::parse(&bytes).unwrap();
         assert_eq!(index.len(), base.len() + 1);
         assert!(base.position("test-1").is_none());
@@ -733,5 +842,21 @@ mod tests {
         assert!(VisualIndex::parse(&source[..source.len() - 1]).is_none());
         assert!(VisualIndex::parse(b"PVI2").is_none());
         assert!(VisualIndex::parse(&[]).is_none());
+    }
+
+    #[test]
+    fn a_box_is_found_whatever_its_shape() {
+        // Boîte large imaginaire : le contenu de la carte d'essai, étiré.
+        let product = DynamicImage::ImageRgb8(imageops::resize(&face(), 420, 300, imageops::FilterType::Triangle));
+        let source = include_bytes!("../data/sealed-index.bin");
+        let shipped = VisualIndex::embedded_sealed();
+        let bytes = VisualIndex::with_added(source, &[], &[("boite-essai".into(), shipped.signature_of(&product))]).unwrap();
+        let index = VisualIndex::parse(&bytes).unwrap();
+        let mut table = RgbImage::from_fn(900, 1200, |x, y| Rgb([(90 + (x * 7 + y * 3) % 30) as u8, 70, 60]));
+        imageops::overlay(&mut table, &imageops::resize(&product.to_rgb8(), 640, 457, imageops::FilterType::Triangle), 150, 350);
+        let found = locate_product(&DynamicImage::ImageRgb8(table), &index).unwrap();
+        let best = (0..index.len()).max_by(|a, b| found.similarities[*a].total_cmp(&found.similarities[*b])).unwrap();
+        assert_eq!(Some(best), index.position("boite-essai"));
+        assert!((found.quad.top_left.x - 150.0).abs() < 40.0 && (found.quad.bottom_right.y - 807.0).abs() < 40.0);
     }
 }

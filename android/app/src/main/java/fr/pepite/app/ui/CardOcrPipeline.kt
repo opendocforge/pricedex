@@ -18,8 +18,7 @@ data class OcrLiveSignals(
     val detectedName: String? = null,
     val detectedNumber: String? = null,
     val detectedSetCode: String? = null,
-    val detectedYear: String? = null,
-    val detectedLang: String = "FR"
+    val detectedYear: String? = null
 )
 
 /** Texte lu sur la carte, par zone (format attendu par le moteur), et indices affichables. */
@@ -62,6 +61,9 @@ fun readCardText(card: Bitmap, recognizer: TextRecognizer, japaneseRecognizer: T
 
     return CardReading(formatTaggedOcr(header, footer, body), extractLiveSignals(header, footer, body))
 }
+
+/** Lit tout le texte d'une image : étiquette d'un boîtier, emballage d'un produit scellé. */
+fun readPlainText(image: Bitmap, recognizer: TextRecognizer): String = runMlKitSync(recognizer, image)
 
 private fun readZone(zone: Bitmap, targetWidth: Int, contrast: Float, invert: Boolean, read: (Bitmap) -> String): String {
     val prepared = prepareZoneBitmap(zone, targetWidth, contrast, invert)
@@ -186,25 +188,10 @@ fun extractLiveSignals(header: String, footer: String, body: String): OcrLiveSig
         }
         ?.take(22)
 
-    val lang = detectCardLanguageV2(all, detectedSet)
     return OcrLiveSignals(
         detectedName = detectedName,
         detectedNumber = detectedNum,
         detectedSetCode = detectedSet,
-        detectedYear = detectedYear,
-        detectedLang = lang
+        detectedYear = detectedYear
     )
-}
-
-fun detectCardLanguageV2(raw: String, detectedSetCode: String?): String {
-    if (raw.any(::isJapaneseChar)) {
-        return "JP"
-    }
-    if (detectedSetCode != null && (detectedSetCode.startsWith("SV") && detectedSetCode.length >= 4 || detectedSetCode in setOf("S8B", "S12A", "M1L", "M1S", "M2A", "M6A", "SM12A"))) {
-        return "JP"
-    }
-    val upper = raw.uppercase()
-    val hasFr = Regex("""\b(FR|PV|FAIBLESSE|RETRAITE|DRESSEUR|NIVEAU)\b""").containsMatchIn(upper)
-    val hasEn = Regex("""\b(EN|HP|WEAKNESS|RETREAT|TRAINER|STAGE|BASIC)\b""").containsMatchIn(upper)
-    return if (hasEn && !hasFr) "EN" else "FR"
 }

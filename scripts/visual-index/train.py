@@ -159,8 +159,13 @@ def learn(pictures):
     jobs = [(pictures[chosen[k : k + 500]], k) for k in range(0, len(chosen), 500)]
     with Pool() as pool:
         photos = np.concatenate(pool.map(damaged_features, jobs))
-    clean = features(pictures[chosen]).astype(np.float64)
-    noise = photos.astype(np.float64) - np.repeat(clean, PHOTOS_PER_CARD, 0)
+    return discriminate(features(pictures[chosen]), photos, PHOTOS_PER_CARD)
+
+
+def discriminate(clean, photos, photos_each):
+    """Directions qui séparent les images nettes et bougent le moins d'une photo à l'autre."""
+    clean = clean.astype(np.float64)
+    noise = photos.astype(np.float64) - np.repeat(clean, photos_each, 0)
     within = noise.T @ noise / len(noise)
     mean = clean.mean(0)
     between = (clean - mean).T @ (clean - mean) / len(clean)
@@ -192,7 +197,7 @@ def write(path, ids, pictures, mean, projection):
         out.write(np.round(projection / scales).astype("<i2").tobytes())
         out.write(keys[order].astype("<u8").tobytes())
         out.write(rows[order].tobytes())
-    print(f"{path} : {len(ids)} cartes, {os.path.getsize(path)} octets")
+    print(f"{path} : {len(ids)} images, {os.path.getsize(path)} octets")
 
 
 if __name__ == "__main__":

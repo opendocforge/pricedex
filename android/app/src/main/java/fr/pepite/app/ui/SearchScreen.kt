@@ -520,7 +520,7 @@ internal fun ObsidianSearchScreen(
         }
     }
 
-    // Dialogue d'ajout d'un produit scellé (Langue FR/EN/JP, Quantité, Prix d'achat)
+    // Dialogue d'ajout d'un produit scellé (langue, quantité, Prix d'achat)
     pendingAddSealed?.let { prod ->
         AlertDialog(
             onDismissRequest = { pendingAddSealed = null },
@@ -531,7 +531,7 @@ internal fun ObsidianSearchScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(stringResource(R.string.sealed_language), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("FR", "EN", "JP").forEach { code ->
+                        CARD_LANGUAGES.forEach { code ->
                             val active = sealedLang == code
                             Surface(
                                 onClick = { sealedLang = code },
@@ -668,7 +668,7 @@ private fun SearchCardRow(
                     text = buildString {
                         append("#${card.number}")
                         if (card.setId.startsWith("pkmn-jp-")) append(" · JP")
-                        append(" · ${card.rarity}")
+                        if (card.rarity.isNotEmpty()) append(" · ${card.rarity}")
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = ObsidianPalette.TextMuted,
@@ -864,10 +864,16 @@ internal fun groupSealedBySet(
     return if (others.isEmpty()) groups else groups + SealedGroup("other", otherLabel, null, others)
 }
 
-/** Drapeau d'une langue de produit (FR, EN, JP). */
+/** Langues proposées pour une carte ou un scellé, dans l'ordre des choix. */
+internal val CARD_LANGUAGES = listOf("FR", "EN", "JP", "DE", "IT", "ES")
+
+/** Drapeau d'une langue de carte ou de produit. */
 internal fun languageFlag(code: String): String = when (code.uppercase()) {
     "JP", "JA" -> "🇯🇵"
     "EN" -> "🇬🇧"
     "FR" -> "🇫🇷"
+    "DE" -> "🇩🇪"
+    "IT" -> "🇮🇹"
+    "ES" -> "🇪🇸"
     else -> code.uppercase()
 }

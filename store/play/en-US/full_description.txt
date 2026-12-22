@@ -1,32 +1,38 @@
-Pépite tracks the value of your Pokémon card collection, like a portfolio app.
+Unlimited, free, offline scanning. Your photos stay on your phone.
 
-SCAN YOUR CARDS
-• Take a photo: Pépite recognises the card, even offline.
-• Scan a whole 3×3 binder page at once.
-• Pre-grading: centering measurement to see if a card is worth grading.
+Pépite recognises your Pokémon cards, tracks their value day after day and keeps your collection in order, like a portfolio app.
 
-TRACK YOUR COLLECTION'S VALUE
-• Cardmarket prices first, updated every day.
-• A price chart on every card and sealed product, from 1 week to the full history.
+SCAN AS MUCH AS YOU LIKE
+• Take a photo of a card: Pépite finds it, even with no connection.
+• Scan card after card, or a whole 3×3 binder page at once.
+• Graded cards (PSA, PCA, CGC, BGS): company, grade and certificate read from the label.
+• Sealed products: boxes, displays, booster packs.
+• Not sure? Pépite says so and shows the other possible cards.
+
+FOLLOW THE REAL VALUE
+• Cardmarket prices first, updated every day, with a link to the product page.
+• A price for each version: reverse holo, 1st edition, Poké Ball, Master Ball…
+• Price chart: US sales since February 2024, European prices day after day.
 • Gains, cost basis and the split between raw cards, graded cards and sealed products.
-• Price alerts when a card crosses a threshold.
+• Alerts when a card crosses the price you chose.
 
-SPOT THE TRENDS
-• The biggest risers and fallers over 7 and 30 days.
-• By family: cards, Elite Trainer Boxes, booster displays and other sealed products.
+BRING YOUR COLLECTION
+• Import the CSV or Excel file from your previous app, or your own spreadsheet.
+• You check every card before adding it, and export everything whenever you want.
 
-ORGANISE YOUR COLLECTION
-• Over 57,000 cards in French, English and Japanese, and over 4,000 sealed products.
-• Binders by set, rarest cards first.
-• Wishlist, duplicates, CSV export, sharing as an image or PDF.
+ORGANISE AND COMPLETE
+• Over 55,000 French, English and Japanese cards, and over 4,000 sealed products.
+• Your German, Italian and Spanish cards too: search for “Glurak” and find Charizard.
+• Binders by set, species index, wishlist, duplicates.
+• Three styles to choose from, light or dark.
 
 TRADE IN PERSON
-• A trade table with the value of each side and a clear verdict.
-• Trade by QR code, with no account and no network.
+• The value of each side and a clear verdict.
+• By QR code, with no account and no network.
 
-FREE AND PRIVATE
-• Every feature is free, with no limit on cards or scans.
-• Your data stays on your phone. Cloud backup is optional.
+YOURS, NOT OURS
+• No account required, no limit on cards or scans.
+• Your collection stays on your phone. Online backup is optional.
 • Discreet mode hides amounts.
 
 Pépite is an independent app, not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pokémon Company. Card names and images belong to their respective owners.

@@ -5,11 +5,13 @@ Le flux quotidien (`.github/workflows/prices.yml`, binaire `pricedex-pricefeed`)
 | Source | Ce qu'elle apporte | Conditions |
 |---|---|---|
 | TCGdex | catalogue FR / EN / JP, cotes Cardmarket et TCGplayer des cartes, `idProduct` Cardmarket | API ouverte |
-| Guide des prix Cardmarket (fichiers publics) | cotes des produits scellés, historique | fichiers publiés par Cardmarket |
+| Guide des prix Cardmarket (fichiers publics) | cotes des scellés et des cartes que TCGdex ne cote pas, historique | fichiers publiés par Cardmarket |
 | pokemontcg.io | identifiants qui ouvrent la fiche exacte d'une carte sur Cardmarket | API gratuite, limitée en débit |
-| tcgcsv.com | prix TCGplayer des produits scellés | miroir public des prix TCGplayer |
+| tcgcsv.com | prix TCGplayer des scellés et des cartes absents de Cardmarket | miroir public des prix TCGplayer : une copie par jour, requêtes espacées, jamais depuis l'app |
 
 ## Cotes aberrantes et cartes mal rattachées
+
+Les prix fictifs que des vendeurs affichent pour ne pas vendre (« 9 999,99 », « 999,00 ») sont retirés, sauf si un autre prix du même produit les confirme à un facteur trois près.
 
 Une seule vente hors norme suffit à fausser la « tendance » publiée par Cardmarket. Le flux la compare
 à la médiane des autres prix connus de la carte (moyennes sur 1, 7 et 30 jours, prix le plus bas,
@@ -23,6 +25,41 @@ bon produit par l'ordre des numéros, mais ne le retient que si son prix confirm
 Les règles et leurs seuils sont dans `crates/pricedex-db/src/feed.rs` (`correct_outliers`) et dans
 `pricedex-importer`.
 
+## Versions d'une carte (reverse, 1re édition, Poké Ball…)
+
+L'app ne propose que les versions réellement imprimées, chacune avec un prix relevé : aucun coefficient.
+
+- La cote principale est celle de la version du catalogue (`t`), la reverse vient de Cardmarket (`rt`).
+- Les autres versions viennent de TCGplayer : ses sous-types (« Reverse Holofoil », « 1st Edition »…) et
+  ses fiches séparées pour les motifs (« Poke Ball Pattern », « Master Ball Pattern »…). Le champ `x` du
+  flux donne, pour chaque version, son prix en centimes de dollar ; 0 = imprimée mais aucune vente connue,
+  `{}` = une seule version, champ absent = on ne sait pas.
+- L'app convertit ces prix en euros et les signale « É.-U. ».
+- Les cartes japonaises à motif sont des cartes à part dans le catalogue : elles ne sont pas répétées ici.
+
+Les règles sont dans `crates/pricedex-importer/src/versions.rs`.
+
+## Historique depuis février 2024 (marché américain)
+
+Cardmarket ne publie que les prix du jour : la courbe européenne commence le jour où le flux l'a relevée
+(21 décembre 2026) et s'allonge chaque jour. tcgcsv.com garde en revanche une archive par jour des prix
+TCGplayer depuis le 8 février 2024.
+
+`pricedex-ushistory` lit une archive par semaine et écrit `us/<extension>.json` sur la branche `price-feed`
+(même format que `history/`, série `u` en centimes de dollar) : prix des ventes de la version du catalogue,
+jamais une annonce. La première exécution lit environ 150 archives, espacées de deux secondes ; les suivantes
+en ajoutent une par semaine. Un relevé isolé, trois fois au-dessus ou au-dessous de ses deux voisins, est
+effacé. L'app montre ces prix à part, sous « États-Unis », convertis au taux du jour.
+
+Pour les relire en entier (cartes rattachées depuis à une fiche TCGplayer) : lancer le workflow avec
+« rebuild_us_history ».
+
+## Scellés jamais vendus
+
+Sans vente connue, TCGplayer ne donne que des annonces. Une annonce seule n'est pas une cote (une caisse de
+boosters à 188 888,88 $) ; s'il y en a plusieurs, la moins chère sert de prix, et seulement si Cardmarket ne
+cote pas le produit. La valeur figée du catalogue n'est plus reprise au-delà de 1 000 €.
+
 ## Extensions sans lien Cardmarket exact
 
 Sur 242 extensions non japonaises, 15 viennent du jeu mobile Pokémon Pocket (cartes numériques, sans
@@ -31,11 +68,30 @@ pas sont posés à la main (`PTCG_MANUAL_SETS` dans `market_sources.rs`). Les au
 McDonald's 2013 / 2018 / 2019 / 2023 / 2024, Battle Academy, promos de ligue…) n'existent pas sur
 pokemontcg.io : l'app propose alors « Chercher sur Cardmarket ».
 
-## Cartes japonaises : pas de source ajoutée (décembre 2026)
+## Cartes que TCGdex ne cote pas (japonaises, anciennes extensions, promos)
 
-Les cartes japonaises gardent la cote Cardmarket quand elle existe ; sinon l'app affiche « Cote non
-disponible pour les cartes japonaises » au lieu d'un montant. Aucune source japonaise n'est
-branchée, faute de source à la fois gratuite et autorisée pour un flux public :
+TCGdex ne donne aucune cote pour les cartes japonaises et pour une partie des cartes françaises et
+anglaises. Le générateur du flux les rattache lui-même, chaque jour, à leur fiche Cardmarket :
+
+1. **Extension** : `crates/pricedex-importer/data/cardmarket_expansions.tsv` associe chaque extension du
+   catalogue à une extension Cardmarket (`idExpansion`). Le fichier est relu à la main ; un scellé du même
+   `idExpansion` donne le nom de l'extension. Une extension absente du fichier est rattachée d'office si une
+   seule extension Cardmarket lui ressemble nettement ; le journal du flux dit alors « à relire ».
+2. **Carte** : même nom (en anglais, celui de TCGplayer quand le catalogue n'a que le nom japonais) et même
+   place dans l'extension (`card_match.rs`). Les versions miroir reprennent les colonnes « reverse » de la
+   fiche. `data/cardmarket_cards.tsv` fixe les quelques cartes que Cardmarket range dans l'autre ordre.
+3. **Prix** : la tendance et les moyennes de Cardmarket. Une fiche sans aucune vente n'a pas de cote : elle ne
+   porte qu'une annonce, parfois à 95 000 €.
+4. **À défaut**, le prix de marché américain (ventes TCGplayer, copie publique tcgcsv.com), converti en euros
+   et affiché comme tel (« TCGplayer, États-Unis »).
+
+Relevé du 22 décembre 2026 : 29 388 cartes de plus cotées sur Cardmarket, 4 812 au prix américain. Il reste
+environ 1 600 cartes sans aucun prix, hors cartes numériques Pokémon Pocket.
+
+Pour une nouvelle extension : `cargo run -p pricedex-importer --example match_expansions` (mode d'emploi en
+tête du fichier) propose les rattachements à relire.
+
+### Sources japonaises écartées (décembre 2026)
 
 - **Yuyu-tei, Card Rush, SNKRDUNK** : pas d'API publique, les sites filtrent les robots (Cloudflare,
   blocage des IP de centres de données) et aucun ne publie d'autorisation de reprendre ses prix. Écarté

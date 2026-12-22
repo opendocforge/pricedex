@@ -2,44 +2,26 @@ package fr.pepite.app.ui
 
 import androidx.compose.ui.res.stringResource
 import fr.pepite.app.R
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
-import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AddAlert
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,31 +33,16 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
-import androidx.core.content.ContextCompat
 import fr.pepite.app.BuildConfig
-import fr.pepite.app.PriceAlertWorker
 import fr.pepite.app.ui.theme.HairlineCard
 import fr.pepite.app.ui.theme.ObsidianPalette
-import fr.pepite.app.ui.theme.PortfolioSparkline
-import fr.pepite.app.ui.theme.StatusPill
-import kotlinx.coroutines.launch
-import uniffi.pricedex_ffi.FfiBinder
 import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiPriceAlert
 import uniffi.pricedex_ffi.FfiCardDetail
-import uniffi.pricedex_ffi.FfiAddCardRequest
-import uniffi.pricedex_ffi.FfiOwnedCopy
-import uniffi.pricedex_ffi.PriceDexEngine
 
 // Éléments de la fiche carte : liens marché, carte holo inclinable, provenance de la cote, rareté.
 
@@ -94,11 +61,11 @@ internal fun MarketLinkChip(
         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 8.dp).height(40.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
+            Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
             Spacer(Modifier.width(4.dp))
             Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = accent, modifier = Modifier.size(12.dp))
         }
@@ -135,21 +102,19 @@ internal fun HoloTiltCardImage(
 
     Box(
         modifier = Modifier
-            .fillMaxWidth(0.78f)
-            .widthIn(max = 296.dp)
+            .fillMaxWidth(0.79f)
+            .widthIn(max = 320.dp)
             .aspectRatio(63f / 88f)
-            .clickable(onClick = onClick)
+            .clickable(onClickLabel = stringResource(R.string.zoom_card), onClick = onClick)
             .graphicsLayer {
                 rotationY = tiltX * 14f
                 rotationX = -tiltY * 10f
                 cameraDistance = 14f * density
+                shadowElevation = 24.dp.toPx()
+                shape = RoundedCornerShape(16.dp)
+                clip = true
             }
-            .clip(RoundedCornerShape(18.dp))
-            .border(
-                width = if (gilded) 3.dp else 1.dp,
-                brush = if (gilded) Brush.linearGradient(GoldGradient) else Brush.linearGradient(listOf(ObsidianPalette.Accent.copy(alpha = 0.28f), ObsidianPalette.Accent.copy(alpha = 0.28f))),
-                shape = RoundedCornerShape(18.dp)
-            )
+            .then(if (gilded) Modifier.border(3.dp, Brush.linearGradient(GoldGradient), RoundedCornerShape(16.dp)) else Modifier)
             .background(ObsidianPalette.SurfaceElevated)
             .drawWithContent {
                 drawContent()
@@ -190,7 +155,7 @@ internal fun priceProvenance(
         "cardmarket_estimate" -> context.getString(R.string.source_cardmarket_estimate)
         "cardmarket_floor_nm" -> context.getString(R.string.source_cardmarket_floor)
         "ebay_sold_avg" -> context.getString(R.string.source_ebay_sold)
-        "tcgplayer_market" -> "TCGplayer · market"
+        "tcgplayer_market" -> context.getString(R.string.source_tcgplayer_us)
         "mercari_jp" -> "Mercari JP"
         null -> return PriceProvenance(context.getString(noPriceText), stale = false)
         else -> source
@@ -208,7 +173,6 @@ internal fun priceProvenance(
 
 /** Pourquoi une carte n'a pas de cote (voir `no_price_reason` côté moteur). */
 internal fun noPriceText(reason: String?): Int = when (reason) {
-    "japanese" -> R.string.no_price_japanese
     "pocket" -> R.string.no_price_pocket
     else -> R.string.no_price_recorded
 }
@@ -219,7 +183,7 @@ internal enum class RarityTier { UNKNOWN, COMMON, RARE, ULTRA, TOP }
 internal fun rarityTier(rarity: String?): RarityTier {
     val r = rarity?.trim()?.lowercase().orEmpty()
     if (r.isEmpty() || r in setOf("inconnue", "japonaise", "none", "unconfirmed")) return RarityTier.UNKNOWN
-    val top = listOf("spéciale", "special art", "hyper", "magnifique", "secret", "mega ultra", "gold")
+    val top = listOf("spéciale", "special art", "hyper", "magnifique", "secret", "secrète", "arc-en-ciel", "rainbow", "mega ultra", "gold")
     val ultra = listOf(
         "ultra", "double rare", "triple", "illustration rare", "art rare", "super rare", "shiny", "chromatique",
         "radiant", "radieux", "ace", "amazing", "prism", "high-tech", "legend", "lv.x", "vmax", "vstar",
@@ -234,29 +198,6 @@ internal fun rarityTier(rarity: String?): RarityTier {
 }
 
 private val GoldGradient = listOf(Color(0xFFF6E27A), Color(0xFFC9A227), Color(0xFF9C7A12), Color(0xFFF2D46B))
-
-@Composable
-internal fun RarityBadge(label: String, tier: RarityTier, modifier: Modifier = Modifier) {
-    val gold = if (ObsidianPalette.isDark) Color(0xFFE6C25A) else Color(0xFF8A6A00)
-    val (fg, bg, edge) = when (tier) {
-        RarityTier.TOP -> Triple(gold, Color(0x26C9A227), Color(0xFFC9A227))
-        RarityTier.ULTRA -> Triple(ObsidianPalette.Accent, ObsidianPalette.AccentTint, ObsidianPalette.Accent.copy(alpha = 0.4f))
-        RarityTier.RARE -> Triple(ObsidianPalette.TextSecondary, ObsidianPalette.SurfaceElevated, ObsidianPalette.Border)
-        else -> Triple(ObsidianPalette.TextMuted, ObsidianPalette.SurfaceElevated, ObsidianPalette.BorderSubtle)
-    }
-    Surface(shape = RoundedCornerShape(50), color = bg, border = BorderStroke(1.dp, edge), modifier = modifier) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (tier == RarityTier.TOP) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = fg, modifier = Modifier.size(13.dp))
-            }
-            Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
 
 /** « Voir la version japonaise » : même illustration, autre impression. */
 @Composable
@@ -389,15 +330,15 @@ internal fun CollapsibleSection(title: String, initiallyExpanded: Boolean, conte
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(6.dp))
                 .clickable { expanded = !expanded }
-                .padding(vertical = 4.dp),
+                .heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(title, style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary, modifier = Modifier.weight(1f))
             Icon(
                 if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 contentDescription = stringResource(if (expanded) R.string.section_collapse else R.string.section_expand),
-                tint = ObsidianPalette.TextMuted,
-                modifier = Modifier.size(18.dp)
+                tint = ObsidianPalette.TextSecondary,
+                modifier = Modifier.size(22.dp)
             )
         }
         if (expanded) content()

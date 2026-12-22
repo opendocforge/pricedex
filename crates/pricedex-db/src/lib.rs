@@ -1,3 +1,5 @@
+pub mod catalog_update;
+pub mod collection_import;
 pub mod csv_io;
 pub mod features;
 pub mod backup;
@@ -13,7 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use pricedex_domain::{
-    AlertDirection, Binder, BinderMode, BinderProgress, Card, CardCondition, CardFinish,
+    all_foreign_names, AlertDirection, Binder, BinderMode, BinderProgress, Card, CardCondition, CardFinish,
     CardLanguage, CardSet, CollectionEntry, Currency, GradedInfo, GradingCompany, ItemKind,
     PriceAlert, PriceQuote, PriceSource, SealedCategory, SealedProduct, SyncEntry, TcgGame,
 };
@@ -75,6 +77,8 @@ impl PriceDexDb {
             "ALTER TABLE price_alerts ADD COLUMN notified INTEGER NOT NULL DEFAULT 0",
             [],
         );
+        // Migration idempotente v0.14.0 : versions imprimées d'une carte.
+        let _ = conn.execute("ALTER TABLE market_refs ADD COLUMN versions TEXT", []);
         conn.execute(
             "INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('schema_version', '1')",
             [],
@@ -248,7 +252,19 @@ impl PriceDexDb {
         Ok(())
     }
 
+    /// Carte du catalogue. L'identifiant d'une fiche en double, retirée depuis, mène à celle qui la
+    /// remplace.
     pub fn get_card(&self, card_id: &str) -> Result<Option<Card>, DbError> {
+        if let Some(card) = self.find_card(card_id)? {
+            return Ok(Some(card));
+        }
+        match self.merged_into(card_id)? {
+            Some(kept) => self.find_card(&kept),
+            None => Ok(None),
+        }
+    }
+
+    fn find_card(&self, card_id: &str) -> Result<Option<Card>, DbError> {
         let conn = self.lock()?;
         conn.query_row(
             r#"
@@ -285,7 +301,7 @@ impl PriceDexDb {
     pub fn sample_image_url_by_set(&self) -> Result<HashMap<String, String>, DbError> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
-            "SELECT set_id, MIN(image_url) FROM cards WHERE image_url IS NOT NULL GROUP BY set_id",
+            "SELECT set_id, MIN(image_url) FROM cards WHERE image_url != '' GROUP BY set_id",
         )?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         rows.collect::<Result<HashMap<_, _>, _>>().map_err(DbError::from)
@@ -362,8 +378,11 @@ impl PriceDexDb {
             .map(|tok| format!("\"{tok}\"*"))
             .collect();
 
-        if !tokens.is_empty() {
-            let fts_query = tokens.join(" ");
+        // Rien sous ce nom en français, anglais ou japonais : peut-être « Glurak » ou « Poción ».
+        for fts_query in std::iter::once(tokens.join(" ")).chain(foreign_name_query(trimmed)) {
+            if tokens.is_empty() {
+                break;
+            }
             let sql = format!(
                 r#"
                 SELECT c.id, c.game, c.set_id, c.number, c.name_fr, c.name_en, c.name_jp, c.rarity,
@@ -637,64 +656,36 @@ impl PriceDexDb {
     }
 
     pub fn upsert_collection_entry(&self, entry: &CollectionEntry) -> Result<(), DbError> {
-        let conn = self.lock()?;
-        let (g_company, g_score, g_cert) = match &entry.graded {
-            Some(g) => (
-                Some(g.company.as_str().to_string()),
-                Some(g.grade),
-                g.cert_number.clone(),
-            ),
-            None => (None, None, None),
-        };
-        conn.execute(
-            r#"
-            INSERT INTO collection_entries (
-                id, binder_id, item_kind, catalog_id, language, finish, condition,
-                graded_company, graded_score, graded_cert, quantity,
-                purchase_price_cents, purchase_currency, acquired_at, notes, created_at, updated_at
-            )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
-            ON CONFLICT(id) DO UPDATE SET
-                binder_id = excluded.binder_id,
-                language = excluded.language,
-                finish = excluded.finish,
-                condition = excluded.condition,
-                graded_company = excluded.graded_company,
-                graded_score = excluded.graded_score,
-                graded_cert = excluded.graded_cert,
-                quantity = excluded.quantity,
-                purchase_price_cents = excluded.purchase_price_cents,
-                purchase_currency = excluded.purchase_currency,
-                acquired_at = excluded.acquired_at,
-                notes = excluded.notes,
-                updated_at = excluded.updated_at
-            "#,
-            params![
-                entry.id,
-                entry.binder_id,
-                entry.item_kind.as_str(),
-                entry.catalog_id,
-                entry.language.as_str(),
-                entry.finish.as_str(),
-                entry.condition.as_str(),
-                g_company,
-                g_score,
-                g_cert,
-                entry.quantity,
-                entry.purchase_price_cents,
-                entry.purchase_currency.as_str(),
-                entry.acquired_at.map(|d| d.to_string()),
-                entry.notes,
-                entry.created_at.to_rfc3339(),
-                entry.updated_at.to_rfc3339(),
-            ],
-        )?;
-        // Une entrée de nouveau présente n'est plus supprimée.
-        conn.execute(
-            "DELETE FROM collection_tombstones WHERE id = ?1",
-            params![entry.id],
-        )?;
+        write_collection_entry(&*self.lock()?, entry)
+    }
+
+    /// Enregistre plusieurs exemplaires d'un coup : tous, ou aucun si l'un d'eux échoue.
+    pub fn upsert_collection_entries(&self, entries: &[CollectionEntry]) -> Result<(), DbError> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        for entry in entries {
+            write_collection_entry(&tx, entry)?;
+        }
+        tx.commit()?;
         Ok(())
+    }
+
+    /// Anciens identifiants de fiches fusionnées -> fiche gardée.
+    pub(crate) fn catalog_aliases(&self) -> Result<HashMap<String, String>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare("SELECT old_id, new_id FROM catalog_aliases")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<Result<_, _>>().map_err(DbError::from)
+    }
+
+    /// Article du catalogue par numéro de produit ; `column` : `cm_product_id` ou `tcgplayer_id`.
+    /// Un numéro 0 veut dire « ancien lien faux, le vrai est inconnu ».
+    pub(crate) fn catalog_ids_by_product(&self, column: &'static str) -> Result<HashMap<i64, String>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt =
+            conn.prepare(&format!("SELECT {column}, catalog_id FROM market_refs WHERE {column} > 0"))?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<Result<_, _>>().map_err(DbError::from)
     }
 
     /// Supprime une entrée et garde sa pierre tombale, pour que la suppression se propage
@@ -815,7 +806,8 @@ impl PriceDexDb {
             return Ok(exact);
         }
 
-        // Cote propre à cette finition (ex. la reverse d'une carte normale), venue du flux.
+        // Cote propre à cette finition (ex. la reverse d'une carte normale), venue du flux. À défaut de
+        // Cardmarket, son prix américain : la cote d'une autre version serait fausse.
         if graded_key.is_none() {
             let by_finish: Option<PriceQuote> = conn
                 .query_row(
@@ -823,8 +815,8 @@ impl PriceDexDb {
                     SELECT item_kind, catalog_id, language, finish, graded_key,
                            source, price_cents, currency, sales_30d, recorded_at
                     FROM finish_quotes
-                    WHERE item_kind = ?1 AND catalog_id = ?2 AND language = ?3 AND finish = ?4
-                    ORDER BY recorded_at DESC
+                    WHERE item_kind = ?1 AND catalog_id = ?2 AND language IN (?3, 'EN') AND finish = ?4
+                    ORDER BY language = ?3 DESC, recorded_at DESC
                     LIMIT 1
                     "#,
                     params![
@@ -864,6 +856,72 @@ impl PriceDexDb {
         )
         .optional()
         .map_err(DbError::from)
+    }
+
+    /// Cote affichée d'une carte non gradée : Cardmarket, sinon le marché américain (TCGplayer), dans
+    /// l'ordre de [`pricedex_domain::valuation_languages`].
+    pub fn latest_card_quote(
+        &self,
+        catalog_id: &str,
+        finish: CardFinish,
+    ) -> Result<Option<PriceQuote>, DbError> {
+        self.latest_shown_quote(ItemKind::Card, catalog_id, CardLanguage::Fr, finish)
+    }
+
+    /// Comme [`Self::latest_card_quote`], pour une carte ou un scellé, avec la cote propre à sa langue
+    /// entre celle de Cardmarket et celle du marché américain.
+    pub fn latest_shown_quote(
+        &self,
+        item_kind: ItemKind,
+        catalog_id: &str,
+        own_language: CardLanguage,
+        finish: CardFinish,
+    ) -> Result<Option<PriceQuote>, DbError> {
+        for language in pricedex_domain::valuation_languages(own_language) {
+            let quote = self.latest_price_quote(item_kind, catalog_id, language, finish, None)?;
+            if quote.is_some() {
+                return Ok(quote);
+            }
+        }
+        Ok(None)
+    }
+
+    /// Relevés passés d'une cote, du plus ancien au plus récent. Vide pour celle d'une version à part
+    /// (reverse, 1re édition…) : `finish_quotes` ne garde que la dernière.
+    pub fn quote_points(&self, quote: &PriceQuote) -> Result<Vec<PriceQuote>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare_cached(
+            r#"
+            SELECT item_kind, catalog_id, language, finish, graded_key,
+                   source, price_cents, currency, sales_30d, recorded_at
+            FROM price_quotes
+            WHERE item_kind = ?1 AND catalog_id = ?2 AND language = ?3
+              AND ((?4 IS NULL AND graded_key IS NULL) OR graded_key = ?4)
+            ORDER BY recorded_at
+            "#,
+        )?;
+        let rows = stmt.query_map(
+            params![quote.item_kind.as_str(), quote.catalog_id, quote.language.as_str(), quote.graded_key],
+            row_to_price_quote,
+        )?;
+        let points: Vec<PriceQuote> = rows.collect::<Result<_, _>>()?;
+        Ok(if points.iter().any(|p| p.finish == quote.finish) { points } else { Vec::new() })
+    }
+
+    /// Vrai si la cote est celle d'une version à part : l'historique de la carte ne la concerne pas.
+    pub fn is_version_quote(&self, quote: &PriceQuote) -> Result<bool, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare_cached(
+            "SELECT 1 FROM price_quotes WHERE item_kind = ?1 AND catalog_id = ?2 AND language = ?3 \
+             AND finish = ?4 LIMIT 1",
+        )?;
+        let known = stmt.exists(params![
+            quote.item_kind.as_str(),
+            quote.catalog_id,
+            quote.language.as_str(),
+            quote.finish.as_str()
+        ])?;
+        Ok(!known)
     }
 
     /// Cotes des finitions autres que celle du catalogue (une par finition et par source).
@@ -1086,19 +1144,6 @@ impl PriceDexDb {
                 [],
             )?;
 
-            // Reconstruit l'index FTS5 d'un coup en SQL (ultra-rapide même pour 60 000+ cartes)
-            tx.execute("DELETE FROM main.cards_fts", [])?;
-            tx.execute(
-                r#"
-                INSERT INTO main.cards_fts (card_id, name_fr, name_en, name_jp, number, set_code, illustrator, rarity)
-                SELECT c.id, c.name_fr, c.name_en, COALESCE(c.name_jp, ''), c.number,
-                       COALESCE(s.code, ''), COALESCE(c.illustrator, ''), c.rarity
-                FROM main.cards c
-                LEFT JOIN main.card_sets s ON s.id = c.set_id
-                "#,
-                [],
-            )?;
-
             tx.execute(
                 r#"
                 INSERT INTO main.sealed_products (
@@ -1122,6 +1167,12 @@ impl PriceDexDb {
 
             let count: i64 =
                 tx.query_row("SELECT COUNT(*) FROM snap.cards", [], |r| r.get(0))?;
+            // Le catalogue livré peut être plus ancien que la dernière mise à jour reçue : ses
+            // doubles repartent aussitôt, et ses corrections seront reprises au prochain
+            // téléchargement (révision oubliée).
+            catalog_update::drop_merged_cards(&tx)?;
+            tx.execute("DELETE FROM schema_meta WHERE key = ?1", params![catalog_update::REVISION_KEY])?;
+            catalog_update::rebuild_search(&tx)?;
             tx.commit()?;
             Ok(count.max(0) as usize)
         })();
@@ -1216,6 +1267,8 @@ impl PriceDexDb {
                 merged += 1;
             }
         }
+        // Un autre appareil peut encore désigner une fiche en double retirée depuis.
+        catalog_update::follow_merged_cards(&*self.lock()?)?;
         Ok(merged)
     }
 }
@@ -1280,6 +1333,102 @@ fn row_to_set(row: &rusqlite::Row<'_>) -> rusqlite::Result<CardSet> {
     })
 }
 
+fn write_collection_entry(conn: &Connection, entry: &CollectionEntry) -> Result<(), DbError> {
+    let (g_company, g_score, g_cert) = match &entry.graded {
+        Some(g) => (
+            Some(g.company.as_str().to_string()),
+            Some(g.grade),
+            g.cert_number.clone(),
+        ),
+        None => (None, None, None),
+    };
+    conn.execute(
+        r#"
+        INSERT INTO collection_entries (
+            id, binder_id, item_kind, catalog_id, language, finish, condition,
+            graded_company, graded_score, graded_cert, quantity,
+            purchase_price_cents, purchase_currency, acquired_at, notes, created_at, updated_at
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+        ON CONFLICT(id) DO UPDATE SET
+            binder_id = excluded.binder_id,
+            language = excluded.language,
+            finish = excluded.finish,
+            condition = excluded.condition,
+            graded_company = excluded.graded_company,
+            graded_score = excluded.graded_score,
+            graded_cert = excluded.graded_cert,
+            quantity = excluded.quantity,
+            purchase_price_cents = excluded.purchase_price_cents,
+            purchase_currency = excluded.purchase_currency,
+            acquired_at = excluded.acquired_at,
+            notes = excluded.notes,
+            updated_at = excluded.updated_at
+        "#,
+        params![
+            entry.id,
+            entry.binder_id,
+            entry.item_kind.as_str(),
+            entry.catalog_id,
+            entry.language.as_str(),
+            entry.finish.as_str(),
+            entry.condition.as_str(),
+            g_company,
+            g_score,
+            g_cert,
+            entry.quantity,
+            entry.purchase_price_cents,
+            entry.purchase_currency.as_str(),
+            entry.acquired_at.map(|d| d.to_string()),
+            entry.notes,
+            entry.created_at.to_rfc3339(),
+            entry.updated_at.to_rfc3339(),
+        ],
+    )?;
+    // Une entrée de nouveau présente n'est plus supprimée.
+    conn.execute(
+        "DELETE FROM collection_tombstones WHERE id = ?1",
+        params![entry.id],
+    )?;
+    Ok(())
+}
+
+/// Recherche plein texte où chaque mot peut aussi désigner une carte par son nom allemand, italien ou
+/// espagnol : « glurak 4 » cherche « glurak » ou « Charizard », et « 4 ». `None` : aucun mot reconnu.
+fn foreign_name_query(query: &str) -> Option<String> {
+    /// Un mot courant (« energia ») désigne beaucoup de cartes : au-delà, la requête coûterait trop.
+    const MOST: usize = 200;
+    let query = collection_import::fold(query);
+    let mut known = false;
+    let words: Vec<String> = query
+        .split(' ')
+        .filter(|w| !w.is_empty())
+        .map(|word| {
+            let mut choices = vec![format!("\"{word}\"*")];
+            if word.len() >= 3 && !word.bytes().all(|b| b.is_ascii_digit()) {
+                let mut names: Vec<&str> = all_foreign_names()
+                    .filter(|(_, name)| collection_import::fold(name).split(' ').any(|w| w.starts_with(word)))
+                    .map(|(en, _)| en)
+                    .collect();
+                names.sort_by_key(|n| (n.len(), *n));
+                names.dedup();
+                // « Charizard » trouve déjà « Charizard ex » et « Dark Charizard ».
+                let mut kept: Vec<&str> = Vec::new();
+                for name in names {
+                    let covered = |k: &&str| format!(" {name} ").contains(&format!(" {k} "));
+                    if kept.len() < MOST && !kept.iter().any(covered) {
+                        kept.push(name);
+                    }
+                }
+                known |= !kept.is_empty();
+                choices.extend(kept.iter().map(|n| format!("name_en : \"{}\"", n.replace('"', ""))));
+            }
+            format!("({})", choices.join(" OR "))
+        })
+        .collect();
+    known.then(|| words.join(" AND "))
+}
+
 pub(crate) fn row_to_card(row: &rusqlite::Row<'_>) -> rusqlite::Result<Card> {
     let game_str: String = row.get(1)?;
     let finish_str: String = row.get(10)?;
@@ -1297,7 +1446,8 @@ pub(crate) fn row_to_card(row: &rusqlite::Row<'_>) -> rusqlite::Result<Card> {
         illustrator: row.get(8)?,
         pokedex_number: row.get(9)?,
         default_finish: CardFinish::from_str_code(&finish_str).unwrap_or(CardFinish::Normal),
-        image_url: row.get(11)?,
+        // Vide : le catalogue montrait l'image d'une autre carte et n'en connaît pas de bonne.
+        image_url: row.get::<_, Option<String>>(11)?.filter(|url| !url.is_empty()),
         visual_hash,
     })
 }
@@ -1436,6 +1586,15 @@ mod tests {
         let by_number = db.search_cards("199/165", 10).unwrap();
         assert_eq!(by_number[0].id, "pkmn-sv3pt5-199");
 
+        // Le catalogue n'a que les noms français et anglais : les autres mènent à la même carte.
+        let mut german = db.search_cards("glurak ex", 10).unwrap();
+        german.sort_by(|a, b| a.id.cmp(&b.id));
+        let mut english = db.search_cards("charizard ex", 10).unwrap();
+        english.sort_by(|a, b| a.id.cmp(&b.id));
+        assert!(!german.is_empty() && german == english, "{german:?}");
+        assert_eq!(db.search_cards("Glurak 199", 10).unwrap()[0].id, "pkmn-sv3pt5-199");
+        assert!(db.search_cards("Glurak 999", 10).unwrap().is_empty());
+
         let sealed = db.find_sealed_by_ean("0820650556845").unwrap().unwrap();
         assert_eq!(sealed.id, "sealed-sv3pt5-etb-fr");
     }
@@ -1470,7 +1629,7 @@ mod tests {
 
         let db2 = PriceDexDb::open_in_memory().unwrap();
         seed::seed_pokemon_starter_catalog(&db2).unwrap();
-        let imported = db2.import_collection_csv(&csv_out, None).unwrap();
+        let imported = db2.import_rows(&db2.read_collection_file(csv_out.as_bytes()).unwrap().rows).unwrap();
         assert_eq!(imported, 1);
 
         let items = db2.list_collection_entries(None).unwrap();

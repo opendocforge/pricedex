@@ -2,7 +2,6 @@ package fr.pepite.app.ui
 
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import fr.pepite.app.R
@@ -16,19 +15,16 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -48,10 +44,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.pm.PackageInfoCompat
 import fr.pepite.app.ui.theme.HairlineCard
 import fr.pepite.app.ui.theme.ObsidianPalette
-import fr.pepite.app.ui.theme.StatusPill
-import kotlinx.coroutines.delay
 import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiCatalogStats
 import uniffi.pricedex_ffi.FfiTradeBalance
@@ -87,6 +82,7 @@ fun ToolsAndSettingsScreen(
     onSyncPrices: () -> Unit,
     onOpenCloud: () -> Unit,
     onOpenAnalytics: () -> Unit,
+    onOpenImport: () -> Unit,
     onOpenAlerts: () -> Unit,
     onOpenShare: () -> Unit,
     onOpenWishlist: () -> Unit = {},
@@ -124,10 +120,15 @@ fun ToolsAndSettingsScreen(
 
     // Le menu est une liste d'entrées : la recherche filtre sur le titre, le sous-titre et des mots-clés.
     val entries = listOf(
+        // Le style de l'app et sa luminosité, en tête : sinon personne ne les trouve.
+        ToolEntry(ToolSection.STYLE, stringResource(R.string.appearance), "", "apparence style thème sombre clair bourse vitrine classeur dark light mode theme binder", null) {
+            AppearancePicker()
+        },
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.wishlist), stringResource(R.string.tools_wishlist_subtitle), "souhaits wishlist envies", Icons.Rounded.FavoriteBorder, onClick = onOpenWishlist),
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.duplicates), stringResource(R.string.duplicates_subtitle), "doublons duplicates double", Icons.Rounded.ContentCopy, onClick = onOpenDuplicates),
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.national_pokedex), stringResource(R.string.tools_pokedex_subtitle), "pokedex espèces species", Icons.Rounded.Pets, onClick = onOpenPokedex),
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.trade_mode_title), stringResource(R.string.trade_mode_subtitle), "échange trade qr", Icons.Rounded.SwapHoriz, onClick = { onToggleTradeRoom(true) }),
+        ToolEntry(ToolSection.COLLECTION, stringResource(R.string.import_title), stringResource(R.string.import_tool_subtitle), "importer import csv excel tableur fichier pokécardex pokéitem collectr tcgplayer", Icons.Rounded.FileUpload, onClick = onOpenImport),
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.analytics_tool_title), stringResource(R.string.analytics_tool_subtitle), "analyse csv export import plus-value pnl", Icons.Rounded.Analytics, onClick = onOpenAnalytics),
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.share_collection), stringResource(R.string.share_tool_subtitle), "partager share lien", Icons.Rounded.Share, ObsidianPalette.Sky, onClick = onOpenShare),
         ToolEntry(
@@ -180,42 +181,6 @@ fun ToolsAndSettingsScreen(
             if (cloudConnected) ObsidianPalette.Gain else ObsidianPalette.TextSecondary,
             onClick = onOpenCloud
         ),
-        // Apparence : clair par défaut, sombre au choix ; le choix est mémorisé.
-        ToolEntry(ToolSection.ACCOUNT, stringResource(R.string.appearance), "", "apparence thème sombre clair dark light mode", null) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.appearance), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(false to R.string.appearance_light, true to R.string.appearance_dark).forEach { (dark, label) ->
-                        val active = ObsidianPalette.isDark == dark
-                        Surface(
-                            onClick = { ObsidianPalette.setDark(themeContext, dark) },
-                            shape = RoundedCornerShape(50),
-                            color = if (active) ObsidianPalette.Accent else ObsidianPalette.SurfaceElevated,
-                            modifier = Modifier.semantics { selected = active }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (dark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
-                                    contentDescription = null,
-                                    tint = if (active) ObsidianPalette.OnAccent else ObsidianPalette.TextSecondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = stringResource(label),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (active) ObsidianPalette.OnAccent else ObsidianPalette.TextSecondary,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
         // Animation quand le scanner trouve une carte : trois styles, avec un aperçu sans scanner.
         ToolEntry(ToolSection.ACCOUNT, stringResource(R.string.reveal_setting), "", "animation scanner carte trouvée effet holo éclat révélation", null) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -275,7 +240,10 @@ fun ToolsAndSettingsScreen(
                     onCheckedChange = { onTogglePrivacy() },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = ObsidianPalette.Background,
-                        checkedTrackColor = ObsidianPalette.Accent
+                        checkedTrackColor = ObsidianPalette.Accent,
+                        // Interrupteur éteint : visible sur chaque fond, pas seulement en sombre.
+                        uncheckedThumbColor = ObsidianPalette.TextMuted,
+                        uncheckedBorderColor = ObsidianPalette.TextMuted
                     )
                 )
             }
@@ -412,6 +380,7 @@ fun ToolsAndSettingsScreen(
 }
 
 private enum class ToolSection(val titleRes: Int) {
+    STYLE(R.string.app_style_title),
     COLLECTION(R.string.tools_section_my_collection),
     MARKET(R.string.tools_section_market),
     ACCOUNT(R.string.tools_section_profile)
@@ -508,10 +477,14 @@ private fun SettingsRow(
 }
 
 
+/** « 0.14.0 (1632950) » : le nombre entre parenthèses change à chaque APK, pas la version. */
 @Composable
 private fun appVersion(): String {
     val context = LocalContext.current
     return remember {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+        runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            "${info.versionName} (${PackageInfoCompat.getLongVersionCode(info)})"
+        }.getOrNull() ?: "?"
     }
 }

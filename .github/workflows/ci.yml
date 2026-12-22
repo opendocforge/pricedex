@@ -26,7 +26,7 @@ jobs:
     if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'claude/')
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -67,7 +67,7 @@ jobs:
             --out-dir ios/PriceDexApp/Generated
 
       - name: Upload generated Kotlin & Swift bindings
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: uniffi-mobile-bindings
           path: |
@@ -80,10 +80,10 @@ jobs:
     needs: rust-workspace
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
@@ -97,16 +97,16 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Set up Android SDK & NDK 27
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
           # Le paquet par défaut `tools` n'existe plus dans sdkmanager : on ne garde que platform-tools.
           packages: platform-tools
 
-      - name: Install Android NDK 27
+      - name: Install Android NDK 27 and platform 37.2
         # Le téléchargement échoue parfois (« Error on ZipFile unknown archive ») : jusqu'à 3 essais.
         run: |
           for i in 1 2 3; do
-            yes | sdkmanager "ndk;27.2.12479018" && [ -d "$ANDROID_HOME/ndk/27.2.12479018" ] && exit 0
+            yes | sdkmanager "ndk;27.2.12479018" "platforms;android-37.2" && [ -d "$ANDROID_HOME/ndk/27.2.12479018" ] && exit 0
             echo "Essai $i échoué, nouvel essai dans 20 s"; sleep 20
           done
           exit 1
@@ -125,10 +125,10 @@ jobs:
           "$NDK_BIN/llvm-strip" --strip-unneeded target/aarch64-linux-android/release/libpricedex_ffi.so
           cp target/aarch64-linux-android/release/libpricedex_ffi.so android/app/src/main/jniLibs/arm64-v8a/
 
-      - name: Setup Gradle 8.14
-        uses: gradle/actions/setup-gradle@v4
+      - name: Setup Gradle 9.6
+        uses: gradle/actions/setup-gradle@v5
         with:
-          gradle-version: 8.14.3
+          gradle-version: 9.6.0
 
       # Clé de production : secrets PRICEDEX_KEYSTORE_BASE64, PRICEDEX_KEYSTORE_PASSWORD,
       # PRICEDEX_KEY_ALIAS et PRICEDEX_KEY_PASSWORD. Sans eux, l'APK est signé en debug.
@@ -145,6 +145,15 @@ jobs:
       # chaque APK s'installe par-dessus le précédent (avec la même clé de signature).
       - name: Compute versionCode
         run: echo "PRICEDEX_VERSION_CODE=$(( ($(git log -1 --format=%ct) - 1700000000) / 60 ))" >> "$GITHUB_ENV"
+
+      # Robolectric télécharge Android (200 Mo) à chaque exécution : une coupure réseau faisait échouer
+      # les tests.
+      - name: Cache Robolectric
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('android/app/build.gradle.kts') }}
+          restore-keys: robolectric-
 
       - name: Android unit tests (JVM)
         run: gradle -p android :app:testDebugUnitTest --no-daemon
@@ -165,19 +174,24 @@ jobs:
             android/app/build/outputs/apk/release/app-release.apk \
             android/app/build/outputs/bundle/release/app-release.aab
 
+      # Le scanner, les alertes et la base dépendent de classes créées par leur nom, que la
+      # minification peut retirer sans faire échouer un seul test.
+      - name: Check the classes created by name survive minification
+        run: python3 scripts/check-minified.py android/app/build/outputs/apk/release/app-release.apk
+
       - name: Warn when the release is signed with the debug key
         if: env.PRICEDEX_KEYSTORE_PATH == ''
         run: |
           echo "::warning title=Signature::Secrets PRICEDEX_KEYSTORE_* absents : APK et AAB signés avec la clé de debug, refusés par le Play Store."
 
       - name: Upload Pépite Android APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pepite-android-apk
           path: android/app/build/outputs/apk/release/app-release.apk
 
       - name: Upload Pépite Android App Bundle (Play Store)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pepite-android-aab
           path: android/app/build/outputs/bundle/release/app-release.aab
@@ -188,7 +202,7 @@ jobs:
     runs-on: macos-15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # L'App Store refuse les apps construites avec un SDK antérieur à iOS 26.
       - name: Select Xcode 26
@@ -246,6 +260,10 @@ jobs:
       - name: Generate the Xcode project
         run: |
           brew install xcodegen
+          # Même numéro de build que le versionCode Android : il change à chaque commit.
+          BUILD=$(( ($(git log -1 --format=%ct) - 1700000000) / 60 ))
+          sed -i '' "s/CURRENT_PROJECT_VERSION: \"1\"/CURRENT_PROJECT_VERSION: \"$BUILD\"/" ios/project.yml
+          grep -q "CURRENT_PROJECT_VERSION: \"$BUILD\"" ios/project.yml
           cd ios && xcodegen generate
 
       - name: Build the app, the widget and the tests (simulator)
@@ -280,6 +298,27 @@ jobs:
             -derivedDataPath build/simulator -resultBundlePath build/tests.xcresult \
             CODE_SIGNING_ALLOWED=NO test-without-building
 
+      # Les écrans dans les trois styles, avec la même collection de démonstration que sur Android.
+      - name: Draw the three styles (simulator)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          A=ios/PriceDexApp/Resources
+          cargo run -q -p pricedex-ffi --example demo_collection -- "$PWD/demo.db" "$A/pricedex-catalog.db" "$A/prices.json"
+          python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.executescript(open(sys.argv[2]).read()); c.commit()' \
+            demo.db .github/screenshots/backdate.sql
+          xcrun simctl terminate "$DEVICE" fr.pepite.app || true
+          DOCS="$(xcrun simctl get_app_container "$DEVICE" fr.pepite.app data)/Documents"
+          rm -f "$DOCS"/pricedex.db*
+          cp demo.db "$DOCS/pricedex.db"
+          mkdir -p ios/build/captures
+          cd ios
+          TEST_RUNNER_PEPITE_CAPTURES="$PWD/build/captures" \
+            xcodebuild -project PriceDex.xcodeproj -scheme PriceDex -destination "id=$DEVICE" \
+            -testLanguage fr -testRegion FR -parallel-testing-enabled NO -only-testing:PriceDexTests/StyleScreens \
+            -derivedDataPath build/simulator CODE_SIGNING_ALLOWED=NO test-without-building
+          ls -la build/captures
+
       - name: Explain what went wrong on the simulator
         if: failure()
         run: |
@@ -289,12 +328,14 @@ jobs:
           xcrun simctl spawn "$DEVICE" log show --last 15m --style compact \
             --predicate 'process == "PriceDex" AND messageType >= error' 2>/dev/null | tail -60 || true
 
-      - name: Upload the iPhone screenshot
+      - name: Upload the iPhone screenshots
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: pepite-iphone-capture
-          path: ios/build/iphone.png
+          name: pepite-iphone-captures
+          path: |
+            ios/build/iphone.png
+            ios/build/captures/
           if-no-files-found: ignore
 
       # Même construction que pour l'App Store, sans la signature (elle demande un compte Apple).
@@ -308,7 +349,7 @@ jobs:
           python3 ../scripts/check-ios-app.py build/device/Build/Products/Release-iphoneos/PriceDex.app
 
       - name: Upload iOS XCFramework artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pepite-ios-xcframework
           path: |

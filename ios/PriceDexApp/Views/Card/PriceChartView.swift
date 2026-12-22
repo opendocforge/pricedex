@@ -19,28 +19,77 @@ private enum ChartRange: String, CaseIterable, Identifiable {
     }
 }
 
+/// Marché tracé : la cote européenne, ou les ventes américaines relevées depuis février 2024.
+private enum ChartMarket: String, CaseIterable {
+    case europe = "Europe", us = "États-Unis"
+}
+
 /// Courbe de prix d'une carte ou d'un scellé (même rendu que sur Android) : la cote du jour
 /// (ligne), la moyenne des ventes Cardmarket du jour (points) et le prix le plus bas proposé
 /// (tirets).
 ///
 /// Les cotes déjà en base s'affichent tout de suite ; l'historique publié chaque jour sur la
-/// branche `price-feed` (`history/<extension>.json`) est lu ensuite et complète la courbe.
+/// branche `price-feed` (`history/<extension>.json`) est lu ensuite et complète la courbe, avec les
+/// prix américains (`us/<extension>.json`).
 struct MarketPriceChartView: View {
     @EnvironmentObject var store: PriceDexStore
     let itemKind: String
     let catalogId: String
+    /// Prix d'achat moyen d'un exemplaire, tracé sur la courbe.
+    var boughtCents: Int64?
+    var severalBought = false
+    /// Reçoit la courbe chargée : la fiche en tire la variation récente.
+    var onChart: (FfiPriceChart) -> Void = { _ in }
 
     @State private var chart: FfiPriceChart?
+    @State private var chosenMarket: ChartMarket?
     @State private var range: ChartRange = .all
     @State private var selectedDate: Date?
 
     var body: some View {
         Group {
             if let chart {
-                content(chart)
+                if chart.usPoints.count >= 2 {
+                    markets(chart)
+                } else {
+                    content(chart, boughtCents: boughtCents)
+                }
             }
         }
         .task(id: catalogId) { await load() }
+    }
+
+    /// Relevés européens à partir desquels la courbe se suffit à elle-même.
+    private static let enoughDays = 14
+
+    private func markets(_ chart: FfiPriceChart) -> some View {
+        // La cote européenne n'est relevée que depuis peu : l'américaine montre l'évolution en attendant.
+        let recent = chart.points.filter { !$0.estimated }.count < Self.enoughDays
+        let market = chosenMarket ?? (recent ? .us : .europe)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(ChartMarket.allCases, id: \.self) { m in
+                    FilterChip(label: m.rawValue, active: market == m) {
+                        chosenMarket = m
+                        selectedDate = nil
+                    }
+                }
+            }
+            if market == .us {
+                content(Self.american(chart), boughtCents: nil)
+            } else {
+                content(chart, boughtCents: boughtCents)
+            }
+        }
+    }
+
+    /// Un autre marché : ni l'offre la plus basse de Cardmarket, ni le prix payé ici.
+    private static func american(_ chart: FfiPriceChart) -> FfiPriceChart {
+        var us = chart
+        us.points = chart.usPoints
+        us.lowCents = nil
+        us.source = "us"
+        return us
     }
 
     @MainActor
@@ -48,37 +97,46 @@ struct MarketPriceChartView: View {
         let ref = EngineRef(engine: store.engine)
         let kind = itemKind
         let id = catalogId
-        if let local = await runInBackground({ try? ref.engine.getPriceChart(itemKind: kind, catalogId: id, historyJson: nil) }) {
-            chart = local
+        func show(_ daily: String?, _ us: String?) async {
+            let loaded = await runInBackground {
+                try? ref.engine.getPriceChart(itemKind: kind, catalogId: id, historyJson: daily, usHistoryJson: us)
+            }
+            guard let loaded, !Task.isCancelled else { return }
+            chart = loaded
+            onChart(loaded)
         }
-        let path = ref.engine.priceHistoryPath(itemKind: kind, catalogId: id)
-        guard let json = await PriceFeedClient.shared.fetch(path) else { return }
-        if let full = await runInBackground({ try? ref.engine.getPriceChart(itemKind: kind, catalogId: id, historyJson: json) }) {
-            chart = full
-        }
+        await show(nil, nil)
+        let dailyPath = ref.engine.priceHistoryPath(itemKind: kind, catalogId: id)
+        let usPath = ref.engine.usHistoryPath(itemKind: kind, catalogId: id)
+        async let usFile = PriceFeedClient.shared.fetch(usPath)
+        let daily = await PriceFeedClient.shared.fetch(dailyPath)
+        if daily != nil { await show(daily, nil) }
+        if let us = await usFile { await show(daily, us) }
     }
 
     @ViewBuilder
-    private func content(_ chart: FfiPriceChart) -> some View {
+    private func content(_ chart: FfiPriceChart, boughtCents: Int64?) -> some View {
         let all = chart.points.sorted { $0.epochDay < $1.epochDay }
         let visible = Self.window(all, range: range)
         let line = visible.filter { $0.priceCents != nil }
         let first = line.first?.priceCents
         let last = line.last?.priceCents
         let up = first == nil || last == nil || (last ?? 0) >= (first ?? 0)
-        let color: Color = line.count < 2 ? Obsidian.textPrimary : (up ? Obsidian.gain : Obsidian.danger)
+        // Seul le texte dit la hausse ou la baisse en couleur ; la courbe reste à l'encre.
+        let trend: Color = line.count < 2 || first == last ? Obsidian.textPrimary : (up ? Obsidian.gain : Obsidian.danger)
+        let color = Obsidian.textPrimary
         let selected = selectedDate.flatMap { Self.nearest(visible, to: $0) }
 
         VStack(alignment: .leading, spacing: 8) {
-            headline(selected: selected, line: line, first: first, last: last, color: color)
+            headline(selected: selected, line: line, first: first, last: last, color: trend)
 
             if visible.isEmpty {
                 Text("Pas encore de cote pour ce produit.")
-                    .font(.caption)
+                    .font(.app(.caption))
                     .foregroundStyle(Obsidian.textMuted)
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else {
-                plot(visible: visible, line: line, lowCents: chart.lowCents, color: color, selected: selected)
+                plot(visible: visible, line: line, lowCents: chart.lowCents, boughtCents: boughtCents, color: color, selected: selected)
                     .frame(height: 170)
                     // VoiceOver ne voit pas le dessin : il lit ce résumé à la place.
                     .accessibilityElement(children: .ignore)
@@ -93,7 +151,7 @@ struct MarketPriceChartView: View {
                         selectedDate = nil
                     } label: {
                         uiText(r.rawValue)
-                            .font(.caption.weight(active ? .bold : .medium))
+                            .font(.app(.caption, active ? .bold : .medium))
                             .foregroundStyle(active ? Obsidian.textPrimary : Obsidian.textMuted)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
@@ -106,10 +164,10 @@ struct MarketPriceChartView: View {
                 }
             }
 
-            legend(visible: visible, hasLow: chart.lowCents != nil, color: color)
+            legend(visible: visible, line: chart.source == "us" ? "Ventes aux États-Unis" : "Cote", hasLow: chart.lowCents != nil, color: color)
 
             Text(Self.caption(chart, points: all))
-                .font(.caption2)
+                .font(.app(.caption2))
                 .foregroundStyle(Obsidian.textMuted)
         }
     }
@@ -119,37 +177,37 @@ struct MarketPriceChartView: View {
     private func headline(selected: FfiChartPoint?, line: [FfiChartPoint], first: Int64?, last: Int64?, color: Color) -> some View {
         HStack(spacing: 8) {
             if let sel = selected {
-                Text("\(Self.dayLabel(sel.day)) · \(sel.priceCents.map { formatEuro($0) } ?? "—")")
-                    .font(.caption.weight(.semibold))
+                Text(verbatim: "\(Self.dayLabel(sel.day)), \(sel.priceCents.map { formatEuro($0) } ?? "—")")
+                    .font(.app(.caption, .semibold))
                     .foregroundStyle(Obsidian.textPrimary)
                 if let sales = sel.salesCents {
                     Text("ventes \(formatEuro(sales))")
-                        .font(.caption2)
+                        .font(.app(.caption2))
                         .foregroundStyle(Obsidian.textSecondary)
                 }
                 if sel.estimated {
-                    Text("moyenne").font(.caption2).foregroundStyle(Obsidian.textMuted)
+                    Text("moyenne").font(.app(.caption2)).foregroundStyle(Obsidian.textMuted)
                 }
             } else if let first, let last, line.count >= 2 {
                 let delta = last - first
                 let pct = first > 0 ? Double(delta) * 100 / Double(first) : 0
-                Text(verbatim: "\(delta >= 0 ? "+" : "−")\(formatEuro(abs(delta))) (\(String(format: "%+.1f %%", locale: AppLanguage.locale, pct)))")
-                    .font(.caption.weight(.semibold))
+                Text(verbatim: "\(formatGain(delta)) (\(formatPercent(pct)))")
+                    .font(.app(.caption, .semibold))
                     .monospacedDigit()
                     .foregroundStyle(color)
                 Text("depuis le \(Self.dayLabel(line[0].day))")
-                    .font(.caption2)
+                    .font(.app(.caption2))
                     .foregroundStyle(Obsidian.textMuted)
             } else {
                 Text("Historique en construction")
-                    .font(.caption2)
+                    .font(.app(.caption2))
                     .foregroundStyle(Obsidian.textMuted)
             }
         }
         .frame(minHeight: 18)
     }
 
-    private func plot(visible: [FfiChartPoint], line: [FfiChartPoint], lowCents: Int64?, color: Color, selected: FfiChartPoint?) -> some View {
+    private func plot(visible: [FfiChartPoint], line: [FfiChartPoint], lowCents: Int64?, boughtCents: Int64?, color: Color, selected: FfiChartPoint?) -> some View {
         let values = visible.flatMap { [$0.priceCents, $0.salesCents].compactMap { $0 } } + [lowCents].compactMap { $0 }
         var lo = Double(values.min() ?? 0) / 100
         var hi = Double(values.max() ?? 100) / 100
@@ -162,13 +220,24 @@ struct MarketPriceChartView: View {
             hi += pad
             lo = max(0, lo - pad)
         }
+        // Prix d'achat trop loin de la cote : le montrer écraserait la courbe.
+        let span = hi - lo
+        let bought = boughtCents.map(Self.euros).flatMap { $0 >= lo - span * 2 && $0 <= hi + span * 2 ? $0 : nil }
+        if let bought {
+            lo = min(lo, bought)
+            hi = max(hi, bought)
+        }
+        let (bottom, top) = (lo, hi)
         let sales = visible.filter { $0.salesCents != nil }
+        // Étiquette du prix payé du côté du trait où la courbe ne passe pas, pour ne pas la cacher.
+        let recent = line.suffix(max(1, line.count / 3))
+        let curveAbove = recent.filter { Self.euros($0.priceCents ?? 0) > (bought ?? 0) }.count * 2 > recent.count
 
         return Chart {
             ForEach(line, id: \.epochDay) { p in
                 AreaMark(
                     x: .value("Jour", Self.date(p)),
-                    yStart: .value("Bas", lo),
+                    yStart: .value("Bas", bottom),
                     yEnd: .value("Cote", Self.euros(p.priceCents ?? 0))
                 )
                 .foregroundStyle(LinearGradient(colors: [color.opacity(0.16), color.opacity(0)], startPoint: .top, endPoint: .bottom))
@@ -199,10 +268,23 @@ struct MarketPriceChartView: View {
                     .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [6, 4]))
                     .annotation(position: .top, alignment: .leading) {
                         Text("le plus bas : \(formatEuro(lowCents))")
-                            .font(.system(size: 10))
+                            .font(.app(size: 10))
                             .foregroundStyle(Obsidian.textMuted)
                             .padding(.horizontal, 3)
                             .background(Obsidian.surface.opacity(0.88), in: RoundedRectangle(cornerRadius: 3))
+                    }
+            }
+            // Prix payé : trait fin à l'encre, étiquette à droite.
+            if let bought, let cents = boughtCents {
+                RuleMark(y: .value("Achat", bought))
+                    .foregroundStyle(color.opacity(0.45))
+                    .lineStyle(StrokeStyle(lineWidth: 1))
+                    .annotation(position: curveAbove ? .bottom : .top, alignment: .trailing) {
+                        Text(severalBought ? "Achat moyen \(formatEuro(cents))" : "Achetée \(formatEuro(cents))")
+                            .font(.app(size: 11, .semibold))
+                            .foregroundStyle(color)
+                            .padding(.horizontal, 3)
+                            .background(Obsidian.background.opacity(0.88), in: RoundedRectangle(cornerRadius: 3))
                     }
             }
             // Jour touché : repère vertical.
@@ -212,7 +294,7 @@ struct MarketPriceChartView: View {
                     .lineStyle(StrokeStyle(lineWidth: 1))
             }
         }
-        .chartYScale(domain: lo...hi)
+        .chartYScale(domain: bottom...top)
         .chartXSelection(value: $selectedDate)
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 4)) { _ in
@@ -226,7 +308,7 @@ struct MarketPriceChartView: View {
                 AxisValueLabel {
                     if let euros = value.as(Double.self) {
                         Text(formatCompactEuro(Int64((euros * 100).rounded())))
-                            .font(.system(size: 10))
+                            .font(.app(size: 10))
                             .foregroundStyle(Obsidian.textMuted)
                     }
                 }
@@ -235,9 +317,9 @@ struct MarketPriceChartView: View {
     }
 
     /// Légende : ce que montrent la ligne, les points et les tirets.
-    private func legend(visible: [FfiChartPoint], hasLow: Bool, color: Color) -> some View {
+    private func legend(visible: [FfiChartPoint], line: String, hasLow: Bool, color: Color) -> some View {
         HStack(spacing: 14) {
-            legendItem("Cote") { Rectangle().fill(color).frame(width: 14, height: 2) }
+            legendItem(line) { Rectangle().fill(color).frame(width: 14, height: 2) }
             if visible.contains(where: { $0.salesCents != nil }) {
                 legendItem("Ventes du jour") { Circle().fill(Obsidian.textSecondary).frame(width: 6, height: 6) }
             }
@@ -255,7 +337,7 @@ struct MarketPriceChartView: View {
     private func legendItem<S: View>(_ label: String, @ViewBuilder swatch: () -> S) -> some View {
         HStack(spacing: 5) {
             swatch()
-            uiText(label).font(.caption2).foregroundStyle(Obsidian.textSecondary)
+            uiText(label).font(.app(.caption2)).foregroundStyle(Obsidian.textSecondary)
         }
     }
 
@@ -263,7 +345,7 @@ struct MarketPriceChartView: View {
 
     private static func window(_ all: [FfiChartPoint], range: ChartRange) -> [FfiChartPoint] {
         guard let days = range.days, let lastDay = all.last?.epochDay else { return all }
-        return all.filter { $0.epochDay >= lastDay - days }
+        return all.window(from: lastDay - days)
     }
 
     private static func nearest(_ points: [FfiChartPoint], to date: Date) -> FfiChartPoint? {
@@ -286,7 +368,7 @@ struct MarketPriceChartView: View {
     private static func summary(line: [FfiChartPoint], first: Int64?, last: Int64?) -> String {
         guard let first, let last, line.count >= 2 else { return tr("Graphique des prix : historique en construction.") }
         let pct = first > 0 ? Double(last - first) * 100 / Double(first) : 0
-        let change = String(format: "%+.1f %%", locale: AppLanguage.locale, pct)
+        let change = formatPercent(pct)
         return tr("Graphique des prix : \(change) depuis le \(dayLabel(line[0].day)), de \(formatEuro(first)) à \(formatEuro(last)).")
     }
 
@@ -297,6 +379,12 @@ struct MarketPriceChartView: View {
             return tr("Valeur indicative du catalogue, figée : pas encore de cote de marché pour ce produit.")
         case "none":
             return tr("Pas encore de cote pour ce produit.")
+        case "us", "tcgplayer":
+            var parts = chart.source == "tcgplayer" ? [tr("Pas de cote Cardmarket pour ce produit.")] : []
+            if let first = points.first(where: { $0.priceCents != nil }) {
+                parts.append(tr("Prix des ventes sur TCGplayer (États-Unis), convertis en euros, relevés depuis le \(dayLabel(first.day))."))
+            }
+            return parts.joined(separator: " ")
         default:
             let recorded = points.filter { !$0.estimated && $0.priceCents != nil }
             var parts: [String] = []
@@ -307,9 +395,6 @@ struct MarketPriceChartView: View {
             }
             if points.contains(where: { $0.estimated }) {
                 parts.append(tr("Ronds creux : moyennes des ventes sur 30 et 7 jours, en attendant plus de relevés."))
-            }
-            if chart.source == "tcgplayer" {
-                parts.append(tr("Pas de cote Cardmarket : prix TCGplayer converti en euros."))
             }
             return parts.joined(separator: " ")
         }

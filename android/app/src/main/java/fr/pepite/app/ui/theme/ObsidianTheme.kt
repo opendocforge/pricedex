@@ -2,7 +2,6 @@ package fr.pepite.app.ui.theme
 
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -16,19 +15,15 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -36,8 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Couleurs d'un mode de la direction « Monochrome » (inspirée de Trade Republic) :
- * noir et blanc, la couleur étant réservée aux hausses et aux baisses.
+ * Couleurs d'un style dans un mode. Ci-dessous celles de la Bourse : noir et blanc, la couleur
+ * étant réservée aux hausses et aux baisses. Les autres styles sont dans `AppStyle.kt`.
  */
 @Immutable
 data class PriceDexColors(
@@ -51,7 +46,7 @@ data class PriceDexColors(
     val textPrimary: Color,
     val textSecondary: Color,
     val textMuted: Color,
-    /** Couleur de marque : boutons, onglet actif, sélection. Noir en clair, blanc en sombre. */
+    /** Couleur des boutons, de l'onglet actif et de la sélection. */
     val accent: Color,
     val accentTint: Color,
     val onAccent: Color,
@@ -112,27 +107,68 @@ val DarkPriceDexColors = PriceDexColors(
 )
 
 /**
- * Palette du mode choisi (clair par défaut). Lire une couleur pendant l'affichage abonne
- * l'écran au mode : changer de mode redessine toute l'app.
+ * Palette du style et de la luminosité choisis (Bourse, clair par défaut). Lire une couleur
+ * pendant l'affichage abonne l'écran au choix : en changer redessine toute l'app.
  */
 object ObsidianPalette {
     private const val PREFS = "pricedex_prefs"
     private const val KEY_DARK = "theme_dark"
+    private const val KEY_STYLE = "app_style"
+    private const val KEY_TONE = "vitrine_tone"
 
-    var colors: PriceDexColors by mutableStateOf(LightPriceDexColors)
+    var style: AppStyle by mutableStateOf(AppStyle.BOURSE)
         private set
 
+    /** Le choix « Clair » ou « Sombre » de la personne. */
+    var darkMode: Boolean by mutableStateOf(false)
+        private set
+
+    /** Vitrine : la carte en vue sur l'accueil, puis celle de la fiche ouverte par-dessus. */
+    private var homeTone: VitrineTone by mutableStateOf(VitrineTone.Default)
+    private var openCardTone: VitrineTone? by mutableStateOf(null)
+
+    val tone: VitrineTone get() = openCardTone ?: homeTone
+
+    val colors: PriceDexColors by derivedStateOf { paletteFor(style, darkMode, tone) }
+
+    /** Fond foncé : icônes du téléphone claires. Vrai aussi pour la Vitrine en mode clair. */
     val isDark: Boolean get() = colors.isDark
 
-    /** Applique le mode enregistré ; à appeler avant le premier affichage. */
+    /** Applique le choix enregistré ; à appeler avant le premier affichage. */
     fun load(context: Context) {
-        val dark = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DARK, false)
-        colors = if (dark) DarkPriceDexColors else LightPriceDexColors
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        darkMode = prefs.getBoolean(KEY_DARK, false)
+        style = AppStyle.fromKey(prefs.getString(KEY_STYLE, null))
+        homeTone = parseTone(prefs.getString(KEY_TONE, null)) ?: VitrineTone.Default
+        openCardTone = null
     }
 
     fun setDark(context: Context, dark: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DARK, dark).apply()
-        colors = if (dark) DarkPriceDexColors else LightPriceDexColors
+        darkMode = dark
+    }
+
+    fun setStyle(context: Context, next: AppStyle) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_STYLE, next.key).apply()
+        style = next
+    }
+
+    /** La carte en vue sur l'accueil Vitrine ; mémorisée pour rouvrir l'app dans la même couleur. */
+    fun showHomeTone(context: Context, tone: VitrineTone) {
+        if (tone == homeTone) return
+        homeTone = tone
+        val saved = listOf(tone.lightGround, tone.lightGlow, tone.darkGround, tone.darkGlow).joinToString(",") { it.toArgb().toString() }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_TONE, saved).apply()
+    }
+
+    /** Fiche ouverte : l'app prend sa couleur, puis revient à celle de l'accueil avec `null`. */
+    fun showOpenCardTone(tone: VitrineTone?) {
+        openCardTone = tone
+    }
+
+    private fun parseTone(saved: String?): VitrineTone? {
+        val c = saved?.split(',')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 4 } ?: return null
+        return VitrineTone(Color(c[0]), Color(c[1]), Color(c[2]), Color(c[3]))
     }
 
     val Background: Color get() = colors.background
@@ -247,12 +283,32 @@ private val ObsidianTypography = Typography(
     )
 )
 
+/** La typographie commune dans la police du style ; l'espacement serré ne va qu'à la Bourse. */
+private fun typographyFor(style: AppStyle): Typography {
+    val font = fontFor(style)
+    fun TextStyle.styled() = copy(
+        fontFamily = font,
+        // Geist se resserre dans les titres ; ailleurs, l'espacement naturel de la police.
+        letterSpacing = if (style == AppStyle.BOURSE && letterSpacing.value < 0f) letterSpacing else 0.sp
+    )
+    return with(ObsidianTypography) {
+        Typography(
+            displayLarge = displayLarge.styled(), displayMedium = displayMedium.styled(), displaySmall = displaySmall.styled(),
+            headlineLarge = headlineLarge.styled(), headlineMedium = headlineMedium.styled(), headlineSmall = headlineSmall.styled(),
+            titleLarge = titleLarge.styled(), titleMedium = titleMedium.styled(), titleSmall = titleSmall.styled(),
+            bodyLarge = bodyLarge.styled(), bodyMedium = bodyMedium.styled(), bodySmall = bodySmall.styled(),
+            labelLarge = labelLarge.styled(), labelMedium = labelMedium.styled(), labelSmall = labelSmall.styled()
+        )
+    }
+}
+
 @Composable
 fun PriceDexObsidianTheme(content: @Composable () -> Unit) {
     val palette = ObsidianPalette.colors
+    val style = ObsidianPalette.style
     MaterialTheme(
         colorScheme = remember(palette) { materialColors(palette) },
-        typography = ObsidianTypography,
+        typography = remember(style) { typographyFor(style) },
         content = content
     )
 }
@@ -297,91 +353,5 @@ fun StatusPill(
                 fontFeatureSettings = "tnum"
             )
         )
-    }
-}
-
-/**
- * Courbe lissée, sans aplat, terminée par un point ; ligne de départ pointillée en option.
- * Avec [endInset], le dernier point s'arrête un peu avant le bord droit et la ligne se prolonge,
- * plus pâle, jusqu'au bord : la courbe touche les deux côtés sans couper le point.
- */
-@Composable
-fun PortfolioSparkline(
-    points: List<Float>,
-    lineColor: Color = ObsidianPalette.Accent,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false,
-    baselineColor: Color? = null,
-    endInset: Dp = 0.dp
-) {
-    // Moins de 2 points : rien à tracer (pas de courbe de démonstration inventée).
-    if (points.size < 2) return
-    val safePoints = points
-
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        if (w <= 0f || h <= 0f) return@Canvas
-
-        val minV = safePoints.minOrNull() ?: 0f
-        val maxV = safePoints.maxOrNull() ?: 1f
-        val range = (maxV - minV).takeIf { it > 0.0001f } ?: 1f
-        val padTop = (if (compact) 4.dp else 8.dp).toPx()
-        val padBottom = (if (compact) 3.dp else 6.dp).toPx()
-        val usableH = (h - padTop - padBottom).coerceAtLeast(1f)
-        val endPx = endInset.toPx().coerceIn(0f, w / 3f)
-        val stepX = (w - endPx) / (safePoints.size - 1).coerceAtLeast(1)
-
-        val coords = safePoints.mapIndexed { idx, value ->
-            val x = idx * stepX
-            val normalized = (value - minV) / range
-            val y = padTop + usableH * (1f - normalized)
-            Offset(x, y)
-        }
-
-        val strokePath = Path().apply {
-            moveTo(coords.first().x, coords.first().y)
-            for (i in 1 until coords.size) {
-                val prev = coords[i - 1]
-                val curr = coords[i]
-                val midX = (prev.x + curr.x) / 2f
-                cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
-            }
-        }
-
-        // Ligne pointillée à la valeur de départ de la période : on lit d'un coup d'œil si l'on est au-dessus ou en dessous.
-        if (baselineColor != null) {
-            val y0 = coords.first().y
-            drawLine(
-                color = baselineColor,
-                start = Offset(0f, y0),
-                end = Offset(w, y0),
-                strokeWidth = 1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 4.dp.toPx()))
-            )
-        }
-
-        drawPath(
-            path = strokePath,
-            color = lineColor,
-            style = Stroke(
-                width = (if (compact) 1.7.dp else 2.4.dp).toPx(),
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
-        )
-
-        val last = coords.last()
-        if (endPx > 0f) {
-            drawLine(
-                color = lineColor.copy(alpha = 0.35f),
-                start = last,
-                end = Offset(w, last.y),
-                strokeWidth = (if (compact) 1.7.dp else 2.4.dp).toPx(),
-                cap = StrokeCap.Round
-            )
-        }
-        drawCircle(color = lineColor.copy(alpha = 0.25f), radius = (if (compact) 4.8.dp else 7.dp).toPx(), center = last)
-        drawCircle(color = lineColor, radius = (if (compact) 2.5.dp else 3.5.dp).toPx(), center = last)
     }
 }

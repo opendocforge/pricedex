@@ -56,7 +56,7 @@ object EngineHolder {
             CollectionBackup.isPending(ctx)
 
     /**
-     * Installs the bundled catalogue (57 757 cards) then its prices. Slow on first launch
+     * Installs the bundled catalogue then its prices. Slow on first launch
      * (a few seconds on a phone): call it off the main thread while the app is already usable.
      */
     fun installBundledData(appContext: Context, engine: PriceDexEngine) {
@@ -71,7 +71,7 @@ object EngineHolder {
 
     private val installLock = Any()
     // À changer à chaque nouveau catalogue embarqué : les installations existantes le refusionnent
-    // (ici : empreintes visuelles des 57 757 cartes).
+    // (ici : empreintes visuelles des cartes).
     private const val CATALOG_MARKER = ".catalog_v0111_dhash_merged"
     private const val PRICES_MARKER = ".prices_v0111_applied"
 
@@ -114,20 +114,24 @@ class MainActivity : ComponentActivity() {
     /** Carte demandée par une notification d'alerte ; remise à null une fois la fiche ouverte. */
     private var cardToOpen by mutableStateOf<String?>(null)
 
+    /** Extension demandée par le widget « Extension suivie ». */
+    private var setToOpen by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Écran recréé (rotation, langue…) : la notification a déjà été suivie.
-        if (savedInstanceState == null) cardToOpen = intent.getStringExtra(EXTRA_OPEN_CARD)
+        if (savedInstanceState == null) follow(intent)
         // Mode clair par défaut, mode sombre si l'utilisateur l'a choisi dans « Plus ».
         ObsidianPalette.load(this)
         window.setBackgroundDrawable(ColorDrawable(ObsidianPalette.Background.toArgb()))
 
         setContent {
             val dark = ObsidianPalette.isDark
-            // Icônes de la barre d'état foncées en mode clair, claires en mode sombre.
-            LaunchedEffect(dark) {
-                val bar = ObsidianPalette.Background.toArgb()
-                val nav = ObsidianPalette.NavBackground.toArgb()
+            // Icônes de la barre d'état foncées en mode clair, claires en mode sombre. En style
+            // Vitrine, le fond suit la carte affichée : les barres du système changent avec lui.
+            val bar = ObsidianPalette.Background.toArgb()
+            val nav = ObsidianPalette.NavBackground.toArgb()
+            LaunchedEffect(dark, bar, nav) {
                 enableEdgeToEdge(
                     statusBarStyle = if (dark) SystemBarStyle.dark(bar) else SystemBarStyle.light(bar, bar),
                     navigationBarStyle = if (dark) SystemBarStyle.dark(nav) else SystemBarStyle.light(nav, nav)
@@ -155,7 +159,9 @@ class MainActivity : ComponentActivity() {
                     readyEngine != null -> PriceDexRoot(
                         engine = readyEngine!!,
                         cardToOpen = cardToOpen,
-                        onCardOpened = { cardToOpen = null }
+                        onCardOpened = { cardToOpen = null },
+                        setToOpen = setToOpen,
+                        onSetOpened = { setToOpen = null }
                     )
                     initError != null -> Box(
                         modifier = Modifier
@@ -215,7 +221,13 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        follow(intent)
+    }
+
+    /** Ce que demande une notification ou un widget. */
+    private fun follow(intent: Intent) {
         intent.getStringExtra(EXTRA_OPEN_CARD)?.let { cardToOpen = it }
+        intent.getStringExtra(EXTRA_OPEN_SET)?.let { setToOpen = it }
     }
 
     override fun onStop() {
@@ -225,5 +237,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_CARD = "fr.pepite.app.OPEN_CARD"
+        const val EXTRA_OPEN_SET = "fr.pepite.app.OPEN_SET"
     }
 }

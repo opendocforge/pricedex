@@ -1,3 +1,7 @@
+mod foreign_names;
+
+pub use foreign_names::{all_foreign_names, foreign_names, FOREIGN_LANGUAGES};
+
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -91,17 +95,35 @@ impl CardLanguage {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// Version d'une carte. L'ordre est celui de l'affichage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CardFinish {
     Normal,
-    ReverseHolo,
     Holo,
+    ReverseHolo,
+    /// Reverses à motif : Évolutions Prismatiques, Foudre Noire, Flamme Blanche…
+    PokeBall,
+    MasterBall,
+    EnergySymbol,
+    FriendBall,
+    LoveBall,
+    QuickBall,
+    DuskBall,
+    FirstEdition,
     FullArt,
     AltArt,
     SecretRare,
-    FirstEdition,
     StampedPromo,
+}
+
+/// Une finition inconnue (ajoutée par une version plus récente de l'app sur un autre appareil) ne doit
+/// pas bloquer toute la synchronisation.
+impl<'de> Deserialize<'de> for CardFinish {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let code = String::deserialize(deserializer)?;
+        Ok(Self::from_str_code(&code).unwrap_or(Self::Normal))
+    }
 }
 
 impl CardFinish {
@@ -115,6 +137,13 @@ impl CardFinish {
             Self::SecretRare => "secret_rare",
             Self::FirstEdition => "first_edition",
             Self::StampedPromo => "stamped_promo",
+            Self::PokeBall => "poke_ball",
+            Self::MasterBall => "master_ball",
+            Self::EnergySymbol => "energy_symbol",
+            Self::FriendBall => "friend_ball",
+            Self::LoveBall => "love_ball",
+            Self::QuickBall => "quick_ball",
+            Self::DuskBall => "dusk_ball",
         }
     }
 
@@ -128,6 +157,13 @@ impl CardFinish {
             "secret_rare" | "secret" => Some(Self::SecretRare),
             "first_edition" | "1st_ed" => Some(Self::FirstEdition),
             "stamped_promo" | "promo" => Some(Self::StampedPromo),
+            "poke_ball" | "pokeball_reverse" => Some(Self::PokeBall),
+            "master_ball" | "masterball_reverse" => Some(Self::MasterBall),
+            "energy_symbol" => Some(Self::EnergySymbol),
+            "friend_ball" => Some(Self::FriendBall),
+            "love_ball" => Some(Self::LoveBall),
+            "quick_ball" => Some(Self::QuickBall),
+            "dusk_ball" => Some(Self::DuskBall),
             _ => None,
         }
     }
@@ -328,6 +364,14 @@ pub struct SealedProduct {
     pub ean_barcode: Option<String>,
     pub language: CardLanguage,
     pub msrp_eur_cents: Option<i64>,
+}
+
+impl SealedProduct {
+    /// Valeur relevée à l'import du catalogue, faute de cote. Au-delà de 1 000 €, elle venait surtout
+    /// d'une annonce jamais vendue : mieux vaut « sans prix ».
+    pub fn catalog_value_cents(&self) -> Option<i64> {
+        self.msrp_eur_cents.filter(|c| (1..=100_000).contains(c))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -594,7 +638,8 @@ pub struct BinderProgress {
 pub fn rarity_tier(rarity: &str, number: &str, printed_total: u32) -> u8 {
     let r = rarity.to_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|n| r.contains(n));
-    let tier = if has(&["hyper", "secret", "secrète", "gold", "mega ultra", "méga ultra", "crown", "couronne"]) {
+    let tier = if has(&["hyper", "secret", "secrète", "gold", "mega ultra", "méga ultra", "crown", "couronne",
+        "rainbow", "arc-en-ciel", "black white"]) {
         10
     } else if has(&["illustration spéciale", "special illustration", "special art", "magnifique"]) {
         9
@@ -603,7 +648,8 @@ pub fn rarity_tier(rarity: &str, number: &str, printed_total: u32) -> u8 {
         "prism", "shining", "kagayaku", "lv.x", "legend", "break", "vmax", "vstar", "high-tech",
     ]) {
         8
-    } else if has(&["illustration rare", "art rare", "shiny", "chromatique", "super rare", "triple"]) {
+    } else if has(&["illustration rare", "art rare", "shiny", "chromatique", "super rare", "triple",
+        "character", "trainer rare", "mega attack", "futuristic", "pikachu rare", "rgb"]) {
         7
     } else if has(&["double rare", "holo rare v", "rare holo v"]) {
         6
@@ -627,6 +673,41 @@ pub fn rarity_tier(rarity: &str, number: &str, printed_total: u32) -> u8 {
         }
     }
     tier
+}
+
+/// Rareté dans la langue de l'app. Le catalogue mêle les libellés français de TCGdex et anglais de
+/// TCGplayer ; un libellé sans traduction établie (raretés japonaises…) est rendu tel quel, une rareté inconnue
+/// est vide.
+pub fn rarity_label(rarity: &str, english: bool) -> String {
+    const LABELS: &[(&[&str], &str, &str)] = &[
+        (&["commune", "common"], "Commune", "Common"),
+        (&["peu commune", "uncommon"], "Peu commune", "Uncommon"),
+        (&["holo rare", "rare holo"], "Rare holo", "Holo Rare"),
+        (&["double rare"], "Double rare", "Double Rare"),
+        (&["ultra rare"], "Ultra rare", "Ultra Rare"),
+        (&["secret rare"], "Rare secrète", "Secret Rare"),
+        (&["magnifique rare"], "Magnifique rare", "Secret Rare"),
+        (&["rainbow rare"], "Rare arc-en-ciel", "Rainbow Rare"),
+        (&["hyper rare"], "Hyper rare", "Hyper Rare"),
+        (&["mega hyper rare"], "Méga hyper rare", "Mega Hyper Rare"),
+        (&["illustration rare"], "Illustration rare", "Illustration Rare"),
+        (&["illustration spéciale rare", "special illustration rare"], "Illustration spéciale rare", "Special Illustration Rare"),
+        (&["shiny rare"], "Chromatique rare", "Shiny Rare"),
+        (&["shiny holo rare"], "Chromatique rare holo", "Shiny Holo Rare"),
+        (&["chromatique ultra rare", "shiny ultra rare"], "Chromatique ultra rare", "Shiny Ultra Rare"),
+        (&["high-tech rare", "ace spec rare"], "HIGH-TECH rare", "ACE SPEC Rare"),
+        (&["radieux rare", "radiant rare"], "Radieux rare", "Radiant Rare"),
+        (&["classic collection"], "Collection Classique", "Classic Collection"),
+    ];
+    let wanted = rarity.trim().to_lowercase();
+    // Pas une rareté : le catalogue ne la connaît pas.
+    if matches!(wanted.as_str(), "inconnue" | "japonaise" | "none" | "unconfirmed") {
+        return String::new();
+    }
+    LABELS
+        .iter()
+        .find(|(names, _, _)| names.contains(&wanted.as_str()))
+        .map_or_else(|| rarity.to_string(), |(_, fr, en)| (if english { en } else { fr }).to_string())
 }
 
 /// Langues de cotation essayées pour valoriser un exemplaire, dans l'ordre.
@@ -688,5 +769,20 @@ mod rarity_tests {
         // Libellé inconnu au-delà du total imprimé : une secrète.
         assert_eq!(rarity_tier("Inconnue", "105/102", 102), 9);
         assert_eq!(rarity_tier("Inconnue", "5/102", 102), 0);
+        assert_eq!(rarity_tier("Rainbow Rare", "50/193", 193), rarity_tier("Hyper Rare", "50/193", 193));
+    }
+
+    #[test]
+    fn rarity_is_shown_in_the_app_language() {
+        assert_eq!(rarity_label("Uncommon", false), "Peu commune");
+        assert_eq!(rarity_label("Peu Commune", true), "Uncommon");
+        assert_eq!(rarity_label("Illustration spéciale rare", true), "Special Illustration Rare");
+        assert_eq!(rarity_label("Special Art Rare", false), "Special Art Rare", "rareté japonaise");
+        assert_eq!(rarity_label("Inconnue", false), "");
+        // Traduire ne change pas le rang.
+        for raw in ["Common", "Secret Rare", "Rainbow Rare", "Shiny Holo Rare", "ACE SPEC Rare", "Holo Rare"] {
+            let (fr, en) = (rarity_label(raw, false), rarity_label(raw, true));
+            assert_eq!(rarity_tier(&fr, "1/9", 9), rarity_tier(&en, "1/9", 9), "{raw}");
+        }
     }
 }

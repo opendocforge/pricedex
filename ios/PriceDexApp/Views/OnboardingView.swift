@@ -39,16 +39,16 @@ struct OnboardingView: View {
                     }
                 case 1:
                     OnboardingStep(symbol: "character.bubble", title: "Tes cartes sont en quelle langue ?",
-                                   bodyText: "Pépite cote séparément les cartes françaises, anglaises et japonaises. Choisis la langue proposée par défaut quand tu ajoutes une carte ; tu pourras la changer à chaque ajout.") {
-                        HStack(spacing: 10) {
-                            ForEach(["FR", "EN", "JP"], id: \.self) { code in
+                                   bodyText: "Choisis la langue proposée par défaut quand tu ajoutes une carte. Tu pourras la changer à chaque ajout, et le scanner lit celle qui est imprimée sur la carte.") {
+                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(84), spacing: 10), count: 3), spacing: 10) {
+                            ForEach(cardLanguages, id: \.self) { code in
                                 FilterChip(label: "\(languageFlag(code)) \(code)", active: language == code) { language = code }
                             }
                         }
                     }
                 case 2:
                     OnboardingStep(symbol: "viewfinder", title: "Scanne une carte",
-                                   bodyText: "Pose la carte à plat, bien éclairée : le scanner la repère, prend la photo tout seul et la retrouve, même hors ligne.") {
+                                   bodyText: "Pose la carte à plat, bien éclairée : le scanner la repère, prend la photo tout seul et la retrouve, même hors ligne. Scanne autant que tu veux : tes photos restent sur ton téléphone.") {
                         EmptyView()
                     }
                 default:
@@ -108,11 +108,11 @@ private struct OnboardingStep<Extra: View>: View {
                 .background(Obsidian.accentTint)
                 .clipShape(RoundedRectangle(cornerRadius: 24))
             uiText(title)
-                .font(.title2.weight(.bold))
+                .font(.app(.title2, .bold))
                 .foregroundStyle(Obsidian.textPrimary)
                 .multilineTextAlignment(.center)
             Text(bodyText)
-                .font(.body)
+                .font(.app(.body))
                 .foregroundStyle(Obsidian.textSecondary)
                 .multilineTextAlignment(.center)
             extra()
@@ -149,10 +149,10 @@ private struct GoalOption: View {
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(selected ? Obsidian.accent : Obsidian.textSecondary)
                 Text(goal.label)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.app(.subheadline, .semibold))
                     .foregroundStyle(Obsidian.textPrimary)
                 Text(goal.hint)
-                    .font(.caption)
+                    .font(.app(.caption))
                     .foregroundStyle(Obsidian.textSecondary)
                     .lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.leading)

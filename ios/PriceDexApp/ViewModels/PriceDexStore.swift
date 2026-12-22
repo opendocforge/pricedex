@@ -37,11 +37,19 @@ final class PriceDexStore: ObservableObject {
     @Published var analytics: FfiPortfolioAnalytics?
     @Published var priceFeedUpdatedAt: String?
     @Published var isSyncingPrices: Bool = false
+    /// La dernière actualisation des cotes n'a pas abouti (hors ligne).
+    @Published var priceSyncFailed: Bool = false
     /// Raison du dernier ajout rapide qui a échoué ; affichée dans une alerte par `ContentView`.
     @Published var addCardError: String?
     /// Fiches des cartes et coffrets possédés, pour les visuels de la galerie d'accueil.
     @Published var ownedCardIndex: [String: FfiCard] = [:]
     @Published var sealedIndex: [String: FfiSealedProduct] = [:]
+    /// Objets de la collection prêts à afficher, avec leur variation sur 7 jours.
+    @Published private(set) var ownedItems: [OwnedItem] = []
+    /// Un classeur par extension commencée, le plus avancé d'abord.
+    @Published private(set) var binders: [SetBinder] = []
+    /// Augmente à chaque relecture de la collection : les écrans rechargent ce qui en dépend.
+    @Published private(set) var revision = 0
     /// Cartes posées sur la table d'échange, des deux côtés.
     @Published var tradeItems: [FfiTradeItem] = []
     /// Vrai pendant l'installation du catalogue embarqué (premier lancement, nouveau catalogue).
@@ -83,7 +91,7 @@ final class PriceDexStore: ObservableObject {
         // Noms des cartes et libellés du moteur dans la langue de l'app.
         engine.setLanguage(language: AppLanguage.code)
 
-        // Le catalogue embarqué (57 757 cartes) et ses cotes s'installent en tâche de fond après
+        // Le catalogue embarqué et ses cotes s'installent en tâche de fond après
         // l'ouverture : quelques secondes sur un téléphone, que l'app ne doit pas passer figée.
         let needsCatalog = !defaults.bool(forKey: Self.catalogMarker)
             && Bundle.main.path(forResource: "pricedex-catalog", ofType: "db") != nil
@@ -131,6 +139,7 @@ final class PriceDexStore: ObservableObject {
         sealedIndex = [:]
         priceFeedUpdatedAt = engine.priceFeedUpdatedAt()
         refreshPortfolio()
+        if needsCatalog { await syncPricesFromNetwork() }
     }
 
     func retryCatalogInstall() {
@@ -141,10 +150,13 @@ final class PriceDexStore: ObservableObject {
         Task { await installBundledData(needsCatalog: needsCatalog) }
     }
 
-    var shortPriceFeedDate: String {
-        guard let raw = priceFeedUpdatedAt, !raw.isEmpty else { return tr("hors-ligne") }
-        let parts = raw.prefix(10).split(separator: "-")
-        return parts.count == 3 ? "\(parts[2])/\(parts[1])" : String(raw.prefix(10))
+    /// Jour des cotes, « 21 décembre » ; `nil` tant qu'aucune n'est chargée.
+    var priceFeedDay: String? {
+        guard let raw = priceFeedUpdatedAt, let date = isoDayParser.date(from: String(raw.prefix(10))) else { return nil }
+        let f = DateFormatter()
+        f.locale = AppLanguage.locale
+        f.setLocalizedDateFormatFromTemplate("dMMMM")
+        return f.string(from: date)
     }
 
     private func persistCloudSession() {
@@ -403,25 +415,63 @@ final class PriceDexStore: ObservableObject {
     }
 
     func syncPricesFromNetwork() async {
-        guard !isSyncingPrices else { return }
+        // Pendant l'installation du catalogue livré, la synchro attend : elle est relancée à la fin.
+        guard !isSyncingPrices, !isInstallingCatalog else { return }
         isSyncingPrices = true
         defer { isSyncingPrices = false }
-        var req = URLRequest(url: Self.defaultPriceFeedURL)
-        req.timeoutInterval = 15
-        req.setValue(pricedexUserAgent, forHTTPHeaderField: "User-Agent")
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let body = String(data: data, encoding: .utf8) else {
+        // Le catalogue d'abord : les nouvelles cartes sont cotées tout de suite.
+        let newCatalog = await syncCatalogFromNetwork()
+        guard let body = await Self.download(Self.defaultPriceFeedURL) else {
+            priceSyncFailed = true
+            if newCatalog { showNewCatalog() }
             return
         }
-        let updated = (try? engine.applyPriceFeedJson(json: body)) ?? 0
+        priceSyncFailed = false
+        let box = EngineBox(engine: engine)
+        let updated = await Task.detached(priority: .userInitiated) {
+            (try? box.engine.applyPriceFeedJson(json: body)) ?? 0
+        }.value
         priceFeedUpdatedAt = engine.priceFeedUpdatedAt()
-        if updated > 0 {
+        if newCatalog {
+            showNewCatalog()
+        } else if updated > 0 {
             refreshPortfolio()
             cards = (try? engine.searchCardsByGame(query: searchQuery, game: selectedGame, limit: 300)) ?? cards
         }
         await PriceAlertNotifier.notifyNewAlerts(engine: engine)
+    }
+
+    /// Nouvelles extensions, cartes et corrections parues depuis la version de l'app. `catalog.json`
+    /// (une ligne) dit s'il y a du nouveau ; le reste n'est téléchargé que dans ce cas. Vrai si le
+    /// catalogue a changé. En cas d'échec, l'essai reprend à la synchro suivante.
+    private func syncCatalogFromNetwork() async -> Bool {
+        struct Announced: Decodable { let revision: String }
+        let base = URL(string: PriceFeedClient.baseURL)!
+        guard let line = await Self.download(base.appendingPathComponent("catalog.json")),
+              let announced = try? JSONDecoder().decode(Announced.self, from: Data(line.utf8)),
+              !announced.revision.isEmpty, announced.revision != engine.catalogRevision(),
+              let update = await Self.download(base.appendingPathComponent("catalog-update.json"), timeout: 30)
+        else { return false }
+        let box = EngineBox(engine: engine)
+        return await Task.detached(priority: .userInitiated) {
+            (try? box.engine.applyCatalogUpdateJson(json: update)) != nil
+        }.value
+    }
+
+    private func showNewCatalog() {
+        sets = (try? engine.listSets()) ?? sets
+        cards = (try? engine.searchCardsByGame(query: searchQuery, game: selectedGame, limit: 300)) ?? cards
+        sealedIndex = [:]
+        refreshPortfolio()
+    }
+
+    private static func download(_ url: URL, timeout: TimeInterval = 15) async -> String? {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        request.setValue(pricedexUserAgent, forHTTPHeaderField: "User-Agent")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     func setCurrency(_ currency: String) {
@@ -437,7 +487,7 @@ final class PriceDexStore: ObservableObject {
     func togglePrivacy() {
         privacyMode.toggle()
         UserDefaults.standard.set(privacyMode, forKey: "pricedex_privacy_mode")
-        persistWidgetSnapshot()
+        updateWidgets()
     }
 
     func setGame(_ game: String?) {
@@ -455,12 +505,27 @@ final class PriceDexStore: ObservableObject {
         refreshPortfolio()
     }
 
-    private func persistWidgetSnapshot() {
+    /// Widgets de l'écran d'accueil : à rappeler quand ce qu'ils montrent change.
+    func updateWidgets() {
         let d = WidgetSnapshot.defaults
         d.set(formatMoney(portfolio.totalMarketValueCents, currency: selectedCurrency, hidden: privacyMode), forKey: WidgetSnapshot.valueKey)
         d.set(portfolio.roiPercent, forKey: WidgetSnapshot.roiKey)
         d.set(privacyMode, forKey: WidgetSnapshot.privacyKey)
-        WidgetCenter.shared.reloadTimelines(ofKind: WidgetSnapshot.widgetKind)
+        WidgetSnapshot.save(WidgetContent(
+            set: followedSet(
+                pinnedId: UserDefaults.standard.string(forKey: PrefKeys.pinnedSet) ?? "",
+                sets: sets, ownedBySet: (try? engine.ownedCardCountBySet()) ?? [:]
+            ),
+            movers: (analytics?.topMovers ?? []).prefix(PriceMoversCard.shown).map { mover in
+                let cents = engine.convertEurCents(amountEurCents: mover.currentCents, toCurrency: selectedCurrency)
+                return .init(
+                    id: mover.cardId, name: mover.name,
+                    price: privacyMode ? nil : formatMoney(cents, currency: selectedCurrency),
+                    change: formatPercent(Double(mover.deltaPercent)), up: mover.deltaPercent >= 0
+                )
+            }
+        ))
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     @discardableResult
@@ -483,29 +548,80 @@ final class PriceDexStore: ObservableObject {
         )
     }
 
-    /// Ajout depuis le scanner photo, dans la langue de la carte reconnue.
-    @discardableResult
-    func addScannedCard(cardId: String, name: String, language: String) -> Bool {
-        quickAddCard(
-            cardId: cardId,
-            name: name,
-            purchasePriceCents: nil,
-            notes: tr("Ajouté par scanner (\(language))"),
-            language: language
-        )
+    /// Ajout depuis le scanner photo ; `nil` si la carte n'a pas pu être enregistrée (`addCardError` le dit).
+    func addScannedCard(_ request: FfiAddCardRequest, detail: FfiCardDetail) -> ScannedCard? {
+        do {
+            let entryId = try engine.addCardToCollection(input: request)
+            refreshPortfolio()
+            return ScannedCard(entryId: entryId, detail: detail, request: request)
+        } catch {
+            addCardError = tr("\(detail.card.name) n'a pas été ajoutée à la collection : \(Self.describe(error))")
+            return nil
+        }
     }
 
-    /// Ajout en un geste (recherche, classeur, scanner) : la finition est celle du catalogue,
+    /// Produit scellé reconnu par le scanner ; `nil` s'il n'a pas pu être enregistré.
+    func addScannedSealed(_ product: FfiSealedProduct) -> ScannedCard? {
+        do {
+            let entryId = try engine.addSealedToCollection(input: FfiAddSealedRequest(
+                catalogId: product.id,
+                language: product.language,
+                quantity: 1,
+                purchasePriceCents: nil,
+                purchaseCurrency: "EUR",
+                notes: nil
+            ))
+            refreshPortfolio()
+            return ScannedCard(
+                entryId: entryId, cardId: product.id, name: product.name, summary: tr("Produit scellé"),
+                imageUrl: sealedImageUrl(product.id), quantity: 1, unitCents: product.marketPriceEurCents, isSealed: true
+            )
+        } catch {
+            addCardError = tr("\(product.name) n'a pas été ajouté à la collection : \(Self.describe(error))")
+            return nil
+        }
+    }
+
+    /// Lit un fichier de collection sans rien enregistrer. Quelques secondes pour des milliers de lignes.
+    func readCollectionFile(_ content: Data) async throws -> [FfiImportRow] {
+        let box = EngineBox(engine: engine)
+        return try await Task.detached(priority: .userInitiated) {
+            try box.engine.readCollectionFile(content: content)
+        }.value
+    }
+
+    /// Ajoute les lignes relues, toutes ou aucune.
+    func importCollectionRows(_ rows: [FfiImportRow]) async throws {
+        let box = EngineBox(engine: engine)
+        _ = try await Task.detached(priority: .userInitiated) {
+            try box.engine.importCollectionRows(rows: rows)
+        }.value
+        refreshPortfolio()
+    }
+
+    /// Retire une carte ajoutée pendant la séance de scan.
+    func removeScannedCard(_ card: ScannedCard) -> Bool {
+        do {
+            _ = try engine.removeCollectionEntry(entryId: card.entryId)
+            refreshPortfolio()
+            return true
+        } catch {
+            addCardError = tr("\(card.name) n'a pas été retirée : \(Self.describe(error))")
+            return false
+        }
+    }
+
+    /// Ajout en un geste (recherche, classeur) : la finition est celle du catalogue,
     /// comme dans la fiche carte, et la carte n'est rangée dans aucun classeur, comme sur Android
     /// (un classeur imposé, « Master Set 151 », recevait même des cartes d'autres séries).
     /// En cas d'échec, `addCardError` porte le message à afficher et la fonction renvoie `false`.
-    private func quickAddCard(cardId: String, name: String, purchasePriceCents: Int64?, notes: String?, language: String = "FR") -> Bool {
+    private func quickAddCard(cardId: String, name: String, purchasePriceCents: Int64?, notes: String?) -> Bool {
         do {
             let finish = try engine.getCardDetail(cardId: cardId).defaultFinish
             let req = FfiAddCardRequest(
                 catalogId: cardId,
                 binderId: nil,
-                language: language,
+                language: "FR",
                 finish: finish,
                 condition: "NM",
                 gradedCompany: nil,
@@ -546,9 +662,26 @@ final class PriceDexStore: ObservableObject {
             sealedIndex = Dictionary(((try? engine.listSealedProducts()) ?? []).map { ($0.id, $0) },
                                      uniquingKeysWith: { first, _ in first })
         }
+        let changes = ((try? engine.ownedPriceChanges(days: 7)) ?? []).map { (priceChangeKey($0.itemKind, $0.catalogId), $0) }
+        ownedItems = PriceDex.ownedItems(
+            entries: portfolio.entries, cards: ownedCardIndex, sealed: sealedIndex, sets: sets,
+            changes: Dictionary(changes, uniquingKeysWith: { first, _ in first })
+        )
+        binders = setBinders(items: ownedItems, sets: sets, ownedBySet: (try? engine.ownedCardCountBySet()) ?? [:])
         tradeHistory = (try? engine.listTradeHistory()) ?? []
         alerts = (try? engine.checkTriggeredAlerts()) ?? []
-        persistWidgetSnapshot()
+        revision += 1
+        updateWidgets()
+    }
+
+    /// Retire un objet de la collection (demandé depuis l'accueil ou l'onglet Collection).
+    func removeItem(_ item: OwnedItem) {
+        do {
+            _ = try engine.removeCollectionEntry(entryId: item.entry.entryId)
+            refreshPortfolio()
+        } catch {
+            addCardError = tr("\(item.name) n'a pas été retirée : \(Self.describe(error))")
+        }
     }
 
     func completeCurrentTrade() {

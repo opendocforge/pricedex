@@ -12,11 +12,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import fr.pepite.app.ui.formatMoney
+import fr.pepite.app.ui.priceChangeKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.pricedex_ffi.FfiAddCardRequest
 import uniffi.pricedex_ffi.FfiAddSealedRequest
@@ -26,6 +29,7 @@ import uniffi.pricedex_ffi.FfiCatalogStats
 import uniffi.pricedex_ffi.FfiPortfolioAnalytics
 import uniffi.pricedex_ffi.FfiPortfolioSummary
 import uniffi.pricedex_ffi.FfiPriceAlert
+import uniffi.pricedex_ffi.FfiPriceChange
 import uniffi.pricedex_ffi.FfiSealedProduct
 import uniffi.pricedex_ffi.FfiTradeBalance
 import uniffi.pricedex_ffi.FfiTradeItem
@@ -67,6 +71,9 @@ class PriceDexViewModel(
     /** Catalogue data of every owned card, keyed by card id. */
     var ownedCards by mutableStateOf<Map<String, FfiCard>>(emptyMap())
         private set
+    /** Variation sur 7 jours des objets de la collection, par `priceChangeKey`. */
+    var priceChanges by mutableStateOf<Map<String, FfiPriceChange>>(emptyMap())
+        private set
     var allAlerts by mutableStateOf<List<FfiPriceAlert>>(emptyList())
         private set
     var cards by mutableStateOf<List<FfiCard>>(emptyList())
@@ -95,7 +102,7 @@ class PriceDexViewModel(
     /** Incremented after each reload so that screens holding their own queries reload too. */
     var historyRevision by mutableIntStateOf(0)
         private set
-    /** True while the bundled catalogue (57 757 cards) is being installed on first launch. */
+    /** True while the bundled catalogue is being installed on first launch. */
     var isInstallingCatalog by mutableStateOf(EngineHolder.needsBundledData(application))
         private set
     var error by mutableStateOf<UserError?>(null)
@@ -103,9 +110,18 @@ class PriceDexViewModel(
 
     private var searchJob: Job? = null
 
+    /**
+     * Une lecture à la fois : deux lectures croisées pouvaient finir dans le désordre, et l'ancienne
+     * remettre à l'écran la valeur d'avant les cotes du jour.
+     * Déclaré avant `init`, qui lance la première lecture.
+     */
+    private val reloadLock = Mutex()
+
     init {
         viewModelScope.launch {
-            refreshAll()
+            // Lue en entier avant les cotes du jour : sinon, l'ancienne valeur s'affichait à côté
+            // des variations déjà à jour.
+            reload()
             if (isInstallingCatalog) installBundledCatalog()
             syncPricesNow()
             if (cloudSession.isLoggedIn) {
@@ -154,7 +170,9 @@ class PriceDexViewModel(
         viewModelScope.launch { reload() }
     }
 
-    private suspend fun reload() {
+    private suspend fun reload() = reloadLock.withLock { readAndShow() }
+
+    private suspend fun readAndShow() {
         val cur = selectedCurrency
         val game = selectedCatalogGame
         val q = query
@@ -168,6 +186,9 @@ class PriceDexViewModel(
                     sets = engine.listSets(),
                     ownedBySet = engine.ownedCardCountBySet().mapValues { it.value.toInt() },
                     ownedCards = engine.listOwnedCards().associateBy { it.id },
+                    // Facultatif : sans elle, les cartes s'affichent sans variation.
+                    priceChanges = runCatching { engine.ownedPriceChanges(7u) }.getOrDefault(emptyList())
+                        .associateBy { priceChangeKey(it.itemKind, it.catalogId) },
                     alerts = engine.listPriceAlerts(),
                     cards = engine.searchCardsByGame(q, game, 300u),
                     sealed = engine.listSealedProducts(),
@@ -185,6 +206,7 @@ class PriceDexViewModel(
         sets = snapshot.sets
         ownedBySet = snapshot.ownedBySet
         ownedCards = snapshot.ownedCards
+        priceChanges = snapshot.priceChanges
         allAlerts = snapshot.alerts
         cards = snapshot.cards
         sealedProducts = snapshot.sealed
@@ -199,10 +221,11 @@ class PriceDexViewModel(
             isSyncingPrices = true
             syncErrorMsg = null
             try {
+                val newCatalog = PriceFeedClient.syncCatalog(engine)
                 val res = PriceFeedClient.syncFromNetwork(engine)
                 priceFeedUpdatedAt = res.updatedAt
                 syncErrorMsg = res.error
-                if (res.updatedCards > 0) reload()
+                if (newCatalog || res.updatedCards > 0) reload()
             } finally {
                 isSyncingPrices = false
             }
@@ -382,17 +405,10 @@ class PriceDexViewModel(
         }
     }
 
-    private fun pushWidgetSnapshot() {
-        val summary = portfolio
-        val positive = summary.unrealizedPnlCents >= 0L
-        PriceDexWidgetProvider.updateSnapshot(
-            context = context,
-            valueText = formatMoney(summary.totalMarketValueCents, selectedCurrency, false),
-            roiText = "${if (positive) "+" else ""}${String.format("%.1f", summary.roiPercent)} %",
-            roiPositive = positive,
-            pokedexText = text(R.string.widget_pokedex, analytics.pokedexOwned.toInt(), analytics.pokedexTotal.toInt()),
-            updatedText = text(R.string.widget_prices_date, PriceFeedClient.formatShortDate(priceFeedUpdatedAt)),
-            privacyMode = privacyMode
+    /** Widgets de l'écran d'accueil : à rappeler quand ce qu'ils montrent change. */
+    fun pushWidgetSnapshot() {
+        WidgetSnapshot.update(
+            context, engine, portfolio, analytics, sets, ownedBySet, priceFeedUpdatedAt, selectedCurrency, privacyMode
         )
     }
 
@@ -408,6 +424,7 @@ class PriceDexViewModel(
         val sets: List<FfiCardSet>,
         val ownedBySet: Map<String, Int>,
         val ownedCards: Map<String, FfiCard>,
+        val priceChanges: Map<String, FfiPriceChange>,
         val alerts: List<FfiPriceAlert>,
         val cards: List<FfiCard>,
         val sealed: List<FfiSealedProduct>,

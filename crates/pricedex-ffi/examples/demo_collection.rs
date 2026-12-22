@@ -47,11 +47,6 @@ fn main() {
         };
         if engine.add_card_to_collection(req).is_ok() {
             println!("{id} {} | {} {}", detail.card.name, detail.card.name_en, trend);
-            if added == 0 {
-                // Première carte : ouverte par le script de captures pour la fiche détaillée.
-                let names = format!("{}\n{}\n", detail.card.name, detail.card.name_en);
-                std::fs::write("demo-first-card.txt", names).ok();
-            }
             if !set_ids.contains(&detail.card.set_id) {
                 set_ids.push(detail.card.set_id.clone());
             }
@@ -88,4 +83,9 @@ fn main() {
         }
         println!("{set_id} : {n} cartes de plus ({} au total)", slots.len());
     }
+
+    // Noms à reconnaître par le script de captures : il ouvre la première carte à l'écran.
+    let names: Vec<String> =
+        engine.list_owned_cards().unwrap_or_default().into_iter().flat_map(|c| [c.name, c.name_en]).filter(|n| !n.is_empty()).collect();
+    std::fs::write("demo-cards.txt", names.join("\n") + "\n").ok();
 }

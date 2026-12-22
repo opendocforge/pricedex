@@ -39,13 +39,37 @@
         <receiver
             android:name=".PriceDexWidgetProvider"
             android:exported="true"
-            android:label="Pépite · Patrimoine">
+            android:label="@string/widget_portfolio_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/pricedex_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".FollowedSetWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_set_name_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/set_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".PriceMoversWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_movers_name_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/movers_widget_info" />
         </receiver>
     </application>
 </manifest>

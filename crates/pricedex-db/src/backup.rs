@@ -122,6 +122,7 @@ impl PriceDexDb {
                 }
             }
         }
+        crate::catalog_update::follow_merged_cards(&tx)?;
         tx.commit()?;
         Ok(restored)
     }

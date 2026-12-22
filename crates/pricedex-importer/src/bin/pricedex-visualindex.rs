@@ -22,6 +22,10 @@ struct Cli {
     concurrency: usize,
     #[arg(long, default_value_t = 60)]
     delay_ms: u64,
+    /// Cartes dont l'image du catalogue a été corrigée ou retirée : leur empreinte est refaite, ou
+    /// oubliée quand il n'y a plus d'image.
+    #[arg(long, value_delimiter = ',')]
+    redo: Vec<String>,
     /// Compte les cartes manquantes sans rien télécharger ni écrire.
     #[arg(long)]
     dry_run: bool,
@@ -40,11 +44,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let missing: Vec<(String, String)> = db
         .list_all_cards(250_000)?
         .into_iter()
-        .filter(|c| index.position(&c.id).is_none() && !digital.contains(&c.set_id))
+        .filter(|c| (index.position(&c.id).is_none() || cli.redo.contains(&c.id)) && !digital.contains(&c.set_id))
         .filter_map(|c| c.image_url.map(|url| (c.id, url)))
         .collect();
     eprintln!("{} cartes dans l'index, {} à ajouter", index.len(), missing.len());
-    if cli.dry_run || missing.is_empty() {
+    if cli.dry_run || (missing.is_empty() && cli.redo.is_empty()) {
         return Ok(());
     }
 
@@ -77,7 +81,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     while let Some(done) = tasks.join_next().await {
         added.extend(done.ok().flatten());
     }
-    let updated = VisualIndex::with_added(&source, &added).ok_or("index visuel illisible")?;
+    let updated = VisualIndex::with_added(&source, &cli.redo, &added).ok_or("index visuel illisible")?;
     std::fs::write(&cli.index, updated)?;
     eprintln!("{} cartes ajoutées, {} images indisponibles", added.len(), total - added.len());
     Ok(())

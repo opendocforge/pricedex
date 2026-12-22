@@ -53,18 +53,18 @@ struct ScannerView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 if let p = scannedSealed {
-                    Text("Scellé : \(p.name)").font(.headline)
+                    Text("Scellé : \(p.name)").font(.app(.headline))
                     if let price = p.marketPriceEurCents {
                         // Sans cote : valeur relevée à l'import du catalogue.
                         Text(p.marketPriceIsEstimate ? "Valeur estimée : \(formatEuro(price))" : "Cote : \(formatEuro(price))")
-                            .font(.subheadline)
+                            .font(.app(.subheadline))
                     }
                 } else if let slab = parsedSlab {
                     Text("Slab \(slab.company) · Certificat #\(slab.certNumber)")
-                        .font(.headline)
+                        .font(.app(.headline))
                 }
                 Text(statusText)
-                    .font(.caption)
+                    .font(.app(.caption))
                     .foregroundStyle(Obsidian.textMuted)
             }
             .padding(12)

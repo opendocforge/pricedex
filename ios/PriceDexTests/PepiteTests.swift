@@ -1,3 +1,4 @@
+import SwiftUI
 import UserNotifications
 import XCTest
 @testable import PriceDex
@@ -23,10 +24,23 @@ final class FormatTests: XCTestCase {
         XCTAssertEqual(plain(formatCompactEuro(123_456)), "1 235 €")
     }
 
+    func testTheLanguagePrintedOnTheCardWinsOverTheUsualOne() {
+        func found(_ id: String, _ language: String?) -> FfiScanCandidate {
+            FfiScanCandidate(cardId: id, name: "", number: "", confidence: 0.9, matchedByOcr: true,
+                             imageUrl: nil, setName: "", language: language)
+        }
+        let scan = IdentifiedScan(card: UIImage(), candidates: [found("pkmn-base1-4", "DE"), found("pkmn-base1-5", nil)],
+                                  detectedName: nil, detectedNumber: nil)
+        XCTAssertEqual(scan.language(forCardId: "pkmn-base1-4"), "DE")
+        // Une autre carte choisie à la main : la photo, elle, est toujours celle d'une carte allemande.
+        XCTAssertEqual(scan.language(forCardId: "pkmn-xy1-1"), "DE")
+        XCTAssertEqual(scan.language(forCardId: "pkmn-jp-SV2a-6"), "JP")
+    }
+
     func testCardsWithoutPriceSayWhy() {
-        let japanese = CardDetailSheetView.priceProvenance(source: nil, recordedAtIso: nil, noPriceReason: "japanese")
-        XCTAssertEqual(japanese.text, "Cote non disponible pour les cartes japonaises")
-        XCTAssertFalse(japanese.stale)
+        let pocket = CardDetailSheetView.priceProvenance(source: nil, recordedAtIso: nil, noPriceReason: "pocket")
+        XCTAssertEqual(pocket.text, "Carte du jeu mobile Pocket : elle ne se vend pas, donc pas de cote")
+        XCTAssertFalse(pocket.stale)
         let unknown = CardDetailSheetView.priceProvenance(source: nil, recordedAtIso: nil, noPriceReason: "unknown")
         XCTAssertEqual(unknown.text, "Aucune cote relevée pour cette carte")
     }
@@ -34,7 +48,7 @@ final class FormatTests: XCTestCase {
     func testEstimatedAndOldPricesAreLabelled() {
         let now = ISO8601DateFormatter().string(from: Date())
         let fresh = CardDetailSheetView.priceProvenance(source: "cardmarket_estimate", recordedAtIso: now)
-        XCTAssertTrue(fresh.text.hasPrefix("Cardmarket · estimation · relevé le "), fresh.text)
+        XCTAssertTrue(fresh.text.hasPrefix("Cardmarket, estimation, relevé le "), fresh.text)
         XCTAssertFalse(fresh.stale)
         let old = CardDetailSheetView.priceProvenance(source: "cardmarket_trend", recordedAtIso: "2026-01-02T10:00:00Z")
         XCTAssertTrue(old.stale)
@@ -128,6 +142,18 @@ final class EnglishTests: XCTestCase {
         XCTAssertEqual(String(localized: "Cote à \("12 €"), sous ton seuil de \("15 €")", bundle: en),
                        "Price at 12 €, below your threshold of 15 €")
         XCTAssertEqual(String(localized: "Mot de passe oublié ?", bundle: en), "Forgot your password?")
+        XCTAssertEqual(String(localized: "Page \(2) sur \(14), \(30)/\(126) cartes", bundle: en), "Page 2 of 14, 30/126 cards")
+        XCTAssertEqual(String(localized: "\("+1,20 €") en \(7) jours", bundle: en), "+1,20 € in 7 days")
+    }
+
+    /// Sans son fichier, une police est remplacée en silence par celle du système.
+    func testEveryStyleFontIsInTheApp() {
+        let names = AppStyle.allCases.flatMap { style in
+            [Font.Weight.regular, .medium, .semibold, .bold].map { AppFont.name(style, $0) }
+        }
+        for name in names + [AppFont.display] {
+            XCTAssertNotNil(UIFont(name: name, size: 12), name)
+        }
     }
 
     func testPrivacyManifestIsInTheApp() {

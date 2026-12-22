@@ -652,34 +652,64 @@ pub struct TcgcsvList<T> {
 #[serde(rename_all = "camelCase")]
 pub struct TcgcsvGroup {
     pub group_id: u64,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub published_on: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TcgcsvPrice {
     pub product_id: i64,
+    /// Version : « Normal », « Holofoil », « 1st Edition »…
+    #[serde(default)]
+    pub sub_type_name: String,
     #[serde(default)]
     pub market_price: Option<f64>,
     #[serde(default)]
     pub low_price: Option<f64>,
     #[serde(default)]
-    pub mid_price: Option<f64>,
+    pub high_price: Option<f64>,
 }
 
 impl TcgcsvPrice {
-    /// Prix de marché TCGplayer, sinon prix médian, en centimes de dollar.
-    pub fn market_cents(&self) -> Option<i64> {
-        [self.market_price, self.mid_price]
-            .into_iter()
-            .flatten()
-            .find(|v| v.is_finite() && *v > 0.0)
+    /// Prix des ventes seulement, en centimes de dollar. Pour une carte rare, le prix médian est
+    /// celui de quelques annonces jamais vendues : il ne vaut pas une cote.
+    pub fn sold_cents(&self) -> Option<i64> {
+        self.market_price
+            .filter(|v| v.is_finite() && *v > 0.0)
             .map(|v| (v * 100.0).round() as i64)
+    }
+
+    /// Produit jamais vendu : la moins chère de plusieurs annonces, en centimes de dollar. Une annonce
+    /// seule ne vaut rien (« 188 888,88 $ » pour une caisse de boosters).
+    pub fn asked_cents(&self) -> Option<i64> {
+        let (low, high) = (self.low_price?, self.high_price?);
+        (low.is_finite() && low > 0.0 && high > low).then(|| (low * 100.0).round() as i64)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_single_offer_is_not_a_price() {
+        let price = |market, low, high| TcgcsvPrice {
+            product_id: 1,
+            sub_type_name: "Normal".into(),
+            market_price: market,
+            low_price: low,
+            high_price: high,
+        };
+        // Caisse d'Ombres Ardentes, relevée le 20/12/2026 : une seule annonce, à 188 888,88 $.
+        let alone = price(None, Some(188_888.88), Some(188_888.88));
+        assert_eq!((alone.sold_cents(), alone.asked_cents()), (None, None));
+        let several = price(None, Some(1_599.99), Some(1_624.97));
+        assert_eq!((several.sold_cents(), several.asked_cents()), (None, Some(159_999)));
+        assert_eq!(price(Some(15_444.44), Some(24_226.0), Some(29_999.95)).sold_cents(), Some(1_544_444));
+    }
 
     fn cm(id: i64, name: &str, category: &str) -> CmProduct {
         CmProduct {

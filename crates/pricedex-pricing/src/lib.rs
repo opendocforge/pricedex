@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use chrono::{Duration, Utc};
 use pricedex_db::{DbError, PriceDexDb};
 use pricedex_domain::{
     format_graded_key, graded_value_multiplier, AlertDirection, CardLanguage, CollectionEntry,
@@ -111,6 +112,21 @@ pub struct ValuedEntry {
     pub currency: Currency,
     /// Date d'ajout à la collection (secondes Unix) : sert au tri « Ajout récent ».
     pub added_at_unix: i64,
+    /// Note d'une carte gradée (« PSA 10 ») ; `None` pour une carte brute ou un scellé.
+    pub graded_label: Option<String>,
+    /// Valeur tirée de la cote d'une version à part (reverse, 1re édition…) : la variation relevée
+    /// pour la carte ne s'y applique pas.
+    pub other_version: bool,
+}
+
+/// Point de la courbe de la collection, en euros.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PortfolioHistoryPoint {
+    pub date_label: String,
+    /// Jours écoulés depuis le 1er janvier 1970.
+    pub epoch_day: i64,
+    pub market_value_cents: i64,
+    pub invested_cents: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -206,11 +222,24 @@ pub fn value_entry(
     fx: &FxRates,
 ) -> Result<ValuedEntry, PricingError> {
     let quote = market_quote_for_entry(db, entry)?;
+    value_with_quote(db, entry, quote.as_ref(), target_currency, fx)
+}
 
+fn value_with_quote(
+    db: &PriceDexDb,
+    entry: &CollectionEntry,
+    quote: Option<&(PriceQuote, f64)>,
+    target_currency: Currency,
+    fx: &FxRates,
+) -> Result<ValuedEntry, PricingError> {
+    let other_version = match quote {
+        Some((q, _)) if entry.item_kind == ItemKind::Card => db.is_version_quote(q)?,
+        _ => false,
+    };
     let (unit_market_value_cents, sales_30d) = match quote {
         Some((q, multiplier)) => {
             let base_in_target = fx.convert_minor(q.price_cents, q.currency, target_currency);
-            let adjusted = if multiplier == 1.0 {
+            let adjusted = if *multiplier == 1.0 {
                 base_in_target
             } else {
                 (base_in_target as f64 * multiplier).round() as i64
@@ -220,7 +249,7 @@ pub fn value_entry(
         None if entry.item_kind == ItemKind::Sealed => {
             let fallback_eur = db
                 .get_sealed_product(&entry.catalog_id)?
-                .and_then(|s| s.msrp_eur_cents)
+                .and_then(|s| s.catalog_value_cents())
                 .unwrap_or(0);
             if fallback_eur > 0 {
                 // Valeur figée du catalogue : aucun volume de ventes connu.
@@ -255,7 +284,57 @@ pub fn value_entry(
         liquidity_score: LiquidityTier::score_0_to_100(sales_30d),
         currency: target_currency,
         added_at_unix: entry.created_at.timestamp(),
+        graded_label: entry
+            .graded
+            .as_ref()
+            .map(|g| format!("{} {}", g.company.as_str(), g.grade)),
+        other_version,
     })
+}
+
+/// Courbe de la collection sur `days` jours, en euros. Son dernier point est la valeur affichée :
+/// mêmes cotes, mêmes coefficients, mêmes devises. Avant son premier relevé, un article garde celui-ci ;
+/// une version sans historique (reverse, 1re édition…) garde sa cote du jour.
+pub fn portfolio_history(
+    db: &PriceDexDb,
+    days: u32,
+    fx: &FxRates,
+) -> Result<Vec<PortfolioHistoryPoint>, PricingError> {
+    let days_ago: [i64; 8] = match days {
+        0..=7 => [7, 6, 5, 4, 3, 2, 1, 0],
+        8..=30 => [30, 25, 20, 15, 10, 7, 3, 0],
+        31..=90 => [90, 75, 60, 45, 30, 15, 7, 0],
+        _ => [365, 300, 240, 180, 120, 60, 30, 0],
+    };
+    let now = Utc::now();
+    let mut points: Vec<PortfolioHistoryPoint> = Vec::with_capacity(days_ago.len());
+    let cutoffs = days_ago.map(|d| now - Duration::days(d));
+    for cutoff in &cutoffs {
+        points.push(PortfolioHistoryPoint {
+            date_label: cutoff.format("%d/%m").to_string(),
+            epoch_day: cutoff.timestamp().div_euclid(86_400),
+            market_value_cents: 0,
+            invested_cents: 0,
+        });
+    }
+    for entry in db.list_collection_entries(None)? {
+        let quote = market_quote_for_entry(db, &entry)?;
+        let valued = value_with_quote(db, &entry, quote.as_ref(), Currency::Eur, fx)?;
+        let past = match &quote {
+            Some((q, _)) => db.quote_points(q)?,
+            None => Vec::new(),
+        };
+        let multiplier = quote.as_ref().map_or(1.0, |(_, m)| *m);
+        for (point, cutoff) in points.iter_mut().zip(&cutoffs) {
+            let known = past.iter().rev().find(|q| q.recorded_at <= *cutoff).or(past.first());
+            let unit = known.map_or(valued.unit_market_value_cents, |q| {
+                (fx.convert_minor(q.price_cents, q.currency, Currency::Eur) as f64 * multiplier).round() as i64
+            });
+            point.market_value_cents += unit * i64::from(entry.quantity);
+            point.invested_cents += valued.cost_basis_cents.unwrap_or(0);
+        }
+    }
+    Ok(points)
 }
 
 /// Computes the complete Portfolio valuation (stock-like dashboard with P&L, split & liquidity).
@@ -348,7 +427,7 @@ pub fn estimate_grading_roi(
         .map(|card| card.default_finish)
         .unwrap_or(pricedex_domain::CardFinish::Normal);
 
-    let raw_quote = db.latest_price_quote(ItemKind::Card, catalog_id, language, finish, None)?;
+    let raw_quote = db.latest_shown_quote(ItemKind::Card, catalog_id, language, finish)?;
     let raw_value_cents = raw_quote
         .as_ref()
         .map(|q| fx.convert_minor(q.price_cents, q.currency, Currency::Eur))
@@ -386,9 +465,12 @@ pub fn estimate_grading_roi(
     let expected_gross =
         (grade_10_cents as f64 * prob_10 as f64) + (grade_9_cents as f64 * prob_9 as f64);
     let expected_value_cents = expected_gross.round() as i64 - raw_value_cents - grading_fee_cents;
-    let recommended = expected_value_cents > 1500; // > +15.00 EUR expected upside
+    // > +15.00 EUR expected upside, et une cote pour le dire.
+    let recommended = raw_value_cents > 0 && expected_value_cents > 1500;
 
-    let verdict = if recommended {
+    let verdict = if raw_value_cents <= 0 {
+        "Carte sans cote : impossible de dire si la gradation serait rentable.".into()
+    } else if recommended {
         format!(
             "Rentable : espérance nette +{:.2} € chez {} (prob. 10 : {:.0}%)",
             expected_value_cents as f64 / 100.0,
@@ -429,14 +511,14 @@ pub fn evaluate_price_alerts(
     let mut triggered = Vec::new();
 
     for alert in alerts {
-        if let Some(quote) = db.latest_price_quote(
+        // La cote affichée sur la fiche, celle qui a servi à fixer le seuil.
+        if let Some(quote) = db.latest_shown_quote(
             alert.item_kind,
             &alert.catalog_id,
             alert.language,
             db.get_card(&alert.catalog_id)?
                 .map(|c| c.default_finish)
                 .unwrap_or(pricedex_domain::CardFinish::Normal),
-            None,
         )? {
             let current = fx.convert_minor(quote.price_cents, quote.currency, alert.currency);
             let hit = match alert.direction {
@@ -756,7 +838,7 @@ mod tests {
         assert_eq!(summary.total_market_value_cents, 82_500);
 
         // La courbe du portefeuille compte aussi ces exemplaires.
-        let history = db.compute_portfolio_history(7).unwrap();
+        let history = portfolio_history(&db, 7, &FxRates::default()).unwrap();
         assert_eq!(history.last().map(|p| p.market_value_cents), Some(82_500));
     }
 
@@ -802,8 +884,116 @@ mod tests {
         // Même prix que la fiche et que Cardmarket, quelle que soit la langue de l'exemplaire.
         let valued = value_entry(&db, &entry, Currency::Eur, &FxRates::default()).unwrap();
         assert_eq!(valued.unit_market_value_cents, 10_000);
-        let history = db.compute_portfolio_history(7).unwrap();
+        let history = portfolio_history(&db, 7, &FxRates::default()).unwrap();
         assert_eq!(history.last().map(|p| p.market_value_cents), Some(10_000));
+    }
+
+    fn feed(entries: Vec<pricedex_db::feed::PriceFeedEntry>) -> pricedex_db::feed::PriceFeed {
+        pricedex_db::feed::PriceFeed { version: 1, generated_at: Utc::now(), source: "test".into(), entries }
+    }
+
+    /// Carte sans cote Cardmarket : son prix américain sert partout où la fiche le montre.
+    #[test]
+    fn a_us_price_alone_feeds_alerts_grading_and_the_curve() {
+        use pricedex_db::feed::PriceFeedEntry;
+
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        let fx = FxRates::default();
+        let known = db.get_card("pkmn-base1-4").unwrap().unwrap();
+        let card = pricedex_domain::Card { id: "pkmn-base1-sans-cote".into(), number: "999/102".into(), ..known };
+        db.upsert_card(&card).unwrap();
+        let roi = |db: &PriceDexDb| {
+            estimate_grading_roi(db, &card.id, CardLanguage::Fr, GradingCompany::Psa, 1.0, &fx).unwrap()
+        };
+        assert!(roi(&db).verdict.starts_with("Carte sans cote"));
+
+        db.apply_price_feed(&feed(vec![PriceFeedEntry {
+            catalog_id: card.id.clone(),
+            tp_market_usd: Some(21_600),
+            ..Default::default()
+        }]))
+        .unwrap();
+        db.upsert_price_alert(&PriceAlert {
+            id: "a".into(),
+            item_kind: ItemKind::Card,
+            catalog_id: card.id.clone(),
+            language: CardLanguage::Fr,
+            direction: AlertDirection::Below,
+            threshold_cents: 25_000,
+            currency: Currency::Eur,
+            active: true,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+        let hits = evaluate_price_alerts(&db, &fx).unwrap();
+        assert_eq!(hits.iter().map(|h| h.current_price_cents).collect::<Vec<_>>(), [20_000]);
+        assert_eq!(roi(&db).raw_value_cents, 20_000);
+
+        let now = Utc::now();
+        db.upsert_collection_entry(&CollectionEntry {
+            id: "us".into(),
+            binder_id: None,
+            item_kind: ItemKind::Card,
+            catalog_id: card.id.clone(),
+            language: CardLanguage::En,
+            finish: card.default_finish,
+            condition: CardCondition::NM,
+            graded: None,
+            quantity: 2,
+            purchase_price_cents: Some(10_800),
+            purchase_currency: Currency::Usd,
+            acquired_at: None,
+            notes: None,
+            created_at: now,
+            updated_at: now,
+        })
+        .unwrap();
+        // 216 $ font 200 €, et 108 $ payés font 100 €.
+        let last = portfolio_history(&db, 7, &fx).unwrap().pop().unwrap();
+        assert_eq!((last.market_value_cents, last.invested_cents), (40_000, 20_000));
+    }
+
+    /// Une 1re édition vaut sa propre cote, dans le total comme au bout de la courbe.
+    #[test]
+    fn the_curve_ends_at_the_value_of_the_version_owned() {
+        use pricedex_db::feed::PriceFeedEntry;
+
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        let fx = FxRates::default();
+        db.apply_price_feed(&feed(vec![PriceFeedEntry {
+            catalog_id: "pkmn-base1-4".into(),
+            cm_trend: Some(30_000),
+            versions: Some([("first_edition".to_string(), 108_000)].into()),
+            ..Default::default()
+        }]))
+        .unwrap();
+        let now = Utc::now();
+        let copy = |id: &str, finish| CollectionEntry {
+            id: id.into(),
+            binder_id: None,
+            item_kind: ItemKind::Card,
+            catalog_id: "pkmn-base1-4".into(),
+            language: CardLanguage::Fr,
+            finish,
+            condition: CardCondition::NM,
+            graded: None,
+            quantity: 1,
+            purchase_price_cents: None,
+            purchase_currency: Currency::Eur,
+            acquired_at: None,
+            notes: None,
+            created_at: now,
+            updated_at: now,
+        };
+        db.upsert_collection_entries(&[copy("1ed", CardFinish::FirstEdition), copy("holo", CardFinish::Holo)]).unwrap();
+
+        let summary = compute_portfolio(&db, None, Currency::Eur, &fx).unwrap();
+        assert_eq!(summary.total_market_value_cents, 130_000);
+        assert_eq!(portfolio_history(&db, 30, &fx).unwrap().last().unwrap().market_value_cents, 130_000);
+        let other = |id: &str| summary.entries.iter().find(|e| e.entry_id == id).unwrap().other_version;
+        assert!(other("1ed") && !other("holo"));
     }
 
     #[test]

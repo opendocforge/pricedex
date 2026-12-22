@@ -21,10 +21,10 @@ struct CloudSyncSheetView: View {
                             .foregroundStyle(store.isCloudLoggedIn ? Obsidian.gain : Obsidian.textSecondary)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Pépite Cloud")
-                                .font(.headline)
+                                .font(.app(.headline))
                                 .foregroundStyle(Obsidian.textPrimary)
                             Text("Synchro multi-appareils (Render)")
-                                .font(.caption)
+                                .font(.app(.caption))
                                 .foregroundStyle(Obsidian.textMuted)
                         }
                         Spacer()
@@ -37,10 +37,10 @@ struct CloudSyncSheetView: View {
                     if store.isCloudLoggedIn {
                         HairlineCard {
                             Text(store.cloudEmail ?? "")
-                                .font(.subheadline.weight(.semibold))
+                                .font(.app(.subheadline, .semibold))
                                 .foregroundStyle(Obsidian.textPrimary)
                             Text(store.cloudLastSync.map { tr("Dernière synchro : \($0)") } ?? tr("Pas encore synchronisé"))
-                                .font(.caption)
+                                .font(.app(.caption))
                                 .foregroundStyle(Obsidian.textSecondary)
                         }
 
@@ -72,7 +72,7 @@ struct CloudSyncSheetView: View {
                             Task { exportedFile = await store.cloudExportAccount() }
                         } label: {
                             Text("Exporter mes données")
-                                .font(.subheadline)
+                                .font(.app(.subheadline))
                                 .foregroundStyle(Obsidian.textSecondary)
                                 .frame(maxWidth: .infinity)
                         }
@@ -90,7 +90,7 @@ struct CloudSyncSheetView: View {
                             confirmAccountDeletion = true
                         } label: {
                             Text("Supprimer mon compte")
-                                .font(.subheadline)
+                                .font(.app(.subheadline))
                                 .foregroundStyle(Obsidian.danger)
                                 .frame(maxWidth: .infinity)
                         }
@@ -142,7 +142,7 @@ struct CloudSyncSheetView: View {
                                 Task { await store.requestPasswordReset(email: email) }
                             } label: {
                                 Text("Mot de passe oublié ?")
-                                    .font(.subheadline)
+                                    .font(.app(.subheadline))
                                     .foregroundStyle(Obsidian.textSecondary)
                                     .frame(maxWidth: .infinity)
                             }
@@ -152,7 +152,7 @@ struct CloudSyncSheetView: View {
 
                     if let msg = store.cloudStatusMessage {
                         Text(msg)
-                            .font(.caption)
+                            .font(.app(.caption))
                             .foregroundStyle(Obsidian.textSecondary)
                     }
 
@@ -160,13 +160,13 @@ struct CloudSyncSheetView: View {
                         TextField("https://...", text: $store.cloudServerUrl)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .font(.footnote)
+                            .font(.app(.footnote))
                             .foregroundStyle(Obsidian.textPrimary)
                             .padding(10)
                             .background(Obsidian.surfaceElevated)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
-                    .font(.caption)
+                    .font(.app(.caption))
                     .foregroundStyle(Obsidian.textMuted)
                 }
                 .padding(16)

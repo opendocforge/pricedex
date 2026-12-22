@@ -35,8 +35,12 @@ class PriceAlertWorker(
             val dbFile = File(applicationContext.filesDir, "pricedex.db")
             if (!dbFile.exists()) return Result.success()
             val engine = EngineHolder.getOrInit(applicationContext)
+            // Le catalogue livré avec une nouvelle version s'installe à l'ouverture : la mise à jour
+            // attend qu'il soit là.
+            if (!EngineHolder.needsBundledData(applicationContext)) PriceFeedClient.syncCatalog(engine)
             runCatching { PriceFeedClient.syncFromNetwork(engine) }
             notifyNewAlerts(applicationContext, engine)
+            runCatching { WidgetSnapshot.refresh(applicationContext, engine) }
             CollectionBackup.write(applicationContext, engine)
             Result.success()
         } catch (_: Exception) {

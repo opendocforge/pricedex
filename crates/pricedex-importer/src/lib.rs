@@ -1,4 +1,9 @@
+pub mod card_match;
+pub mod catalog_builder;
+pub mod download;
 pub mod market_sources;
+pub mod tcgplayer_cards;
+pub mod versions;
 
 use std::collections::HashMap;
 
@@ -21,6 +26,7 @@ pub enum ImporterError {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TcgDexSetBrief {
     pub id: String,
     pub name: String,
