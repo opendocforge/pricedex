@@ -19,12 +19,18 @@ private enum ChartRange: String, CaseIterable, Identifiable {
     }
 }
 
+/// Marché tracé : la cote européenne, ou les ventes américaines relevées depuis février 2024.
+private enum ChartMarket: String, CaseIterable {
+    case europe = "Europe", us = "États-Unis"
+}
+
 /// Courbe de prix d'une carte ou d'un scellé (même rendu que sur Android) : la cote du jour
 /// (ligne), la moyenne des ventes Cardmarket du jour (points) et le prix le plus bas proposé
 /// (tirets).
 ///
 /// Les cotes déjà en base s'affichent tout de suite ; l'historique publié chaque jour sur la
-/// branche `price-feed` (`history/<extension>.json`) est lu ensuite et complète la courbe.
+/// branche `price-feed` (`history/<extension>.json`) est lu ensuite et complète la courbe, avec les
+/// prix américains (`us/<extension>.json`).
 struct MarketPriceChartView: View {
     @EnvironmentObject var store: PriceDexStore
     let itemKind: String
@@ -36,16 +42,54 @@ struct MarketPriceChartView: View {
     var onChart: (FfiPriceChart) -> Void = { _ in }
 
     @State private var chart: FfiPriceChart?
+    @State private var chosenMarket: ChartMarket?
     @State private var range: ChartRange = .all
     @State private var selectedDate: Date?
 
     var body: some View {
         Group {
             if let chart {
-                content(chart)
+                if chart.usPoints.count >= 2 {
+                    markets(chart)
+                } else {
+                    content(chart, boughtCents: boughtCents)
+                }
             }
         }
         .task(id: catalogId) { await load() }
+    }
+
+    /// Relevés européens à partir desquels la courbe se suffit à elle-même.
+    private static let enoughDays = 14
+
+    private func markets(_ chart: FfiPriceChart) -> some View {
+        // La cote européenne n'est relevée que depuis peu : l'américaine montre l'évolution en attendant.
+        let recent = chart.points.filter { !$0.estimated }.count < Self.enoughDays
+        let market = chosenMarket ?? (recent ? .us : .europe)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(ChartMarket.allCases, id: \.self) { m in
+                    FilterChip(label: m.rawValue, active: market == m) {
+                        chosenMarket = m
+                        selectedDate = nil
+                    }
+                }
+            }
+            if market == .us {
+                content(Self.american(chart), boughtCents: nil)
+            } else {
+                content(chart, boughtCents: boughtCents)
+            }
+        }
+    }
+
+    /// Un autre marché : ni l'offre la plus basse de Cardmarket, ni le prix payé ici.
+    private static func american(_ chart: FfiPriceChart) -> FfiPriceChart {
+        var us = chart
+        us.points = chart.usPoints
+        us.lowCents = nil
+        us.source = "us"
+        return us
     }
 
     @MainActor
@@ -53,20 +97,25 @@ struct MarketPriceChartView: View {
         let ref = EngineRef(engine: store.engine)
         let kind = itemKind
         let id = catalogId
-        if let local = await runInBackground({ try? ref.engine.getPriceChart(itemKind: kind, catalogId: id, historyJson: nil) }) {
-            chart = local
-            onChart(local)
+        func show(_ daily: String?, _ us: String?) async {
+            let loaded = await runInBackground {
+                try? ref.engine.getPriceChart(itemKind: kind, catalogId: id, historyJson: daily, usHistoryJson: us)
+            }
+            guard let loaded, !Task.isCancelled else { return }
+            chart = loaded
+            onChart(loaded)
         }
-        let path = ref.engine.priceHistoryPath(itemKind: kind, catalogId: id)
-        guard let json = await PriceFeedClient.shared.fetch(path) else { return }
-        if let full = await runInBackground({ try? ref.engine.getPriceChart(itemKind: kind, catalogId: id, historyJson: json) }) {
-            chart = full
-            onChart(full)
-        }
+        await show(nil, nil)
+        let dailyPath = ref.engine.priceHistoryPath(itemKind: kind, catalogId: id)
+        let usPath = ref.engine.usHistoryPath(itemKind: kind, catalogId: id)
+        async let usFile = PriceFeedClient.shared.fetch(usPath)
+        let daily = await PriceFeedClient.shared.fetch(dailyPath)
+        if daily != nil { await show(daily, nil) }
+        if let us = await usFile { await show(daily, us) }
     }
 
     @ViewBuilder
-    private func content(_ chart: FfiPriceChart) -> some View {
+    private func content(_ chart: FfiPriceChart, boughtCents: Int64?) -> some View {
         let all = chart.points.sorted { $0.epochDay < $1.epochDay }
         let visible = Self.window(all, range: range)
         let line = visible.filter { $0.priceCents != nil }
@@ -87,7 +136,7 @@ struct MarketPriceChartView: View {
                     .foregroundStyle(Obsidian.textMuted)
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else {
-                plot(visible: visible, line: line, lowCents: chart.lowCents, color: color, selected: selected)
+                plot(visible: visible, line: line, lowCents: chart.lowCents, boughtCents: boughtCents, color: color, selected: selected)
                     .frame(height: 170)
                     // VoiceOver ne voit pas le dessin : il lit ce résumé à la place.
                     .accessibilityElement(children: .ignore)
@@ -115,7 +164,7 @@ struct MarketPriceChartView: View {
                 }
             }
 
-            legend(visible: visible, hasLow: chart.lowCents != nil, color: color)
+            legend(visible: visible, line: chart.source == "us" ? "Ventes aux États-Unis" : "Cote", hasLow: chart.lowCents != nil, color: color)
 
             Text(Self.caption(chart, points: all))
                 .font(.app(.caption2))
@@ -158,7 +207,7 @@ struct MarketPriceChartView: View {
         .frame(minHeight: 18)
     }
 
-    private func plot(visible: [FfiChartPoint], line: [FfiChartPoint], lowCents: Int64?, color: Color, selected: FfiChartPoint?) -> some View {
+    private func plot(visible: [FfiChartPoint], line: [FfiChartPoint], lowCents: Int64?, boughtCents: Int64?, color: Color, selected: FfiChartPoint?) -> some View {
         let values = visible.flatMap { [$0.priceCents, $0.salesCents].compactMap { $0 } } + [lowCents].compactMap { $0 }
         var lo = Double(values.min() ?? 0) / 100
         var hi = Double(values.max() ?? 100) / 100
@@ -268,9 +317,9 @@ struct MarketPriceChartView: View {
     }
 
     /// Légende : ce que montrent la ligne, les points et les tirets.
-    private func legend(visible: [FfiChartPoint], hasLow: Bool, color: Color) -> some View {
+    private func legend(visible: [FfiChartPoint], line: String, hasLow: Bool, color: Color) -> some View {
         HStack(spacing: 14) {
-            legendItem("Cote") { Rectangle().fill(color).frame(width: 14, height: 2) }
+            legendItem(line) { Rectangle().fill(color).frame(width: 14, height: 2) }
             if visible.contains(where: { $0.salesCents != nil }) {
                 legendItem("Ventes du jour") { Circle().fill(Obsidian.textSecondary).frame(width: 6, height: 6) }
             }
@@ -296,7 +345,7 @@ struct MarketPriceChartView: View {
 
     private static func window(_ all: [FfiChartPoint], range: ChartRange) -> [FfiChartPoint] {
         guard let days = range.days, let lastDay = all.last?.epochDay else { return all }
-        return all.filter { $0.epochDay >= lastDay - days }
+        return all.window(from: lastDay - days)
     }
 
     private static func nearest(_ points: [FfiChartPoint], to date: Date) -> FfiChartPoint? {
@@ -330,6 +379,12 @@ struct MarketPriceChartView: View {
             return tr("Valeur indicative du catalogue, figée : pas encore de cote de marché pour ce produit.")
         case "none":
             return tr("Pas encore de cote pour ce produit.")
+        case "us", "tcgplayer":
+            var parts = chart.source == "tcgplayer" ? [tr("Pas de cote Cardmarket pour ce produit.")] : []
+            if let first = points.first(where: { $0.priceCents != nil }) {
+                parts.append(tr("Prix des ventes sur TCGplayer (États-Unis), convertis en euros, relevés depuis le \(dayLabel(first.day))."))
+            }
+            return parts.joined(separator: " ")
         default:
             let recorded = points.filter { !$0.estimated && $0.priceCents != nil }
             var parts: [String] = []
@@ -340,9 +395,6 @@ struct MarketPriceChartView: View {
             }
             if points.contains(where: { $0.estimated }) {
                 parts.append(tr("Ronds creux : moyennes des ventes sur 30 et 7 jours, en attendant plus de relevés."))
-            }
-            if chart.source == "tcgplayer" {
-                parts.append(tr("Pas de cote Cardmarket : prix TCGplayer converti en euros."))
             }
             return parts.joined(separator: " ")
         }

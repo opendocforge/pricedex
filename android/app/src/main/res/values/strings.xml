@@ -634,7 +634,11 @@
     <string name="chart_caption_building">History being built: Pépite records the price every day.</string>
     <string name="chart_caption_daily">Price recorded every day since %1$s. Dots: average Cardmarket sale of the day.</string>
     <string name="chart_caption_estimated">Hollow dots: 30-day and 7-day sale averages, until more days are recorded.</string>
-    <string name="chart_caption_tcgplayer">No Cardmarket price: TCGplayer price converted to euros.</string>
+    <string name="chart_caption_tcgplayer">No Cardmarket price for this product.</string>
+    <string name="chart_caption_us">Sale prices on TCGplayer (United States), converted to euros, recorded since %1$s.</string>
+    <string name="chart_legend_us">US sales</string>
+    <string name="chart_market_europe">Europe</string>
+    <string name="chart_market_us">United States</string>
     <string name="cardmarket_open_product">View on Cardmarket</string>
     <string name="cardmarket_search_product">Search Cardmarket</string>
     <string name="tcgplayer_open_product">TCGplayer</string>

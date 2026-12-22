@@ -288,7 +288,11 @@
 "Valeur indicative du catalogue, figée : pas encore de cote de marché pour ce produit." = "Indicative catalog value, frozen: no market price for this product yet.";
 "Historique en construction : Pépite relève la cote chaque jour." = "History building up: Pépite records the price every day.";
 "Ronds creux : moyennes des ventes sur 30 et 7 jours, en attendant plus de relevés." = "Hollow dots: 30- and 7-day sales averages, until there are more records.";
-"Pas de cote Cardmarket : prix TCGplayer converti en euros." = "No Cardmarket price: TCGplayer price converted to euros.";
+"Pas de cote Cardmarket pour ce produit." = "No Cardmarket price for this product.";
+"Prix des ventes sur TCGplayer (États-Unis), convertis en euros, relevés depuis le %@." = "Sale prices on TCGplayer (United States), converted to euros, recorded since %@.";
+"Ventes aux États-Unis" = "US sales";
+"États-Unis" = "United States";
+"Europe" = "Europe";
 "Éclat" = "Burst";
 "Révélation" = "Reveal";
 "La carte monte en 3D, un halo arc-en-ciel tourne autour et un reflet holographique la traverse." = "The card rises in 3D, a rainbow halo spins around it and a holographic shine sweeps across.";

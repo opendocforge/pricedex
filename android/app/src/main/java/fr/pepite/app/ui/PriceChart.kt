@@ -50,6 +50,8 @@ import uniffi.pricedex_ffi.FfiChartPoint
 import uniffi.pricedex_ffi.FfiMarketLinks
 import uniffi.pricedex_ffi.FfiPriceChart
 import uniffi.pricedex_ffi.PriceDexEngine
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -63,12 +65,22 @@ private enum class ChartRange(@StringRes val label: Int, val days: Int?) {
     ALL(R.string.chart_range_max, null)
 }
 
+/** Marché tracé : la cote européenne, ou les ventes américaines relevées depuis février 2024. */
+private enum class ChartMarket(@StringRes val label: Int) {
+    EUROPE(R.string.chart_market_europe),
+    US(R.string.chart_market_us)
+}
+
+/** Relevés européens à partir desquels la courbe se suffit à elle-même. */
+private const val ENOUGH_DAYS = 14
+
 /**
  * Courbe de prix d'une carte ou d'un scellé : la cote du jour (ligne), la moyenne des ventes
  * Cardmarket du jour (points) et le prix le plus bas proposé (tirets, « à partir de »).
  *
  * Les cotes déjà en base s'affichent tout de suite ; l'historique publié chaque jour sur la
- * branche `price-feed` (`history/<extension>.json`) est lu ensuite et complète la courbe.
+ * branche `price-feed` (`history/<extension>.json`) est lu ensuite et complète la courbe, avec les
+ * prix américains (`us/<extension>.json`).
  * Les montants sont en euros, comme les cotes Cardmarket.
  */
 @Composable
@@ -86,20 +98,45 @@ internal fun MarketPriceChart(
 ) {
     var chart by remember(itemKind, catalogId) { mutableStateOf<FfiPriceChart?>(null) }
     LaunchedEffect(itemKind, catalogId) {
-        runCatching { onEngine { engine.getPriceChart(itemKind, catalogId, null) } }.getOrNull()?.let {
-            chart = it
-            onChart(it)
+        suspend fun show(daily: String?, us: String?) {
+            runCatching { onEngine { engine.getPriceChart(itemKind, catalogId, daily, us) } }.getOrNull()?.let {
+                chart = it
+                onChart(it)
+            }
         }
-        val path = runCatching { onEngine { engine.priceHistoryPath(itemKind, catalogId) } }.getOrNull()
-        val json = path?.let { PriceFeedClient.fetchFeedFile(it) } ?: return@LaunchedEffect
-        runCatching { onEngine { engine.getPriceChart(itemKind, catalogId, json) } }.getOrNull()?.let {
-            chart = it
-            onChart(it)
+        show(null, null)
+        val paths = runCatching {
+            onEngine { engine.priceHistoryPath(itemKind, catalogId) to engine.usHistoryPath(itemKind, catalogId) }
+        }.getOrNull() ?: return@LaunchedEffect
+        coroutineScope {
+            val us = async { PriceFeedClient.fetchFeedFile(paths.second) }
+            val daily = PriceFeedClient.fetchFeedFile(paths.first)
+            if (daily != null) show(daily, null)
+            us.await()?.let { show(daily, it) }
         }
     }
     val data = chart ?: return
     val boughtLabel = boughtCents?.let { stringResource(if (severalBought) R.string.chart_bought_average else R.string.chart_bought, euros(it)) }
-    PriceChartBody(data, boughtCents, boughtLabel, inset, modifier)
+    if (data.usPoints.size < 2) {
+        PriceChartBody(data, boughtCents, boughtLabel, inset, modifier)
+        return
+    }
+    var chosen by rememberSaveable(itemKind, catalogId) { mutableStateOf<ChartMarket?>(null) }
+    // La cote européenne n'est relevée que depuis peu : l'américaine montre l'évolution en attendant.
+    val market = chosen ?: if (data.points.count { !it.estimated } < ENOUGH_DAYS) ChartMarket.US else ChartMarket.EUROPE
+    Column(modifier) {
+        Row(Modifier.padding(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChartMarket.entries.forEach { m -> WallChip(stringResource(m.label), market == m) { chosen = m } }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (market == ChartMarket.US) {
+            // Un autre marché : ni l'offre la plus basse de Cardmarket, ni le prix payé ici.
+            val us = data.copy(points = data.usPoints, lowCents = null, source = "us")
+            PriceChartBody(us, null, null, inset, Modifier)
+        } else {
+            PriceChartBody(data, boughtCents, boughtLabel, inset, Modifier)
+        }
+    }
 }
 
 /** Liens Cardmarket (fiche exacte quand elle est connue, sinon recherche) et TCGplayer. */
@@ -167,7 +204,7 @@ private fun PriceChartBody(chart: FfiPriceChart, boughtCents: Long?, boughtLabel
     val lastDay = all.lastOrNull()?.epochDay
     val visible = remember(all, range) {
         val days = range.days
-        if (days == null || lastDay == null) all else all.filter { it.epochDay >= lastDay - days }
+        if (days == null || lastDay == null) all else chartWindow(all, lastDay - days)
     }
     var selected by remember(visible) { mutableStateOf<FfiChartPoint?>(null) }
     val line = visible.filter { it.priceCents != null }
@@ -265,7 +302,7 @@ private fun PriceChartBody(chart: FfiPriceChart, boughtCents: Long?, boughtLabel
 
         // Légende : ce que montrent la ligne, les points et les tirets.
         Row(side, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            LegendItem(stringResource(R.string.chart_legend_trend)) {
+            LegendItem(stringResource(if (chart.source == "us") R.string.chart_legend_us else R.string.chart_legend_trend)) {
                 Box(Modifier.width(14.dp).height(2.dp).background(lineColor))
             }
             if (visible.any { it.salesCents != null }) {
@@ -291,6 +328,16 @@ private fun PriceChartBody(chart: FfiPriceChart, boughtCents: Long?, boughtLabel
     }
 }
 
+/**
+ * Points depuis [from]. Les prix américains ne sont relevés qu'une fois par semaine : sans deux points,
+ * le relevé d'avant sert de départ.
+ */
+internal fun chartWindow(all: List<FfiChartPoint>, from: Long): List<FfiChartPoint> {
+    val inside = all.filter { it.epochDay >= from }
+    if (inside.count { it.priceCents != null } >= 2) return inside
+    return listOfNotNull(all.lastOrNull { it.epochDay < from && it.priceCents != null }) + inside
+}
+
 @Composable
 private fun LegendItem(label: String, swatch: @Composable () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -308,6 +355,10 @@ private fun chartCaption(chart: FfiPriceChart, points: List<FfiChartPoint>): Str
     when (chart.source) {
         "catalog" -> parts += context.getString(R.string.chart_caption_catalog)
         "none" -> parts += context.getString(R.string.chart_caption_none)
+        "us", "tcgplayer" -> {
+            if (chart.source == "tcgplayer") parts += context.getString(R.string.chart_caption_tcgplayer)
+            if (recorded.isNotEmpty()) parts += context.getString(R.string.chart_caption_us, dayLabel(recorded.first().day))
+        }
         else -> {
             parts += if (recorded.size < 2) {
                 context.getString(R.string.chart_caption_building)
@@ -315,7 +366,6 @@ private fun chartCaption(chart: FfiPriceChart, points: List<FfiChartPoint>): Str
                 context.getString(R.string.chart_caption_daily, dayLabel(recorded.first().day))
             }
             if (points.any { it.estimated }) parts += context.getString(R.string.chart_caption_estimated)
-            if (chart.source == "tcgplayer") parts += context.getString(R.string.chart_caption_tcgplayer)
         }
     }
     return parts.joinToString(" ")

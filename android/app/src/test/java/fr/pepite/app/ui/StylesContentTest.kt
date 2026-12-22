@@ -80,6 +80,16 @@ class StylesContentTest {
         }
     }
 
+    /** Une semaine de prix américains n'a qu'un relevé : celui d'avant sert de départ. */
+    @Test
+    fun aShortWindowKeepsAStartingPoint() {
+        val weekly = chart(Triple(0L, 100L, false), Triple(7L, 120L, false), Triple(14L, 130L, false)).points
+        assertEquals(listOf(7L, 14L), chartWindow(weekly, 8L).map { it.epochDay })
+        assertEquals(listOf(7L, 14L), chartWindow(weekly, 7L).map { it.epochDay })
+        assertEquals(3, chartWindow(weekly, 0L).size)
+        assertEquals(1, chartWindow(weekly.take(1), 0L).size)
+    }
+
     @Test
     fun spineNamesAreShort() {
         assertEquals("Évolutions", shortSetName("Évolutions à Paldea"))

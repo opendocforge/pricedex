@@ -650,7 +650,11 @@
     <string name="chart_caption_building">Historique en construction : Pépite relève la cote chaque jour.</string>
     <string name="chart_caption_daily">Cote relevée chaque jour depuis le %1$s. Les points : moyenne des ventes Cardmarket du jour.</string>
     <string name="chart_caption_estimated">Ronds creux : moyennes des ventes sur 30 et 7 jours, en attendant plus de relevés.</string>
-    <string name="chart_caption_tcgplayer">Pas de cote Cardmarket : prix TCGplayer converti en euros.</string>
+    <string name="chart_caption_tcgplayer">Pas de cote Cardmarket pour ce produit.</string>
+    <string name="chart_caption_us">Prix des ventes sur TCGplayer (États-Unis), convertis en euros, relevés depuis le %1$s.</string>
+    <string name="chart_legend_us">Ventes aux États-Unis</string>
+    <string name="chart_market_europe">Europe</string>
+    <string name="chart_market_us">États-Unis</string>
     <string name="cardmarket_open_product">Voir sur Cardmarket</string>
     <string name="cardmarket_search_product">Chercher sur Cardmarket</string>
     <string name="tcgplayer_open_product">TCGplayer</string>

@@ -1274,30 +1274,24 @@ impl PriceDexEngine {
     /// Chemin du fichier d'historique d'un produit sur la branche `price-feed`
     /// (`history/pkmn-sv03.5.json`), à télécharger pour [`Self::get_price_chart`].
     pub fn price_history_path(&self, item_kind: String, catalog_id: String) -> String {
-        let kind = ItemKind::from_str_code(&item_kind).unwrap_or(ItemKind::Card);
-        let set_id = match kind {
-            ItemKind::Card => self
-                .db
-                .get_card_by_id(&catalog_id)
-                .ok()
-                .flatten()
-                .map(|c| c.set_id),
-            ItemKind::Sealed => None,
-        };
-        format!(
-            "history/{}.json",
-            pricedex_db::market::history_bucket(kind, &catalog_id, set_id.as_deref())
-        )
+        format!("history/{}.json", self.history_bucket(&item_kind, &catalog_id))
+    }
+
+    /// Même chose pour les prix américains, un par semaine depuis février 2024 (`us/pkmn-sv03.5.json`).
+    pub fn us_history_path(&self, item_kind: String, catalog_id: String) -> String {
+        format!("us/{}.json", self.history_bucket(&item_kind, &catalog_id))
     }
 
     /// Courbe de prix d'une carte ou d'un scellé : la cote de chaque jour (ligne) et la moyenne
     /// des ventes réelles du jour (points), depuis l'historique publié chaque jour
-    /// (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone.
+    /// (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone. Les prix
+    /// américains (`us_history_json`, facultatif) restent à part : ce n'est pas le même marché.
     pub fn get_price_chart(
         &self,
         item_kind: String,
         catalog_id: String,
         history_json: Option<String>,
+        us_history_json: Option<String>,
     ) -> Result<FfiPriceChart, FfiError> {
         use std::collections::BTreeMap;
         let kind = ItemKind::from_str_code(&item_kind).unwrap_or(ItemKind::Card);
@@ -1310,11 +1304,13 @@ impl PriceDexEngine {
             .db
             .price_history(kind, &catalog_id, CardLanguage::En, None)
             .map_err(db_err)?;
-        let remote: Vec<pricedex_db::market::HistoryPoint> = history_json
-            .as_deref()
-            .and_then(|j| serde_json::from_str::<pricedex_db::market::HistoryFile>(j).ok())
-            .map(|h| h.points(&catalog_id))
-            .unwrap_or_default();
+        let published = |json: &Option<String>| {
+            json.as_deref()
+                .and_then(|j| serde_json::from_str::<pricedex_db::market::HistoryFile>(j).ok())
+                .map(|h| h.points(&catalog_id))
+                .unwrap_or_default()
+        };
+        let remote = published(&history_json);
         let eur = |q: &PriceQuote| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur);
 
         #[derive(Default, Clone, Copy)]
@@ -1365,33 +1361,36 @@ impl PriceDexEngine {
         } else {
             "none"
         };
-        // Sans cote Cardmarket : prix TCGplayer (relevés du téléphone et historique publié).
-        if source == "none" {
-            for q in en.iter().filter(|q| q.source == PriceSource::TcgPlayerMarket) {
-                days.entry(q.recorded_at.date_naive()).or_default().price = Some(eur(q));
+        // Prix américains : archives, relevés du téléphone et historique publié.
+        let mut us_days: BTreeMap<chrono::NaiveDate, Day> = BTreeMap::new();
+        for q in en.iter().filter(|q| q.source == PriceSource::TcgPlayerMarket) {
+            us_days.entry(q.recorded_at.date_naive()).or_default().price = Some(eur(q));
+        }
+        for p in published(&us_history_json).iter().chain(&remote) {
+            if let Some(u) = p.usd_cents {
+                us_days.entry(p.day).or_default().price =
+                    Some(self.fx.convert_minor(u, Currency::Usd, Currency::Eur));
             }
-            for p in &remote {
-                if let Some(u) = p.usd_cents {
-                    days.entry(p.day).or_default().price =
-                        Some(self.fx.convert_minor(u, Currency::Usd, Currency::Eur));
-                }
-            }
-            if usd_latest.is_some() || !days.is_empty() {
-                source = "tcgplayer";
-            }
+        }
+        // Sans cote Cardmarket, ils font la courbe.
+        if source == "none" && !us_days.is_empty() {
+            days = std::mem::take(&mut us_days);
+            source = "tcgplayer";
         }
 
         let epoch = chrono::NaiveDate::from_ymd_opt(1970, 1, 1).expect("date valide");
-        let points: Vec<FfiChartPoint> = days
-            .iter()
-            .map(|(d, v)| FfiChartPoint {
-                day: d.format("%Y-%m-%d").to_string(),
-                epoch_day: (*d - epoch).num_days(),
-                price_cents: v.price,
-                sales_cents: v.sales,
-                estimated: v.estimated,
-            })
-            .collect();
+        let chart_points = |days: &BTreeMap<chrono::NaiveDate, Day>| -> Vec<FfiChartPoint> {
+            days.iter()
+                .map(|(d, v)| FfiChartPoint {
+                    day: d.format("%Y-%m-%d").to_string(),
+                    epoch_day: (*d - epoch).num_days(),
+                    price_cents: v.price,
+                    sales_cents: v.sales,
+                    estimated: v.estimated,
+                })
+                .collect()
+        };
+        let points = chart_points(&days);
 
         let mut current_cents = match source {
             "cardmarket" => current.map(eur),
@@ -1421,6 +1420,7 @@ impl PriceDexEngine {
             usd_market_eur_cents: usd_latest.map(eur).filter(|_| source == "cardmarket"),
             source: source.to_string(),
             recorded_at_iso,
+            us_points: chart_points(&us_days),
         })
     }
 
@@ -2060,6 +2060,16 @@ fn finish_label(finish: CardFinish, english: bool) -> &'static str {
 }
 
 impl PriceDexEngine {
+    /// Fichier d'historique d'un produit : son extension, ou un groupe pour un scellé.
+    fn history_bucket(&self, item_kind: &str, catalog_id: &str) -> String {
+        let kind = ItemKind::from_str_code(item_kind).unwrap_or(ItemKind::Card);
+        let set_id = match kind {
+            ItemKind::Card => self.db.get_card_by_id(catalog_id).ok().flatten().map(|c| c.set_id),
+            ItemKind::Sealed => None,
+        };
+        pricedex_db::market::history_bucket(kind, catalog_id, set_id.as_deref())
+    }
+
     fn english(&self) -> bool {
         self.english.load(Ordering::Relaxed)
     }
@@ -2738,7 +2748,7 @@ mod tests {
         }
         let json = serde_json::to_string(&history).unwrap();
         let chart = engine
-            .get_price_chart("card".into(), "pkmn-base1-4".into(), Some(json))
+            .get_price_chart("card".into(), "pkmn-base1-4".into(), Some(json), None)
             .unwrap();
         assert_eq!(chart.source, "cardmarket");
         assert_eq!(chart.current_cents, Some(30_000));
@@ -2755,6 +2765,36 @@ mod tests {
             engine.price_history_path("card".into(), "pkmn-base1-4".into()),
             "history/pkmn-base1.json"
         );
+        assert_eq!(engine.us_history_path("card".into(), "pkmn-base1-4".into()), "us/pkmn-base1.json");
+
+        // Archives américaines : à part de la cote Cardmarket, ou à sa place quand il n'y en a pas.
+        let mut archives = HistoryFile::new();
+        for (ago, usd) in [(14, 10_800), (7, 21_600)] {
+            let value = |id: &str| DayValue {
+                catalog_id: id.into(),
+                trend_cents: None,
+                sales_cents: None,
+                usd_cents: Some(usd),
+            };
+            archives.record_day(
+                (now - chrono::Duration::days(ago)).date_naive(),
+                &[value("pkmn-base1-4"), value("pkmn-base1-sans-cote")],
+            );
+        }
+        let us_json = serde_json::to_string(&archives).unwrap();
+        let prices = |points: &[FfiChartPoint]| points.iter().map(|p| p.price_cents.unwrap()).collect::<Vec<_>>();
+        let chart = engine
+            .get_price_chart("card".into(), "pkmn-base1-4".into(), None, Some(us_json.clone()))
+            .unwrap();
+        assert_eq!(prices(&chart.us_points)[..2], [10_000, 20_000]);
+        // Le relevé du téléphone termine la courbe.
+        assert_eq!(chart.us_points.last().unwrap().price_cents, Some(50_000));
+        assert!(chart.points.iter().all(|p| p.price_cents != Some(10_000)));
+        let alone = engine
+            .get_price_chart("card".into(), "pkmn-base1-sans-cote".into(), None, Some(us_json))
+            .unwrap();
+        assert_eq!((alone.source.as_str(), alone.us_points.len()), ("tcgplayer", 0));
+        assert_eq!(prices(&alone.points), [10_000, 20_000]);
 
         let links = engine.market_links("card".into(), "pkmn-base1-4".into());
         assert!(links.cardmarket_exact);

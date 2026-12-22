@@ -16,6 +16,10 @@ on:
         description: "Recalculer la mise à jour du catalogue sans repartir de celle de la veille"
         type: boolean
         default: false
+      rebuild_us_history:
+        description: "Relire toutes les archives des prix américains depuis février 2024"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -28,7 +32,7 @@ concurrency:
 jobs:
   feed:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -41,10 +45,11 @@ jobs:
             git show FETCH_HEAD:status.json > /tmp/prev-status.json 2>/dev/null || true
             git show FETCH_HEAD:prices.json > /tmp/prev-prices.json 2>/dev/null || true
             git show FETCH_HEAD:catalog-update.json > /tmp/prev-catalog.json 2>/dev/null || true
-            for dir in history refs; do
+            for dir in history refs us; do
               git archive FETCH_HEAD "$dir" 2>/dev/null | tar -x -C feed || echo "pas encore de $dir/"
             done
           fi
+          if [ -d feed/us ]; then cp -r feed/us /tmp/prev-us; fi
           ls feed
 
       - name: Télécharger le catalogue livré
@@ -123,6 +128,25 @@ jobs:
           fi
           test -s feed/trends.json || { echo "::error::trends.json manquant."; exit 1; }
 
+      # Prix américains, un relevé par semaine depuis février 2024 : tout la première fois (une dizaine
+      # de minutes), puis une archive par semaine. Une panne laisse l'historique de la veille.
+      - name: Compléter l'historique américain
+        id: us
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          REBUILD: ${{ inputs.rebuild_us_history && 'oui' || '' }}
+        run: |
+          cargo run --release -p pricedex-importer --bin pricedex-ushistory -- \
+            --catalog /tmp/catalog.db --feed feed/prices.json --dir feed/us ${REBUILD:+--rebuild}
+
+      - name: Garder l'historique américain de la veille
+        if: steps.us.outcome != 'success'
+        run: |
+          echo "::warning::Historique américain non complété : celui de la veille est gardé."
+          rm -rf feed/us
+          if [ -d /tmp/prev-us ]; then cp -r /tmp/prev-us feed/us; fi
+
       - name: Publier sur la branche price-feed
         run: |
           cd feed
@@ -131,6 +155,7 @@ jobs:
           git config user.email "pricedex-bot@users.noreply.github.com"
           git add prices.json status.json trends.json history refs
           for f in catalog.json catalog-update.json; do if [ -s "$f" ]; then git add "$f"; fi; done
+          if [ -d us ]; then git add us; fi
           git commit -q -m "prix du $(date -u +%Y-%m-%d)"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" price-feed
 

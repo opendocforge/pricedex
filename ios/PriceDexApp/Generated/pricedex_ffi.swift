@@ -668,9 +668,10 @@ public protocol PriceDexEngineProtocol : AnyObject {
     /**
      * Courbe de prix d'une carte ou d'un scellé : la cote de chaque jour (ligne) et la moyenne
      * des ventes réelles du jour (points), depuis l'historique publié chaque jour
-     * (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone.
+     * (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone. Les prix
+     * américains (`us_history_json`, facultatif) restent à part : ce n'est pas le même marché.
      */
-    func getPriceChart(itemKind: String, catalogId: String, historyJson: String?) throws  -> FfiPriceChart
+    func getPriceChart(itemKind: String, catalogId: String, historyJson: String?, usHistoryJson: String?) throws  -> FfiPriceChart
     
     func getPriceHistory(catalogId: String, language: String) throws  -> [FfiPricePoint]
     
@@ -847,6 +848,11 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func takeNewAlerts() throws  -> [FfiTriggeredAlert]
     
     func toggleWishlist(cardId: String, language: String, targetPriceCents: Int64?) throws  -> Bool
+    
+    /**
+     * Même chose pour les prix américains, un par semaine depuis février 2024 (`us/pkmn-sv03.5.json`).
+     */
+    func usHistoryPath(itemKind: String, catalogId: String)  -> String
     
 }
 
@@ -1241,14 +1247,16 @@ open func getPortfolioSummary(currency: String, binderId: String?)throws  -> Ffi
     /**
      * Courbe de prix d'une carte ou d'un scellé : la cote de chaque jour (ligne) et la moyenne
      * des ventes réelles du jour (points), depuis l'historique publié chaque jour
-     * (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone.
+     * (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone. Les prix
+     * américains (`us_history_json`, facultatif) restent à part : ce n'est pas le même marché.
      */
-open func getPriceChart(itemKind: String, catalogId: String, historyJson: String?)throws  -> FfiPriceChart {
+open func getPriceChart(itemKind: String, catalogId: String, historyJson: String?, usHistoryJson: String?)throws  -> FfiPriceChart {
     return try  FfiConverterTypeFfiPriceChart.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_get_price_chart(self.uniffiClonePointer(),
         FfiConverterString.lower(itemKind),
         FfiConverterString.lower(catalogId),
-        FfiConverterOptionString.lower(historyJson),$0
+        FfiConverterOptionString.lower(historyJson),
+        FfiConverterOptionString.lower(usHistoryJson),$0
     )
 })
 }
@@ -1685,6 +1693,18 @@ open func toggleWishlist(cardId: String, language: String, targetPriceCents: Int
         FfiConverterString.lower(cardId),
         FfiConverterString.lower(language),
         FfiConverterOptionInt64.lower(targetPriceCents),$0
+    )
+})
+}
+    
+    /**
+     * Même chose pour les prix américains, un par semaine depuis février 2024 (`us/pkmn-sv03.5.json`).
+     */
+open func usHistoryPath(itemKind: String, catalogId: String) -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_us_history_path(self.uniffiClonePointer(),
+        FfiConverterString.lower(itemKind),
+        FfiConverterString.lower(catalogId),$0
     )
 })
 }
@@ -5643,6 +5663,11 @@ public struct FfiPriceChart {
      */
     public var source: String
     public var recordedAtIso: String?
+    /**
+     * Prix des ventes aux États-Unis (TCGplayer) convertis en euros, un par semaine depuis février
+     * 2024. Vide sans cote Cardmarket : ces prix sont alors dans `points`.
+     */
+    public var usPoints: [FfiChartPoint]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5658,13 +5683,18 @@ public struct FfiPriceChart {
          */usdMarketEurCents: Int64?, 
         /**
          * `cardmarket`, `tcgplayer`, `catalog` (valeur figée du catalogue) ou `none`.
-         */source: String, recordedAtIso: String?) {
+         */source: String, recordedAtIso: String?, 
+        /**
+         * Prix des ventes aux États-Unis (TCGplayer) convertis en euros, un par semaine depuis février
+         * 2024. Vide sans cote Cardmarket : ces prix sont alors dans `points`.
+         */usPoints: [FfiChartPoint] = []) {
         self.points = points
         self.currentCents = currentCents
         self.lowCents = lowCents
         self.usdMarketEurCents = usdMarketEurCents
         self.source = source
         self.recordedAtIso = recordedAtIso
+        self.usPoints = usPoints
     }
 }
 
@@ -5690,6 +5720,9 @@ extension FfiPriceChart: Equatable, Hashable {
         if lhs.recordedAtIso != rhs.recordedAtIso {
             return false
         }
+        if lhs.usPoints != rhs.usPoints {
+            return false
+        }
         return true
     }
 
@@ -5700,6 +5733,7 @@ extension FfiPriceChart: Equatable, Hashable {
         hasher.combine(usdMarketEurCents)
         hasher.combine(source)
         hasher.combine(recordedAtIso)
+        hasher.combine(usPoints)
     }
 }
 
@@ -5716,7 +5750,8 @@ public struct FfiConverterTypeFfiPriceChart: FfiConverterRustBuffer {
                 lowCents: FfiConverterOptionInt64.read(from: &buf), 
                 usdMarketEurCents: FfiConverterOptionInt64.read(from: &buf), 
                 source: FfiConverterString.read(from: &buf), 
-                recordedAtIso: FfiConverterOptionString.read(from: &buf)
+                recordedAtIso: FfiConverterOptionString.read(from: &buf), 
+                usPoints: FfiConverterSequenceTypeFfiChartPoint.read(from: &buf)
         )
     }
 
@@ -5727,6 +5762,7 @@ public struct FfiConverterTypeFfiPriceChart: FfiConverterRustBuffer {
         FfiConverterOptionInt64.write(value.usdMarketEurCents, into: &buf)
         FfiConverterString.write(value.source, into: &buf)
         FfiConverterOptionString.write(value.recordedAtIso, into: &buf)
+        FfiConverterSequenceTypeFfiChartPoint.write(value.usPoints, into: &buf)
     }
 }
 
@@ -8588,7 +8624,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_summary() != 19864) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_price_chart() != 7360) {
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_price_chart() != 33733) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_get_price_history() != 12605) {
@@ -8715,6 +8751,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_toggle_wishlist() != 57906) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_us_history_path() != 26598) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_constructor_pricedexengine_new() != 15969) {

@@ -43,13 +43,13 @@ pub struct HistoryFile {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct HistorySeries {
     /// Cote Cardmarket (trend), en centimes d'euro.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "all_none")]
     pub t: Vec<Option<i64>>,
     /// Moyenne des ventes réelles du jour sur Cardmarket (avg1), en centimes d'euro.
     #[serde(default, skip_serializing_if = "all_none")]
     pub s: Vec<Option<i64>>,
-    /// Prix de marché TCGplayer (centimes de dollar), relevé seulement pour un produit sans
-    /// cote Cardmarket (scellés absents de Cardmarket).
+    /// Prix des ventes sur TCGplayer (centimes de dollar). Dans `history/`, seulement pour un produit
+    /// sans cote Cardmarket ; dans `us/`, un point par semaine depuis février 2024 pour tous.
     #[serde(default, skip_serializing_if = "all_none")]
     pub u: Vec<Option<i64>>,
 }

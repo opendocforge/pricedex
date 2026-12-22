@@ -327,7 +327,7 @@ private fun ShowcaseWall(owned: OwnedCollection, onRemove: (OwnedItem) -> Unit, 
 }
 
 @Composable
-private fun WallChip(label: String, active: Boolean, onClick: () -> Unit) {
+internal fun WallChip(label: String, active: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .height(48.dp)

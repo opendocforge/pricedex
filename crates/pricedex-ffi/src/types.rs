@@ -548,6 +548,10 @@ pub struct FfiPriceChart {
     /// `cardmarket`, `tcgplayer`, `catalog` (valeur figée du catalogue) ou `none`.
     pub source: String,
     pub recorded_at_iso: Option<String>,
+    /// Prix des ventes aux États-Unis (TCGplayer) convertis en euros, un par semaine depuis février
+    /// 2024. Vide sans cote Cardmarket : ces prix sont alors dans `points`.
+    #[uniffi(default = [])]
+    pub us_points: Vec<FfiChartPoint>,
 }
 
 /// Liens vers les places de marché.

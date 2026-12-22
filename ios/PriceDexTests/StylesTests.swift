@@ -109,6 +109,14 @@ final class StylesContentTests: XCTestCase {
         XCTAssertNil(shown(entry).deltaPercent)
     }
 
+    /// Une semaine de prix américains n'a qu'un relevé : celui d'avant sert de départ.
+    func testAShortWindowKeepsAStartingPoint() {
+        let weekly = chart((day: 0, cents: 100, estimated: false), (day: 7, cents: 120, estimated: false), (day: 14, cents: 130, estimated: false)).points
+        XCTAssertEqual(weekly.window(from: 8).map(\.epochDay), [7, 14])
+        XCTAssertEqual(weekly.window(from: 7).map(\.epochDay), [7, 14])
+        XCTAssertEqual(weekly.window(from: 0).count, 3)
+    }
+
     /// Une carte sans cote garde le choix de la note.
     func testUsualGradesAreAlwaysOffered() {
         XCTAssertEqual(SlabChoice.options(read: nil).map(\.title), ["PSA 9", "PSA 10", "PCA 9.5", "BGS 9.5", "CGC 10"])

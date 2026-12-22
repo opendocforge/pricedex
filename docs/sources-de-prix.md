@@ -39,6 +39,27 @@ L'app ne propose que les versions réellement imprimées, chacune avec un prix r
 
 Les règles sont dans `crates/pricedex-importer/src/versions.rs`.
 
+## Historique depuis février 2024 (marché américain)
+
+Cardmarket ne publie que les prix du jour : la courbe européenne commence le jour où le flux l'a relevée
+(21 décembre 2026) et s'allonge chaque jour. tcgcsv.com garde en revanche une archive par jour des prix
+TCGplayer depuis le 8 février 2024.
+
+`pricedex-ushistory` lit une archive par semaine et écrit `us/<extension>.json` sur la branche `price-feed`
+(même format que `history/`, série `u` en centimes de dollar) : prix des ventes de la version du catalogue,
+jamais une annonce. La première exécution lit environ 150 archives, espacées de deux secondes ; les suivantes
+en ajoutent une par semaine. Un relevé isolé, trois fois au-dessus ou au-dessous de ses deux voisins, est
+effacé. L'app montre ces prix à part, sous « États-Unis », convertis au taux du jour.
+
+Pour les relire en entier (cartes rattachées depuis à une fiche TCGplayer) : lancer le workflow avec
+« rebuild_us_history ».
+
+## Scellés jamais vendus
+
+Sans vente connue, TCGplayer ne donne que des annonces. Une annonce seule n'est pas une cote (une caisse de
+boosters à 188 888,88 $) ; s'il y en a plusieurs, la moins chère sert de prix, et seulement si Cardmarket ne
+cote pas le produit. La valeur figée du catalogue n'est plus reprise au-delà de 1 000 €.
+
 ## Extensions sans lien Cardmarket exact
 
 Sur 242 extensions non japonaises, 15 viennent du jeu mobile Pokémon Pocket (cartes numériques, sans

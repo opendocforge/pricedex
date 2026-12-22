@@ -870,6 +870,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -961,7 +963,7 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_portfolio_summary(`ptr`: Pointer,`currency`: RustBuffer.ByValue,`binderId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_price_chart(`ptr`: Pointer,`itemKind`: RustBuffer.ByValue,`catalogId`: RustBuffer.ByValue,`historyJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_price_chart(`ptr`: Pointer,`itemKind`: RustBuffer.ByValue,`catalogId`: RustBuffer.ByValue,`historyJson`: RustBuffer.ByValue,`usHistoryJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_get_price_history(`ptr`: Pointer,`catalogId`: RustBuffer.ByValue,`language`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1047,6 +1049,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_toggle_wishlist(`ptr`: Pointer,`cardId`: RustBuffer.ByValue,`language`: RustBuffer.ByValue,`targetPriceCents`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_us_history_path(`ptr`: Pointer,`itemKind`: RustBuffer.ByValue,`catalogId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_func_card_tone(`rgba`: RustBuffer.ByValue,`width`: Int,`dark`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun ffi_pricedex_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1313,6 +1317,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_toggle_wishlist(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_us_history_path(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_constructor_pricedexengine_new(
     ): Short
     fun uniffi_pricedex_ffi_checksum_constructor_pricedexengine_open_in_memory(
@@ -1433,7 +1439,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_portfolio_summary() != 19864.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_price_chart() != 7360.toShort()) {
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_price_chart() != 33733.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_get_price_history() != 12605.toShort()) {
@@ -1560,6 +1566,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_toggle_wishlist() != 57906.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_us_history_path() != 26598.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_constructor_pricedexengine_new() != 15969.toShort()) {
@@ -2090,9 +2099,10 @@ public interface PriceDexEngineInterface {
     /**
      * Courbe de prix d'une carte ou d'un scellé : la cote de chaque jour (ligne) et la moyenne
      * des ventes réelles du jour (points), depuis l'historique publié chaque jour
-     * (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone.
+     * (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone. Les prix
+     * américains (`us_history_json`, facultatif) restent à part : ce n'est pas le même marché.
      */
-    fun `getPriceChart`(`itemKind`: kotlin.String, `catalogId`: kotlin.String, `historyJson`: kotlin.String?): FfiPriceChart
+    fun `getPriceChart`(`itemKind`: kotlin.String, `catalogId`: kotlin.String, `historyJson`: kotlin.String?, `usHistoryJson`: kotlin.String?): FfiPriceChart
     
     fun `getPriceHistory`(`catalogId`: kotlin.String, `language`: kotlin.String): List<FfiPricePoint>
     
@@ -2269,6 +2279,11 @@ public interface PriceDexEngineInterface {
     fun `takeNewAlerts`(): List<FfiTriggeredAlert>
     
     fun `toggleWishlist`(`cardId`: kotlin.String, `language`: kotlin.String, `targetPriceCents`: kotlin.Long?): kotlin.Boolean
+    
+    /**
+     * Même chose pour les prix américains, un par semaine depuis février 2024 (`us/pkmn-sv03.5.json`).
+     */
+    fun `usHistoryPath`(`itemKind`: kotlin.String, `catalogId`: kotlin.String): kotlin.String
     
     companion object
 }
@@ -2830,14 +2845,15 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     /**
      * Courbe de prix d'une carte ou d'un scellé : la cote de chaque jour (ligne) et la moyenne
      * des ventes réelles du jour (points), depuis l'historique publié chaque jour
-     * (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone.
+     * (`history_json`, facultatif) complété des cotes enregistrées sur le téléphone. Les prix
+     * américains (`us_history_json`, facultatif) restent à part : ce n'est pas le même marché.
      */
-    @Throws(FfiException::class)override fun `getPriceChart`(`itemKind`: kotlin.String, `catalogId`: kotlin.String, `historyJson`: kotlin.String?): FfiPriceChart {
+    @Throws(FfiException::class)override fun `getPriceChart`(`itemKind`: kotlin.String, `catalogId`: kotlin.String, `historyJson`: kotlin.String?, `usHistoryJson`: kotlin.String?): FfiPriceChart {
             return FfiConverterTypeFfiPriceChart.lift(
     callWithPointer {
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_get_price_chart(
-        it, FfiConverterString.lower(`itemKind`),FfiConverterString.lower(`catalogId`),FfiConverterOptionalString.lower(`historyJson`),_status)
+        it, FfiConverterString.lower(`itemKind`),FfiConverterString.lower(`catalogId`),FfiConverterOptionalString.lower(`historyJson`),FfiConverterOptionalString.lower(`usHistoryJson`),_status)
 }
     }
     )
@@ -3469,6 +3485,21 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_toggle_wishlist(
         it, FfiConverterString.lower(`cardId`),FfiConverterString.lower(`language`),FfiConverterOptionalLong.lower(`targetPriceCents`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Même chose pour les prix américains, un par semaine depuis février 2024 (`us/pkmn-sv03.5.json`).
+     */override fun `usHistoryPath`(`itemKind`: kotlin.String, `catalogId`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_us_history_path(
+        it, FfiConverterString.lower(`itemKind`),FfiConverterString.lower(`catalogId`),_status)
 }
     }
     )
@@ -5466,7 +5497,12 @@ data class FfiPriceChart (
      * `cardmarket`, `tcgplayer`, `catalog` (valeur figée du catalogue) ou `none`.
      */
     var `source`: kotlin.String, 
-    var `recordedAtIso`: kotlin.String?
+    var `recordedAtIso`: kotlin.String?, 
+    /**
+     * Prix des ventes aux États-Unis (TCGplayer) convertis en euros, un par semaine depuis février
+     * 2024. Vide sans cote Cardmarket : ces prix sont alors dans `points`.
+     */
+    var `usPoints`: List<FfiChartPoint> = listOf()
 ) {
     
     companion object
@@ -5484,6 +5520,7 @@ public object FfiConverterTypeFfiPriceChart: FfiConverterRustBuffer<FfiPriceChar
             FfiConverterOptionalLong.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceTypeFfiChartPoint.read(buf),
         )
     }
 
@@ -5493,7 +5530,8 @@ public object FfiConverterTypeFfiPriceChart: FfiConverterRustBuffer<FfiPriceChar
             FfiConverterOptionalLong.allocationSize(value.`lowCents`) +
             FfiConverterOptionalLong.allocationSize(value.`usdMarketEurCents`) +
             FfiConverterString.allocationSize(value.`source`) +
-            FfiConverterOptionalString.allocationSize(value.`recordedAtIso`)
+            FfiConverterOptionalString.allocationSize(value.`recordedAtIso`) +
+            FfiConverterSequenceTypeFfiChartPoint.allocationSize(value.`usPoints`)
     )
 
     override fun write(value: FfiPriceChart, buf: ByteBuffer) {
@@ -5503,6 +5541,7 @@ public object FfiConverterTypeFfiPriceChart: FfiConverterRustBuffer<FfiPriceChar
             FfiConverterOptionalLong.write(value.`usdMarketEurCents`, buf)
             FfiConverterString.write(value.`source`, buf)
             FfiConverterOptionalString.write(value.`recordedAtIso`, buf)
+            FfiConverterSequenceTypeFfiChartPoint.write(value.`usPoints`, buf)
     }
 }
 
