@@ -4,4 +4,6 @@ INSERT INTO price_quotes (item_kind, catalog_id, language, finish, graded_key, s
 SELECT q.item_kind, q.catalog_id, q.language, q.finish, q.graded_key, q.source, CAST(q.price_cents * d.f AS INTEGER),
        q.currency, q.sales_30d, strftime('%Y-%m-%dT%H:%M:%S+00:00', q.recorded_at, '-' || d.n || ' days')
 FROM price_quotes q, d
-WHERE q.catalog_id IN (SELECT catalog_id FROM collection_entries) AND q.graded_key IS NULL;
+WHERE q.catalog_id IN (SELECT catalog_id FROM collection_entries) AND q.graded_key IS NULL
+  -- Moyenne d'amorce : la recopier dans le passé donnerait une courbe en dents de scie.
+  AND q.source <> 'cardmarket_avg';
