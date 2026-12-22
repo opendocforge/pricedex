@@ -1,4 +1,5 @@
 pub mod catalog_update;
+pub mod collection_import;
 pub mod csv_io;
 pub mod features;
 pub mod backup;
@@ -652,64 +653,35 @@ impl PriceDexDb {
     }
 
     pub fn upsert_collection_entry(&self, entry: &CollectionEntry) -> Result<(), DbError> {
-        let conn = self.lock()?;
-        let (g_company, g_score, g_cert) = match &entry.graded {
-            Some(g) => (
-                Some(g.company.as_str().to_string()),
-                Some(g.grade),
-                g.cert_number.clone(),
-            ),
-            None => (None, None, None),
-        };
-        conn.execute(
-            r#"
-            INSERT INTO collection_entries (
-                id, binder_id, item_kind, catalog_id, language, finish, condition,
-                graded_company, graded_score, graded_cert, quantity,
-                purchase_price_cents, purchase_currency, acquired_at, notes, created_at, updated_at
-            )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
-            ON CONFLICT(id) DO UPDATE SET
-                binder_id = excluded.binder_id,
-                language = excluded.language,
-                finish = excluded.finish,
-                condition = excluded.condition,
-                graded_company = excluded.graded_company,
-                graded_score = excluded.graded_score,
-                graded_cert = excluded.graded_cert,
-                quantity = excluded.quantity,
-                purchase_price_cents = excluded.purchase_price_cents,
-                purchase_currency = excluded.purchase_currency,
-                acquired_at = excluded.acquired_at,
-                notes = excluded.notes,
-                updated_at = excluded.updated_at
-            "#,
-            params![
-                entry.id,
-                entry.binder_id,
-                entry.item_kind.as_str(),
-                entry.catalog_id,
-                entry.language.as_str(),
-                entry.finish.as_str(),
-                entry.condition.as_str(),
-                g_company,
-                g_score,
-                g_cert,
-                entry.quantity,
-                entry.purchase_price_cents,
-                entry.purchase_currency.as_str(),
-                entry.acquired_at.map(|d| d.to_string()),
-                entry.notes,
-                entry.created_at.to_rfc3339(),
-                entry.updated_at.to_rfc3339(),
-            ],
-        )?;
-        // Une entrée de nouveau présente n'est plus supprimée.
-        conn.execute(
-            "DELETE FROM collection_tombstones WHERE id = ?1",
-            params![entry.id],
-        )?;
+        write_collection_entry(&*self.lock()?, entry)
+    }
+
+    /// Enregistre plusieurs exemplaires d'un coup : tous, ou aucun si l'un d'eux échoue.
+    pub fn upsert_collection_entries(&self, entries: &[CollectionEntry]) -> Result<(), DbError> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        for entry in entries {
+            write_collection_entry(&tx, entry)?;
+        }
+        tx.commit()?;
         Ok(())
+    }
+
+    /// Anciens identifiants de fiches fusionnées -> fiche gardée.
+    pub(crate) fn catalog_aliases(&self) -> Result<HashMap<String, String>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare("SELECT old_id, new_id FROM catalog_aliases")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<Result<_, _>>().map_err(DbError::from)
+    }
+
+    /// Article du catalogue par numéro de produit ; `column` : `cm_product_id` ou `tcgplayer_id`.
+    pub(crate) fn catalog_ids_by_product(&self, column: &'static str) -> Result<HashMap<i64, String>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt =
+            conn.prepare(&format!("SELECT {column}, catalog_id FROM market_refs WHERE {column} IS NOT NULL"))?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<Result<_, _>>().map_err(DbError::from)
     }
 
     /// Supprime une entrée et garde sa pierre tombale, pour que la suppression se propage
@@ -1307,6 +1279,66 @@ fn row_to_set(row: &rusqlite::Row<'_>) -> rusqlite::Result<CardSet> {
     })
 }
 
+fn write_collection_entry(conn: &Connection, entry: &CollectionEntry) -> Result<(), DbError> {
+    let (g_company, g_score, g_cert) = match &entry.graded {
+        Some(g) => (
+            Some(g.company.as_str().to_string()),
+            Some(g.grade),
+            g.cert_number.clone(),
+        ),
+        None => (None, None, None),
+    };
+    conn.execute(
+        r#"
+        INSERT INTO collection_entries (
+            id, binder_id, item_kind, catalog_id, language, finish, condition,
+            graded_company, graded_score, graded_cert, quantity,
+            purchase_price_cents, purchase_currency, acquired_at, notes, created_at, updated_at
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+        ON CONFLICT(id) DO UPDATE SET
+            binder_id = excluded.binder_id,
+            language = excluded.language,
+            finish = excluded.finish,
+            condition = excluded.condition,
+            graded_company = excluded.graded_company,
+            graded_score = excluded.graded_score,
+            graded_cert = excluded.graded_cert,
+            quantity = excluded.quantity,
+            purchase_price_cents = excluded.purchase_price_cents,
+            purchase_currency = excluded.purchase_currency,
+            acquired_at = excluded.acquired_at,
+            notes = excluded.notes,
+            updated_at = excluded.updated_at
+        "#,
+        params![
+            entry.id,
+            entry.binder_id,
+            entry.item_kind.as_str(),
+            entry.catalog_id,
+            entry.language.as_str(),
+            entry.finish.as_str(),
+            entry.condition.as_str(),
+            g_company,
+            g_score,
+            g_cert,
+            entry.quantity,
+            entry.purchase_price_cents,
+            entry.purchase_currency.as_str(),
+            entry.acquired_at.map(|d| d.to_string()),
+            entry.notes,
+            entry.created_at.to_rfc3339(),
+            entry.updated_at.to_rfc3339(),
+        ],
+    )?;
+    // Une entrée de nouveau présente n'est plus supprimée.
+    conn.execute(
+        "DELETE FROM collection_tombstones WHERE id = ?1",
+        params![entry.id],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn row_to_card(row: &rusqlite::Row<'_>) -> rusqlite::Result<Card> {
     let game_str: String = row.get(1)?;
     let finish_str: String = row.get(10)?;
@@ -1497,7 +1529,7 @@ mod tests {
 
         let db2 = PriceDexDb::open_in_memory().unwrap();
         seed::seed_pokemon_starter_catalog(&db2).unwrap();
-        let imported = db2.import_collection_csv(&csv_out, None).unwrap();
+        let imported = db2.import_rows(&db2.read_collection_file(csv_out.as_bytes()).unwrap().rows).unwrap();
         assert_eq!(imported, 1);
 
         let items = db2.list_collection_entries(None).unwrap();

@@ -31,6 +31,7 @@ import fr.pepite.app.ui.cardGoals
 import fr.pepite.app.ui.OnboardingExit
 import fr.pepite.app.ui.OnboardingScreen
 import fr.pepite.app.ui.AnalyticsCsvSheet
+import fr.pepite.app.ui.CollectionImportSheet
 import fr.pepite.app.ui.BinderGridScreen
 import fr.pepite.app.ui.CardDetailSheet
 import fr.pepite.app.ui.CloudSyncSheet
@@ -75,6 +76,7 @@ fun PriceDexRoot(
     var showTradeRoom by rememberSaveable { mutableStateOf(false) }
     var showCloudSheet by remember { mutableStateOf(false) }
     var showAnalyticsSheet by remember { mutableStateOf(false) }
+    var showImportSheet by remember { mutableStateOf(false) }
     var showAlertsSheet by remember { mutableStateOf(false) }
     var alertCardId by remember { mutableStateOf<String?>(null) }
     var showShareSheet by remember { mutableStateOf(false) }
@@ -337,6 +339,7 @@ fun PriceDexRoot(
                         },
                         onSyncPrices = { vm.syncPricesNow() },
                         onAnalytics = { showAnalyticsSheet = true },
+                        onImport = { showImportSheet = true },
                         onPokedex = { jumpInCollection(CollectionQuickJump.POKEDEX) },
                         onOpenItem = ::openItem,
                         onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
@@ -376,6 +379,7 @@ fun PriceDexRoot(
                     ),
                     focusSearch = searchRequested,
                     onSearchFocused = { searchRequested = false },
+                    onImport = { showImportSheet = true },
                     sets = vm.sets,
                     ownedBySet = vm.ownedBySet,
                     refreshTrigger = historyRevision,
@@ -470,6 +474,7 @@ fun PriceDexRoot(
                     onSyncPrices = { vm.syncPricesNow() },
                     onOpenCloud = { showCloudSheet = true },
                     onOpenAnalytics = { showAnalyticsSheet = true },
+                    onOpenImport = { showImportSheet = true },
                     onOpenAlerts = {
                         alertCardId = null
                         showAlertsSheet = true
@@ -511,8 +516,19 @@ fun PriceDexRoot(
                     engine = engine,
                     analytics = analytics,
                     onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
-                    onCollectionImported = { refreshAll() },
+                    onImport = {
+                        showAnalyticsSheet = false
+                        showImportSheet = true
+                    },
                     onDismiss = { showAnalyticsSheet = false }
+                )
+            }
+
+            if (showImportSheet) {
+                CollectionImportSheet(
+                    engine = engine,
+                    onImported = { refreshAll() },
+                    onDismiss = { showImportSheet = false }
                 )
             }
 

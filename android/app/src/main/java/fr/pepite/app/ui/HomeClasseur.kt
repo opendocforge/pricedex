@@ -57,7 +57,7 @@ internal fun ClasseurHome(data: HomeData, actions: HomeActions) {
         }
         item { HomeNotices(data, actions, Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp)) }
         if (open == null) {
-            item { EmptyCollection(actions.onSearch, Modifier.padding(20.dp)) }
+            item { EmptyCollection(actions.onSearch, actions.onImport, Modifier.padding(20.dp)) }
         } else {
             item {
                 BinderSpread(

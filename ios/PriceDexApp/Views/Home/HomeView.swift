@@ -445,6 +445,13 @@ struct EmptyCollection: View {
                 .foregroundStyle(Obsidian.textSecondary)
                 .multilineTextAlignment(.center)
             Button("Ajouter ma première carte") { nav.openSearch() }.buttonStyle(PrimaryButtonStyle())
+            Button { nav.showImportSheet = true } label: {
+                Text("Importer ma collection")
+                    .font(.app(.subheadline, .semibold))
+                    .foregroundStyle(Obsidian.textPrimary)
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
         }
         .padding(22)
         .frame(maxWidth: .infinity)

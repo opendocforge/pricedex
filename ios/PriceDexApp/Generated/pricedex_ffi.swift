@@ -684,7 +684,10 @@ public protocol PriceDexEngineProtocol : AnyObject {
      */
     func identifyCard(visualSignature: [Float], ocrTextHint: String?, topK: UInt32) throws  -> [FfiScanCandidate]
     
-    func importCsv(csvContent: String, binderId: String?) throws  -> UInt32
+    /**
+     * Ajoute ces lignes à la collection, toutes ou aucune ; celles sans carte sont ignorées.
+     */
+    func importCollectionRows(rows: [FfiImportRow]) throws  -> UInt32
     
     /**
      * Importe la table scannée sur le téléphone de l'autre, vue de mon côté : ce qu'il donne,
@@ -783,6 +786,12 @@ public protocol PriceDexEngineProtocol : AnyObject {
      * (`history/pkmn-sv03.5.json`), à télécharger pour [`Self::get_price_chart`].
      */
     func priceHistoryPath(itemKind: String, catalogId: String)  -> String
+    
+    /**
+     * Lit un fichier de collection (CSV, texte ou Excel) sans rien enregistrer. Une à deux secondes pour
+     * quelques milliers de lignes : à appeler hors du fil d'affichage.
+     */
+    func readCollectionFile(content: Data) throws  -> [FfiImportRow]
     
     func removeCollectionEntry(entryId: String) throws  -> Bool
     
@@ -1264,11 +1273,13 @@ open func identifyCard(visualSignature: [Float], ocrTextHint: String?, topK: UIn
 })
 }
     
-open func importCsv(csvContent: String, binderId: String?)throws  -> UInt32 {
+    /**
+     * Ajoute ces lignes à la collection, toutes ou aucune ; celles sans carte sont ignorées.
+     */
+open func importCollectionRows(rows: [FfiImportRow])throws  -> UInt32 {
     return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
-    uniffi_pricedex_ffi_fn_method_pricedexengine_import_csv(self.uniffiClonePointer(),
-        FfiConverterString.lower(csvContent),
-        FfiConverterOptionString.lower(binderId),$0
+    uniffi_pricedex_ffi_fn_method_pricedexengine_import_collection_rows(self.uniffiClonePointer(),
+        FfiConverterSequenceTypeFfiImportRow.lower(rows),$0
     )
 })
 }
@@ -1509,6 +1520,18 @@ open func priceHistoryPath(itemKind: String, catalogId: String) -> String {
     uniffi_pricedex_ffi_fn_method_pricedexengine_price_history_path(self.uniffiClonePointer(),
         FfiConverterString.lower(itemKind),
         FfiConverterString.lower(catalogId),$0
+    )
+})
+}
+    
+    /**
+     * Lit un fichier de collection (CSV, texte ou Excel) sans rien enregistrer. Une à deux secondes pour
+     * quelques milliers de lignes : à appeler hors du fil d'affichage.
+     */
+open func readCollectionFile(content: Data)throws  -> [FfiImportRow] {
+    return try  FfiConverterSequenceTypeFfiImportRow.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_read_collection_file(self.uniffiClonePointer(),
+        FfiConverterData.lower(content),$0
     )
 })
 }
@@ -3851,6 +3874,333 @@ public func FfiConverterTypeFfiGradingRoi_lift(_ buf: RustBuffer) throws -> FfiG
 #endif
 public func FfiConverterTypeFfiGradingRoi_lower(_ value: FfiGradingRoi) -> RustBuffer {
     return FfiConverterTypeFfiGradingRoi.lower(value)
+}
+
+
+/**
+ * Carte ou scellé du catalogue, tel qu'il s'affiche dans l'aperçu.
+ */
+public struct FfiImportItem {
+    public var catalogId: String
+    public var itemKind: String
+    public var name: String
+    /**
+     * Extension et numéro ; vide pour un scellé.
+     */
+    public var origin: String
+    public var imageUrl: String?
+    /**
+     * Version à enregistrer si c'est bien cette carte.
+     */
+    public var finish: String
+    /**
+     * Version, langue, état ou note : « Reverse, FR, NM ».
+     */
+    public var details: String
+    /**
+     * Le même exemplaire est déjà dans la collection.
+     */
+    public var alreadyOwned: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(catalogId: String, itemKind: String, name: String, 
+        /**
+         * Extension et numéro ; vide pour un scellé.
+         */origin: String, imageUrl: String?, 
+        /**
+         * Version à enregistrer si c'est bien cette carte.
+         */finish: String, 
+        /**
+         * Version, langue, état ou note : « Reverse, FR, NM ».
+         */details: String, 
+        /**
+         * Le même exemplaire est déjà dans la collection.
+         */alreadyOwned: Bool) {
+        self.catalogId = catalogId
+        self.itemKind = itemKind
+        self.name = name
+        self.origin = origin
+        self.imageUrl = imageUrl
+        self.finish = finish
+        self.details = details
+        self.alreadyOwned = alreadyOwned
+    }
+}
+
+
+
+extension FfiImportItem: Equatable, Hashable {
+    public static func ==(lhs: FfiImportItem, rhs: FfiImportItem) -> Bool {
+        if lhs.catalogId != rhs.catalogId {
+            return false
+        }
+        if lhs.itemKind != rhs.itemKind {
+            return false
+        }
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.origin != rhs.origin {
+            return false
+        }
+        if lhs.imageUrl != rhs.imageUrl {
+            return false
+        }
+        if lhs.finish != rhs.finish {
+            return false
+        }
+        if lhs.details != rhs.details {
+            return false
+        }
+        if lhs.alreadyOwned != rhs.alreadyOwned {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(catalogId)
+        hasher.combine(itemKind)
+        hasher.combine(name)
+        hasher.combine(origin)
+        hasher.combine(imageUrl)
+        hasher.combine(finish)
+        hasher.combine(details)
+        hasher.combine(alreadyOwned)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiImportItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiImportItem {
+        return
+            try FfiImportItem(
+                catalogId: FfiConverterString.read(from: &buf), 
+                itemKind: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                origin: FfiConverterString.read(from: &buf), 
+                imageUrl: FfiConverterOptionString.read(from: &buf), 
+                finish: FfiConverterString.read(from: &buf), 
+                details: FfiConverterString.read(from: &buf), 
+                alreadyOwned: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiImportItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.catalogId, into: &buf)
+        FfiConverterString.write(value.itemKind, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.origin, into: &buf)
+        FfiConverterOptionString.write(value.imageUrl, into: &buf)
+        FfiConverterString.write(value.finish, into: &buf)
+        FfiConverterString.write(value.details, into: &buf)
+        FfiConverterBool.write(value.alreadyOwned, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiImportItem_lift(_ buf: RustBuffer) throws -> FfiImportItem {
+    return try FfiConverterTypeFfiImportItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiImportItem_lower(_ value: FfiImportItem) -> RustBuffer {
+    return FfiConverterTypeFfiImportItem.lower(value)
+}
+
+
+/**
+ * Ligne lue dans un fichier. L'app change `item` quand l'utilisateur choisit une autre carte, puis
+ * rend les lignes à garder à `import_collection_rows`.
+ */
+public struct FfiImportRow {
+    public var line: UInt32
+    /**
+     * Ce qui est écrit dans le fichier.
+     */
+    public var written: String
+    public var quality: FfiImportMatch
+    public var item: FfiImportItem?
+    public var alternatives: [FfiImportItem]
+    public var language: String
+    public var condition: String
+    public var gradedCompany: String?
+    public var gradedScore: Float?
+    public var gradedCert: String?
+    public var quantity: UInt32
+    public var purchasePriceCents: Int64?
+    public var purchaseCurrency: String
+    /**
+     * AAAA-MM-JJ.
+     */
+    public var acquiredAt: String?
+    public var notes: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(line: UInt32, 
+        /**
+         * Ce qui est écrit dans le fichier.
+         */written: String, quality: FfiImportMatch, item: FfiImportItem?, alternatives: [FfiImportItem], language: String, condition: String, gradedCompany: String?, gradedScore: Float?, gradedCert: String?, quantity: UInt32, purchasePriceCents: Int64?, purchaseCurrency: String, 
+        /**
+         * AAAA-MM-JJ.
+         */acquiredAt: String?, notes: String?) {
+        self.line = line
+        self.written = written
+        self.quality = quality
+        self.item = item
+        self.alternatives = alternatives
+        self.language = language
+        self.condition = condition
+        self.gradedCompany = gradedCompany
+        self.gradedScore = gradedScore
+        self.gradedCert = gradedCert
+        self.quantity = quantity
+        self.purchasePriceCents = purchasePriceCents
+        self.purchaseCurrency = purchaseCurrency
+        self.acquiredAt = acquiredAt
+        self.notes = notes
+    }
+}
+
+
+
+extension FfiImportRow: Equatable, Hashable {
+    public static func ==(lhs: FfiImportRow, rhs: FfiImportRow) -> Bool {
+        if lhs.line != rhs.line {
+            return false
+        }
+        if lhs.written != rhs.written {
+            return false
+        }
+        if lhs.quality != rhs.quality {
+            return false
+        }
+        if lhs.item != rhs.item {
+            return false
+        }
+        if lhs.alternatives != rhs.alternatives {
+            return false
+        }
+        if lhs.language != rhs.language {
+            return false
+        }
+        if lhs.condition != rhs.condition {
+            return false
+        }
+        if lhs.gradedCompany != rhs.gradedCompany {
+            return false
+        }
+        if lhs.gradedScore != rhs.gradedScore {
+            return false
+        }
+        if lhs.gradedCert != rhs.gradedCert {
+            return false
+        }
+        if lhs.quantity != rhs.quantity {
+            return false
+        }
+        if lhs.purchasePriceCents != rhs.purchasePriceCents {
+            return false
+        }
+        if lhs.purchaseCurrency != rhs.purchaseCurrency {
+            return false
+        }
+        if lhs.acquiredAt != rhs.acquiredAt {
+            return false
+        }
+        if lhs.notes != rhs.notes {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(line)
+        hasher.combine(written)
+        hasher.combine(quality)
+        hasher.combine(item)
+        hasher.combine(alternatives)
+        hasher.combine(language)
+        hasher.combine(condition)
+        hasher.combine(gradedCompany)
+        hasher.combine(gradedScore)
+        hasher.combine(gradedCert)
+        hasher.combine(quantity)
+        hasher.combine(purchasePriceCents)
+        hasher.combine(purchaseCurrency)
+        hasher.combine(acquiredAt)
+        hasher.combine(notes)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiImportRow: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiImportRow {
+        return
+            try FfiImportRow(
+                line: FfiConverterUInt32.read(from: &buf), 
+                written: FfiConverterString.read(from: &buf), 
+                quality: FfiConverterTypeFfiImportMatch.read(from: &buf), 
+                item: FfiConverterOptionTypeFfiImportItem.read(from: &buf), 
+                alternatives: FfiConverterSequenceTypeFfiImportItem.read(from: &buf), 
+                language: FfiConverterString.read(from: &buf), 
+                condition: FfiConverterString.read(from: &buf), 
+                gradedCompany: FfiConverterOptionString.read(from: &buf), 
+                gradedScore: FfiConverterOptionFloat.read(from: &buf), 
+                gradedCert: FfiConverterOptionString.read(from: &buf), 
+                quantity: FfiConverterUInt32.read(from: &buf), 
+                purchasePriceCents: FfiConverterOptionInt64.read(from: &buf), 
+                purchaseCurrency: FfiConverterString.read(from: &buf), 
+                acquiredAt: FfiConverterOptionString.read(from: &buf), 
+                notes: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiImportRow, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.line, into: &buf)
+        FfiConverterString.write(value.written, into: &buf)
+        FfiConverterTypeFfiImportMatch.write(value.quality, into: &buf)
+        FfiConverterOptionTypeFfiImportItem.write(value.item, into: &buf)
+        FfiConverterSequenceTypeFfiImportItem.write(value.alternatives, into: &buf)
+        FfiConverterString.write(value.language, into: &buf)
+        FfiConverterString.write(value.condition, into: &buf)
+        FfiConverterOptionString.write(value.gradedCompany, into: &buf)
+        FfiConverterOptionFloat.write(value.gradedScore, into: &buf)
+        FfiConverterOptionString.write(value.gradedCert, into: &buf)
+        FfiConverterUInt32.write(value.quantity, into: &buf)
+        FfiConverterOptionInt64.write(value.purchasePriceCents, into: &buf)
+        FfiConverterString.write(value.purchaseCurrency, into: &buf)
+        FfiConverterOptionString.write(value.acquiredAt, into: &buf)
+        FfiConverterOptionString.write(value.notes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiImportRow_lift(_ buf: RustBuffer) throws -> FfiImportRow {
+    return try FfiConverterTypeFfiImportRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiImportRow_lower(_ value: FfiImportRow) -> RustBuffer {
+    return FfiConverterTypeFfiImportRow.lower(value)
 }
 
 
@@ -6759,6 +7109,77 @@ extension FfiError: Foundation.LocalizedError {
     }
 }
 
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiImportMatch {
+    
+    case sure
+    case check
+    case notFound
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiImportMatch: FfiConverterRustBuffer {
+    typealias SwiftType = FfiImportMatch
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiImportMatch {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .sure
+        
+        case 2: return .check
+        
+        case 3: return .notFound
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiImportMatch, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .sure:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .check:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .notFound:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiImportMatch_lift(_ buf: RustBuffer) throws -> FfiImportMatch {
+    return try FfiConverterTypeFfiImportMatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiImportMatch_lower(_ value: FfiImportMatch) -> RustBuffer {
+    return FfiConverterTypeFfiImportMatch.lower(value)
+}
+
+
+
+extension FfiImportMatch: Equatable, Hashable {}
+
+
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -6874,6 +7295,30 @@ fileprivate struct FfiConverterOptionTypeFfiFrameDetection: FfiConverterRustBuff
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeFfiFrameDetection.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeFfiImportItem: FfiConverterRustBuffer {
+    typealias SwiftType = FfiImportItem?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFfiImportItem.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFfiImportItem.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -7222,6 +7667,56 @@ fileprivate struct FfiConverterSequenceTypeFfiGradedEstimate: FfiConverterRustBu
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeFfiGradedEstimate.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiImportItem: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiImportItem]
+
+    public static func write(_ value: [FfiImportItem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiImportItem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiImportItem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiImportItem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiImportItem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiImportRow: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiImportRow]
+
+    public static func write(_ value: [FfiImportRow], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiImportRow.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiImportRow] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiImportRow]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiImportRow.read(from: &buf))
         }
         return seq
     }
@@ -7816,7 +8311,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_identify_card() != 1902) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_import_csv() != 28122) {
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_import_collection_rows() != 8584) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_import_trade_qr_uri() != 18477) {
@@ -7889,6 +8384,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_price_history_path() != 52417) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_read_collection_file() != 1405) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry() != 1370) {

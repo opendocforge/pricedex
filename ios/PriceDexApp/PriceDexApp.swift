@@ -123,6 +123,9 @@ struct ContentView: View {
         .sheet(isPresented: $nav.showCloudSheet) {
             CloudSyncSheetView().environmentObject(store)
         }
+        .sheet(isPresented: $nav.showImportSheet) {
+            CollectionImportView().environmentObject(store)
+        }
         .fullScreenCover(isPresented: $nav.showOnboarding) {
             OnboardingView { exit in
                 nav.showOnboarding = false

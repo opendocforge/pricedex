@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -80,6 +81,7 @@ fun ToolsAndSettingsScreen(
     onSyncPrices: () -> Unit,
     onOpenCloud: () -> Unit,
     onOpenAnalytics: () -> Unit,
+    onOpenImport: () -> Unit,
     onOpenAlerts: () -> Unit,
     onOpenShare: () -> Unit,
     onOpenWishlist: () -> Unit = {},
@@ -121,6 +123,7 @@ fun ToolsAndSettingsScreen(
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.duplicates), stringResource(R.string.duplicates_subtitle), "doublons duplicates double", Icons.Rounded.ContentCopy, onClick = onOpenDuplicates),
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.national_pokedex), stringResource(R.string.tools_pokedex_subtitle), "pokedex espèces species", Icons.Rounded.Pets, onClick = onOpenPokedex),
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.trade_mode_title), stringResource(R.string.trade_mode_subtitle), "échange trade qr", Icons.Rounded.SwapHoriz, onClick = { onToggleTradeRoom(true) }),
+        ToolEntry(ToolSection.COLLECTION, stringResource(R.string.import_title), stringResource(R.string.import_tool_subtitle), "importer import csv excel tableur fichier pokécardex pokéitem collectr tcgplayer", Icons.Rounded.FileUpload, onClick = onOpenImport),
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.analytics_tool_title), stringResource(R.string.analytics_tool_subtitle), "analyse csv export import plus-value pnl", Icons.Rounded.Analytics, onClick = onOpenAnalytics),
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.share_collection), stringResource(R.string.share_tool_subtitle), "partager share lien", Icons.Rounded.Share, ObsidianPalette.Sky, onClick = onOpenShare),
         ToolEntry(

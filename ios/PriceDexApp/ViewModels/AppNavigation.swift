@@ -32,6 +32,7 @@ final class AppNavigation: ObservableObject {
     /// Prise en main : au premier lancement, puis sur demande (« Revoir le tuto »).
     @Published var showOnboarding = !UserDefaults.standard.bool(forKey: PrefKeys.onboardingDone)
     @Published var showCloudSheet = false
+    @Published var showImportSheet = false
     /// Champ de recherche de la Collection à activer (la recherche vit dans l'onglet Collection).
     @Published var focusSearch = false
 
@@ -40,6 +41,7 @@ final class AppNavigation: ObservableObject {
 
     func openCard(_ id: String) {
         showCloudSheet = false
+        showImportSheet = false
         cardToOpen = CardRef(id: id)
     }
 

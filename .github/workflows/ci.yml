@@ -146,6 +146,15 @@ jobs:
       - name: Compute versionCode
         run: echo "PRICEDEX_VERSION_CODE=$(( ($(git log -1 --format=%ct) - 1700000000) / 60 ))" >> "$GITHUB_ENV"
 
+      # Robolectric télécharge Android (200 Mo) à chaque exécution : une coupure réseau faisait échouer
+      # les tests.
+      - name: Cache Robolectric
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('android/app/build.gradle.kts') }}
+          restore-keys: robolectric-
+
       - name: Android unit tests (JVM)
         run: gradle -p android :app:testDebugUnitTest --no-daemon
 

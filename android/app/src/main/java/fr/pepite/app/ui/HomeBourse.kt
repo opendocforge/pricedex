@@ -78,7 +78,7 @@ internal fun BourseHome(data: HomeData, actions: HomeActions) {
         item { HomeNotices(data, actions, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp)) }
 
         if (data.items.isEmpty()) {
-            item { EmptyCollection(actions.onSearch, Modifier.padding(20.dp)) }
+            item { EmptyCollection(actions.onSearch, actions.onImport, Modifier.padding(20.dp)) }
         } else {
             item {
                 Row(

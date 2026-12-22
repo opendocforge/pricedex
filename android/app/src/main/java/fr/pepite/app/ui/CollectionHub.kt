@@ -149,6 +149,7 @@ internal fun OwnedView(
     owned: OwnedCollection,
     view: HubView,
     onSearch: () -> Unit,
+    onImport: () -> Unit,
     onOpenBinder: (SetBinder) -> Unit,
     onOpenLoose: (sealed: Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -156,7 +157,7 @@ internal fun OwnedView(
     var toRemove by remember { mutableStateOf<OwnedItem?>(null) }
     val onRemove = { item: OwnedItem -> toRemove = item }
     when {
-        owned.items.isEmpty() -> Box(modifier.padding(20.dp)) { EmptyCollection(onSearch) }
+        owned.items.isEmpty() -> Box(modifier.padding(20.dp)) { EmptyCollection(onSearch, onImport) }
         ObsidianPalette.style == AppStyle.BOURSE ->
             OwnedList(owned, owned.items.filter { it.isCard == (view != HubView.SEALED) }, onRemove, modifier)
         ObsidianPalette.style == AppStyle.VITRINE -> ShowcaseWall(owned, onRemove, modifier)

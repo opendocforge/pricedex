@@ -100,6 +100,7 @@ internal fun BinderGridScreen(
     /** Vrai quand la loupe de l'accueil vient d'être touchée : le champ de recherche prend la main. */
     focusSearch: Boolean = false,
     onSearchFocused: () -> Unit = {},
+    onImport: () -> Unit = {},
     /** Recherche du catalogue (cartes et scellés), fusionnée dans Collection. */
     catalogQuery: String = "",
     onCatalogQueryChange: (String) -> Unit = {},
@@ -294,6 +295,7 @@ internal fun BinderGridScreen(
                         owned = owned,
                         view = hubView,
                         onSearch = ::askSearch,
+                        onImport = onImport,
                         onOpenBinder = { dest = CollectionDest.OpenBinder(it.set.id) },
                         onOpenLoose = { dest = CollectionDest.Loose(it) },
                         modifier = Modifier.weight(1f)

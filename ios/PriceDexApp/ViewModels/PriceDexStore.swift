@@ -545,6 +545,23 @@ final class PriceDexStore: ObservableObject {
         }
     }
 
+    /// Lit un fichier de collection sans rien enregistrer. Quelques secondes pour des milliers de lignes.
+    func readCollectionFile(_ content: Data) async throws -> [FfiImportRow] {
+        let box = EngineBox(engine: engine)
+        return try await Task.detached(priority: .userInitiated) {
+            try box.engine.readCollectionFile(content: content)
+        }.value
+    }
+
+    /// Ajoute les lignes relues, toutes ou aucune.
+    func importCollectionRows(_ rows: [FfiImportRow]) async throws {
+        let box = EngineBox(engine: engine)
+        _ = try await Task.detached(priority: .userInitiated) {
+            try box.engine.importCollectionRows(rows: rows)
+        }.value
+        refreshPortfolio()
+    }
+
     /// Retire une carte ajoutée pendant la séance de scan.
     func removeScannedCard(_ card: ScannedCard) -> Bool {
         do {

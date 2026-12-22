@@ -7,8 +7,6 @@
     <string name="national_pokedex_caps">SPECIES INDEX</string>
     <string name="export_csv">Export CSV</string>
     <string name="import_csv">Import CSV</string>
-    <string name="csv_paste_hint">Paste your CSV (Pépite, PokéCardex or PokéItem)</string>
-    <string name="csv_import_confirm">Confirm CSV import</string>
     <string name="analytics_title">P&amp;L analysis &amp; CSV export</string>
     <string name="top_movers_caps">TOP MARKET MOVERS (30 D)</string>
     <string name="filter_set_hint">Filter a set (151, Skyridge, Eevee Heroes…)</string>
@@ -197,13 +195,6 @@
     <string name="widget_title">PÉPITE · COLLECTION</string>
     <string name="widget_prices_offline">Prices offline</string>
     <string name="widget_prices_date">Prices %1$s</string>
-    <string name="csv_pick_file">Choose a CSV file (PokéCardex, PokéItem, Pépite)</string>
-    <string name="csv_read_error">Could not read the file: %1$s</string>
-    <string name="csv_import_error">CSV error: %1$s</string>
-    <plurals name="csv_imported">
-        <item quantity="one">✓ %d entry imported</item>
-        <item quantity="other">✓ %d entries imported</item>
-    </plurals>
     <string name="crash_title">Pépite closed unexpectedly</string>
     <string name="crash_body">A crash report was saved on this device. It contains the error details, the app version and the phone model — no collection data. Send it to help fix the problem?</string>
     <string name="crash_send">Send report</string>
@@ -800,4 +791,39 @@
     <string name="by_condition">Price by condition (estimate)</string>
     <string name="by_variant">Price by version</string>
     <string name="graded_estimates">Graded card prices</string>
+    <string name="import_title">Import a collection</string>
+    <string name="import_tool_subtitle">From another app or a spreadsheet</string>
+    <string name="import_intro">Choose the file exported from your previous app, or your own spreadsheet (CSV or Excel). You will see every card before adding it.</string>
+    <string name="import_columns">Recognised columns: name, number, set, quantity, language, condition, version, grade, purchase price and date.</string>
+    <string name="import_pick_file">Choose a file</string>
+    <string name="import_paste">Paste a list</string>
+    <string name="import_paste_hint">Paste your list here, column titles included</string>
+    <string name="import_read_paste">Read the list</string>
+    <string name="import_reading">Reading the file and looking up the cards…</string>
+    <string name="import_read_error">Could not read the file: %1$s</string>
+    <string name="import_empty">This file contains no cards.</string>
+    <string name="import_ready">Recognised</string>
+    <string name="import_check">To check</string>
+    <string name="import_missing">Not found</string>
+    <string name="import_check_hint">Several cards match. Tap yours.</string>
+    <string name="import_missing_hint">These lines match no card in the catalogue. Add them from search or the scanner.</string>
+    <string name="import_accept_all">Keep the first suggested card everywhere</string>
+    <string name="import_all_checked">Everything is checked.</string>
+    <string name="import_already_owned">Already in your collection</string>
+    <string name="import_line">Line %1$d: %2$s</string>
+    <string name="import_choose">Choose %1$s, %2$s</string>
+    <string name="import_other_file">Choose another file</string>
+    <plurals name="import_add">
+        <item quantity="one">Add %1$d card</item>
+        <item quantity="other">Add %1$d cards</item>
+    </plurals>
+    <plurals name="import_done">
+        <item quantity="one">%1$d card added to your collection.</item>
+        <item quantity="other">%1$d cards added to your collection.</item>
+    </plurals>
+    <plurals name="import_left">
+        <item quantity="one">%1$d line was not added.</item>
+        <item quantity="other">%1$d lines were not added.</item>
+    </plurals>
+    <string name="import_my_collection">Import my collection</string>
 </resources>

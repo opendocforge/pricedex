@@ -864,6 +864,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -963,7 +965,7 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_identify_card(`ptr`: Pointer,`visualSignature`: RustBuffer.ByValue,`ocrTextHint`: RustBuffer.ByValue,`topK`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_pricedex_ffi_fn_method_pricedexengine_import_csv(`ptr`: Pointer,`csvContent`: RustBuffer.ByValue,`binderId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_import_collection_rows(`ptr`: Pointer,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_import_trade_qr_uri(`ptr`: Pointer,`qrUri`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1012,6 +1014,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_price_feed_updated_at(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_price_history_path(`ptr`: Pointer,`itemKind`: RustBuffer.ByValue,`catalogId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_read_collection_file(`ptr`: Pointer,`content`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_remove_collection_entry(`ptr`: Pointer,`entryId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -1223,7 +1227,7 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_identify_card(
     ): Short
-    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_import_csv(
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_import_collection_rows(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_import_trade_qr_uri(
     ): Short
@@ -1272,6 +1276,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_price_feed_updated_at(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_price_history_path(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_read_collection_file(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry(
     ): Short
@@ -1427,7 +1433,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_identify_card() != 1902.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_import_csv() != 28122.toShort()) {
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_import_collection_rows() != 8584.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_import_trade_qr_uri() != 18477.toShort()) {
@@ -1500,6 +1506,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_price_history_path() != 52417.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_read_collection_file() != 1405.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry() != 1370.toShort()) {
@@ -2079,7 +2088,10 @@ public interface PriceDexEngineInterface {
      */
     fun `identifyCard`(`visualSignature`: List<kotlin.Float>, `ocrTextHint`: kotlin.String?, `topK`: kotlin.UInt): List<FfiScanCandidate>
     
-    fun `importCsv`(`csvContent`: kotlin.String, `binderId`: kotlin.String?): kotlin.UInt
+    /**
+     * Ajoute ces lignes à la collection, toutes ou aucune ; celles sans carte sont ignorées.
+     */
+    fun `importCollectionRows`(`rows`: List<FfiImportRow>): kotlin.UInt
     
     /**
      * Importe la table scannée sur le téléphone de l'autre, vue de mon côté : ce qu'il donne,
@@ -2178,6 +2190,12 @@ public interface PriceDexEngineInterface {
      * (`history/pkmn-sv03.5.json`), à télécharger pour [`Self::get_price_chart`].
      */
     fun `priceHistoryPath`(`itemKind`: kotlin.String, `catalogId`: kotlin.String): kotlin.String
+    
+    /**
+     * Lit un fichier de collection (CSV, texte ou Excel) sans rien enregistrer. Une à deux secondes pour
+     * quelques milliers de lignes : à appeler hors du fil d'affichage.
+     */
+    fun `readCollectionFile`(`content`: kotlin.ByteArray): List<FfiImportRow>
     
     fun `removeCollectionEntry`(`entryId`: kotlin.String): kotlin.Boolean
     
@@ -2841,12 +2859,15 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     
 
     
-    @Throws(FfiException::class)override fun `importCsv`(`csvContent`: kotlin.String, `binderId`: kotlin.String?): kotlin.UInt {
+    /**
+     * Ajoute ces lignes à la collection, toutes ou aucune ; celles sans carte sont ignorées.
+     */
+    @Throws(FfiException::class)override fun `importCollectionRows`(`rows`: List<FfiImportRow>): kotlin.UInt {
             return FfiConverterUInt.lift(
     callWithPointer {
     uniffiRustCallWithError(FfiException) { _status ->
-    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_import_csv(
-        it, FfiConverterString.lower(`csvContent`),FfiConverterOptionalString.lower(`binderId`),_status)
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_import_collection_rows(
+        it, FfiConverterSequenceTypeFfiImportRow.lower(`rows`),_status)
 }
     }
     )
@@ -3205,6 +3226,23 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_price_history_path(
         it, FfiConverterString.lower(`itemKind`),FfiConverterString.lower(`catalogId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Lit un fichier de collection (CSV, texte ou Excel) sans rien enregistrer. Une à deux secondes pour
+     * quelques milliers de lignes : à appeler hors du fil d'affichage.
+     */
+    @Throws(FfiException::class)override fun `readCollectionFile`(`content`: kotlin.ByteArray): List<FfiImportRow> {
+            return FfiConverterSequenceTypeFfiImportRow.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_read_collection_file(
+        it, FfiConverterByteArray.lower(`content`),_status)
 }
     }
     )
@@ -4491,6 +4529,171 @@ public object FfiConverterTypeFfiGradingRoi: FfiConverterRustBuffer<FfiGradingRo
             FfiConverterLong.write(value.`expectedValueCents`, buf)
             FfiConverterBoolean.write(value.`recommended`, buf)
             FfiConverterString.write(value.`verdict`, buf)
+    }
+}
+
+
+
+/**
+ * Carte ou scellé du catalogue, tel qu'il s'affiche dans l'aperçu.
+ */
+data class FfiImportItem (
+    var `catalogId`: kotlin.String, 
+    var `itemKind`: kotlin.String, 
+    var `name`: kotlin.String, 
+    /**
+     * Extension et numéro ; vide pour un scellé.
+     */
+    var `origin`: kotlin.String, 
+    var `imageUrl`: kotlin.String?, 
+    /**
+     * Version à enregistrer si c'est bien cette carte.
+     */
+    var `finish`: kotlin.String, 
+    /**
+     * Version, langue, état ou note : « Reverse, FR, NM ».
+     */
+    var `details`: kotlin.String, 
+    /**
+     * Le même exemplaire est déjà dans la collection.
+     */
+    var `alreadyOwned`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiImportItem: FfiConverterRustBuffer<FfiImportItem> {
+    override fun read(buf: ByteBuffer): FfiImportItem {
+        return FfiImportItem(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiImportItem) = (
+            FfiConverterString.allocationSize(value.`catalogId`) +
+            FfiConverterString.allocationSize(value.`itemKind`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`origin`) +
+            FfiConverterOptionalString.allocationSize(value.`imageUrl`) +
+            FfiConverterString.allocationSize(value.`finish`) +
+            FfiConverterString.allocationSize(value.`details`) +
+            FfiConverterBoolean.allocationSize(value.`alreadyOwned`)
+    )
+
+    override fun write(value: FfiImportItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`catalogId`, buf)
+            FfiConverterString.write(value.`itemKind`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`origin`, buf)
+            FfiConverterOptionalString.write(value.`imageUrl`, buf)
+            FfiConverterString.write(value.`finish`, buf)
+            FfiConverterString.write(value.`details`, buf)
+            FfiConverterBoolean.write(value.`alreadyOwned`, buf)
+    }
+}
+
+
+
+/**
+ * Ligne lue dans un fichier. L'app change `item` quand l'utilisateur choisit une autre carte, puis
+ * rend les lignes à garder à `import_collection_rows`.
+ */
+data class FfiImportRow (
+    var `line`: kotlin.UInt, 
+    /**
+     * Ce qui est écrit dans le fichier.
+     */
+    var `written`: kotlin.String, 
+    var `quality`: FfiImportMatch, 
+    var `item`: FfiImportItem?, 
+    var `alternatives`: List<FfiImportItem>, 
+    var `language`: kotlin.String, 
+    var `condition`: kotlin.String, 
+    var `gradedCompany`: kotlin.String?, 
+    var `gradedScore`: kotlin.Float?, 
+    var `gradedCert`: kotlin.String?, 
+    var `quantity`: kotlin.UInt, 
+    var `purchasePriceCents`: kotlin.Long?, 
+    var `purchaseCurrency`: kotlin.String, 
+    /**
+     * AAAA-MM-JJ.
+     */
+    var `acquiredAt`: kotlin.String?, 
+    var `notes`: kotlin.String?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiImportRow: FfiConverterRustBuffer<FfiImportRow> {
+    override fun read(buf: ByteBuffer): FfiImportRow {
+        return FfiImportRow(
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeFfiImportMatch.read(buf),
+            FfiConverterOptionalTypeFfiImportItem.read(buf),
+            FfiConverterSequenceTypeFfiImportItem.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalFloat.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiImportRow) = (
+            FfiConverterUInt.allocationSize(value.`line`) +
+            FfiConverterString.allocationSize(value.`written`) +
+            FfiConverterTypeFfiImportMatch.allocationSize(value.`quality`) +
+            FfiConverterOptionalTypeFfiImportItem.allocationSize(value.`item`) +
+            FfiConverterSequenceTypeFfiImportItem.allocationSize(value.`alternatives`) +
+            FfiConverterString.allocationSize(value.`language`) +
+            FfiConverterString.allocationSize(value.`condition`) +
+            FfiConverterOptionalString.allocationSize(value.`gradedCompany`) +
+            FfiConverterOptionalFloat.allocationSize(value.`gradedScore`) +
+            FfiConverterOptionalString.allocationSize(value.`gradedCert`) +
+            FfiConverterUInt.allocationSize(value.`quantity`) +
+            FfiConverterOptionalLong.allocationSize(value.`purchasePriceCents`) +
+            FfiConverterString.allocationSize(value.`purchaseCurrency`) +
+            FfiConverterOptionalString.allocationSize(value.`acquiredAt`) +
+            FfiConverterOptionalString.allocationSize(value.`notes`)
+    )
+
+    override fun write(value: FfiImportRow, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`line`, buf)
+            FfiConverterString.write(value.`written`, buf)
+            FfiConverterTypeFfiImportMatch.write(value.`quality`, buf)
+            FfiConverterOptionalTypeFfiImportItem.write(value.`item`, buf)
+            FfiConverterSequenceTypeFfiImportItem.write(value.`alternatives`, buf)
+            FfiConverterString.write(value.`language`, buf)
+            FfiConverterString.write(value.`condition`, buf)
+            FfiConverterOptionalString.write(value.`gradedCompany`, buf)
+            FfiConverterOptionalFloat.write(value.`gradedScore`, buf)
+            FfiConverterOptionalString.write(value.`gradedCert`, buf)
+            FfiConverterUInt.write(value.`quantity`, buf)
+            FfiConverterOptionalLong.write(value.`purchasePriceCents`, buf)
+            FfiConverterString.write(value.`purchaseCurrency`, buf)
+            FfiConverterOptionalString.write(value.`acquiredAt`, buf)
+            FfiConverterOptionalString.write(value.`notes`, buf)
     }
 }
 
@@ -6012,6 +6215,37 @@ public object FfiConverterTypeFfiError : FfiConverterRustBuffer<FfiException> {
 
 
 
+enum class FfiImportMatch {
+    
+    SURE,
+    CHECK,
+    NOT_FOUND;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiImportMatch: FfiConverterRustBuffer<FfiImportMatch> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiImportMatch.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiImportMatch) = 4UL
+
+    override fun write(value: FfiImportMatch, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 /**
  * @suppress
  */
@@ -6165,6 +6399,38 @@ public object FfiConverterOptionalTypeFfiFrameDetection: FfiConverterRustBuffer<
         } else {
             buf.put(1)
             FfiConverterTypeFfiFrameDetection.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeFfiImportItem: FfiConverterRustBuffer<FfiImportItem?> {
+    override fun read(buf: ByteBuffer): FfiImportItem? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiImportItem.read(buf)
+    }
+
+    override fun allocationSize(value: FfiImportItem?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiImportItem.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiImportItem?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiImportItem.write(value, buf)
         }
     }
 }
@@ -6565,6 +6831,62 @@ public object FfiConverterSequenceTypeFfiGradedEstimate: FfiConverterRustBuffer<
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiGradedEstimate.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiImportItem: FfiConverterRustBuffer<List<FfiImportItem>> {
+    override fun read(buf: ByteBuffer): List<FfiImportItem> {
+        val len = buf.getInt()
+        return List<FfiImportItem>(len) {
+            FfiConverterTypeFfiImportItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiImportItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiImportItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiImportItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiImportItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiImportRow: FfiConverterRustBuffer<List<FfiImportRow>> {
+    override fun read(buf: ByteBuffer): List<FfiImportRow> {
+        val len = buf.getInt()
+        return List<FfiImportRow>(len) {
+            FfiConverterTypeFfiImportRow.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiImportRow>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiImportRow.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiImportRow>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiImportRow.write(it, buf)
         }
     }
 }

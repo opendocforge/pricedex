@@ -7,7 +7,7 @@ Application TCG nouvelle génération (Pokémon TCG FR/EN/JP + architecture mult
 ## Architecture du Workspace
 
 - `crates/pricedex-domain` — Modèles multi-TCG (`Pokemon`, `OnePiece`, `Lorcana`, `YuGiOh`, `Magic`, `Riftbound`, `FleshAndBlood`), cartes, variantes, produits scellés, cartes gradées, classeurs guidés, cotes et alertes.
-- `crates/pricedex-db` — Base locale **offline-first SQLite + FTS5** (recherche instantanée hors-ligne par nom FR/EN/JP, numéro, code d'extension ou illustrateur), catalogue Pokémon de démarrage, progression de Master Set, et **import/export CSV ouvert**.
+- `crates/pricedex-db` — Base locale **offline-first SQLite + FTS5** (recherche instantanée hors-ligne par nom FR/EN/JP, numéro, code d'extension ou illustrateur), catalogue Pokémon de démarrage, progression de Master Set, et **import (CSV, Excel) et export CSV ouverts** ([détails](docs/import-de-collection.md)).
 - `crates/pricedex-pricing` — Moteur **Portfolio & P&L** multi-devises, **Indice de liquidité** basé sur les ventes 30j, évaluateur d'alertes de prix, et **calculateur de ROI de gradation** (PSA / PCA / BGS / CGC).
 - `crates/pricedex-vision` — Vision par ordinateur **100 % Rust pur** : empreinte visuelle `dHash` pour le scan hors-ligne, **pré-gradation de centrage** (ratios G/D & H/B, éligibilité PSA 10 / BGS Black Label), parseur QR de certificats de slabs et normaliseur EAN/UPC.
 - `crates/pricedex-trade` — **Mode Échange (Trade Room)** avec calcul d'équilibre (±5 %) et encodage QR hors-ligne `pricedex://trade/...`.

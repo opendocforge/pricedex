@@ -7,8 +7,6 @@
     <string name="national_pokedex_caps">INDEX DES ESPÈCES</string>
     <string name="export_csv">Exporter CSV</string>
     <string name="import_csv">Importer CSV</string>
-    <string name="csv_paste_hint">Colle ton CSV (Pépite, PokéCardex ou PokéItem)</string>
-    <string name="csv_import_confirm">Valider l\'import CSV</string>
     <string name="analytics_title">Analyse P&amp;L &amp; Export CSV</string>
     <string name="top_movers_caps">TOP VARIATIONS DU MARCHÉ (30 J)</string>
     <string name="filter_set_hint">Filtrer une extension (151, Skyridge, Eevee Heroes…)</string>
@@ -199,14 +197,6 @@
     <string name="widget_title">PÉPITE · PATRIMOINE</string>
     <string name="widget_prices_offline">Cotes hors-ligne</string>
     <string name="widget_prices_date">Cotes %1$s</string>
-    <string name="csv_pick_file">Choisir un fichier CSV (PokéCardex, PokéItem, Pépite)</string>
-    <string name="csv_read_error">Fichier illisible : %1$s</string>
-    <string name="csv_import_error">Erreur CSV : %1$s</string>
-    <plurals name="csv_imported">
-        <item quantity="one">✓ %d entrée importée</item>
-        <item quantity="many">✓ %d entrées importées</item>
-        <item quantity="other">✓ %d entrées importées</item>
-    </plurals>
     <string name="crash_title">Pépite s\'est fermée de façon inattendue</string>
     <string name="crash_body">Un rapport de plantage a été enregistré sur cet appareil. Il contient le détail de l\'erreur, la version de l\'app et le modèle du téléphone — aucune donnée de collection. L\'envoyer pour aider à corriger le problème ?</string>
     <string name="crash_send">Envoyer le rapport</string>
@@ -828,4 +818,42 @@
     <string name="by_condition">Prix par état (estimation)</string>
     <string name="by_variant">Prix par version</string>
     <string name="graded_estimates">Prix des cartes gradées</string>
+    <string name="import_title">Importer une collection</string>
+    <string name="import_tool_subtitle">Depuis une autre application ou un tableur</string>
+    <string name="import_intro">Choisis le fichier exporté par ton ancienne application, ou ton propre tableur (CSV ou Excel). Tu verras chaque carte avant de l\'ajouter.</string>
+    <string name="import_columns">Colonnes reconnues : nom, numéro, extension, quantité, langue, état, version, note de gradation, prix d\'achat et date.</string>
+    <string name="import_pick_file">Choisir un fichier</string>
+    <string name="import_paste">Coller une liste</string>
+    <string name="import_paste_hint">Colle ici ta liste, titres des colonnes compris</string>
+    <string name="import_read_paste">Lire la liste</string>
+    <string name="import_reading">Lecture du fichier et recherche des cartes…</string>
+    <string name="import_read_error">Fichier illisible : %1$s</string>
+    <string name="import_empty">Ce fichier ne contient aucune carte.</string>
+    <string name="import_ready">Reconnues</string>
+    <string name="import_check">À vérifier</string>
+    <string name="import_missing">Introuvables</string>
+    <string name="import_check_hint">Plusieurs cartes correspondent. Touche la tienne.</string>
+    <string name="import_missing_hint">Ces lignes ne correspondent à aucune carte du catalogue. Ajoute-les depuis la recherche ou le scanner.</string>
+    <string name="import_accept_all">Garder la première carte proposée partout</string>
+    <string name="import_all_checked">Tout est vérifié.</string>
+    <string name="import_already_owned">Déjà dans ta collection</string>
+    <string name="import_line">Ligne %1$d : %2$s</string>
+    <string name="import_choose">Choisir %1$s, %2$s</string>
+    <string name="import_other_file">Choisir un autre fichier</string>
+    <plurals name="import_add">
+        <item quantity="one">Ajouter %1$d carte</item>
+        <item quantity="many">Ajouter %1$d cartes</item>
+        <item quantity="other">Ajouter %1$d cartes</item>
+    </plurals>
+    <plurals name="import_done">
+        <item quantity="one">%1$d carte ajoutée à ta collection.</item>
+        <item quantity="many">%1$d cartes ajoutées à ta collection.</item>
+        <item quantity="other">%1$d cartes ajoutées à ta collection.</item>
+    </plurals>
+    <plurals name="import_left">
+        <item quantity="one">%1$d ligne n\'a pas été ajoutée.</item>
+        <item quantity="many">%1$d lignes n\'ont pas été ajoutées.</item>
+        <item quantity="other">%1$d lignes n\'ont pas été ajoutées.</item>
+    </plurals>
+    <string name="import_my_collection">Importer ma collection</string>
 </resources>

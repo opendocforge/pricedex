@@ -27,9 +27,11 @@ use uuid::Uuid;
 
 uniffi::setup_scaffolding!();
 
+mod collection_import;
 mod set_logos;
 mod types;
 mod versions;
+pub use collection_import::*;
 pub use types::*;
 
 /// Main mobile engine object shared across Android (Kotlin) and iOS (Swift) via UniFFI.
@@ -703,14 +705,6 @@ impl PriceDexEngine {
         self.db
             .export_collection_csv()
             .map_err(|e| FfiError::Database { msg: e.to_string() })
-    }
-
-    pub fn import_csv(&self, csv_content: String, binder_id: Option<String>) -> Result<u32, FfiError> {
-        let count = self
-            .db
-            .import_collection_csv(&csv_content, binder_id)
-            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        Ok(count as u32)
     }
 
     pub fn export_sync_json(&self) -> Result<String, FfiError> {
@@ -2871,4 +2865,29 @@ mod tests {
         assert!(summary.total_market_value_cents > 0);
     }
 
+
+    #[test]
+    fn an_imported_file_is_previewed_then_added_with_the_chosen_card() {
+        let engine = PriceDexEngine::open_in_memory().unwrap();
+        let file = "Nom;Extension;Numéro;Quantité;Version;Grade\n\
+                    Dracaufeu ex;151;199/165;2;Alt Art;\n\
+                    Dracaufeu ex;;;1;;PSA 10\n\
+                    Carte inconnue;151;999;1;;\n";
+        let rows = engine.read_collection_file(file.as_bytes().to_vec()).unwrap();
+        assert_eq!(engine.get_portfolio_summary("EUR".into(), None).unwrap().entries.len(), 0);
+        let quality: Vec<_> = rows.iter().map(|r| r.quality).collect();
+        assert_eq!(quality, [FfiImportMatch::Sure, FfiImportMatch::Check, FfiImportMatch::NotFound]);
+        let sure = rows[0].item.as_ref().unwrap();
+        assert_eq!(sure.catalog_id, "pkmn-sv3pt5-199");
+        assert!(sure.origin.ends_with("151, 199/165"));
+        assert_eq!(sure.details, "Illustration alt., FR, NM");
+        assert!(rows[1].item.as_ref().unwrap().details.ends_with("FR, PSA 10"));
+
+        let mut kept = rows.clone();
+        kept[1].item = rows[0].item.clone();
+        assert_eq!(engine.import_collection_rows(kept).unwrap(), 2);
+        let entries = engine.get_portfolio_summary("EUR".into(), None).unwrap().entries;
+        assert_eq!(entries.iter().map(|e| e.quantity).sum::<u32>(), 3);
+        assert!(engine.read_collection_file(b"pas une liste".to_vec()).is_err());
+    }
 }

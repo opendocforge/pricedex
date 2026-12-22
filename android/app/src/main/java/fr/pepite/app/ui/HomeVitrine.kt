@@ -55,7 +55,7 @@ internal fun VitrineHome(data: HomeData, actions: HomeActions) {
                 HomeHeader(actions, data.alerts.size)
                 TotalLine(data, actions.onTogglePrivacy)
                 if (data.items.isEmpty()) {
-                    Box(Modifier.weight(1f).padding(24.dp), contentAlignment = Alignment.Center) { EmptyCollection(actions.onSearch) }
+                    Box(Modifier.weight(1f).padding(24.dp), contentAlignment = Alignment.Center) { EmptyCollection(actions.onSearch, actions.onImport) }
                 } else {
                     Showcase(data, actions, Modifier.weight(1f))
                 }

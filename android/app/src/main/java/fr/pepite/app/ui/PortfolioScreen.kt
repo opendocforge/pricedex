@@ -105,6 +105,7 @@ internal class HomeActions(
     val onSort: (HomeSort) -> Unit,
     val onSyncPrices: () -> Unit,
     val onAnalytics: () -> Unit,
+    val onImport: () -> Unit,
     val onPokedex: () -> Unit,
     val onOpenItem: (OwnedItem) -> Unit,
     val onOpenCard: (String) -> Unit,
@@ -345,7 +346,7 @@ internal fun PriceDateLine(data: HomeData, onSync: () -> Unit, modifier: Modifie
 
 /** Collection vide : inviter à ajouter une première carte. */
 @Composable
-internal fun EmptyCollection(onSearch: () -> Unit, modifier: Modifier = Modifier) {
+internal fun EmptyCollection(onSearch: () -> Unit, onImport: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ObsidianPalette.Surface).padding(22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -364,6 +365,9 @@ internal fun EmptyCollection(onSearch: () -> Unit, modifier: Modifier = Modifier
             shape = RoundedCornerShape(50),
             modifier = Modifier.heightIn(min = 48.dp)
         ) { Text(stringResource(R.string.add_first_card), fontWeight = FontWeight.SemiBold) }
+        TextButton(onClick = onImport, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.import_my_collection), color = ObsidianPalette.TextPrimary, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
