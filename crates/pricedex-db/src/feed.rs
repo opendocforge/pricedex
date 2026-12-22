@@ -126,7 +126,13 @@ impl PriceFeedEntry {
                 return Some((trend, true));
             }
             let witnesses = [self.cm_avg7, self.cm_avg30, self.tp_market_usd.map(usd_to_eur_cents)];
-            return Some(match outlier_correction(trend, &witnesses) {
+            // Un témoin seul ne l'emporte pas si le prix plancher donne raison à la tendance.
+            let alone = witnesses.iter().flatten().count() == 1;
+            let gap = |a: i64, b: i64| a.max(b) as f64 / a.min(b).max(1) as f64;
+            let backed = |median: i64| {
+                alone && self.cm_low.is_some_and(|low| low > 0 && gap(low, trend) < gap(low, median))
+            };
+            return Some(match outlier_correction(trend, &witnesses).filter(|median| !backed(*median)) {
                 Some(median) => (median, true),
                 None => (trend, false),
             });
@@ -626,6 +632,11 @@ mod tests {
         // Un seul témoin : seul un écart énorme est corrigé.
         assert_eq!(entry(2, None, None, Some(69_000)).reference(), Some((63_889, true)));
         assert_eq!(entry(1_000, None, None, Some(5_000)).reference(), Some((1_000, false)));
+        // Display Néo Genesis : une annonce américaine à 50 009,99 $ contre une tendance à 1 284,84 €,
+        // que le prix plancher confirme.
+        let mut display = entry(128_484, None, None, Some(5_000_999));
+        display.cm_low = Some(90_000);
+        assert_eq!(display.reference(), Some((128_484, false)));
 
         // Corrigée à la source, la valeur ne change plus et reste marquée comme estimation.
         let mut fixed = ray.clone();

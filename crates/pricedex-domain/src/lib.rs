@@ -362,6 +362,14 @@ pub struct SealedProduct {
     pub msrp_eur_cents: Option<i64>,
 }
 
+impl SealedProduct {
+    /// Valeur relevée à l'import du catalogue, faute de cote. Au-delà de 1 000 €, elle venait surtout
+    /// d'une annonce jamais vendue : mieux vaut « sans prix ».
+    pub fn catalog_value_cents(&self) -> Option<i64> {
+        self.msrp_eur_cents.filter(|c| (1..=100_000).contains(c))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SealedCategory {

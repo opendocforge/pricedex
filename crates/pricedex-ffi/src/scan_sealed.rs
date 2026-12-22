@@ -62,6 +62,7 @@ impl PriceDexEngine {
 
     /// Sans cote, la valeur relevée à l'import du catalogue, signalée comme estimation.
     pub(crate) fn shown_sealed(&self, p: SealedProduct, quoted: Option<i64>) -> FfiSealedProduct {
+        let catalog_value = p.catalog_value_cents();
         FfiSealedProduct {
             id: p.id,
             name: self.shown(p.name_fr, &p.name_en),
@@ -69,8 +70,8 @@ impl PriceDexEngine {
             category: p.category.as_str().to_string(),
             ean_barcode: p.ean_barcode,
             language: p.language.as_str().to_string(),
-            market_price_is_estimate: quoted.is_none() && p.msrp_eur_cents.is_some(),
-            market_price_eur_cents: quoted.or(p.msrp_eur_cents),
+            market_price_is_estimate: quoted.is_none() && catalog_value.is_some(),
+            market_price_eur_cents: quoted.or(catalog_value),
         }
     }
 

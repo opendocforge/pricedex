@@ -1409,7 +1409,7 @@ impl PriceDexEngine {
                 .db
                 .get_sealed_product(&catalog_id)
                 .map_err(db_err)?
-                .and_then(|p| p.msrp_eur_cents);
+                .and_then(|p| p.catalog_value_cents());
             if current_cents.is_some() {
                 source = "catalog";
             }

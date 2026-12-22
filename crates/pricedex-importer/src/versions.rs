@@ -138,7 +138,7 @@ mod tests {
             sub_type_name: kind.into(),
             market_price: market,
             low_price: None,
-            mid_price: None,
+            high_price: None,
         }
     }
 

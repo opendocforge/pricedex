@@ -151,13 +151,13 @@ mod tests {
         }
     }
 
-    fn price(kind: &str, market: Option<f64>, mid: Option<f64>) -> TcgcsvPrice {
+    fn price(kind: &str, market: Option<f64>, asked: Option<f64>) -> TcgcsvPrice {
         TcgcsvPrice {
             product_id: 1,
             sub_type_name: kind.into(),
             market_price: market,
-            low_price: None,
-            mid_price: mid,
+            low_price: asked,
+            high_price: asked,
         }
     }
 

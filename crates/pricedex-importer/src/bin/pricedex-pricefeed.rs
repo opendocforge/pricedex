@@ -524,12 +524,15 @@ fn add_versions(entries: &mut [PriceFeedEntry], cards: &[Card], market: &UsMarke
     several
 }
 
-fn tcgplayer_sealed(sealed: &[SealedProduct], market: &UsMarket) -> HashMap<String, i64> {
+/// Prix américain des scellés : celui des ventes, sinon des annonces pour ceux qui ne sont pas dans
+/// `quoted` (déjà cotés sur Cardmarket).
+fn tcgplayer_sealed(sealed: &[SealedProduct], quoted: &HashSet<&str>, market: &UsMarket) -> HashMap<String, i64> {
     sealed
         .iter()
         .filter_map(|s| {
             let prices = market.prices.get(&sealed_tcgplayer_id(&s.id)?)?;
-            Some((s.id.clone(), prices.iter().find_map(TcgcsvPrice::market_cents)?))
+            let asked = || prices.iter().filter(|_| !quoted.contains(s.id.as_str())).find_map(TcgcsvPrice::asked_cents);
+            Some((s.id.clone(), prices.iter().find_map(TcgcsvPrice::sold_cents).or_else(asked)?))
         })
         .collect()
 }
@@ -1105,8 +1108,6 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
         us_market(&client, cli.tcgcsv_dir.as_deref(), &card_sets_list, &cards, &card_entries).await
     };
     eprintln!("✓ TCGplayer : {} produits cotés", market.prices.len());
-    let sealed_tp = tcgplayer_sealed(&sealed, &market);
-
     let sealed_cm = match cardmarket {
         Ok((guide, sealed, singles, nonsingles)) => {
             match singles {
@@ -1141,10 +1142,10 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
     for e in card_entries {
         merged.insert(e.catalog_id.clone(), e);
     }
-    let sealed_cm_count = sealed_cm
-        .iter()
-        .filter(|e| e.reference_eur_cents().is_some())
-        .count();
+    let quoted: HashSet<&str> =
+        sealed_cm.iter().filter(|e| e.reference_eur_cents().is_some()).map(|e| e.catalog_id.as_str()).collect();
+    let sealed_tp = tcgplayer_sealed(&sealed, &quoted, &market);
+    let sealed_cm_count = quoted.len();
     for e in sealed_cm {
         merged.insert(e.catalog_id.clone(), e);
     }

@@ -249,7 +249,7 @@ fn value_with_quote(
         None if entry.item_kind == ItemKind::Sealed => {
             let fallback_eur = db
                 .get_sealed_product(&entry.catalog_id)?
-                .and_then(|s| s.msrp_eur_cents)
+                .and_then(|s| s.catalog_value_cents())
                 .unwrap_or(0);
             if fallback_eur > 0 {
                 // Valeur figée du catalogue : aucun volume de ventes connu.
