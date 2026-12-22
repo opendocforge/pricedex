@@ -2398,7 +2398,8 @@ public struct FfiCardDetail {
     public var history: [FfiCardPricePoint]
     public var ownedCopies: [FfiOwnedCopy]
     /**
-     * Source of the reference price (`cardmarket_trend`, else `cardmarket_floor_nm`); `None` without a quote.
+     * Source of the reference price (`cardmarket_trend`, else `cardmarket_floor_nm`, else
+     * `tcgplayer_market`, the US market price converted to euros); `None` without a quote.
      */
     public var priceSource: String?
     /**
@@ -2410,8 +2411,8 @@ public struct FfiCardDetail {
      */
     public var defaultFinish: String
     /**
-     * Sans cote, pourquoi : `japanese` (aucune source de prix ouverte), `pocket` (carte du jeu mobile,
-     * qui ne se vend pas) ou `unknown`. `None` quand la carte a une cote.
+     * Sans cote, pourquoi : `pocket` (carte du jeu mobile, qui ne se vend pas) ou `unknown`. `None`
+     * quand la carte a une cote.
      */
     public var noPriceReason: String?
 
@@ -2419,7 +2420,8 @@ public struct FfiCardDetail {
     // declare one manually.
     public init(card: FfiCard, inWishlist: Bool, floorEurCents: Int64?, trendEurCents: Int64?, usdMarketCents: Int64?, conditionPrices: [FfiConditionPrice], variantPrices: [FfiVariantPrice], gradedEstimates: [FfiGradedEstimate], history: [FfiCardPricePoint], ownedCopies: [FfiOwnedCopy], 
         /**
-         * Source of the reference price (`cardmarket_trend`, else `cardmarket_floor_nm`); `None` without a quote.
+         * Source of the reference price (`cardmarket_trend`, else `cardmarket_floor_nm`, else
+         * `tcgplayer_market`, the US market price converted to euros); `None` without a quote.
          */priceSource: String?, 
         /**
          * When that quote was recorded (RFC 3339), so the UI can show how fresh the price is.
@@ -2428,8 +2430,8 @@ public struct FfiCardDetail {
          * Finition du catalogue (`normal`, `holo`, `alt_art`…), proposée par défaut à l'ajout.
          */defaultFinish: String, 
         /**
-         * Sans cote, pourquoi : `japanese` (aucune source de prix ouverte), `pocket` (carte du jeu mobile,
-         * qui ne se vend pas) ou `unknown`. `None` quand la carte a une cote.
+         * Sans cote, pourquoi : `pocket` (carte du jeu mobile, qui ne se vend pas) ou `unknown`. `None`
+         * quand la carte a une cote.
          */noPriceReason: String?) {
         self.card = card
         self.inWishlist = inWishlist

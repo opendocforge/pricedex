@@ -661,7 +661,6 @@
     <string name="app_language">en</string>
     <string name="source_cardmarket_estimate">Cardmarket, estimate</string>
     <string name="price_estimate_note">An unusual sale skews today\'s trend: this price is the median of the other known prices.</string>
-    <string name="no_price_japanese">No price available for Japanese cards</string>
     <string name="no_price_pocket">Card from the Pocket mobile game: it is not sold, so it has no price</string>
     <string name="estimate_value">Estimate (%1$s)</string>
     <string name="market_price_inline">Market %1$s</string>

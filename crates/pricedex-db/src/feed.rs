@@ -4,6 +4,8 @@
 //! (Cardmarket EUR + TCGplayer USD), publié gratuitement sur la branche `price-feed`,
 //! puis appliqué hors-ligne dans la base SQLite de l'app via [`PriceDexDb::apply_price_feed`].
 
+use std::collections::HashSet;
+
 use chrono::{DateTime, Duration, Utc};
 use pricedex_domain::{CardFinish, CardLanguage, Currency, ItemKind, PriceSource};
 use rusqlite::{params, OptionalExtension};
@@ -48,7 +50,8 @@ pub struct PriceFeedEntry {
     /// Identifiant pokemontcg.io : sa redirection ouvre la fiche exacte de la carte sur Cardmarket.
     #[serde(rename = "k", default, skip_serializing_if = "Option::is_none")]
     pub ptcg_id: Option<String>,
-    /// Identifiant du produit sur Cardmarket.
+    /// Identifiant du produit sur Cardmarket. `0` : l'ancien lien était faux et aucun autre n'est
+    /// connu ; l'app oublie alors les cotes de l'ancienne fiche.
     #[serde(rename = "p", default, skip_serializing_if = "Option::is_none")]
     pub cm_product_id: Option<i64>,
     /// Nom exact du produit sur Cardmarket (scellés), pour une recherche qui le trouve.
@@ -155,6 +158,10 @@ impl PriceDexDb {
     }
 
     /// Applique un flux de prix dans une transaction unique (rapide même sur mobile).
+    ///
+    /// L'historique local n'est gardé que pour les produits suivis (collection, souhaits, alertes) :
+    /// les autres n'ont que leur dernière cote, leur courbe vient de l'historique publié. Sans cela,
+    /// la base grossirait de dizaines de Mo par jour.
     /// Idempotent : un flux déjà appliqué ou plus ancien que le dernier appliqué est ignoré.
     pub fn apply_price_feed(&self, feed: &PriceFeed) -> Result<FeedApplyStats, DbError> {
         let stamp = feed.generated_at.to_rfc3339();
@@ -187,6 +194,22 @@ impl PriceDexDb {
         let tp_src = PriceSource::TcgPlayerMarket.as_str();
 
         {
+            let followed: HashSet<String> = tx
+                .prepare(
+                    "SELECT catalog_id FROM collection_entries UNION SELECT catalog_id FROM wishlist_items \
+                     UNION SELECT catalog_id FROM price_alerts",
+                )?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            let mut product_stmt = tx.prepare("SELECT cm_product_id FROM market_refs WHERE catalog_id = ?1")?;
+            let mut forget_euros = tx.prepare(
+                "DELETE FROM price_quotes WHERE item_kind = ?1 AND catalog_id = ?2 AND language = 'FR' \
+                 AND graded_key IS NULL",
+            )?;
+            let mut forget_all = tx.prepare(
+                "DELETE FROM price_quotes WHERE item_kind = ?1 AND catalog_id = ?2 AND language IN ('FR', 'EN') \
+                 AND graded_key IS NULL",
+            )?;
             let mut finish_stmt = tx.prepare("SELECT default_finish FROM cards WHERE id = ?1")?;
             let mut sealed_stmt = tx.prepare("SELECT 1 FROM sealed_products WHERE id = ?1")?;
             let mut refs_stmt = tx.prepare(
@@ -236,6 +259,22 @@ impl PriceDexDb {
                 };
                 let mut touched = false;
 
+                // Carte passée d'une fiche Cardmarket à une autre : ses anciennes cotes sont celles
+                // d'un autre produit.
+                if let Some(new) = e.cm_product_id {
+                    let old: Option<i64> = product_stmt
+                        .query_row(params![e.catalog_id], |r| r.get(0))
+                        .optional()?
+                        .flatten();
+                    if old.is_some_and(|old| old != new) {
+                        forget_euros.execute(params![kind, e.catalog_id])?;
+                    }
+                }
+                let quoted = e.reference().is_some() || e.tp_market_usd.is_some_and(|c| c > 0);
+                if quoted && !followed.contains(&e.catalog_id) {
+                    forget_all.execute(params![kind, e.catalog_id])?;
+                }
+
                 if e.ptcg_id.is_some()
                     || e.cm_product_id.is_some()
                     || e.cm_name.is_some()
@@ -253,7 +292,8 @@ impl PriceDexDb {
                 // Amorce de la courbe : les moyennes des ventes 30 j et 7 j, placées à J-30 et
                 // J-7, seulement si la base n'a pas déjà de cotations plus anciennes (évite de
                 // les ajouter chaque jour). Source à part : ce ne sont pas des relevés du jour.
-                for (avg, days, threshold) in [(e.cm_avg30, 30, 20), (e.cm_avg7, 7, 5)] {
+                // Celle de 7 jours d'abord : l'autre, plus ancienne, la ferait passer pour inutile.
+                for (avg, days, threshold) in [(e.cm_avg7, 7, 5), (e.cm_avg30, 30, 20)] {
                     let Some(cents) = avg.filter(|c| *c > 0) else { continue };
                     let cutoff = (now - Duration::days(threshold)).to_rfc3339();
                     let has_older = older_stmt
@@ -313,6 +353,12 @@ impl PriceDexDb {
             params![META_KEY, stamp],
         )?;
         tx.commit()?;
+        // Rend la place des anciens relevés (une seule fois en pratique : ensuite la base est stable).
+        let pages = |name: &str| conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, i64>(0));
+        let (free, total, size) = (pages("freelist_count")?, pages("page_count")?, pages("page_size")?);
+        if free * 3 > total && free * size > 20_000_000 {
+            conn.execute_batch("VACUUM")?;
+        }
         Ok(stats)
     }
 
@@ -368,6 +414,53 @@ mod tests {
         let again = db.apply_price_feed_json(&json).unwrap();
         assert!(again.skipped_already_applied);
         assert!(db.price_feed_generated_at().unwrap().is_some());
+    }
+
+    #[test]
+    fn only_followed_items_keep_their_history() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        let ids: Vec<String> = db.list_all_cards(2).unwrap().into_iter().map(|c| c.id).collect();
+        db.lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO wishlist_items (catalog_id, created_at) VALUES (?1, '2026-01-01')",
+                params![ids[0]],
+            )
+            .unwrap();
+        let apply = |days: i64, product: i64, trend: Option<i64>| {
+            let entries = ids
+                .iter()
+                .map(|id| PriceFeedEntry {
+                    catalog_id: id.clone(),
+                    cm_trend: trend,
+                    cm_avg7: trend,
+                    cm_avg30: trend,
+                    tp_market_usd: Some(500),
+                    cm_product_id: Some(product),
+                    ..Default::default()
+                })
+                .collect();
+            let generated_at = Utc::now() - Duration::days(days);
+            let feed = PriceFeed { version: 1, generated_at, source: "test".into(), entries };
+            db.apply_price_feed(&feed).unwrap();
+        };
+        let count = |id: &str| db.price_history(ItemKind::Card, id, CardLanguage::Fr, None).unwrap().len();
+        apply(3, 7, Some(1_000));
+        apply(2, 7, Some(1_100));
+        apply(1, 7, Some(1_200));
+        // Suivie : trois relevés et l'amorce (moyennes à 30 et 7 jours). Sinon : le dernier relevé et
+        // l'amorce.
+        assert_eq!((count(&ids[0]), count(&ids[1])), (5, 3));
+
+        // L'ancienne fiche était fausse et aucune autre n'est connue : ses cotes sont oubliées.
+        apply(0, 0, None);
+        assert_eq!((count(&ids[0]), count(&ids[1])), (0, 0));
+        let usd = db
+            .latest_price_quote(ItemKind::Card, &ids[0], CardLanguage::En, CardFinish::Normal, None)
+            .unwrap();
+        assert_eq!(usd.unwrap().price_cents, 500);
+        assert_eq!(db.market_refs(&ids[0]).unwrap().cardmarket_product_id, None);
     }
 
     #[test]

@@ -3735,7 +3735,8 @@ data class FfiCardDetail (
     var `history`: List<FfiCardPricePoint>, 
     var `ownedCopies`: List<FfiOwnedCopy>, 
     /**
-     * Source of the reference price (`cardmarket_trend`, else `cardmarket_floor_nm`); `None` without a quote.
+     * Source of the reference price (`cardmarket_trend`, else `cardmarket_floor_nm`, else
+     * `tcgplayer_market`, the US market price converted to euros); `None` without a quote.
      */
     var `priceSource`: kotlin.String?, 
     /**
@@ -3747,8 +3748,8 @@ data class FfiCardDetail (
      */
     var `defaultFinish`: kotlin.String, 
     /**
-     * Sans cote, pourquoi : `japanese` (aucune source de prix ouverte), `pocket` (carte du jeu mobile,
-     * qui ne se vend pas) ou `unknown`. `None` quand la carte a une cote.
+     * Sans cote, pourquoi : `pocket` (carte du jeu mobile, qui ne se vend pas) ou `unknown`. `None`
+     * quand la carte a une cote.
      */
     var `noPriceReason`: kotlin.String?
 ) {

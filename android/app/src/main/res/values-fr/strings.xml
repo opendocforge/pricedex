@@ -677,7 +677,6 @@
     <string name="app_language">fr</string>
     <string name="source_cardmarket_estimate">Cardmarket, estimation</string>
     <string name="price_estimate_note">La tendance du jour est faussée par une vente atypique : cette cote est la médiane des autres prix connus.</string>
-    <string name="no_price_japanese">Cote non disponible pour les cartes japonaises</string>
     <string name="no_price_pocket">Carte du jeu mobile Pocket : elle ne se vend pas, donc pas de cote</string>
     <string name="estimate_value">Estimation (%1$s)</string>
     <string name="market_price_inline">Cote %1$s</string>

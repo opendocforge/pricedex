@@ -545,7 +545,7 @@ impl PriceDexDb {
                 |r| {
                     Ok(MarketRefs {
                         ptcg_id: r.get(0)?,
-                        cardmarket_product_id: r.get(1)?,
+                        cardmarket_product_id: r.get::<_, Option<i64>>(1)?.filter(|id| *id > 0),
                         cardmarket_name: r.get(2)?,
                         tcgplayer_product_id: r.get(3)?,
                     })

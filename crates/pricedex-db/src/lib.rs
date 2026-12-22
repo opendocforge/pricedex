@@ -866,6 +866,22 @@ impl PriceDexDb {
         .map_err(DbError::from)
     }
 
+    /// Cote affichée d'une carte non gradée : Cardmarket, sinon le marché américain (TCGplayer), dans
+    /// l'ordre de [`pricedex_domain::valuation_languages`].
+    pub fn latest_card_quote(
+        &self,
+        catalog_id: &str,
+        finish: CardFinish,
+    ) -> Result<Option<PriceQuote>, DbError> {
+        for language in [CardLanguage::Fr, CardLanguage::En] {
+            let quote = self.latest_price_quote(ItemKind::Card, catalog_id, language, finish, None)?;
+            if quote.is_some() {
+                return Ok(quote);
+            }
+        }
+        Ok(None)
+    }
+
     /// Cotes des finitions autres que celle du catalogue (une par finition et par source).
     pub fn finish_quotes(
         &self,

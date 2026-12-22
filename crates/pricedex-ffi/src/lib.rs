@@ -151,13 +151,7 @@ impl PriceDexEngine {
         for c in cards {
             let quote = self
                 .db
-                .latest_price_quote(
-                    ItemKind::Card,
-                    &c.id,
-                    CardLanguage::Fr,
-                    c.default_finish,
-                    None,
-                )
+                .latest_card_quote(&c.id, c.default_finish)
                 .map_err(|e| FfiError::Database { msg: e.to_string() })?;
             let (price_eur, sales_30d) = match quote {
                 Some(q) => (
@@ -262,7 +256,7 @@ impl PriceDexEngine {
             let rarity_tier = pricedex_domain::rarity_tier(&c.rarity, &c.number, printed_total);
             let price_eur = self
                 .db
-                .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                .latest_card_quote(&c.id, c.default_finish)
                 .map_err(|e| FfiError::Database { msg: e.to_string() })?
                 .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
             let qty = owned_map.get(&c.id).copied().unwrap_or(0);
@@ -1136,9 +1130,15 @@ impl PriceDexEngine {
             self.fx
                 .convert_minor(q.price_cents, q.currency, Currency::Eur)
         });
-        let reference_quote = trend_quote.or(floor_quote);
-        let reference_eur = trend_eur.or(floor_eur);
-        let usd_market = en_latest.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Usd));
+        let usd_market = en_latest
+            .as_ref()
+            .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Usd));
+        // Sans cote Cardmarket, le prix du marché américain converti en euros : le même que dans les
+        // listes et dans la valeur de la collection.
+        let reference_quote = trend_quote.or(floor_quote).or(en_latest.as_ref());
+        let reference_eur = trend_eur.or(floor_eur).or(en_latest
+            .as_ref()
+            .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur)));
 
         let cond_defs = [
             (CardCondition::NM, "Near Mint"),
@@ -1312,8 +1312,6 @@ impl PriceDexEngine {
 
         let no_price_reason = if reference_eur.is_some() {
             None
-        } else if card.set_id.starts_with("pkmn-jp-") {
-            Some("japanese")
         } else {
             let set = self
                 .db
@@ -1536,7 +1534,8 @@ impl PriceDexEngine {
         });
         FfiMarketLinks {
             cardmarket_url: cm.url,
-            cardmarket_exact: cm.exact,
+            // Une carte sans fiche exacte s'ouvre sur une recherche par son nom.
+            cardmarket_exact: cm.exact && (kind == ItemKind::Sealed || refs.ptcg_id.is_some()),
             tcgplayer_url: tcgplayer_id.map(tcgplayer_link),
         }
     }
@@ -1630,7 +1629,7 @@ impl PriceDexEngine {
             if let Ok(Some(c)) = self.db.get_card_by_id(&w.catalog_id) {
                 let quote = self
                     .db
-                    .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                    .latest_card_quote(&c.id, c.default_finish)
                     .ok()
                     .flatten();
                 let (price_eur, sales) = match quote {
@@ -1675,7 +1674,7 @@ impl PriceDexEngine {
             if let Ok(Some(c)) = self.db.get_card_by_id(&card_id) {
                 let quote = self
                     .db
-                    .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                    .latest_card_quote(&c.id, c.default_finish)
                     .ok()
                     .flatten();
                 let price_eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
@@ -1799,7 +1798,7 @@ impl PriceDexEngine {
         for c in cards {
             let quote = self
                 .db
-                .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                .latest_card_quote(&c.id, c.default_finish)
                 .map_err(|e| FfiError::Database { msg: e.to_string() })?;
             let (price_eur, sales_30d) = match quote {
                 Some(q) => (
@@ -1852,7 +1851,7 @@ impl PriceDexEngine {
             let owned = owned_by_card.get(&c.id).copied().unwrap_or(0);
             let quote = self
                 .db
-                .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                .latest_card_quote(&c.id, c.default_finish)
                 .ok()
                 .flatten();
             let price_eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
@@ -2010,7 +2009,7 @@ impl PriceDexEngine {
         for (c, qty) in rows {
             let quote = self
                 .db
-                .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+                .latest_card_quote(&c.id, c.default_finish)
                 .ok()
                 .flatten();
             let price_eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
@@ -2158,7 +2157,7 @@ impl PriceDexEngine {
     fn card_with_price(&self, c: Card) -> Result<FfiCard, FfiError> {
         let quote = self
             .db
-            .latest_price_quote(ItemKind::Card, &c.id, CardLanguage::Fr, c.default_finish, None)
+            .latest_card_quote(&c.id, c.default_finish)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         let (price_eur, sales_30d) = match quote {
             Some(q) => (Some(self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur)), q.sales_30d),
@@ -2557,6 +2556,32 @@ mod tests {
         let empty = engine.identify_card(vec![], Some("".into()), 3).unwrap();
         assert!(empty.is_empty());
         println!("Full catalog ScanIndex build={build_ms}ms, all 6 real-world cases PASSED!");
+    }
+
+    #[test]
+    fn us_price_is_used_everywhere_when_cardmarket_has_none() {
+        let engine = PriceDexEngine::open_in_memory().unwrap();
+        let feed = serde_json::json!({
+            "version": 1,
+            "generated_at": chrono::Utc::now().to_rfc3339(),
+            "source": "test",
+            "entries": [{ "i": "pkmn-base1-4", "u": 10800, "n": "Charizard [Fire Spin]" }]
+        });
+        engine.apply_price_feed_json(feed.to_string()).unwrap();
+
+        let detail = engine.get_card_detail("pkmn-base1-4".into()).unwrap();
+        assert_eq!(detail.price_source.as_deref(), Some("tcgplayer_market"));
+        assert_eq!((detail.trend_eur_cents, detail.floor_eur_cents), (None, None));
+        assert_eq!(detail.usd_market_cents, Some(10_800));
+        assert_eq!(detail.card.market_price_eur_cents, Some(10_000));
+        assert_eq!(detail.no_price_reason, None);
+        let listed = engine.search_cards("Charizard".into(), 50).unwrap();
+        let listed = listed.iter().find(|c| c.id == "pkmn-base1-4").unwrap();
+        assert_eq!(listed.market_price_eur_cents, Some(10_000));
+
+        let links = engine.market_links("card".into(), "pkmn-base1-4".into());
+        assert!(!links.cardmarket_exact);
+        assert!(links.cardmarket_url.ends_with("searchString=Charizard"));
     }
 
     #[test]

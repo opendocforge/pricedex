@@ -25,9 +25,9 @@ final class FormatTests: XCTestCase {
     }
 
     func testCardsWithoutPriceSayWhy() {
-        let japanese = CardDetailSheetView.priceProvenance(source: nil, recordedAtIso: nil, noPriceReason: "japanese")
-        XCTAssertEqual(japanese.text, "Cote non disponible pour les cartes japonaises")
-        XCTAssertFalse(japanese.stale)
+        let pocket = CardDetailSheetView.priceProvenance(source: nil, recordedAtIso: nil, noPriceReason: "pocket")
+        XCTAssertEqual(pocket.text, "Carte du jeu mobile Pocket : elle ne se vend pas, donc pas de cote")
+        XCTAssertFalse(pocket.stale)
         let unknown = CardDetailSheetView.priceProvenance(source: nil, recordedAtIso: nil, noPriceReason: "unknown")
         XCTAssertEqual(unknown.text, "Aucune cote relevée pour cette carte")
     }

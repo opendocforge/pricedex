@@ -1,4 +1,6 @@
+pub mod card_match;
 pub mod market_sources;
+pub mod tcgplayer_cards;
 
 use std::collections::HashMap;
 

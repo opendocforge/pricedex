@@ -1,0 +1,473 @@
+# Extension du catalogue → extension Cardmarket (idExpansion), relue à la main.
+# Preuve : un scellé de cette extension Cardmarket ; « même liste de cartes » quand elle n'en a pas.
+# Pour compléter : cargo run -p pricedex-importer --example match_expansions (voir son en-tête).
+pkmn-2018sm	2404	même liste de cartes
+pkmn-2019sm	2829	même liste de cartes
+pkmn-ba20	6200	Battle Academy
+pkmn-ba22	6199	Battle Academy 2022
+pkmn-base4	1527	Base Set 2 Booster
+pkmn-basep	1607	même liste de cartes
+pkmn-bw11	1581	Legendary Treasures Booster
+pkmn-bwp	1611	même liste de cartes
+pkmn-dpp	1609	même liste de cartes
+pkmn-ecard3	1538	Skyridge Booster
+pkmn-ex5.5	4505	Poké Card Creator Pack
+pkmn-ex7	1545	EX Team Rocket Returns Booster
+pkmn-fut2020	3510	même liste de cartes
+pkmn-gym1	1529	Gym Heroes Booster
+pkmn-gym2	1530	Gym Challenge Booster
+pkmn-jp-ADV1	5877	ADV Expansion Pack Booster
+pkmn-jp-BW8a	4186	Spiral Force Booster
+pkmn-jp-CP1	4124	Magma Gang VS Aqua Gang: Double Crisis Booster Box
+pkmn-jp-CP2	4114	Legendary Shine Collection Booster Box
+pkmn-jp-E1	5021	Base Expansion Pack Booster Box
+pkmn-jp-E2	5022	The Town on No Map Booster Box
+pkmn-jp-E3	5023	Wind from the Sea Booster Box
+pkmn-jp-E4	5024	Split Earth Booster Box
+pkmn-jp-E5	5025	Mysterious Mountains Booster Box
+pkmn-jp-M-P	6230	Pokémon Card Gym Promo MEGA Vol. 1 Booster (1 Card)
+pkmn-jp-M1L	6189	Mega Brave Pokémon Center Set
+pkmn-jp-M1S	6190	Mega Symphonia Pokémon Center Set
+pkmn-jp-M2	6291	Inferno X Booster Box
+pkmn-jp-M2a	6380	MEGA Dream ex Booster Box Case
+pkmn-jp-M3	6427	Mega Gallade ex Special Set
+pkmn-jp-M4	6494	Ninja Spinner Booster
+pkmn-jp-M5	6556	Abyss Eye Booster Box Case
+pkmn-jp-M6	6636	Storm Emeralda Booster
+pkmn-jp-M6a	6602	30th Celebration JP Booster
+pkmn-jp-MBG	6259	MEGA Starter Set Mega Gengar ex
+pkmn-jp-MC	6381	MEGA Start Deck 100 Battle Collection
+pkmn-jp-MF	6628	30th Celebration Espeon ex and Umbreon ex Premium Deck Set
+pkmn-jp-PCG1	5714	Flight of Legends Booster
+pkmn-jp-PCG2	5713	Clash of the Blue Sky Booster
+pkmn-jp-PCG3	5712	Rocket Gang Strikes Back Booster
+pkmn-jp-PCG4	5711	Golden Sky, Silvery Ocean Booster
+pkmn-jp-PCG5	5710	Mirage Forest Booster
+pkmn-jp-PCG6	5709	Holon Research Tower Booster
+pkmn-jp-PCG7	5703	Holon Phantom Booster
+pkmn-jp-PCG8	5700	Miracle Crystal Booster
+pkmn-jp-PCG9	5693	Offense and Defense of the Furthest Ends Booster
+pkmn-jp-PMCG1	4169	Expansion Pack Booster Box
+pkmn-jp-PMCG2	4463	Pokémon Jungle Booster
+pkmn-jp-PMCG3	4464	Mystery of the Fossils Booster
+pkmn-jp-PMCG4	4465	Rocket Gang Booster
+pkmn-jp-PMCG5	4466	Leaders' Stadium Booster
+pkmn-jp-PMCG6	4467	Challenge from the Darkness Booster
+pkmn-jp-S10D	4973	Time Gazer Booster Box
+pkmn-jp-S10P	4974	Space Juggler Booster Box
+pkmn-jp-S10a	5048	Dark Phantasma Booster Box
+pkmn-jp-S11	5094	Lost Abyss Booster
+pkmn-jp-S11a	5127	Incandescent Arcana Booster Box
+pkmn-jp-S12	5156	Paradigm Trigger Booster Box
+pkmn-jp-S12a	5198	VSTAR Universe Booster Box
+pkmn-jp-S5I	3712	Single Strike Master Booster Box
+pkmn-jp-S5R	3697	Rapid Strike Master Booster Box
+pkmn-jp-S6H	4171	Silver Lance Booster Box
+pkmn-jp-S6K	4172	Jet Black Spirit Booster Box
+pkmn-jp-S7D	4329	Towering Perfection Booster
+pkmn-jp-S8	4360	Fusion Arts Booster Box
+pkmn-jp-S8b	4390	VMAX Climax Booster Box
+pkmn-jp-S9	4440	Special Card Set Grass Leafeon VSTAR
+pkmn-jp-S9a	4441	Battle Region Booster Box
+pkmn-jp-SM10	3836	Double Blaze Booster Box
+pkmn-jp-SM10a	3831	GG End Booster Box
+pkmn-jp-SM10b	3821	Sky Legend Booster Box
+pkmn-jp-SM11	3816	Miracle Twin Booster Box
+pkmn-jp-SM11a	3811	Remix Bout Booster Box
+pkmn-jp-SM11b	3806	Dream League Booster Box
+pkmn-jp-SM12	3801	Alter Genesis Booster Box
+pkmn-jp-SM12a	3776	Tag Team GX: Tag All Stars Booster
+pkmn-jp-SM1M	3966	Collection Moon Booster Box
+pkmn-jp-SM1S	3971	Collection Sun Booster Box
+pkmn-jp-SM1p	3961	Strength Expansion Pack Sun & Moon Booster Box
+pkmn-jp-SM2K	3956	Islands Await You Booster Box
+pkmn-jp-SM2L	3951	Alolan Moonlight Booster Box
+pkmn-jp-SM2p	3946	Facing a New Trial Booster Box
+pkmn-jp-SM3H	3941	To Have Seen the Battle Rainbow Booster Box
+pkmn-jp-SM3N	3936	Darkness that Consumes Light Booster Box
+pkmn-jp-SM3p	3931	Shining Legends JP Booster Box
+pkmn-jp-SM4A	3921	Ultradimensional Beasts Booster Box
+pkmn-jp-SM4S	3926	Awakened Heroes Booster Box
+pkmn-jp-SM4p	3916	GX Battle Boost Booster Box
+pkmn-jp-SM5M	3906	Ultra Moon Booster Box
+pkmn-jp-SM5S	3911	Ultra Sun Booster Box
+pkmn-jp-SM5p	3901	Ultra Force Booster Box
+pkmn-jp-SM6	3896	Forbidden Light JP Booster Box
+pkmn-jp-SM6a	3891	Dragon Storm Booster Box
+pkmn-jp-SM6b	3886	Champion Road Booster Box
+pkmn-jp-SM7	3881	Sky-Splitting Charisma Booster Box
+pkmn-jp-SM7a	3876	Thunderclap Spark Booster Box
+pkmn-jp-SM7b	3871	Fairy Rise Booster Box
+pkmn-jp-SM8	3866	Super-Burst Impact Booster Box
+pkmn-jp-SM8a	3861	Dark Order Booster Box
+pkmn-jp-SM8b	3856	GX Ultra Shiny Booster Box
+pkmn-jp-SM9	3851	Tag Bolt Booster Box
+pkmn-jp-SM9a	3846	Night Unison Booster Box
+pkmn-jp-SM9b	3841	Full Metal Wall Booster Box
+pkmn-jp-SV-P	5212	Scarlet ex & Violet ex Promo Card Pack
+pkmn-jp-SV10	6092	The Glory of Team Rocket Booster
+pkmn-jp-SV11B	6130	Black Bolt / White Flare JP Card File Set
+pkmn-jp-SV11W	6131	White Flare JP Booster Box
+pkmn-jp-SV1S	5216	Scarlet ex Booster
+pkmn-jp-SV1V	5217	Violet ex Booster
+pkmn-jp-SV1a	5257	Triplet Beat Booster Box
+pkmn-jp-SV2D	5315	Clay Burst Booster
+pkmn-jp-SV2P	5314	Snow Hazard Booster
+pkmn-jp-SV2a	5328	Pokémon Card 151 Booster
+pkmn-jp-SV3	5409	Ruler of the Black Flame Booster
+pkmn-jp-SV3a	5432	Raging Surf Booster Box
+pkmn-jp-SV4K	5478	Ancient Roar Booster
+pkmn-jp-SV4M	5479	Future Flash Booster
+pkmn-jp-SV4a	5519	Shiny Treasure ex Booster
+pkmn-jp-SV5K	5573	Wild Force Booster
+pkmn-jp-SV5M	5574	Cyber Judge Booster
+pkmn-jp-SV5a	5636	Crimson Haze Booster
+pkmn-jp-SV6	5690	Mask of Change Booster
+pkmn-jp-SV6a	5757	Night Wanderer Booster
+pkmn-jp-SV7	5782	Stellar Miracle Booster
+pkmn-jp-SV7a	5846	Paradise Dragona Booster
+pkmn-jp-SV8	5901	Super Electric Breaker Booster
+pkmn-jp-SV8a	5928	Terastal Festival ex Booster
+pkmn-jp-SV9	5996	Battle Partners Booster
+pkmn-jp-SV9a	6037	Heat Wave Arena Booster
+pkmn-jp-SVK	5835	Stellar Miracle Deck Build Box
+pkmn-jp-SVLN	5841	Stellar Tera Type Starter Set Sylveon ex
+pkmn-jp-SVLS	5842	Stellar Tera Type Starter Set Ceruledge ex
+pkmn-jp-VS1	4168	Pokémon Card VS Grass/Lightning Booster 
+pkmn-jp-neo1	4506	Neo Premium File 1
+pkmn-jp-neo2	4507	Neo Premium File 2
+pkmn-jp-neo3	4508	Neo Premium File 3
+pkmn-jp-neo4	4509	Darkness, and to Light... Booster Box
+pkmn-jp-tcg23616	3289	Sword Booster
+pkmn-jp-tcg23617	3294	Shield Booster
+pkmn-jp-tcg23618	3279	Rebellion Crash Booster
+pkmn-jp-tcg23619	3274	Infinity Zone Limited Booster Box Set
+pkmn-jp-tcg23620	3479	Shocking Volt Tackle Limited Booster Box Set
+pkmn-jp-tcg23626	4330	Blue Sky Stream Booster
+pkmn-jp-tcg23633	3284	VMAX Rising Booster
+pkmn-jp-tcg23634	3219	Explosive Flame Walker Booster
+pkmn-jp-tcg23635	3384	Legendary Heartbeat Booster Box
+pkmn-jp-tcg23636	3751	Matchless Fighters Limited Booster Box Set
+pkmn-jp-tcg23637	4239	Eevee Heroes Booster
+pkmn-jp-tcg23638	4345	25th Anniversary Collection Booster
+pkmn-jp-tcg23641	4786	Pokémon GO Enhanced Expansion Pack Booster
+pkmn-jp-tcg23643	3580	Shiny Star V Limited Booster Box Set
+pkmn-jp-tcg23674	3979	même liste de cartes
+pkmn-jp-tcg23693	3946	Facing a New Trial Booster Box
+pkmn-jp-tcg23694	3931	Shining Legends JP Booster Box
+pkmn-jp-tcg23695	3901	Ultra Force Booster Box
+pkmn-jp-tcg23707	3916	GX Battle Boost Booster Box
+pkmn-jp-tcg23730	5021	Base Expansion Pack Booster Box
+pkmn-jp-tcg23731	5022	The Town on No Map Booster Box
+pkmn-jp-tcg23732	5023	Wind from the Sea Booster Box
+pkmn-jp-tcg23733	5024	Split Earth Booster Box
+pkmn-jp-tcg23734	5025	Mysterious Mountains Booster Box
+pkmn-jp-tcg23793	5842	Stellar Tera Type Starter Set Ceruledge ex
+pkmn-jp-tcg23794	5835	Stellar Miracle Deck Build Box
+pkmn-jp-tcg23795	5738	Battle Master Deck Chien-Pao ex: Chien-Pao Coin
+pkmn-jp-tcg23796	5737	Battle Master Deck Tera Charizard ex: Tera Charizard Coin
+pkmn-jp-tcg23798	5841	Stellar Tera Type Starter Set Sylveon ex
+pkmn-jp-tcg23799	5477	Terastal Starter Set Mewtwo ex
+pkmn-jp-tcg23800	5476	Terastal Starter Set Skeledirge ex
+pkmn-jp-tcg23801	5422	Ruler of the Black Flame Deck Build Box
+pkmn-jp-tcg23803	5362	Grass Decidueye ex Start Deck
+pkmn-jp-tcg23804	5351	Scarlet & Violet ex Special Set
+pkmn-jp-tcg23805	5299	ex Starter Set Pikachu ex & Pawmot
+pkmn-jp-tcg23806	5221	Premium Trainer Box ex
+pkmn-jp-tcg23807	5218	ex Starter Set Sprigatito & Lucario ex
+pkmn-jp-tcg23808	5220	ex Starter Set Quaxly & Mimikyu ex
+pkmn-jp-tcg23809	5219	ex Starter Set Fuecoco & Ampharos ex
+pkmn-jp-tcg23810	5575	Starter Deck & Build Set Ancient Koraidon ex
+pkmn-jp-tcg23811	5576	Starter Deck & Build Set Future Miraidon ex
+pkmn-jp-tcg23812	5525	Venusaur & Charizard & Blastoise Special Deck Set ex
+pkmn-jp-tcg23817	5529	Pokémon Card Game Classic: Blastoise & Suicune ex Deck
+pkmn-jp-tcg23818	5528	Pokémon Card Game Classic: Charizard & Ho-Oh ex Deck
+pkmn-jp-tcg23819	5527	Pokémon Card Game Classic: Venusaur & Lugia ex Deck
+pkmn-jp-tcg23822	5621	Scarlet & Violet Anytime, Anywhere Battle Academy
+pkmn-jp-tcg23826	4241	Gigantamax Gengar Coin
+pkmn-jp-tcg23827	4242	Gigantamax Inteleon Coin
+pkmn-jp-tcg23829	4173	Silver Lance & Jet Black Spirit Jumbo Pack Set
+pkmn-jp-tcg23830	5179	Special Battle Set Charizard VSTAR vs Rayquaza VMAX
+pkmn-jp-tcg23831	5098	V & VSTAR Promo Card Pack
+pkmn-jp-tcg23832	5097	VSTAR & VMAX High Class Deck Deoxys
+pkmn-jp-tcg23833	5096	VSTAR & VMAX High Class Deck Zeraora
+pkmn-jp-tcg23835	4518	Start Deck 100 CoroCoro Comic Version
+pkmn-jp-tcg23836	4516	Sword & Shield Starter Set Lucario VSTAR
+pkmn-jp-tcg23837	4515	Premium Trainer Box VSTAR
+pkmn-jp-tcg23838	4389	25th Anniversary Golden Box
+pkmn-jp-tcg23839	4385	Special Deck Set Zacian Zamazenta vs Eternatus
+pkmn-jp-tcg23840	4381	Greninja V-UNION Special Card Set
+pkmn-jp-tcg23841	4240	Eevee Heroes VMAX Special Set
+pkmn-jp-tcg23842	3590	VMAX Starter Deck: Blastoise VMAX
+pkmn-jp-tcg23843	3595	VMAX Starter Decks: Grimmsnarl VMAX
+pkmn-jp-tcg23844	3585	VMAX Starter Deck: Venusaur VMAX
+pkmn-jp-tcg23847	4346	25th Anniversary Edition Booster
+pkmn-jp-tcg23852	3610	VMAX Special Set
+pkmn-jp-tcg23853	3389	V Starter Decks: Eevee V Starter Deck
+pkmn-jp-tcg23854	3595	VMAX Starter Decks: Grimmsnarl VMAX
+pkmn-jp-tcg23855	3595	VMAX Starter Decks: Grimmsnarl VMAX
+pkmn-jp-tcg23856	3605	Zacian + Zamazenta BOX
+pkmn-jp-tcg23857	3600	Sword & Shield Starter Decks: Grass
+pkmn-jp-tcg23858	3600	Sword & Shield Starter Decks: Grass
+pkmn-jp-tcg23859	4388	Start Deck 100 Deck
+pkmn-jp-tcg23860	3600	Sword & Shield Starter Decks: Grass
+pkmn-jp-tcg23861	3600	Sword & Shield Starter Decks: Grass
+pkmn-jp-tcg23862	3600	Sword & Shield Starter Decks: Grass
+pkmn-jp-tcg23863	3615	Sword & Shield Premium Trainer Box
+pkmn-jp-tcg23864	3717	Single Strike Premium Trainer Box
+pkmn-jp-tcg23865	4243	Sword & Shield Family Pokémon Card Game
+pkmn-jp-tcg23866	4517	Sword & Shield Starter Set Darkrai VSTAR
+pkmn-jp-tcg23868	4245	Espeon & Deoxys GX Tag Team GX Starter Set
+pkmn-jp-tcg23869	3826	Great Detective Pikachu Booster Box
+pkmn-jp-tcg23870	4246	Sun & Moon Family Pokémon Card Game
+pkmn-jp-tcg23871	4247	Tag Team GX Deck Build Box
+pkmn-jp-tcg23872	4248	Brock of Pewter City Gym Trainer Battle Deck
+pkmn-jp-tcg23873	4249	Tag Team GX Premium Trainer Box
+pkmn-jp-tcg23875	4250	Flareon GX Starter Set Fire
+pkmn-jp-tcg23876	3214	Lunar New Year Red Envelope Promo Pack
+pkmn-jp-tcg23877	4256	Rockruff Full Power Deck
+pkmn-jp-tcg23878	4257	Premium Trainer Box
+pkmn-jp-tcg23879	4258	Decidueye GX Starter Set Grass
+pkmn-jp-tcg23880	3961	Strength Expansion Pack Sun & Moon Booster Box
+pkmn-jp-tcg23881	3324	Limited Collection Master Battle Set
+pkmn-jp-tcg23882	4255	Tapu Bulu GX Enhanced Starter Set
+pkmn-jp-tcg23883	3974	Ash vs Team Rocket Deck Kit
+pkmn-jp-tcg23884	4254	Solgaleo GX & Lunala GX Legendary Starter Set
+pkmn-jp-tcg23885	4253	Ultra Sun & Ultra Moon Premium Trainer Box
+pkmn-jp-tcg23886	4252	Ultra Moon Deck Build Box
+pkmn-jp-tcg23887	3984	The Best of XY Booster Box
+pkmn-jp-tcg23888	4251	Grass Lurantis GX Deck
+pkmn-jp-tcg23893	4214	Black Collection Booster
+pkmn-jp-tcg23894	4213	White Collection Booster
+pkmn-jp-tcg23895	4210	Red Collection Booster
+pkmn-jp-tcg23896	4209	Psycho Drive Booster
+pkmn-jp-tcg23897	4208	Hail Blizzard Booster
+pkmn-jp-tcg23898	4204	Dark Rush Booster
+pkmn-jp-tcg23899	4201	Dragon Blast Booster
+pkmn-jp-tcg23900	4200	Dragon Blade Booster
+pkmn-jp-tcg23901	4195	Freeze Bolt Booster
+pkmn-jp-tcg23902	4194	Cold Flare Booster
+pkmn-jp-tcg23903	4193	Plasma Gale Booster
+pkmn-jp-tcg23904	4186	Spiral Force Booster
+pkmn-jp-tcg23905	4185	Thunder Knuckle Booster
+pkmn-jp-tcg23906	4182	Megalo Cannon Booster
+pkmn-jp-tcg23908	4159	20th Anniversary Team Rocket Special Case
+pkmn-jp-tcg23910	4203	Dragon Selection Booster
+pkmn-jp-tcg23911	4184	Shiny Collection Booster
+pkmn-jp-tcg23912	4180	EX Battle Boost Booster Box
+pkmn-jp-tcg23913	4004	Awakening Psychic King Booster Box
+pkmn-jp-tcg23914	4064	Collection X Booster Box
+pkmn-jp-tcg23915	4059	Collection Y Booster Box
+pkmn-jp-tcg23916	3999	Fever-Burst Fighter Booster Box
+pkmn-jp-tcg23917	3994	Cruel Traitor Booster Box
+pkmn-jp-tcg23918	4054	Wild Blaze Booster Box
+pkmn-jp-tcg23919	4049	Rising Fist Booster Box
+pkmn-jp-tcg23920	4044	Phantom Gate Booster Box
+pkmn-jp-tcg23921	4039	Gaia Volcano Booster Box
+pkmn-jp-tcg23922	4034	Tidal Storm Booster Box
+pkmn-jp-tcg23923	4029	Emerald Break Booster Box
+pkmn-jp-tcg23924	4024	Bandit Ring Booster Box
+pkmn-jp-tcg23925	4014	Blue Shock Booster Box
+pkmn-jp-tcg23926	4019	Red Flash Booster Box
+pkmn-jp-tcg23927	4009	Rage of the Broken Heavens Booster Box
+pkmn-jp-tcg23933	4217	Oshawott Collection Sheet
+pkmn-jp-tcg23934	4211	Battle Theme Deck: Victini
+pkmn-jp-tcg23935	4207	Reshiram EX Battle Strength Deck
+pkmn-jp-tcg23936	4206	Zekrom EX Battle Strength Deck
+pkmn-jp-tcg23937	4179	Mewtwo vs Genesect Deck Kit
+pkmn-jp-tcg23938	4181	Blastoise + Kyurem EX Combo Deck
+pkmn-jp-tcg23939	4187	Everyone's Exciting Battle Box
+pkmn-jp-tcg23940	4191	Master Deck Build Box EX
+pkmn-jp-tcg23941	4197	Keldeo Battle Strength Deck
+pkmn-jp-tcg23942	4198	Garchomp Half Deck
+pkmn-jp-tcg23943	4199	Hydreigon Half Deck
+pkmn-jp-tcg23944	4205	Battle Gift Set: Thundurus vs Tornadus
+pkmn-jp-tcg23945	4192	Team Plasma's Powered Half Deck
+pkmn-jp-tcg23946	4190	Black Kyurem EX Battle Strength Deck
+pkmn-jp-tcg23947	4189	White Kyurem EX Battle Strength Deck
+pkmn-jp-tcg23949	4188	Team Plasma Battle Gift Set
+pkmn-jp-tcg23950	4212	Cobalion Battle Strength Deck
+pkmn-jp-tcg23951	4212	Cobalion Battle Strength Deck
+pkmn-jp-tcg23952	4212	Cobalion Battle Strength Deck
+pkmn-jp-tcg23955	4179	Mewtwo vs Genesect Deck Kit
+pkmn-jp-tcg23958	4139	MCharizard EX Mega Battle Deck
+pkmn-jp-tcg23959	4134	Hyper Metal Chain Deck
+pkmn-jp-tcg23960	4129	Super Legend Set: Xerneas EX & Yveltal EX
+pkmn-jp-tcg23961	4119	MRayquaza EX Mega Battle Deck
+pkmn-jp-tcg23962	4238	Pikachu Coin (Emboar EX vs Togekiss EX Deck Kit)
+pkmn-jp-tcg23963	4089	BREAK Starter Pack: 20th Anniversary
+pkmn-jp-tcg23965	4099	Golduck BREAK + Palkia EX Combo Deck
+pkmn-jp-tcg23968	4084	Zygarde EX Perfect Battle Deck
+pkmn-jp-tcg23969	4079	MAudino EX Mega Battle Deck
+pkmn-jp-tcg23970	4094	PokéKyun Collection Booster Box
+pkmn-jp-tcg23971	4144	Yveltal Half Deck
+pkmn-jp-tcg23972	4074	Premium Champion Pack Booster Box
+pkmn-jp-tcg23980	4149	Xerneas Half Deck
+pkmn-jp-tcg23981	4069	Mythical & Legendary Dream Shine Collection Booster Box
+pkmn-jp-tcg23982	3989	Expansion Pack 20th Anniversary Booster Box
+pkmn-jp-tcg23983	4154	XY Beginning Set
+pkmn-jp-tcg23985	5915	M Master Deck Build Box Power Style
+pkmn-jp-tcg23986	5914	M Master Deck Build Box Speed Style
+pkmn-jp-tcg23987	4104	Noivern BREAK Evolution Pack
+pkmn-jp-tcg23988	4109	Raichu BREAK Evolution Pack
+pkmn-jp-tcg23998	4297	Galactic's Conquest Booster
+pkmn-jp-tcg23999	4289	Bonds to the End of Time Booster
+pkmn-jp-tcg24000	4286	Beat of the Frontier Booster
+pkmn-jp-tcg24001	4280	Advent of Arceus Booster
+pkmn-jp-tcg24004	4282	Mewtwo LV.X Collection Pack
+pkmn-jp-tcg24005	4281	Regigigas LV.X Collection Pack
+pkmn-jp-tcg24006	4283	Shaymin LV.X Collection Pack
+pkmn-jp-tcg24021	4265	Reviving Legends Booster Box
+pkmn-jp-tcg24022	4262	Lost Link Booster Box
+pkmn-jp-tcg24023	4274	même liste de cartes
+pkmn-jp-tcg24024	4261	Clash at the Summit Booster Box
+pkmn-jp-tcg24025	4273	HeartGold Collection Booster Box
+pkmn-jp-tcg24026	4272	SoulSilver Collection Booster Box
+pkmn-jp-tcg24027	4302	Intense Fight in the Destroyed Sky Booster Box
+pkmn-jp-tcg24028	4266	même liste de cartes
+pkmn-jp-tcg24029	4267	même liste de cartes
+pkmn-jp-tcg24030	4288	même liste de cartes
+pkmn-jp-tcg24031	4287	même liste de cartes
+pkmn-jp-tcg24032	4285	même liste de cartes
+pkmn-jp-tcg24033	4284	même liste de cartes
+pkmn-jp-tcg24035	4293	même liste de cartes
+pkmn-jp-tcg24036	4290	même liste de cartes
+pkmn-jp-tcg24037	4291	même liste de cartes
+pkmn-jp-tcg24038	4292	même liste de cartes
+pkmn-jp-tcg24042	4295	même liste de cartes
+pkmn-jp-tcg24043	4296	même liste de cartes
+pkmn-jp-tcg24044	4294	même liste de cartes
+pkmn-jp-tcg24045	4300	même liste de cartes
+pkmn-jp-tcg24046	4301	même liste de cartes
+pkmn-jp-tcg24053	4314	même liste de cartes
+pkmn-jp-tcg24054	4279	Arceus Coin (Arceus LV.X Deck: Grass & Fire)
+pkmn-jp-tcg24055	4278	Arceus Coin (Arceus LV.X Deck: Lightning & Psychic)
+pkmn-jp-tcg24056	4270	Blastoise Battle Starter Deck
+pkmn-jp-tcg24057	4269	Magmortar Battle Starter Deck
+pkmn-jp-tcg24058	4271	Raichu Battle Starter Deck
+pkmn-jp-tcg24059	4268	Torterra Battle Starter Deck
+pkmn-jp-tcg24080	4264	Steelix Constructed Standard Deck
+pkmn-jp-tcg24081	4263	Tyranitar Constructed Standard Deck
+pkmn-jp-tcg24082	5698	Earth's Groudon ex Constructed Starter Deck
+pkmn-jp-tcg24083	5699	Ocean's Kyogre ex Constructed Starter Deck
+pkmn-jp-tcg24084	5703	Holon Phantom Booster
+pkmn-jp-tcg24085	5709	Holon Research Tower Booster
+pkmn-jp-tcg24086	5717	Holon Research Tower Fire Quarter Deck
+pkmn-jp-tcg24087	5715	Holon Research Tower Lightning Quarter Deck
+pkmn-jp-tcg24088	5716	Holon Research Tower Water Quarter Deck
+pkmn-jp-tcg24090	5693	Offense and Defense of the Furthest Ends Booster
+pkmn-jp-tcg24091	5695	Imprison! Gardevoir ex Constructed Standard Deck
+pkmn-jp-tcg24092	5694	Shockwave! Tyranitar ex Constructed Standard Deck
+pkmn-jp-tcg24093	4361	Gift Box Mew • Lucario
+pkmn-jp-tcg24094	4361	Gift Box Mew • Lucario
+pkmn-jp-tcg24095	4361	Gift Box Mew • Lucario
+pkmn-jp-tcg24096	4361	Gift Box Mew • Lucario
+pkmn-jp-tcg24099	5700	Miracle Crystal Booster
+pkmn-jp-tcg24100	5718	Master Kit
+pkmn-jp-tcg24101	5710	Mirage Forest Booster
+pkmn-jp-tcg24102	5719	Mirage's Mew Constructed Starter Deck
+pkmn-jp-tcg24103	5711	Golden Sky, Silvery Ocean Booster
+pkmn-jp-tcg24104	5720	Feraligatr Constructed Starter Deck
+pkmn-jp-tcg24105	5722	Meganium Constructed Starter Deck
+pkmn-jp-tcg24106	5721	Typhlosion Constructed Starter Deck
+pkmn-jp-tcg24107	5723	Grass Quick Construction Pack
+pkmn-jp-tcg24108	5723	Grass Quick Construction Pack
+pkmn-jp-tcg24109	5723	Grass Quick Construction Pack
+pkmn-jp-tcg24110	5723	Grass Quick Construction Pack
+pkmn-jp-tcg24111	5723	Grass Quick Construction Pack
+pkmn-jp-tcg24112	5723	Grass Quick Construction Pack
+pkmn-jp-tcg24113	5725	Silver Deck Kit
+pkmn-jp-tcg24114	5713	Clash of the Blue Sky Booster
+pkmn-jp-tcg24115	5728	Deoxys Constructed Starter Deck
+pkmn-jp-tcg24116	5727	Rayquaza Constructed Starter Deck
+pkmn-jp-tcg24117	5714	Flight of Legends Booster
+pkmn-jp-tcg24118	5863	Metagross Constructed Starter Deck
+pkmn-jp-tcg24119	5864	Undone Seal Booster
+pkmn-jp-tcg24120	5866	Gift Box Latias & Latios ex
+pkmn-jp-tcg24121	5865	même liste de cartes
+pkmn-jp-tcg24122	5867	Aqua Deck Kit
+pkmn-jp-tcg24123	5868	Magma Deck Kit
+pkmn-jp-tcg24124	5869	Magma VS Aqua: Two Ambitions Booster
+pkmn-jp-tcg24125	5871	Flygon Constructed Starter Deck
+pkmn-jp-tcg24126	5870	Salamence Constructed Starter Deck
+pkmn-jp-tcg24127	5724	Gift Box Emerald
+pkmn-jp-tcg24128	5872	Rulers of the Heavens Booster
+pkmn-jp-tcg24129	5877	ADV Expansion Pack Booster
+pkmn-jp-tcg24130	5724	Gift Box Emerald
+pkmn-jp-tcg24131	5874	Mudkip Constructed Starter Deck
+pkmn-jp-tcg24132	5875	Torchic Constructed Starter Deck
+pkmn-jp-tcg24133	5876	Treecko Constructed Starter Deck
+pkmn-jp-tcg24134	5726	Black Deck Kit
+pkmn-jp-tcg24135	5712	Rocket Gang Strikes Back Booster
+pkmn-jp-tcg24136	4298	même liste de cartes
+pkmn-jp-tcg24137	4322	même liste de cartes
+pkmn-jp-tcg24138	4341	même liste de cartes
+pkmn-jp-tcg24139	5873	Miracle of the Desert Booster
+pkmn-jp-tcg24140	4350	même liste de cartes
+pkmn-jp-tcg24141	4355	même liste de cartes
+pkmn-jp-tcg24142	4352	même liste de cartes
+pkmn-jp-tcg24143	4353	même liste de cartes
+pkmn-jp-tcg24144	4276	Movie Commemoration Random Pack Booster
+pkmn-jp-tcg24145	4299	Pokémon Movie: Premium Cards Collection 2008
+pkmn-jp-tcg24147	4319	même liste de cartes
+pkmn-jp-tcg24148	4339	même liste de cartes
+pkmn-jp-tcg24149	4348	même liste de cartes
+pkmn-jp-tcg24150	4351	même liste de cartes
+pkmn-jp-tcg24151	4277	même liste de cartes
+pkmn-jp-tcg24152	4321	même liste de cartes
+pkmn-jp-tcg24154	4343	même liste de cartes
+pkmn-jp-tcg24155	4349	même liste de cartes
+pkmn-jp-tcg24156	4178	McDonald's Pokémon-e Minimum Pack Booster
+pkmn-jp-tcg24157	4354	même liste de cartes
+pkmn-jp-tcg24158	5718	Master Kit
+pkmn-jp-tcg24159	5718	Master Kit
+pkmn-jp-tcg24160	5061	Intro Pack Neo Box
+pkmn-jp-tcg24161	5062	même liste de cartes
+pkmn-jp-tcg24167	5021	Base Expansion Pack Booster Box
+pkmn-jp-tcg24168	5059	Intro Pack Box
+pkmn-jp-tcg24169	5060	même liste de cartes
+pkmn-jp-tcg24174	5997	Battle Partners Deck Build Box
+pkmn-jp-tcg24180	4168	Pokémon Card VS Grass/Lightning Booster 
+pkmn-jp-tcg24230	6017	Starter Set ex Steven's Beldum & Metagross ex
+pkmn-jp-tcg24231	6016	Starter Set ex Marnie's Morpeko & Grimmsnarl ex
+pkmn-jp-tcg24324	5927	Generations Start Decks: Pikachu ex & Snorlax ex
+pkmn-jp-tcg24342	4218	même liste de cartes
+pkmn-jp-tcg24445	6260	MEGA Starter Set Mega Diancie ex
+pkmn-jp-tcg24503	4340	même liste de cartes
+pkmn-jp-tcg24514	4490	Extra Regulation Box
+pkmn-jp-tcg24607	6382	MEGA Start Deck 100 Battle Collection Corociao Version
+pkmn-jp-tcg24612	5729	Venusaur Random Constructed Starter Deck
+pkmn-jp-tcg24792	6638	MEGA Starter Set Zorua & Zoroark ex
+pkmn-jp-tcg24793	6637	MEGA Starter Set Eevee ex
+pkmn-jp-tcg24794	6639	MEGA Starter Set Sprigatito & Meowscarada ex
+pkmn-jp-tcg24835	4342	même liste de cartes
+pkmn-jp-tcg24863	4196	National Pokédex Beginning Set
+pkmn-jp-tcg24945	6963	Mega Gengar ex, Mega Dragonite ex & Mega Feraligatr ex Special Deck Set
+pkmn-jp-tcg24956	6932	Aura Seeker Booster Box Case
+pkmn-jp-tcg24972	6239	Premium Trainer Box MEGA
+pkmn-jp-web1	4355	même liste de cartes
+pkmn-lc	1535	Legendary Collection Booster
+pkmn-mcd26	6940	McDonald's Collection 2026 Booster
+pkmn-mfb	5526	My First Battle: Bulbasaur & Pikachu
+pkmn-np	1608	même liste de cartes
+pkmn-pl4	1565	Arceus Booster
+pkmn-pop5	1617	POP Series 5 Booster
+pkmn-pop6	1618	POP Series 6 Booster
+pkmn-pop8	1620	POP Series 8 Booster
+pkmn-prof	3108	même liste de cartes
+pkmn-ru1	1634	Pokémon Rumble: Game Box
+pkmn-si1	1633	Southern Islands Collection
+pkmn-sma	2514	Hidden Fates Elite Trainer Box
+pkmn-sve	5224	même liste de cartes
+pkmn-tk-xy-b	1632	XY Trainer Kit: Bisharp and Wigglytuff
+pkmn-tk-xy-latia	1683	XY Trainer Kit: Latias and Latios
+pkmn-tk-xy-latio	1683	XY Trainer Kit: Latias and Latios
+pkmn-tk-xy-n	1631	XY Trainer Kit
+pkmn-tk-xy-p	1707	XY Trainer Kit: Pikachu Libre & Suicune
+pkmn-tk-xy-su	1707	XY Trainer Kit: Pikachu Libre & Suicune
+pkmn-tk-xy-sy	1631	XY Trainer Kit
+pkmn-tk-xy-w	1632	XY Trainer Kit: Bisharp and Wigglytuff
+pkmn-ttbb22	5138	Trick or Trade BOOster
+pkmn-ttbb23	5405	Trick or Trade 2023 BOOster
+pkmn-ttbb24	5796	Trick or Trade 2024 BOOster
+pkmn-xyp	1612	même liste de cartes

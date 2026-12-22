@@ -155,7 +155,7 @@ internal fun priceProvenance(
         "cardmarket_estimate" -> context.getString(R.string.source_cardmarket_estimate)
         "cardmarket_floor_nm" -> context.getString(R.string.source_cardmarket_floor)
         "ebay_sold_avg" -> context.getString(R.string.source_ebay_sold)
-        "tcgplayer_market" -> "TCGplayer · market"
+        "tcgplayer_market" -> context.getString(R.string.source_tcgplayer_us)
         "mercari_jp" -> "Mercari JP"
         null -> return PriceProvenance(context.getString(noPriceText), stale = false)
         else -> source
@@ -173,7 +173,6 @@ internal fun priceProvenance(
 
 /** Pourquoi une carte n'a pas de cote (voir `no_price_reason` côté moteur). */
 internal fun noPriceText(reason: String?): Int = when (reason) {
-    "japanese" -> R.string.no_price_japanese
     "pocket" -> R.string.no_price_pocket
     else -> R.string.no_price_recorded
 }

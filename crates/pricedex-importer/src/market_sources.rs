@@ -652,12 +652,17 @@ pub struct TcgcsvList<T> {
 #[serde(rename_all = "camelCase")]
 pub struct TcgcsvGroup {
     pub group_id: u64,
+    #[serde(default)]
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TcgcsvPrice {
     pub product_id: i64,
+    /// Version : « Normal », « Holofoil », « 1st Edition »…
+    #[serde(default)]
+    pub sub_type_name: String,
     #[serde(default)]
     pub market_price: Option<f64>,
     #[serde(default)]
@@ -667,6 +672,14 @@ pub struct TcgcsvPrice {
 }
 
 impl TcgcsvPrice {
+    /// Prix des ventes seulement, en centimes de dollar. Pour une carte rare, le prix médian est
+    /// celui de quelques annonces jamais vendues : il ne vaut pas une cote.
+    pub fn sold_cents(&self) -> Option<i64> {
+        self.market_price
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|v| (v * 100.0).round() as i64)
+    }
+
     /// Prix de marché TCGplayer, sinon prix médian, en centimes de dollar.
     pub fn market_cents(&self) -> Option<i64> {
         [self.market_price, self.mid_price]

@@ -506,7 +506,6 @@ struct CardDetailSheetView: View {
         case "mercari_jp": label = "Mercari JP"
         case .none:
             switch noPriceReason {
-            case "japanese": return (tr("Cote non disponible pour les cartes japonaises"), false)
             case "pocket": return (tr("Carte du jeu mobile Pocket : elle ne se vend pas, donc pas de cote"), false)
             default: return (tr("Aucune cote relevée pour cette carte"), false)
             }
