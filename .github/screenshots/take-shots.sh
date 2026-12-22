@@ -27,7 +27,12 @@ except Exception:
 mode, keys = sys.argv[1], sys.argv[2:]
 for n in root.iter("node"):
     t, c = n.get("text") or "", n.get("content-desc") or ""
-    hit = (t in keys or c in keys) if mode == "exact" else any(k in t or k in c for k in keys)
+    if mode == "exact":
+        hit = t in keys or c in keys
+    elif mode == "card":  # « Victini », « Victini ×2 », « Victini, 012/086 », mais pas « Victinidé »
+        hit = any(s == k or (s.startswith(k) and not s[len(k)].isalnum()) for s in (t, c) if s for k in keys if k)
+    else:
+        hit = any(k in t or k in c for k in keys)
     if hit:
         x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
         print((x1 + x2) // 2, (y1 + y2) // 2)
@@ -76,9 +81,11 @@ adb push demo.db /data/local/tmp/pricedex.db > /dev/null
 mapfile -t NAMES < demo-cards.txt
 # La première carte visible sur l'accueil de chaque style. Le nom affiché est celui de la langue de
 # l'exemplaire, pas de l'interface : le fichier donne les deux. Un défilement si besoin.
-open_first() { tap contains "${NAMES[@]}" || { adb shell input swipe 540 1500 540 700 400; sleep 2; tap contains "${NAMES[@]}"; }; }
+open_first() { tap card "${NAMES[@]}" || { adb shell input swipe 540 1500 540 700 400; sleep 2; tap card "${NAMES[@]}"; }; }
 
 install_state false bourse
+# Tout premier lancement, plus lent : les cotes du jour doivent être arrivées avant la capture.
+sleep 25
 shot 01-accueil
 # La fiche défile par la marge gauche, à côté de la carte.
 open_first && { sleep 6; shot 02-fiche; for _ in 1 2; do adb shell input swipe 60 1500 60 500 400; sleep 1; done; sleep 2; shot 03-fiche-courbe; adb shell input keyevent 4; sleep 2; }

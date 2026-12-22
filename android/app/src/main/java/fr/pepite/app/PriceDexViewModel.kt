@@ -119,7 +119,9 @@ class PriceDexViewModel(
 
     init {
         viewModelScope.launch {
-            refreshAll()
+            // Lue en entier avant les cotes du jour : sinon, l'ancienne valeur s'affichait à côté
+            // des variations déjà à jour.
+            reload()
             if (isInstallingCatalog) installBundledCatalog()
             syncPricesNow()
             if (cloudSession.isLoggedIn) {
