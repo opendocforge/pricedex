@@ -74,14 +74,14 @@ impl VisualIndex {
         let scales = r.f32s(dim)?;
         let raw = r.take(features.checked_mul(dim)?.checked_mul(2)?)?;
         let projection = raw
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .enumerate()
             .map(|(i, b)| f32::from(i16::from_le_bytes([b[0], b[1]])) * scales[i % dim])
             .collect();
         let ids: Vec<u64> = r
             .take(count.checked_mul(8)?)?
-            .chunks_exact(8)
-            .map(|b| u64::from_le_bytes(b.try_into().expect("8 octets")))
+            .as_chunks::<8>().0.iter()
+            .map(|b| u64::from_le_bytes(*b))
             .collect();
         let vectors: Vec<i8> = r.take(count.checked_mul(dim)?)?.iter().map(|&b| b as i8).collect();
         let norms = vectors
@@ -147,7 +147,7 @@ impl VisualIndex {
         let mut sums = vec![0u32; cells * 3];
         for y in 0..VIEW_H {
             let row = &view[y * VIEW_W * 3..(y + 1) * VIEW_W * 3];
-            for (x, px) in row.chunks_exact(3).enumerate() {
+            for (x, px) in row.as_chunks::<3>().0.iter().enumerate() {
                 let c = (y / bh * self.grid_w + x / bw) * 3;
                 sums[c] += u32::from(px[0]);
                 sums[c + 1] += u32::from(px[1]);
@@ -156,7 +156,7 @@ impl VisualIndex {
         }
         let area = (bw * bh) as f32;
         let mut features = vec![0f32; cells * 3];
-        for (i, s) in sums.chunks_exact(3).enumerate() {
+        for (i, s) in sums.as_chunks::<3>().0.iter().enumerate() {
             let (r, g, b) = (s[0] as f32 / area, s[1] as f32 / area, s[2] as f32 / area);
             let y = 0.299 * r + 0.587 * g + 0.114 * b;
             features[i] = y;
@@ -229,7 +229,7 @@ impl<'a> Reader<'a> {
         self.take(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
     fn f32s(&mut self, n: usize) -> Option<Vec<f32>> {
-        Some(self.take(n.checked_mul(4)?)?.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
+        Some(self.take(n.checked_mul(4)?)?.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
     }
 }
 
