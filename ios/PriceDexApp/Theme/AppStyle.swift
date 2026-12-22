@@ -1,6 +1,6 @@
 import Foundation
 
-/// Les trois présentations de l'app, au choix dans « Plus » → « Apparence ». Chacune a ses
+/// Les trois présentations de l'app, au choix en haut de « Plus ». Chacune a ses
 /// couleurs (claires et sombres), sa police et ses écrans d'accueil, de collection et de carte.
 /// Mêmes clés et mêmes couleurs que `AppStyle.kt` sur Android.
 enum AppStyle: String, CaseIterable, Identifiable {

@@ -14,6 +14,7 @@ struct PlusView: View {
     @State private var csvError: String?
 
     private enum ToolSection: String, CaseIterable {
+        case style = "Style de l'app"
         case collection = "Ma collection"
         case market = "Marché"
         case account = "Compte"
@@ -47,6 +48,9 @@ struct PlusView: View {
         let cards = Int(stats?.totalCards ?? 0)
         let sets = Int(stats?.totalSets ?? 0)
         return [
+            // En tête : sinon personne ne le trouve.
+            Entry(id: "appearance", section: .style, title: "Apparence", subtitle: "",
+                  keywords: "apparence style thème sombre clair dark light mode bourse vitrine classeur", symbol: "circle.lefthalf.filled", kind: .appearance),
             Entry(id: "species", section: .collection, title: "Index des espèces", subtitle: "Toutes les espèces, cochées d'après ta collection",
                   keywords: "pokedex espèces pokémon numéro national", symbol: "pawprint", kind: .route(.species)),
             Entry(id: "wishlist", section: .collection, title: "Wishlist", subtitle: "Les cartes que tu cherches",
@@ -80,8 +84,6 @@ struct PlusView: View {
                   symbol: store.isCloudLoggedIn ? "checkmark.icloud" : "icloud",
                   tint: store.isCloudLoggedIn ? Obsidian.gain : Obsidian.textSecondary,
                   kind: .action({ nav.showCloudSheet = true })),
-            Entry(id: "appearance", section: .account, title: "Apparence", subtitle: "",
-                  keywords: "apparence style thème sombre clair dark light mode bourse vitrine classeur", symbol: "circle.lefthalf.filled", kind: .appearance),
             Entry(id: "reveal", section: .account, title: "Animation du scanner",
                   subtitle: (RevealStyle(rawValue: revealStyleRaw) ?? .holo).summary,
                   keywords: "animation scanner holo éclat révélation effet carte trouvée", symbol: "sparkles", kind: .reveal),
@@ -203,8 +205,11 @@ struct PlusView: View {
         }
     }
 
+    /// « 0.14.0 (1632950) » : le nombre entre parenthèses change à chaque construction, pas la version.
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        return "\(version) (\(info?["CFBundleVersion"] as? String ?? "?"))"
     }
 
     private func consumeJump() {
@@ -237,10 +242,7 @@ struct PlusView: View {
                 .padding(.bottom, 12)
             }
         case .appearance:
-            VStack(alignment: .leading, spacing: 4) {
-                rowLabel(entry, chevron: false)
-                AppearancePicker().padding(.horizontal, 14).padding(.bottom, 14)
-            }
+            AppearancePicker().padding(14)
         case .reveal:
             HStack {
                 rowLabel(entry, chevron: false)

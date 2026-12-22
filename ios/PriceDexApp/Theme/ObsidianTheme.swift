@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Couleurs du style et de la luminosité choisis (réglage « Apparence » dans Plus). Lire une couleur
+/// Couleurs du style et de la luminosité choisis (en haut de « Plus »). Lire une couleur
 /// dans le corps d'une vue l'abonne au réglage. Miroir de `ObsidianPalette` côté Android.
 enum Obsidian {
     private static var palette: StyleColors { Appearance.shared.colors }

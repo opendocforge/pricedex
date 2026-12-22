@@ -1,27 +1,20 @@
 import SwiftUI
 
-/// Réglage « Apparence » : le style de l'app, chacun avec un aperçu dans ses couleurs, puis la luminosité.
+/// Le style de l'app en trois vignettes, chacune dans ses couleurs et sa police, puis la luminosité.
 struct AppearancePicker: View {
     var body: some View {
         let appearance = Appearance.shared
         VStack(alignment: .leading, spacing: 10) {
-            Text("Style de l'app")
-                .font(.app(.subheadline, .semibold))
-                .foregroundStyle(Obsidian.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            ForEach(AppStyle.allCases) { style in
-                StyleRow(style: style, active: style == appearance.style) {
-                    withAnimation(.easeInOut(duration: 0.2)) { appearance.setStyle(style) }
+            HStack(spacing: 8) {
+                ForEach(AppStyle.allCases) { style in
+                    StyleTile(style: style, active: style == appearance.style) {
+                        withAnimation(.easeInOut(duration: 0.2)) { appearance.setStyle(style) }
+                    }
                 }
             }
-            Text("Tes cartes et tes prix ne changent pas, seulement leur présentation.")
+            Text(verbatim: appearance.style.pitch)
                 .font(.app(.footnote))
                 .foregroundStyle(Obsidian.textSecondary)
-            Text("Luminosité")
-                .font(.app(.subheadline, .semibold))
-                .foregroundStyle(Obsidian.textPrimary)
-                .padding(.top, 6)
-                .accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
                 brightness("Clair", dark: false)
                 brightness("Sombre", dark: true)
@@ -45,8 +38,8 @@ struct AppearancePicker: View {
     }
 }
 
-/// Une ligne dans les couleurs et la police du style qu'elle propose.
-private struct StyleRow: View {
+/// Une vignette : l'aperçu, puis le nom, en couleurs inversées quand le style est choisi.
+private struct StyleTile: View {
     let style: AppStyle
     let active: Bool
     let onSelect: () -> Void
@@ -55,28 +48,20 @@ private struct StyleRow: View {
         let appearance = Appearance.shared
         let colors = StyleColors.palette(style, dark: appearance.darkMode, tone: appearance.tone)
         Button(action: onSelect) {
-            HStack(spacing: 0) {
-                StylePreview(style: style, colors: colors).frame(width: 112, height: 104).clipped()
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: style.name)
-                        .font(.custom(AppFont.name(style, .bold), size: 17, relativeTo: .headline))
-                        .foregroundStyle(Color(hex: colors.textPrimary))
-                    Text(verbatim: style.pitch)
-                        .font(.custom(AppFont.name(style, .regular), size: 15, relativeTo: .subheadline))
-                        .foregroundStyle(Color(hex: colors.textSecondary))
-                }
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 8)
-                .padding(.trailing, 8)
-                if active {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundStyle(Color(hex: colors.textPrimary))
-                        .padding(.trailing, 14)
-                }
+            VStack(spacing: 0) {
+                StylePreview(style: style, colors: colors)
+                    .aspectRatio(StylePreview.size.width / StylePreview.size.height, contentMode: .fit)
+                    .clipped()
+                Text(verbatim: style.name)
+                    .font(.custom(AppFont.name(style, .bold), size: 15, relativeTo: .subheadline))
+                    .foregroundStyle(Color(hex: active ? colors.background : colors.textPrimary))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(Color(hex: active ? colors.textPrimary : colors.background))
             }
-            .frame(minHeight: 104)
             .background(Color(hex: colors.background))
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .overlay(
@@ -85,7 +70,10 @@ private struct StyleRow: View {
             )
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
+        .frame(maxWidth: 140)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: style.name))
+        .accessibilityHint(Text(verbatim: style.pitch))
         .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
     }
 }
@@ -95,8 +83,13 @@ private struct StylePreview: View {
     let style: AppStyle
     let colors: StyleColors
 
+    /// Taille des dessins : ils sont agrandis ou réduits à la largeur de la vignette.
+    static let size = CGSize(width: 98, height: 104)
+
     var body: some View {
-        Canvas { context, _ in
+        Canvas { context, size in
+            var context = context
+            context.scaleBy(x: size.width / Self.size.width, y: size.width / Self.size.width)
             switch style {
             case .bourse: bourse(context)
             case .vitrine: vitrine(context)

@@ -260,6 +260,10 @@ jobs:
       - name: Generate the Xcode project
         run: |
           brew install xcodegen
+          # Même numéro de build que le versionCode Android : il change à chaque commit.
+          BUILD=$(( ($(git log -1 --format=%ct) - 1700000000) / 60 ))
+          sed -i '' "s/CURRENT_PROJECT_VERSION: \"1\"/CURRENT_PROJECT_VERSION: \"$BUILD\"/" ios/project.yml
+          grep -q "CURRENT_PROJECT_VERSION: \"$BUILD\"" ios/project.yml
           cd ios && xcodegen generate
 
       - name: Build the app, the widget and the tests (simulator)

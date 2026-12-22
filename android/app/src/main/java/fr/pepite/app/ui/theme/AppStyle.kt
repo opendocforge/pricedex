@@ -9,7 +9,7 @@ import androidx.compose.ui.text.font.FontWeight
 import fr.pepite.app.R
 
 /**
- * Les trois présentations de l'app, au choix dans « Plus » → « Apparence ». Chacune a ses
+ * Les trois présentations de l'app, au choix en haut de « Plus ». Chacune a ses
  * couleurs (claires et sombres), sa police et ses écrans d'accueil, de collection et de carte.
  */
 enum class AppStyle(val key: String, val nameRes: Int, val pitchRes: Int) {

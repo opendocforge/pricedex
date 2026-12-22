@@ -8,9 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,12 +24,16 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.pepite.app.R
 import fr.pepite.app.ui.theme.AppStyle
@@ -42,33 +43,22 @@ import fr.pepite.app.ui.theme.PriceDexColors
 import fr.pepite.app.ui.theme.fontFor
 import fr.pepite.app.ui.theme.paletteFor
 
-/** Réglage « Apparence » : le style de l'app, chacun avec un aperçu dans ses couleurs, puis la luminosité. */
+/** Le style de l'app en trois vignettes, chacune dans ses couleurs et sa police, puis la luminosité. */
 @Composable
 internal fun AppearancePicker() {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            stringResource(R.string.app_style_title),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = ObsidianPalette.TextPrimary
-        )
-        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppStyle.entries.forEach { style ->
-                StyleRow(style, style == ObsidianPalette.style) { ObsidianPalette.setStyle(context, style) }
+                StyleTile(style, style == ObsidianPalette.style, Modifier.weight(1f, fill = false)) {
+                    ObsidianPalette.setStyle(context, style)
+                }
             }
         }
         Text(
-            stringResource(R.string.app_style_help),
+            stringResource(ObsidianPalette.style.pitchRes),
             style = MaterialTheme.typography.bodySmall,
             color = ObsidianPalette.TextSecondary
-        )
-        Text(
-            stringResource(R.string.brightness),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = ObsidianPalette.TextPrimary,
-            modifier = Modifier.padding(top = 6.dp)
         )
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(false to R.string.appearance_light, true to R.string.appearance_dark).forEach { (dark, label) ->
@@ -93,50 +83,50 @@ internal fun AppearancePicker() {
     }
 }
 
-/** Une ligne dans les couleurs et la police du style qu'elle propose. */
+/** Largeur des dessins : ils sont agrandis ou réduits à celle de la vignette. */
+private val PreviewWidth = 98.dp
+private val PreviewHeight = 104.dp
+
+/** Une vignette : l'aperçu, puis le nom, en couleurs inversées quand le style est choisi. */
 @Composable
-private fun StyleRow(style: AppStyle, active: Boolean, onSelect: () -> Unit) {
+private fun StyleTile(style: AppStyle, active: Boolean, modifier: Modifier, onSelect: () -> Unit) {
     val colors = paletteFor(style, ObsidianPalette.darkMode, ObsidianPalette.tone)
     val shape = RoundedCornerShape(14.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
+    val pitch = stringResource(style.pitchRes)
+    Column(
+        modifier
+            .widthIn(max = 140.dp)
             .clip(shape)
             .background(colors.background)
             .border(BorderStroke(if (active) 3.dp else 1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border), shape)
             .selectable(selected = active, role = Role.RadioButton, onClick = onSelect)
-            .height(104.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .semantics { stateDescription = pitch }
     ) {
-        Canvas(Modifier.width(112.dp).fillMaxHeight()) {
+        Canvas(Modifier.fillMaxWidth().aspectRatio(PreviewWidth / PreviewHeight)) {
             clipRect {
-                when (style) {
-                    AppStyle.BOURSE -> drawBourse(colors)
-                    AppStyle.VITRINE -> drawVitrine(colors)
-                    AppStyle.CLASSEUR -> drawClasseur(colors)
+                scale(size.width / PreviewWidth.toPx(), pivot = Offset.Zero) {
+                    when (style) {
+                        AppStyle.BOURSE -> drawBourse(colors)
+                        AppStyle.VITRINE -> drawVitrine(colors)
+                        AppStyle.CLASSEUR -> drawClasseur(colors)
+                    }
                 }
             }
         }
-        Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                stringResource(style.nameRes),
-                style = MaterialTheme.typography.titleMedium.copy(fontFamily = fontFor(style), fontWeight = FontWeight.Bold),
-                color = colors.textPrimary
-            )
-            Text(
-                stringResource(style.pitchRes),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = fontFor(style)),
-                color = colors.textSecondary
-            )
-        }
-        if (active) {
-            Icon(
-                Icons.Rounded.CheckCircle,
-                contentDescription = null,
-                tint = colors.textPrimary,
-                modifier = Modifier.padding(end = 14.dp).size(22.dp)
-            )
-        }
+        Text(
+            stringResource(style.nameRes),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = fontFor(style), fontWeight = FontWeight.Bold),
+            color = if (active) colors.background else colors.textPrimary,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(if (active) colors.textPrimary else colors.background)
+                .heightIn(min = 36.dp)
+                .padding(horizontal = 4.dp, vertical = 4.dp)
+                .wrapContentHeight()
+        )
     }
 }
 

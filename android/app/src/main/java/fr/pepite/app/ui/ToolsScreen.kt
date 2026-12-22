@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.pm.PackageInfoCompat
 import fr.pepite.app.ui.theme.HairlineCard
 import fr.pepite.app.ui.theme.ObsidianPalette
 import uniffi.pricedex_ffi.FfiCard
@@ -119,6 +120,10 @@ fun ToolsAndSettingsScreen(
 
     // Le menu est une liste d'entrées : la recherche filtre sur le titre, le sous-titre et des mots-clés.
     val entries = listOf(
+        // Le style de l'app et sa luminosité, en tête : sinon personne ne les trouve.
+        ToolEntry(ToolSection.STYLE, stringResource(R.string.appearance), "", "apparence style thème sombre clair bourse vitrine classeur dark light mode theme binder", null) {
+            AppearancePicker()
+        },
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.wishlist), stringResource(R.string.tools_wishlist_subtitle), "souhaits wishlist envies", Icons.Rounded.FavoriteBorder, onClick = onOpenWishlist),
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.duplicates), stringResource(R.string.duplicates_subtitle), "doublons duplicates double", Icons.Rounded.ContentCopy, onClick = onOpenDuplicates),
         ToolEntry(ToolSection.COLLECTION, stringResource(R.string.national_pokedex), stringResource(R.string.tools_pokedex_subtitle), "pokedex espèces species", Icons.Rounded.Pets, onClick = onOpenPokedex),
@@ -176,10 +181,6 @@ fun ToolsAndSettingsScreen(
             if (cloudConnected) ObsidianPalette.Gain else ObsidianPalette.TextSecondary,
             onClick = onOpenCloud
         ),
-        // Apparence : le style de l'app et sa luminosité ; les deux choix sont mémorisés.
-        ToolEntry(ToolSection.ACCOUNT, stringResource(R.string.appearance), "", "apparence style thème sombre clair bourse vitrine classeur dark light mode theme binder", null) {
-            AppearancePicker()
-        },
         // Animation quand le scanner trouve une carte : trois styles, avec un aperçu sans scanner.
         ToolEntry(ToolSection.ACCOUNT, stringResource(R.string.reveal_setting), "", "animation scanner carte trouvée effet holo éclat révélation", null) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -379,6 +380,7 @@ fun ToolsAndSettingsScreen(
 }
 
 private enum class ToolSection(val titleRes: Int) {
+    STYLE(R.string.app_style_title),
     COLLECTION(R.string.tools_section_my_collection),
     MARKET(R.string.tools_section_market),
     ACCOUNT(R.string.tools_section_profile)
@@ -475,10 +477,14 @@ private fun SettingsRow(
 }
 
 
+/** « 0.14.0 (1632950) » : le nombre entre parenthèses change à chaque APK, pas la version. */
 @Composable
 private fun appVersion(): String {
     val context = LocalContext.current
     return remember {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+        runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            "${info.versionName} (${PackageInfoCompat.getLongVersionCode(info)})"
+        }.getOrNull() ?: "?"
     }
 }

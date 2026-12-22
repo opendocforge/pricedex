@@ -700,8 +700,6 @@
     <string name="style_classeur">Classeur</string>
     <string name="style_classeur_pitch">Tes pages et tes cases vides, comme en vrai.</string>
     <string name="app_style_title">Style de l\'app</string>
-    <string name="app_style_help">Tes cartes et tes prix ne changent pas, seulement leur présentation.</string>
-    <string name="brightness">Luminosité</string>
     <string name="alert_reached_line">%1$s : %2$s (seuil %3$s)</string>
     <string name="amounts_hidden">Montants masqués</string>
     <string name="binder_a11y">%1$s, complété à %2$d %%</string>
