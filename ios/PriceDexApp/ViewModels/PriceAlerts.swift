@@ -45,15 +45,20 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationTaps()
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
     }
 
+    // Variante avec rappel, et non `async` : iOS exige que la fin soit signalée sur le fil principal,
+    // sinon l'app se ferme en s'ouvrant depuis la notification.
     func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                didReceive response: UNNotificationResponse) async {
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
         let card = response.notification.request.content.userInfo[PriceAlertNotifier.cardKey] as? String
-        await MainActor.run {
+        Task { @MainActor in
             if let card { AppNavigation.shared.openCard(card) }
+            completionHandler()
         }
     }
 }

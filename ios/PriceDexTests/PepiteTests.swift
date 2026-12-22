@@ -4,6 +4,7 @@ import XCTest
 
 /// Règles propres à l'app iPhone (le moteur a ses propres tests, en Rust). Lancés en français :
 /// voir `-testLanguage fr` dans la CI.
+@MainActor
 final class FormatTests: XCTestCase {
     /// Espaces insécables (fines ou non) ramenées à une espace simple.
     private func plain(_ s: String) -> String {

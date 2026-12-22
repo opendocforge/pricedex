@@ -45,7 +45,7 @@ struct PriceDexApp: App {
             if phase == .background { PriceRefreshTask.schedule() }
         }
         .backgroundTask(.appRefresh(PriceRefreshTask.identifier)) {
-            await PriceRefreshTask.schedule()
+            PriceRefreshTask.schedule()
             await PriceDexStore.shared.syncPricesFromNetwork()
         }
     }
