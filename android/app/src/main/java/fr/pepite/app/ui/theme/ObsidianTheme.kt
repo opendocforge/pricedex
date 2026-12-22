@@ -107,7 +107,7 @@ val DarkPriceDexColors = PriceDexColors(
 )
 
 /**
- * Palette du style et de la luminosité choisis (Bourse, clair par défaut). Lire une couleur
+ * Palette du style et de la luminosité choisis (Vitrine, clair par défaut). Lire une couleur
  * pendant l'affichage abonne l'écran au choix : en changer redessine toute l'app.
  */
 object ObsidianPalette {
@@ -116,7 +116,7 @@ object ObsidianPalette {
     private const val KEY_STYLE = "app_style"
     private const val KEY_TONE = "vitrine_tone"
 
-    var style: AppStyle by mutableStateOf(AppStyle.BOURSE)
+    var style: AppStyle by mutableStateOf(AppStyle.fromKey(null))
         private set
 
     /** Le choix « Clair » ou « Sombre » de la personne. */

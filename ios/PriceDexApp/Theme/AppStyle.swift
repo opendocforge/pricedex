@@ -13,7 +13,8 @@ enum AppStyle: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    init(key: String?) { self = key.flatMap(AppStyle.init(rawValue:)) ?? .bourse }
+    /// Vitrine tant que rien n'est choisi.
+    init(key: String?) { self = key.flatMap(AppStyle.init(rawValue:)) ?? .vitrine }
 
     var name: String {
         switch self {

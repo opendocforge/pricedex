@@ -60,8 +60,8 @@ class AppStyleTest {
 
     @Test
     fun unknownOrMissingChoiceFallsBackToBourse() {
-        assertEquals(AppStyle.BOURSE, AppStyle.fromKey(null))
-        assertEquals(AppStyle.BOURSE, AppStyle.fromKey("autre"))
+        assertEquals(AppStyle.VITRINE, AppStyle.fromKey(null))
+        assertEquals(AppStyle.VITRINE, AppStyle.fromKey("autre"))
         AppStyle.entries.forEach { assertEquals(it, AppStyle.fromKey(it.key)) }
     }
 }

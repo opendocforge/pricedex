@@ -23,7 +23,8 @@ enum class AppStyle(val key: String, val nameRes: Int, val pitchRes: Int) {
     CLASSEUR("classeur", R.string.style_classeur, R.string.style_classeur_pitch);
 
     companion object {
-        fun fromKey(key: String?): AppStyle = entries.firstOrNull { it.key == key } ?: BOURSE
+        /** Vitrine tant que rien n'est choisi. */
+        fun fromKey(key: String?): AppStyle = entries.firstOrNull { it.key == key } ?: VITRINE
     }
 }
 
