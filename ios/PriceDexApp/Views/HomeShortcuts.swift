@@ -33,15 +33,15 @@ struct HomeShortcuts: View {
                 ForEach(order, id: \.self) { shortcut in
                     switch shortcut {
                     case .wishlist:
-                        chip("heart", tr("Wishlist · \(counts.wishlist)")) { nav.openInCollection(.wishlist) }
+                        chip("heart", "\(tr("Wishlist")) \(counts.wishlist)") { nav.openInCollection(.wishlist) }
                     case .duplicates:
-                        chip("square.on.square", tr("Doublons · \(counts.duplicates)")) { nav.openInCollection(.duplicates) }
+                        chip("square.on.square", "\(tr("Doublons")) \(counts.duplicates)") { nav.openInCollection(.duplicates) }
                     case .pinned:
                         chip("pin", tr("Épinglé : \(pinnedSetName ?? "")")) { nav.openInCollection(.set(pinnedSetId)) }
                     case .trades:
-                        chip("arrow.left.arrow.right", "Échanges") { nav.openInPlus(.trade) }
+                        chip("arrow.left.arrow.right", tr("Échanges")) { nav.openInPlus(.trade) }
                     case .alerts:
-                        chip("bell", tr("Alertes · \(counts.alerts)")) { nav.openInPlus(.alerts) }
+                        chip("bell", "\(tr("Alertes")) \(counts.alerts)") { nav.openInPlus(.alerts) }
                     }
                 }
             }
@@ -52,11 +52,11 @@ struct HomeShortcuts: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
-                uiText(label).font(.subheadline.weight(.medium)).lineLimit(1)
+                Text(verbatim: label).font(.app(.subheadline, .medium)).lineLimit(1)
             }
             .foregroundStyle(Obsidian.textPrimary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
             .background(Obsidian.surface)
             .overlay(Capsule().stroke(Obsidian.borderSubtle, lineWidth: 1))
             .clipShape(Capsule())
@@ -84,15 +84,15 @@ struct FirstStepsCard: View {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Premiers pas")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.app(.subheadline, .semibold))
                         .foregroundStyle(Obsidian.textPrimary)
                     Text("\(doneCount) sur \(steps.count)")
-                        .font(.caption)
+                        .font(.app(.caption))
                         .foregroundStyle(Obsidian.textMuted)
                 }
                 Spacer()
                 Button("Masquer", action: onHide)
-                    .font(.subheadline)
+                    .font(.app(.subheadline))
                     .foregroundStyle(Obsidian.textSecondary)
             }
             ForEach(steps) { step in
@@ -101,7 +101,7 @@ struct FirstStepsCard: View {
                         Image(systemName: step.done ? "checkmark.circle.fill" : "circle")
                             .foregroundStyle(step.done ? Obsidian.gain : Obsidian.textMuted)
                         uiText(step.label)
-                            .font(.subheadline)
+                            .font(.app(.subheadline))
                             .strikethrough(step.done)
                             .foregroundStyle(step.done ? Obsidian.textMuted : Obsidian.textPrimary)
                         Spacer()

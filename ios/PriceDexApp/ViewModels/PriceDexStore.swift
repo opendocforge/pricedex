@@ -37,11 +37,19 @@ final class PriceDexStore: ObservableObject {
     @Published var analytics: FfiPortfolioAnalytics?
     @Published var priceFeedUpdatedAt: String?
     @Published var isSyncingPrices: Bool = false
+    /// La dernière actualisation des cotes n'a pas abouti (hors ligne).
+    @Published var priceSyncFailed: Bool = false
     /// Raison du dernier ajout rapide qui a échoué ; affichée dans une alerte par `ContentView`.
     @Published var addCardError: String?
     /// Fiches des cartes et coffrets possédés, pour les visuels de la galerie d'accueil.
     @Published var ownedCardIndex: [String: FfiCard] = [:]
     @Published var sealedIndex: [String: FfiSealedProduct] = [:]
+    /// Objets de la collection prêts à afficher, avec leur variation sur 7 jours.
+    @Published private(set) var ownedItems: [OwnedItem] = []
+    /// Un classeur par extension commencée, le plus avancé d'abord.
+    @Published private(set) var binders: [SetBinder] = []
+    /// Augmente à chaque relecture de la collection : les écrans rechargent ce qui en dépend.
+    @Published private(set) var revision = 0
     /// Cartes posées sur la table d'échange, des deux côtés.
     @Published var tradeItems: [FfiTradeItem] = []
     /// Vrai pendant l'installation du catalogue embarqué (premier lancement, nouveau catalogue).
@@ -141,10 +149,13 @@ final class PriceDexStore: ObservableObject {
         Task { await installBundledData(needsCatalog: needsCatalog) }
     }
 
-    var shortPriceFeedDate: String {
-        guard let raw = priceFeedUpdatedAt, !raw.isEmpty else { return tr("hors-ligne") }
-        let parts = raw.prefix(10).split(separator: "-")
-        return parts.count == 3 ? "\(parts[2])/\(parts[1])" : String(raw.prefix(10))
+    /// Jour des cotes, « 21 décembre » ; `nil` tant qu'aucune n'est chargée.
+    var priceFeedDay: String? {
+        guard let raw = priceFeedUpdatedAt, let date = isoDayParser.date(from: String(raw.prefix(10))) else { return nil }
+        let f = DateFormatter()
+        f.locale = AppLanguage.locale
+        f.setLocalizedDateFormatFromTemplate("dMMMM")
+        return f.string(from: date)
     }
 
     private func persistCloudSession() {
@@ -413,8 +424,10 @@ final class PriceDexStore: ObservableObject {
               let http = resp as? HTTPURLResponse,
               (200...299).contains(http.statusCode),
               let body = String(data: data, encoding: .utf8) else {
+            priceSyncFailed = true
             return
         }
+        priceSyncFailed = false
         let updated = (try? engine.applyPriceFeedJson(json: body)) ?? 0
         priceFeedUpdatedAt = engine.priceFeedUpdatedAt()
         if updated > 0 {
@@ -546,9 +559,26 @@ final class PriceDexStore: ObservableObject {
             sealedIndex = Dictionary(((try? engine.listSealedProducts()) ?? []).map { ($0.id, $0) },
                                      uniquingKeysWith: { first, _ in first })
         }
+        let changes = ((try? engine.ownedPriceChanges(days: 7)) ?? []).map { (priceChangeKey($0.itemKind, $0.catalogId), $0) }
+        ownedItems = PriceDex.ownedItems(
+            entries: portfolio.entries, cards: ownedCardIndex, sealed: sealedIndex, sets: sets,
+            changes: Dictionary(changes, uniquingKeysWith: { first, _ in first })
+        )
+        binders = setBinders(items: ownedItems, sets: sets, ownedBySet: (try? engine.ownedCardCountBySet()) ?? [:])
         tradeHistory = (try? engine.listTradeHistory()) ?? []
         alerts = (try? engine.checkTriggeredAlerts()) ?? []
+        revision += 1
         persistWidgetSnapshot()
+    }
+
+    /// Retire un objet de la collection (demandé depuis l'accueil ou l'onglet Collection).
+    func removeItem(_ item: OwnedItem) {
+        do {
+            _ = try engine.removeCollectionEntry(entryId: item.entry.entryId)
+            refreshPortfolio()
+        } catch {
+            addCardError = tr("\(item.name) n'a pas été retirée : \(Self.describe(error))")
+        }
     }
 
     func completeCurrentTrade() {

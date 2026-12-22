@@ -1,54 +1,35 @@
 import SwiftUI
 
-/// Palette « Monochrome » : blanc par défaut, noir au choix (réglage « Apparence » dans Plus).
-/// Chaque couleur suit le mode de l'interface ; l'app impose ce mode avec `.preferredColorScheme`.
-/// Miroir de `LightPriceDexColors` / `DarkPriceDexColors` côté Android.
-enum ObsidianUI {
-    static let background = dynamic(0xFFFFFF, 0x000000)
-    static let surface = dynamic(0xF6F6F7, 0x111113)
-    static let surfaceElevated = dynamic(0xEEEEF0, 0x1C1C1E)
-    static let navBackground = dynamic(0xFFFFFF, 0x000000)
-    static let border = dynamic(0xE4E4E7, 0x2C2C2E)
-    static let borderSubtle = dynamic(0xEFEFF1, 0x1C1C1E)
-    static let textPrimary = dynamic(0x0A0A0A, 0xFFFFFF)
-    static let textSecondary = dynamic(0x52525B, 0xA1A1AA)
-    static let textMuted = dynamic(0x63636B, 0x8E8E93) // contraste ≥ 5:1 sur fond et cartes
-    static let accent = dynamic(0x0A0A0A, 0xFFFFFF)
-    static let onAccent = dynamic(0xFFFFFF, 0x000000)
-    static let gain = dynamic(0x067A46, 0x34D399)
-    static let danger = dynamic(0xC62828, 0xF87171)
-    static let sky = dynamic(0x0369A1, 0x38BDF8)
-
-    private static func dynamic(_ light: UInt32, _ dark: UInt32) -> UIColor {
-        UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) }
-    }
-}
-
+/// Couleurs du style et de la luminosité choisis (réglage « Apparence » dans Plus). Lire une couleur
+/// dans le corps d'une vue l'abonne au réglage. Miroir de `ObsidianPalette` côté Android.
 enum Obsidian {
-    static let background = Color(uiColor: ObsidianUI.background)
-    static let surface = Color(uiColor: ObsidianUI.surface)
-    static let surfaceElevated = Color(uiColor: ObsidianUI.surfaceElevated)
-    static let navBackground = Color(uiColor: ObsidianUI.navBackground)
-    static let border = Color(uiColor: ObsidianUI.border)
-    static let borderSubtle = Color(uiColor: ObsidianUI.borderSubtle)
-    static let textPrimary = Color(uiColor: ObsidianUI.textPrimary)
-    static let textSecondary = Color(uiColor: ObsidianUI.textSecondary)
-    static let textMuted = Color(uiColor: ObsidianUI.textMuted)
-    /// Couleur de la marque : noir en clair, blanc en sombre (boutons, onglet actif, liens).
-    static let accent = Color(uiColor: ObsidianUI.accent)
-    static let accentTint = Color(uiColor: ObsidianUI.accent).opacity(0.08)
-    /// Texte posé sur `accent`.
-    static let onAccent = Color(uiColor: ObsidianUI.onAccent)
-    /// Hausse et succès ; `danger` pour la baisse et les erreurs.
-    static let gain = Color(uiColor: ObsidianUI.gain)
-    static let gainTint = Color(uiColor: ObsidianUI.gain).opacity(0.12)
-    static let danger = Color(uiColor: ObsidianUI.danger)
-    static let dangerTint = Color(uiColor: ObsidianUI.danger).opacity(0.12)
-    static let sky = Color(uiColor: ObsidianUI.sky)
-}
+    private static var palette: StyleColors { Appearance.shared.colors }
 
-/// Clé du réglage « Apparence » (faux = clair, le défaut).
-let themeDarkKey = "theme_dark"
+    static var background: Color { Color(hex: palette.background) }
+    static var surface: Color { Color(hex: palette.surface) }
+    static var surfaceElevated: Color { Color(hex: palette.surfaceElevated) }
+    static var navBackground: Color { Color(hex: palette.navBackground) }
+    static var border: Color { Color(hex: palette.border) }
+    static var borderSubtle: Color { Color(hex: palette.borderSubtle) }
+    static var textPrimary: Color { Color(hex: palette.textPrimary) }
+    static var textSecondary: Color { Color(hex: palette.textSecondary) }
+    static var textMuted: Color { Color(hex: palette.textMuted) }
+    /// Boutons, onglet actif, sélection.
+    static var accent: Color { Color(hex: palette.accent) }
+    static var accentTint: Color { Color(hex: palette.accent).opacity(palette.accentTint) }
+    /// Texte posé sur `accent`.
+    static var onAccent: Color { Color(hex: palette.onAccent) }
+    /// Hausse et succès ; `danger` pour la baisse et les erreurs.
+    static var gain: Color { Color(hex: palette.gain) }
+    static var gainTint: Color { chip(gain) }
+    static var danger: Color { Color(hex: palette.danger) }
+    static var dangerTint: Color { chip(danger) }
+    static var sky: Color { Color(hex: palette.sky) }
+    /// Fond d'une pastille dont le texte est de cette couleur.
+    static func chip(_ text: Color) -> Color { palette.chip.map { Color(hex: $0) } ?? text.opacity(0.12) }
+
+    static var isDark: Bool { palette.isDark }
+}
 
 extension UIColor {
     convenience init(hex: UInt32) {
@@ -115,10 +96,10 @@ struct PriceDexMark: View {
 
 /// Icône de l'onglet Scanner : rond plein à la couleur de la marque, viseur en négatif.
 /// Rendue en image, car la barre d'onglets colore sinon toutes les icônes en gris.
-func scannerTabImage(dark: Bool) -> UIImage {
+func scannerTabImage(_ colors: StyleColors) -> UIImage {
     let size = CGSize(width: 32, height: 32)
-    let background = dark ? UIColor.white : UIColor(hex: 0x0A0A0A)
-    let foreground = dark ? UIColor.black : UIColor.white
+    let background = UIColor(hex: colors.accent)
+    let foreground = UIColor(hex: colors.onAccent)
     let image = UIGraphicsImageRenderer(size: size).image { _ in
         background.setFill()
         UIBezierPath(ovalIn: CGRect(origin: .zero, size: size)).fill()
@@ -155,12 +136,12 @@ struct StatusPill: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .font(.app(size: 11, .semibold))
             .monospacedDigit()
             .foregroundStyle(color)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(color.opacity(0.12))
+            .background(Obsidian.chip(color))
             .clipShape(Capsule())
     }
 }
@@ -184,92 +165,54 @@ func uiText(_ s: String) -> Text {
     s.contains("%") ? Text(verbatim: s) : Text(LocalizedStringKey(s))
 }
 
-/// Libellé de section en petites capitales.
+/// Titre d'une section.
 struct SectionLabel: View {
     let text: String
     var body: some View {
         uiText(text)
-            .textCase(.uppercase)
-            .font(.system(size: 11, weight: .semibold))
-            .tracking(1.2)
-            .foregroundStyle(Obsidian.textMuted)
-    }
-}
-
-/// Courbe de portefeuille lissée, sans aplat, terminée par un point ;
-/// ligne pointillée à la valeur de départ de la période.
-struct PortfolioSparkline: View {
-    let points: [Double]
-    var color: Color = Obsidian.accent
-    var baseline: Color? = nil
-
-    var body: some View {
-        GeometryReader { geo in
-            let pts = coordinates(in: geo.size)
-            ZStack {
-                if let baseline, let first = pts.first {
-                    Path { p in
-                        p.move(to: CGPoint(x: 0, y: first.y))
-                        p.addLine(to: CGPoint(x: geo.size.width, y: first.y))
-                    }
-                    .stroke(baseline, style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
-                }
-                smoothPath(pts).stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                if let last = pts.last {
-                    Circle().fill(color.opacity(0.25)).frame(width: 14, height: 14).position(last)
-                    Circle().fill(color).frame(width: 7, height: 7).position(last)
-                }
-            }
-        }
-    }
-
-    private func coordinates(in size: CGSize) -> [CGPoint] {
-        guard points.count > 1, let lo = points.min(), let hi = points.max() else { return [] }
-        let range = max(hi - lo, 0.0001)
-        let step = size.width / CGFloat(points.count - 1)
-        return points.enumerated().map { i, v in
-            CGPoint(x: CGFloat(i) * step,
-                    y: size.height - CGFloat((v - lo) / range) * size.height * 0.84 - size.height * 0.08)
-        }
-    }
-
-    private func smoothPath(_ pts: [CGPoint]) -> Path {
-        var p = Path()
-        guard let first = pts.first else { return p }
-        p.move(to: first)
-        for i in 1..<pts.count {
-            let prev = pts[i - 1], cur = pts[i]
-            let midX = (prev.x + cur.x) / 2
-            p.addCurve(to: cur, control1: CGPoint(x: midX, y: prev.y), control2: CGPoint(x: midX, y: cur.y))
-        }
-        return p
+            .font(.app(.subheadline, .semibold))
+            .foregroundStyle(Obsidian.textPrimary)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
 /// Bouton principal : pilule pleine à la couleur de la marque.
 struct PrimaryButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Obsidian.onAccent)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(Obsidian.accent.opacity(configuration.isPressed ? 0.8 : 1))
-            .clipShape(Capsule())
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
+
+    /// Vue à part : c'est elle qui se redessine quand les couleurs changent.
+    private struct Face: View {
+        let configuration: ButtonStyleConfiguration
+
+        var body: some View {
+            configuration.label
+                .font(.app(size: 14, .semibold))
+                .foregroundStyle(Obsidian.onAccent)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Obsidian.accent.opacity(configuration.isPressed ? 0.8 : 1))
+                .clipShape(Capsule())
+        }
     }
 }
 
 /// Bouton secondaire à bordure fine.
 struct GhostButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(Obsidian.textPrimary)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(Obsidian.surface.opacity(configuration.isPressed ? 0.6 : 1))
-            .overlay(Capsule().stroke(Obsidian.border, lineWidth: 1))
-            .clipShape(Capsule())
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
+
+    private struct Face: View {
+        let configuration: ButtonStyleConfiguration
+
+        var body: some View {
+            configuration.label
+                .font(.app(size: 14, .medium))
+                .foregroundStyle(Obsidian.textPrimary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Obsidian.surface.opacity(configuration.isPressed ? 0.6 : 1))
+                .overlay(Capsule().stroke(Obsidian.border, lineWidth: 1))
+                .clipShape(Capsule())
+        }
     }
 }
 

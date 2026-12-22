@@ -54,6 +54,21 @@ targets:
         # Actualisation des cotes en arrière-plan : c'est elle qui déclenche les alertes de prix.
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [fr.pepite.app.prices]
+        # Une police par style d'affichage (Theme/AppFont.swift).
+        UIAppFonts:
+          - Geist-Regular.ttf
+          - Geist-Medium.ttf
+          - Geist-SemiBold.ttf
+          - Geist-Bold.ttf
+          - SofiaSans-Regular.ttf
+          - SofiaSans-Medium.ttf
+          - SofiaSans-SemiBold.ttf
+          - SofiaSans-Bold.ttf
+          - Gabarito-Regular.ttf
+          - Gabarito-Medium.ttf
+          - Gabarito-SemiBold.ttf
+          - Gabarito-Bold.ttf
+          - SofiaSansExtraCondensed-ExtraBold.ttf
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false

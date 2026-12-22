@@ -60,19 +60,19 @@ struct DuplicatesView: View {
                     CardThumb(url: slot.imageUrl, width: 40)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(slot.name)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.app(.subheadline, .semibold))
                             .foregroundStyle(Obsidian.textPrimary)
                             .lineLimit(1)
-                        Text(slot.number).font(.caption).foregroundStyle(Obsidian.textMuted)
+                        Text(slot.number).font(.app(.caption)).foregroundStyle(Obsidian.textMuted)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("×\(slot.ownedQuantity)")
-                            .font(.subheadline.weight(.bold))
+                            .font(.app(.subheadline, .bold))
                             .foregroundStyle(Obsidian.accent)
                         if let price = slot.marketPriceEurCents {
                             Text("\(priceFlag(slot.cardId)) \(formatCompactEuro(price))")
-                                .font(.caption).monospacedDigit()
+                                .font(.app(.caption)).monospacedDigit()
                                 .foregroundStyle(Obsidian.gain)
                         }
                     }
@@ -115,18 +115,18 @@ struct PriceAlertsView: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(alert.cardName)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.app(.subheadline, .semibold))
                             .foregroundStyle(Obsidian.textPrimary)
                             .lineLimit(1)
                         Text(alert.direction == "below" ? "Sous \(formatMoney(alert.thresholdCents, currency: alert.currency))" : "Au-dessus de \(formatMoney(alert.thresholdCents, currency: alert.currency))")
-                            .font(.caption)
+                            .font(.app(.caption))
                             .foregroundStyle(Obsidian.textMuted)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
                         if let current = alert.currentPriceCents {
                             Text(formatMoney(current, currency: alert.currency))
-                                .font(.subheadline.weight(.semibold)).monospacedDigit()
+                                .font(.app(.subheadline, .semibold)).monospacedDigit()
                                 .foregroundStyle(Obsidian.textPrimary)
                         }
                         if alert.triggered {
@@ -180,18 +180,18 @@ struct CardListRow: View {
             CardThumb(url: card.imageUrl, width: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text(card.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.app(.subheadline, .semibold))
                     .foregroundStyle(Obsidian.textPrimary)
                     .lineLimit(1)
                 Text([card.number, detail].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption)
+                    .font(.app(.caption))
                     .foregroundStyle(Obsidian.textMuted)
                     .lineLimit(1)
             }
             Spacer()
             if let price = card.marketPriceEurCents {
                 Text("\(priceFlag(card.id)) \(formatCompactEuro(price))")
-                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                    .font(.app(.subheadline, .semibold)).monospacedDigit()
                     .foregroundStyle(Obsidian.gain)
             }
         }
@@ -203,7 +203,7 @@ struct EmptyListMessage: View {
 
     var body: some View {
         uiText(text)
-            .font(.subheadline)
+            .font(.app(.subheadline))
             .foregroundStyle(Obsidian.textSecondary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)

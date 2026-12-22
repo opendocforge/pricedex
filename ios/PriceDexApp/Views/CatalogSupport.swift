@@ -77,34 +77,15 @@ func runInBackground<T>(_ work: @escaping @Sendable () -> T) async -> T {
 
 // MARK: - Rareté
 
-/// Rang de rareté, d'après les libellés FR/EN/JP du catalogue (même règle que sur Android).
-enum RarityTier { case unknown, common, rare, ultra, top }
-
-func rarityTier(_ rarity: String?) -> RarityTier {
-    let r = (rarity ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if r.isEmpty || ["inconnue", "japonaise", "none", "unconfirmed"].contains(r) { return .unknown }
-    let top = ["spéciale", "special art", "hyper", "magnifique", "secret", "mega ultra", "gold"]
-    let ultra = [
-        "ultra", "double rare", "triple", "illustration rare", "art rare", "super rare", "shiny", "chromatique",
-        "radiant", "radieux", "ace", "amazing", "prism", "high-tech", "legend", "lv.x", "vmax", "vstar",
-        "holo rare v", "break", "shining", "kagayaku", "classic collection", "collection classique",
-    ]
-    if top.contains(where: { r.contains($0) }) { return .top }
-    if ultra.contains(where: { r.contains($0) }) { return .ultra }
-    if r.contains("rare") || r.contains("holo") || r.contains("promo") { return .rare }
-    return .common
-}
-
 /// Dégradé doré du cadre des cartes les plus rares.
 let goldGradientColors = [Color(hex: 0xF6E27A), Color(hex: 0xC9A227), Color(hex: 0x9C7A12), Color(hex: 0xF2D46B)]
 
 struct RarityBadge: View {
     let label: String
     let tier: RarityTier
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let gold = scheme == .dark ? Color(hex: 0xE6C25A) : Color(hex: 0x8A6A00)
+        let gold = Obsidian.isDark ? Color(hex: 0xE6C25A) : Color(hex: 0x8A6A00)
         let style: (fg: Color, bg: Color, edge: Color) = {
             switch tier {
             case .top: return (gold, Color(hex: 0xC9A227).opacity(0.15), Color(hex: 0xC9A227))
@@ -117,7 +98,7 @@ struct RarityBadge: View {
             if tier == .top {
                 Image(systemName: "sparkles").font(.system(size: 11, weight: .semibold))
             }
-            uiText(label).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+            uiText(label).font(.app(size: 11, .semibold)).lineLimit(1)
         }
         .foregroundStyle(style.fg)
         .padding(.horizontal, 10)
@@ -130,7 +111,7 @@ struct RarityBadge: View {
 
 // MARK: - Formats
 
-private let isoDayParser: DateFormatter = {
+let isoDayParser: DateFormatter = {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX")
     f.dateFormat = "yyyy-MM-dd"
@@ -243,7 +224,7 @@ struct FilterChip: View {
     var body: some View {
         Button(action: action) {
             uiText(label)
-                .font(.caption.weight(active ? .semibold : .regular))
+                .font(.app(.caption, active ? .semibold : .regular))
                 .lineLimit(1)
                 .foregroundStyle(active ? (filled ? Obsidian.onAccent : Obsidian.accent) : Obsidian.textSecondary)
                 .padding(.horizontal, 12)
@@ -320,7 +301,7 @@ struct CardArtwork: View {
                             img.resizable().scaledToFill()
                         } else {
                             Text(name)
-                                .font(.caption2)
+                                .font(.app(.caption2))
                                 .foregroundStyle(Obsidian.textMuted)
                                 .multilineTextAlignment(.center)
                                 .padding(4)
@@ -328,7 +309,7 @@ struct CardArtwork: View {
                     }
                 } else {
                     Text(name)
-                        .font(.caption2)
+                        .font(.app(.caption2))
                         .foregroundStyle(Obsidian.textMuted)
                         .multilineTextAlignment(.center)
                         .padding(4)

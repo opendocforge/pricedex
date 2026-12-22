@@ -80,7 +80,7 @@ struct CatalogView: View {
             }
 
             if let fb = feedback {
-                Text(fb).font(.caption.weight(.semibold)).foregroundStyle(Obsidian.gain)
+                Text(fb).font(.app(.caption, .semibold)).foregroundStyle(Obsidian.gain)
             }
 
             if scope == 0 {
@@ -124,21 +124,21 @@ struct CatalogView: View {
                     CardThumb(url: card.imageUrl)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(card.name)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.app(.subheadline, .semibold))
                             .foregroundStyle(Obsidian.textPrimary)
                             .lineLimit(1)
                         Text("\(card.number) · \(card.rarity)")
-                            .font(.caption)
+                            .font(.app(.caption))
                             .foregroundStyle(Obsidian.textMuted)
                             .lineLimit(1)
                         if let price = card.marketPriceEurCents {
                             HStack(spacing: 6) {
                                 // Drapeau de la langue dont la cote est affichée.
                                 Text("\(priceFlag(card.id)) \(formatEuro(price))")
-                                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                                    .font(.app(.subheadline, .semibold)).monospacedDigit()
                                     .foregroundStyle(Obsidian.textPrimary)
                                 Text("Cardmarket")
-                                    .font(.caption2).foregroundStyle(Obsidian.textMuted)
+                                    .font(.app(.caption2)).foregroundStyle(Obsidian.textMuted)
                             }
                         }
                     }
@@ -185,12 +185,12 @@ struct CatalogView: View {
         }
 
         Text(products.count > 1 ? "\(formatCount(products.count)) produits scellés" : "\(products.count) produit scellé")
-            .font(.caption)
+            .font(.app(.caption))
             .foregroundStyle(Obsidian.textMuted)
 
         if products.isEmpty {
             Text("Essaie « ETB », « Display », « 151 », « Bundle » ou réinitialise les filtres.")
-                .font(.subheadline)
+                .font(.app(.subheadline))
                 .foregroundStyle(Obsidian.textSecondary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
@@ -202,13 +202,13 @@ struct CatalogView: View {
                 ForEach(sealedGroups) { group in
                     HStack {
                         Text(group.title.uppercased())
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.app(size: 11, .semibold))
                             .tracking(1.1)
                             .foregroundStyle(Obsidian.accent)
                             .lineLimit(1)
                         Spacer()
                         Text([group.subtitle, "\(group.products.count)"].compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption2)
+                            .font(.app(.caption2))
                             .foregroundStyle(Obsidian.textMuted)
                     }
                     .padding(.top, 6)
@@ -247,16 +247,16 @@ struct CatalogView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(product.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.app(.subheadline, .semibold))
                     .foregroundStyle(Obsidian.textPrimary)
                     .lineLimit(2)
                 Text("\(languageFlag(product.language)) \(sealedCategoryLabel(product.category))")
-                    .font(.caption)
+                    .font(.app(.caption))
                     .foregroundStyle(Obsidian.textMuted)
                     .lineLimit(1)
                 if let price = product.marketPriceEurCents {
                     Text(product.marketPriceIsEstimate ? "≈ \(formatEuro(price))" : formatEuro(price))
-                        .font(.subheadline.weight(.semibold)).monospacedDigit()
+                        .font(.app(.subheadline, .semibold)).monospacedDigit()
                         .foregroundStyle(product.marketPriceIsEstimate ? Obsidian.textSecondary : Obsidian.textPrimary)
                 }
             }

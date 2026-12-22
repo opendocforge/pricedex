@@ -33,3 +33,6 @@ ios/*.xcodeproj/
 *.jks
 *.keystore
 .set-logos-cache/
+
+# Python
+__pycache__/

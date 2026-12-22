@@ -1,14 +1,17 @@
 import SwiftUI
 
-/// Onglet Collection : extensions par série (logos, époques, progression) et listes
-/// (wishlist, doublons, échanges, alertes). Son champ de recherche cherche aussi les cartes et
+/// Onglet Collection : tes objets dans la présentation du style, extensions par série (logos,
+/// époques, progression) et listes (wishlist, doublons, échanges, alertes). Son champ de recherche cherche aussi les cartes et
 /// les scellés du catalogue.
 struct BinderGridView: View {
     @EnvironmentObject var store: PriceDexStore
     @EnvironmentObject var nav: AppNavigation
 
     @State private var path: [AppRoute] = []
-    @State private var hubTab = 0
+    /// Onglet choisi ; sans choix, tes objets, ou les extensions tant que la collection est vide.
+    @State private var chosenView: HubView?
+    @State private var selectedCard: CardRef?
+    @State private var selectedSealed: SealedRef?
     @State private var setSearch = ""
     @FocusState private var searchFocused: Bool
     @State private var selectedGame: String?
@@ -68,29 +71,51 @@ struct BinderGridView: View {
             }
     }
 
+    private var hubView: HubView {
+        let view = chosenView ?? (store.ownedItems.isEmpty ? .sets : .cards)
+        return HubView.tabs(Appearance.shared.style).contains(view) ? view : .cards
+    }
+
+    private var title: String {
+        switch Appearance.shared.style {
+        case .bourse: return tr("Collection")
+        case .vitrine:
+            let count = Int(store.portfolio.totalItems)
+            return count > 0 ? itemCountLabel(count) : tr("Collection")
+        case .classeur: return tr("Mon étagère")
+        }
+    }
+
     var body: some View {
+        let hubView = hubView
         NavigationStack(path: $path) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Picker("Affichage", selection: $hubTab) {
-                            Text("Extensions (\(filteredSets.count))").tag(0)
-                            Text("Mes listes").tag(1)
-                        }
-                        .pickerStyle(.segmented)
-
-                        if hubTab == 0 {
-                            extensions(proxy)
-                        } else {
-                            lists
+                    VStack(alignment: .leading, spacing: 6) {
+                        HubTabBar(selected: hubView) { chosenView = $0 }
+                        switch hubView {
+                        case .cards, .sealed:
+                            OwnedView(view: hubView, onOpen: open)
+                        case .sets:
+                            VStack(alignment: .leading, spacing: 10) { extensions(proxy) }.padding(16)
+                        case .lists:
+                            lists.padding(16)
                         }
                     }
-                    .padding(16)
+                    .padding(.bottom, 24)
                 }
             }
             .background(Obsidian.background)
-            .navigationTitle("Collection")
+            .navigationTitle(title)
             .navigationDestination(for: AppRoute.self) { RouteDestination(route: $0) }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: askSearch) { Image(systemName: "magnifyingglass") }
+                        .accessibilityLabel("Rechercher une carte ou un coffret (151, Pikachu, ETB…)")
+                }
+            }
+            .sheet(item: $selectedCard) { CardDetailSheetView(cardId: $0.id).environmentObject(store) }
+            .sheet(item: $selectedSealed) { SealedDetailSheetView(sealedId: $0.id).environmentObject(store) }
             .onAppear {
                 refreshCounts()
                 consumeJump()
@@ -106,6 +131,16 @@ struct BinderGridView: View {
         }
     }
 
+    private func open(_ item: OwnedItem) {
+        if item.isCard { selectedCard = CardRef(id: item.entry.catalogId) } else { selectedSealed = SealedRef(id: item.entry.catalogId) }
+    }
+
+    private func askSearch() {
+        chosenView = .sets
+        path = []
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { searchFocused = true }
+    }
+
     // MARK: - Extensions
 
     @ViewBuilder
@@ -119,7 +154,7 @@ struct BinderGridView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Obsidian.textMuted)
             TextField("Carte, scellé ou extension (Dracaufeu, 151, ETB…)", text: $setSearch)
-                .font(.subheadline)
+                .font(.app(.subheadline))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -162,11 +197,11 @@ struct BinderGridView: View {
                                 SetLogoView(set: set).frame(width: 34, height: 22)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(set.name)
-                                        .font(.caption.weight(.semibold))
+                                        .font(.app(.caption, .semibold))
                                         .foregroundStyle(Obsidian.textPrimary)
                                         .lineLimit(1)
                                     Text(set.code)
-                                        .font(.caption2)
+                                        .font(.app(.caption2))
                                         .foregroundStyle(Obsidian.textMuted)
                                 }
                             }
@@ -204,7 +239,7 @@ struct BinderGridView: View {
                             withAnimation { proxy.scrollTo("hdr_\(group.name)", anchor: .top) }
                         } label: {
                             Text(group.name)
-                                .font(.caption2)
+                                .font(.app(.caption2))
                                 .lineLimit(1)
                                 .foregroundStyle(Obsidian.textSecondary)
                                 .padding(.horizontal, 11)
@@ -237,14 +272,13 @@ struct BinderGridView: View {
             if isCollapsed { collapsed.remove(name) } else { collapsed.insert(name) }
         } label: {
             HStack(spacing: 6) {
-                Text(name.uppercased())
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(1.1)
-                    .foregroundStyle(Obsidian.accent)
+                Text(name)
+                    .font(.app(.subheadline, .semibold))
+                    .foregroundStyle(Obsidian.textPrimary)
                     .lineLimit(1)
                 Spacer()
                 Text(count > 1 ? "\(count) extensions" : "\(count) extension")
-                    .font(.caption2)
+                    .font(.app(.caption2))
                     .foregroundStyle(Obsidian.textMuted)
                 Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
                     .font(.system(size: 11, weight: .semibold))
@@ -268,7 +302,7 @@ struct BinderGridView: View {
             set.id.hasPrefix("pkmn-jp-") ? "🇯🇵" : nil,
         ]
         .compactMap { $0 }
-        .joined(separator: " · ")
+        .joined(separator: ", ")
 
         return NavigationLink(value: AppRoute.set(set.id)) {
             VStack(alignment: .leading, spacing: 7) {
@@ -276,18 +310,18 @@ struct BinderGridView: View {
                     SetLogoView(set: set).id(set.id)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(set.name)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.app(.subheadline, .semibold))
                             .foregroundStyle(Obsidian.textPrimary)
                             .lineLimit(1)
                         HStack(spacing: 6) {
                             Text(String(set.code.prefix(8)))
-                                .font(.system(size: 10, weight: .bold))
+                                .font(.app(size: 10, .bold))
                                 .foregroundStyle(Obsidian.textSecondary)
                                 .padding(.horizontal, 4)
                                 .padding(.vertical, 1)
                                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(Obsidian.border, lineWidth: 1))
                             Text(details)
-                                .font(.caption2)
+                                .font(.app(.caption2))
                                 .foregroundStyle(Obsidian.textMuted)
                                 .lineLimit(1)
                         }
@@ -355,7 +389,7 @@ struct BinderGridView: View {
     private func consumeJump() {
         guard let route = nav.collectionJump else { return }
         nav.collectionJump = nil
-        if case .set = route { hubTab = 0 }
+        if case .set = route { chosenView = .sets }
         path = [route]
     }
 
@@ -363,9 +397,7 @@ struct BinderGridView: View {
     private func consumeSearchFocus() {
         guard nav.focusSearch else { return }
         nav.focusSearch = false
-        hubTab = 0
-        path = []
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { searchFocused = true }
+        askSearch()
     }
 }
 
@@ -383,10 +415,10 @@ private struct ListTile: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(tint)
                 uiText(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.app(.subheadline, .semibold))
                     .foregroundStyle(Obsidian.textPrimary)
                 uiText(subtitle)
-                    .font(.caption)
+                    .font(.app(.caption))
                     .foregroundStyle(Obsidian.textMuted)
                     .lineLimit(2, reservesSpace: true)
             }
@@ -429,10 +461,10 @@ struct SetDetailView: View {
                         SetLogoView(set: info).id(info.id)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(info.series.isEmpty ? info.code : info.series)
-                                .font(.caption).foregroundStyle(Obsidian.textMuted).lineLimit(1)
+                                .font(.app(.caption)).foregroundStyle(Obsidian.textMuted).lineLimit(1)
                             Text([cardsCountLabel(Int(info.totalCards)), formatReleaseMonth(info.releaseDate)]
-                                .compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption).foregroundStyle(Obsidian.textSecondary)
+                                .compactMap { $0 }.joined(separator: ", "))
+                                .font(.app(.caption)).foregroundStyle(Obsidian.textSecondary)
                         }
                     }
                 }
@@ -440,10 +472,10 @@ struct SetDetailView: View {
                 HairlineCard {
                     HStack(alignment: .firstTextBaseline) {
                         Text("\(owned)")
-                            .font(.system(size: 28, weight: .semibold, design: .rounded)).monospacedDigit()
+                            .font(.app(size: 28, .semibold)).monospacedDigit()
                             .foregroundStyle(Obsidian.textPrimary)
                         Text("/ \(slots.count) cartes")
-                            .font(.subheadline).foregroundStyle(Obsidian.textMuted)
+                            .font(.app(.subheadline)).foregroundStyle(Obsidian.textMuted)
                         Spacer()
                         StatusPill(text: "\(Int(progress * 100)) %", color: Obsidian.textPrimary)
                     }
@@ -456,7 +488,7 @@ struct SetDetailView: View {
                     .frame(height: 6)
                     Toggle(isOn: $onlyMissing) {
                         Text("Afficher uniquement les manquantes")
-                            .font(.subheadline).foregroundStyle(Obsidian.textSecondary)
+                            .font(.app(.subheadline)).foregroundStyle(Obsidian.textSecondary)
                     }
                     .tint(Obsidian.accent)
                 }
@@ -500,7 +532,7 @@ struct SetDetailView: View {
                     Button {
                         gridCols = cols >= 4 ? 2 : cols + 1
                     } label: {
-                        Text("\(cols) col.").font(.caption.weight(.semibold))
+                        Text("\(cols) col.").font(.app(.caption, .semibold))
                     }
                     .accessibilityLabel("\(cols) colonnes")
                 }
@@ -537,7 +569,7 @@ struct BinderCardTile: View {
                 .overlay(alignment: .topTrailing) {
                     if owned {
                         Text("×\(slot.ownedQuantity)")
-                            .font(.system(size: 11, weight: .bold)).monospacedDigit()
+                            .font(.app(size: 11, .bold)).monospacedDigit()
                             .foregroundStyle(Obsidian.onAccent)
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
@@ -562,18 +594,18 @@ struct BinderCardTile: View {
                     }
                 }
             Text(slot.name)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.app(size: 11, .semibold))
                 .foregroundStyle(owned ? Obsidian.textPrimary : Obsidian.textMuted)
                 .lineLimit(1)
             HStack(spacing: 4) {
                 Text(number)
-                    .font(.system(size: 11))
+                    .font(.app(size: 11))
                     .foregroundStyle(Obsidian.textMuted)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let price = slot.marketPriceEurCents {
                     Text(compact ? formatCompactEuro(price) : "\(priceFlag(slot.cardId)) \(formatCompactEuro(price))")
-                        .font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                        .font(.app(size: 11, .semibold)).monospacedDigit()
                         .foregroundStyle(Obsidian.gain)
                         .lineLimit(1)
                         .fixedSize()
@@ -607,11 +639,11 @@ struct BinderCardRow: View {
                 .frame(width: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(slot.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.app(.subheadline, .semibold))
                     .foregroundStyle(owned ? Obsidian.textPrimary : Obsidian.textSecondary)
                     .lineLimit(1)
-                Text([slot.number, slot.rarity].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.caption2)
+                Text([slot.number, slot.rarity].filter { !$0.isEmpty }.joined(separator: ", "))
+                    .font(.app(.caption2))
                     .foregroundStyle(Obsidian.textMuted)
                     .lineLimit(1)
             }
@@ -619,12 +651,12 @@ struct BinderCardRow: View {
             VStack(alignment: .trailing, spacing: 2) {
                 if let price = slot.marketPriceEurCents {
                     Text("\(priceFlag(slot.cardId)) \(formatCompactEuro(price))")
-                        .font(.caption.weight(.semibold)).monospacedDigit()
+                        .font(.app(.caption, .semibold)).monospacedDigit()
                         .foregroundStyle(Obsidian.gain)
                 }
                 if owned {
                     Text("×\(slot.ownedQuantity)")
-                        .font(.caption2.weight(.bold))
+                        .font(.app(.caption2, .bold))
                         .foregroundStyle(Obsidian.accent)
                 }
             }

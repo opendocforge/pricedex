@@ -17,7 +17,7 @@ STRINGS = ROOT / "PriceDexApp/Resources/en.lproj/Localizable.strings"
 # Paramètres dont le littéral est traduit par SwiftUI ou par `uiText`.
 CALLS = (
     "tr|uiText|Text|Label|Button|Picker|Toggle|TextField|SecureField|Section|SectionLabel|Menu|Link"
-    r"|CollapsibleSection|FilterChip|ListTile|FirstStep|Entry|AllocationColumn|EmptyListMessage|legendItem"
+    r"|CollapsibleSection|FilterChip|ListTile|FirstStep|Entry|LedgerRow|PriceField|choices|EmptyListMessage|legendItem"
     r"|\.navigationTitle|\.alert|\.confirmationDialog|\.accessibilityLabel|\.accessibilityHint|\.searchable"
 )
 # Identiques dans les deux langues : noms propres, sigles, marques.
@@ -57,7 +57,8 @@ def is_integer(expr: str) -> bool:
     """Valeur entière d'après son écriture : l'app convertit par `Int(…)` ou compte des éléments."""
     return bool(re.fullmatch(r"Int\(.*\)|[\w.?!]*\.count|\w*(?:Count|counts?\.\w+)|n|cols|columns|step|sets|index \+ 1"
                              r"|owned|activeAlerts|totalCloud|ageDays|\w+\.count - 1|\w*[sS]tep\w*(?: \+ 1)?"
-                             r"|current \+ 1|total|count|http\.statusCode|doneCount|loaded", expr.strip()))
+                             r"|current \+ 1|total|count|http\.statusCode|doneCount|loaded|days|missing|page \+ 1|place\.\w+"
+                             r"|(?:binder|selected)\.(?:owned|total)", expr.strip()))
 
 
 def main() -> int:
@@ -69,7 +70,7 @@ def main() -> int:
         if "Generated" in path.parts:
             continue
         src = "\n".join("" if line.strip().startswith("//") else line for line in path.read_text(encoding="utf-8").split("\n"))
-        for m in re.finditer(rf'(?<![\w.])(?:{CALLS})\(\s*(?=(?:[^"\n]*\? *)?")|(?:title|subtitle|label|text): (?=")', src):
+        for m in re.finditer(rf'(?<![\w.])(?:{CALLS})\(\s*(?=(?:[^"\n]*\? *)?")|(?:title|subtitle|label|text|prompt): (?=")', src):
             i = src.index('"', m.end() - 1 if src[m.end() - 1] == '"' else m.end())
             if src.startswith('"""', i) or src[m.start():].startswith("label: \"fr.pepite"):
                 continue

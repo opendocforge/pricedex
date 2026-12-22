@@ -4,7 +4,6 @@ import SwiftUI
 struct PlusView: View {
     @EnvironmentObject var store: PriceDexStore
     @EnvironmentObject var nav: AppNavigation
-    @AppStorage(themeDarkKey) private var themeDark = false
     @AppStorage(RevealStyle.storageKey) private var revealStyleRaw = RevealStyle.holo.rawValue
 
     @State private var path: [AppRoute] = []
@@ -63,7 +62,7 @@ struct PlusView: View {
                   keywords: "alerte notification prix seuil", symbol: "bell.badge", kind: .route(.alerts)),
             Entry(id: "prices", section: .market,
                   title: store.isSyncingPrices ? "Actualisation des cotes…" : "Actualiser les cotes du marché",
-                  subtitle: tr("Dernière mise à jour : \(date) · \(formatCount(cards)) cartes (\(sets) extensions)"),
+                  subtitle: tr("Dernière mise à jour : \(date), \(formatCount(cards)) cartes, \(sets) extensions"),
                   keywords: "cotes prix actualiser mise à jour refresh", symbol: "arrow.clockwise",
                   kind: .action({ Task { await store.syncPricesFromNetwork() } })),
             Entry(id: "currency", section: .market, title: "Devise d'affichage", subtitle: store.selectedCurrency,
@@ -76,7 +75,7 @@ struct PlusView: View {
                   tint: store.isCloudLoggedIn ? Obsidian.gain : Obsidian.textSecondary,
                   kind: .action({ nav.showCloudSheet = true })),
             Entry(id: "appearance", section: .account, title: "Apparence", subtitle: "",
-                  keywords: "apparence thème sombre clair dark light mode", symbol: "circle.lefthalf.filled", kind: .appearance),
+                  keywords: "apparence style thème sombre clair dark light mode bourse vitrine classeur", symbol: "circle.lefthalf.filled", kind: .appearance),
             Entry(id: "reveal", section: .account, title: "Animation du scanner",
                   subtitle: (RevealStyle(rawValue: revealStyleRaw) ?? .holo).summary,
                   keywords: "animation scanner holo éclat révélation effet carte trouvée", symbol: "sparkles", kind: .reveal),
@@ -111,7 +110,7 @@ struct PlusView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Obsidian.textMuted)
                         TextField("Rechercher une fonction", text: $query)
-                            .font(.subheadline)
+                            .font(.app(.subheadline))
                             .autocorrectionDisabled()
                         if !query.isEmpty {
                             Button { query = "" } label: {
@@ -128,7 +127,7 @@ struct PlusView: View {
 
                     if visible.isEmpty {
                         Text("Aucune fonction ne correspond à « \(query.trimmingCharacters(in: .whitespaces)) ».")
-                            .font(.subheadline)
+                            .font(.app(.subheadline))
                             .foregroundStyle(Obsidian.textSecondary)
                     }
 
@@ -153,12 +152,12 @@ struct PlusView: View {
                     }
 
                     Text("Pépite v\(appVersion) · gratuit & hors-ligne · \(formatCount(stats?.hashedCards ?? 0)) empreintes visuelles")
-                        .font(.caption2)
+                        .font(.app(.caption2))
                         .foregroundStyle(Obsidian.textMuted)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 4)
                     Text("Pépite est une application indépendante, ni affiliée ni approuvée par Nintendo, Creatures, GAME FREAK ou The Pokémon Company. Les noms et images des cartes appartiennent à leurs détenteurs.")
-                        .font(.caption2)
+                        .font(.app(.caption2))
                         .foregroundStyle(Obsidian.textMuted)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
@@ -232,15 +231,9 @@ struct PlusView: View {
                 .padding(.bottom, 12)
             }
         case .appearance:
-            HStack {
+            VStack(alignment: .leading, spacing: 4) {
                 rowLabel(entry, chevron: false)
-                Picker("Apparence", selection: $themeDark) {
-                    Text("Clair").tag(false)
-                    Text("Sombre").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 150)
-                .padding(.trailing, 14)
+                AppearancePicker().padding(.horizontal, 14).padding(.bottom, 14)
             }
         case .reveal:
             HStack {
@@ -271,11 +264,11 @@ struct PlusView: View {
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
                 uiText(entry.title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.app(.subheadline, .semibold))
                     .foregroundStyle(Obsidian.textPrimary)
                 if !entry.subtitle.isEmpty {
                     uiText(entry.subtitle)
-                        .font(.caption)
+                        .font(.app(.caption))
                         .foregroundStyle(Obsidian.textMuted)
                         .lineLimit(2)
                 }
@@ -332,10 +325,10 @@ struct TradeRoomView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Montre ce QR à ton partenaire")
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(.app(.subheadline, .semibold))
                                     .foregroundStyle(Obsidian.textPrimary)
                                 Text("Il le scanne avec Pépite et voit la même table, côtés inversés.")
-                                    .font(.caption)
+                                    .font(.app(.caption))
                                     .foregroundStyle(Obsidian.textSecondary)
                             }
                         }
@@ -363,13 +356,13 @@ struct TradeRoomView: View {
                     ForEach(store.tradeHistory.prefix(5), id: \.id) { rec in
                         HairlineCard(padding: 12) {
                             HStack {
-                                Text(rec.roomCode).font(.caption.bold()).foregroundStyle(Obsidian.textPrimary)
+                                Text(rec.roomCode).font(.app(.caption, .bold)).foregroundStyle(Obsidian.textPrimary)
                                 Spacer()
                                 Text("\(formatMoney(rec.myTotalCents, currency: rec.currency)) ⇄ \(formatMoney(rec.partnerTotalCents, currency: rec.currency))")
-                                    .font(.caption).foregroundStyle(Obsidian.textSecondary)
+                                    .font(.app(.caption)).foregroundStyle(Obsidian.textSecondary)
                             }
                             Text("Reçu : \(rec.partnerSummary)")
-                                .font(.caption).foregroundStyle(Obsidian.textSecondary).lineLimit(1)
+                                .font(.app(.caption)).foregroundStyle(Obsidian.textSecondary).lineLimit(1)
                         }
                     }
                 }
@@ -438,7 +431,7 @@ private struct TradeBalanceCard: View {
             }
             .frame(height: 8)
             Text(verdict.0)
-                .font(.subheadline.weight(.semibold))
+                .font(.app(.subheadline, .semibold))
                 .foregroundStyle(verdict.1)
         }
     }
@@ -456,12 +449,12 @@ private struct TradeAmount: View {
             HStack(spacing: 5) {
                 Circle().fill(accent).frame(width: 8, height: 8)
                 Text(label.uppercased())
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.app(size: 11, .semibold))
                     .tracking(1)
                     .foregroundStyle(Obsidian.textMuted)
             }
             Text(formatMoney(cents, currency: currency))
-                .font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit()
+                .font(.app(size: 22, .bold)).monospacedDigit()
                 .foregroundStyle(Obsidian.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -482,10 +475,10 @@ private struct TradeColumn: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Circle().fill(accent).frame(width: 8, height: 8)
-                uiText(title).font(.subheadline.bold()).foregroundStyle(Obsidian.textPrimary)
+                uiText(title).font(.app(.subheadline, .bold)).foregroundStyle(Obsidian.textPrimary)
                 if !items.isEmpty {
                     Text("\(items.reduce(0) { $0 + Int($1.quantity) })")
-                        .font(.caption).foregroundStyle(Obsidian.textMuted)
+                        .font(.app(.caption)).foregroundStyle(Obsidian.textMuted)
                 }
             }
             ForEach(items, id: \.itemId) { item in
@@ -494,13 +487,13 @@ private struct TradeColumn: View {
                         .frame(width: 34)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.displayName)
-                            .font(.caption.weight(.semibold))
+                            .font(.app(.caption, .semibold))
                             .foregroundStyle(Obsidian.textPrimary)
                             .lineLimit(2)
                         Text(item.unitValueCents > 0
                              ? formatMoney(item.unitValueCents * Int64(item.quantity), currency: currency)
                              : "Sans cote")
-                            .font(.caption2).monospacedDigit()
+                            .font(.app(.caption2)).monospacedDigit()
                             .foregroundStyle(item.unitValueCents > 0 ? Obsidian.textSecondary : Obsidian.danger)
                     }
                     Spacer(minLength: 0)
@@ -522,7 +515,7 @@ private struct TradeColumn: View {
                     Image(systemName: "plus")
                     Text("Ajouter")
                 }
-                .font(.caption.weight(.semibold))
+                .font(.app(.caption, .semibold))
                 .foregroundStyle(accent)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
@@ -558,12 +551,12 @@ private struct TradeCardPicker: View {
                             CardArtwork(url: card.imageUrl, name: card.name, cornerRadius: 5)
                                 .frame(width: 38)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(card.name).font(.subheadline.weight(.semibold)).foregroundStyle(Obsidian.textPrimary)
-                                Text("#\(card.number)").font(.caption).foregroundStyle(Obsidian.textMuted)
+                                Text(card.name).font(.app(.subheadline, .semibold)).foregroundStyle(Obsidian.textPrimary)
+                                Text("#\(card.number)").font(.app(.caption)).foregroundStyle(Obsidian.textMuted)
                             }
                             Spacer()
                             Text(card.marketPriceEurCents.map { formatEuro($0) } ?? tr("Sans cote"))
-                                .font(.subheadline.weight(.semibold)).monospacedDigit()
+                                .font(.app(.subheadline, .semibold)).monospacedDigit()
                                 .foregroundStyle(card.marketPriceEurCents == nil ? Obsidian.danger : Obsidian.textPrimary)
                             Image(systemName: "plus.circle.fill").foregroundStyle(Obsidian.accent)
                         }

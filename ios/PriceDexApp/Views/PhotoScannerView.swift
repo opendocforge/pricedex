@@ -571,7 +571,7 @@ struct PhotoScannerView: View {
     private var statusBubble: some View {
         let active = model.phase == .steady
         return Text(statusText)
-            .font(.system(size: 14, weight: .semibold))
+            .font(.app(size: 14, .semibold))
             .foregroundStyle(.white)
             .lineLimit(1)
             .padding(.horizontal, 16)
@@ -630,10 +630,10 @@ struct PhotoScannerView: View {
                 .font(.system(size: 34))
                 .foregroundStyle(Color.white.opacity(0.8))
             uiText(title)
-                .font(.headline)
+                .font(.app(.headline))
                 .foregroundStyle(.white)
             Text(text)
-                .font(.subheadline)
+                .font(.app(.subheadline))
                 .foregroundStyle(Color.white.opacity(0.75))
                 .multilineTextAlignment(.center)
             if showSettings {
@@ -643,7 +643,7 @@ struct PhotoScannerView: View {
                     }
                 } label: {
                     Text("Ouvrir les Réglages")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.app(size: 15, .semibold))
                         .foregroundStyle(.black)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 10)
@@ -653,7 +653,7 @@ struct PhotoScannerView: View {
             }
             PhotosPicker(selection: $pickerItem, matching: .images) {
                 Label("Choisir une photo", systemImage: "photo.on.rectangle")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.app(size: 15, .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
@@ -820,26 +820,26 @@ private struct ScanResultPanel: View {
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Obsidian.border, lineWidth: 1))
                     Text("Ta photo")
-                        .font(.system(size: 10))
+                        .font(.app(size: 10))
                         .foregroundStyle(Obsidian.textMuted)
                 }
                 .padding(.leading, 4)
             }
 
             Text(card?.name ?? chosen.name)
-                .font(.title2.bold())
+                .font(.app(.title2, .bold))
                 .foregroundStyle(Obsidian.textPrimary)
                 .multilineTextAlignment(.center)
                 .padding(.top, 14)
             Text(subtitle(card))
-                .font(.subheadline)
+                .font(.app(.subheadline))
                 .foregroundStyle(Obsidian.textSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.top, 2)
 
             HStack(spacing: 8) {
                 Text(priceText(card))
-                    .font(.system(size: 28, weight: .bold))
+                    .font(.app(size: 28, .bold))
                     .foregroundStyle(Obsidian.textPrimary)
                 languageMenu
             }
@@ -851,14 +851,14 @@ private struct ScanResultPanel: View {
             }
             if let confidence = chosen.confidence, confidence < sureScanConfidence {
                 Text("À vérifier : cette carte ressemble à d'autres.")
-                    .font(.footnote.weight(.semibold))
+                    .font(.app(.footnote, .semibold))
                     .foregroundStyle(Obsidian.accent)
                     .multilineTextAlignment(.center)
                     .padding(.top, 8)
             }
             if let confidence = chosen.confidence {
                 Text(confidenceText(confidence))
-                    .font(.system(size: 11))
+                    .font(.app(size: 11))
                     .foregroundStyle(Obsidian.textMuted)
                     .padding(.top, 6)
             }
@@ -867,7 +867,7 @@ private struct ScanResultPanel: View {
                 showAlternatives.toggle()
             } label: {
                 Text("Pas la bonne carte ?")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.app(.subheadline, .semibold))
                     .foregroundStyle(Obsidian.textSecondary)
                     .padding(.vertical, 8)
             }
@@ -907,7 +907,7 @@ private struct ScanResultPanel: View {
                 add()
             } label: {
                 Label("Ajouter", systemImage: "plus")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.app(size: 16, .bold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
             }
@@ -987,30 +987,30 @@ private struct PregradeResultPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center) {
                 Text("Note centrage \(Double(c.centeringSubgrade).formatted(.number.precision(.fractionLength(1)).locale(AppLanguage.locale)))/10")
-                    .font(.title3.bold())
+                    .font(.app(.title3, .bold))
                     .foregroundStyle(Obsidian.textPrimary)
                 Spacer()
                 ScanPill(text: c.psa10Eligible ? tr("Éligible PSA 10") : tr("Plutôt PSA 9"), highlighted: c.psa10Eligible)
             }
             Text("G/D \(percent(c.horizontalLeftPct))/\(percent(c.horizontalRightPct)) · H/B \(percent(c.verticalTopPct))/\(percent(c.verticalBottomPct))")
-                .font(.subheadline.weight(.semibold))
+                .font(.app(.subheadline, .semibold))
                 .foregroundStyle(Obsidian.textPrimary)
             if c.bgsBlackLabelEligible {
                 Text("Centrage compatible BGS Black Label")
-                    .font(.footnote)
+                    .font(.app(.footnote))
                     .foregroundStyle(Obsidian.gain)
             }
             Text(scan.cardLabel.map { tr("Carte : \($0)") } ?? tr("Carte non reconnue : la rentabilité de la gradation n'est pas estimée."))
-                .font(.footnote)
+                .font(.app(.footnote))
                 .foregroundStyle(Obsidian.textSecondary)
             if !edgesFound {
                 Text("Bords de la carte non trouvés : la mesure est approximative. Pose-la sur un fond uni et contrasté.")
-                    .font(.footnote)
+                    .font(.app(.footnote))
                     .foregroundStyle(Obsidian.danger)
             }
             if let roi = scan.roi {
                 Text(roi.verdict)
-                    .font(.footnote.weight(.semibold))
+                    .font(.app(.footnote, .semibold))
                     .foregroundStyle(roi.recommended ? Obsidian.gain : Obsidian.textSecondary)
             }
             HStack(spacing: 10) {
@@ -1049,10 +1049,10 @@ private struct ScanNotFoundPanel: View {
     var body: some View {
         VStack(spacing: 8) {
             Text(purpose == .pregrade ? "Analyse impossible" : "Carte non reconnue")
-                .font(.title3.bold())
+                .font(.app(.title3, .bold))
                 .foregroundStyle(Obsidian.textPrimary)
             Text(errorMessage ?? defaultHint)
-                .font(.subheadline)
+                .font(.app(.subheadline))
                 .foregroundStyle(Obsidian.textSecondary)
                 .multilineTextAlignment(.center)
             if purpose == .identify {
@@ -1065,7 +1065,7 @@ private struct ScanNotFoundPanel: View {
             }
             Button(action: onRescan) {
                 Label("Réessayer", systemImage: "arrow.clockwise")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.app(size: 15, .bold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
             }
@@ -1199,11 +1199,11 @@ private struct ScanAlternativeRow: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 2) {
                 uiText(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.app(.subheadline, .semibold))
                     .foregroundStyle(Obsidian.textPrimary)
                     .lineLimit(1)
                 uiText(subtitle)
-                    .font(.caption)
+                    .font(.app(.caption))
                     .foregroundStyle(Obsidian.textMuted)
                     .lineLimit(1)
             }
@@ -1229,7 +1229,7 @@ private struct ScanPill: View {
                     .font(.system(size: 11, weight: .bold))
             }
             Text(text)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.app(size: 12, .semibold))
         }
         .foregroundStyle(highlighted ? Obsidian.gain : Obsidian.textSecondary)
         .padding(.horizontal, 10)
