@@ -82,7 +82,7 @@ Pour les e-mails, il faut un compte [Brevo](https://www.brevo.com) (300 messages
 2. déclarer les deux identifiants et l'App Group dans le compte Apple Developer ;
 3. `make ios-project`, puis ouvrir `ios/PriceDex.xcodeproj`.
 
-La CI macOS génère ce projet avec Xcode 26 (exigé par l'App Store), lance les tests de `ios/PriceDexTests` sur le simulateur et compile l'app pour un vrai iPhone, sans signature. Elle vérifie aussi le manifeste de confidentialité (`scripts/check-ios-app.py`) et que chaque phrase a sa traduction anglaise (`scripts/check-ios-english.py`).
+La CI macOS génère ce projet avec Xcode 26 (exigé par l'App Store), ouvre l'app sur le simulateur (capture jointe au passage), lance les tests de `ios/PriceDexTests` et compile l'app pour un vrai iPhone, sans signature. Elle vérifie aussi le manifeste de confidentialité (`scripts/check-ios-app.py`) et que chaque phrase a sa traduction anglaise (`scripts/check-ios-english.py`).
 
 ## Mesurer le scanner sur de vraies photos
 

@@ -184,8 +184,8 @@ jobs:
 
   ios-xcframework:
     name: Build iOS XCFramework (aarch64-apple-ios + Simulator)
+    # En parallèle du job Rust : il fabrique lui-même tout ce dont il a besoin.
     runs-on: macos-15
-    needs: rust-workspace
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -196,6 +196,19 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.3.app
           xcodebuild -version
 
+      # Le premier démarrage d'un simulateur est long : il se fait pendant la compilation.
+      - name: Start the newest iPhone simulator
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          found = [(tuple(map(int, re.findall(r"\d+", runtime))), d["udid"], d["name"])
+                   for runtime, devices in json.load(sys.stdin)["devices"].items() if ".iOS-" in runtime
+                   for d in devices if d["name"].startswith("iPhone")]
+          best = max(found)
+          print(best[1]); print(best, file=sys.stderr)')
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+
       - name: Install Rust + iOS targets
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -203,6 +216,9 @@ jobs:
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          # Gardé même si la suite échoue : la relance n'a pas à recompiler le moteur.
+          cache-on-failure: true
 
       - name: Card catalog (release asset, SHA-256 checked)
         run: scripts/fetch-catalog.sh
@@ -232,23 +248,58 @@ jobs:
           brew install xcodegen
           cd ios && xcodegen generate
 
-      - name: Build the app and widget, run the iOS tests (simulator)
+      - name: Build the app, the widget and the tests (simulator)
         run: |
           cd ios
-          # L'iPhone du simulateur iOS le plus récent installé sur la machine.
-          DEVICE=$(xcrun simctl list devices available -j | python3 -c '
-          import json, re, sys
-          found = [(tuple(map(int, re.findall(r"\d+", runtime))), d["udid"], d["name"])
-                   for runtime, devices in json.load(sys.stdin)["devices"].items() if ".iOS-" in runtime
-                   for d in devices if d["name"].startswith("iPhone")]
-          best = max(found)
-          print(best[1]); print(best, file=sys.stderr)')
-          xcodebuild -project PriceDex.xcodeproj -scheme PriceDex \
-            -destination "id=$DEVICE" -testLanguage fr -testRegion FR \
-            -derivedDataPath build/simulator CODE_SIGNING_ALLOWED=NO -quiet test
+          xcodebuild -project PriceDex.xcodeproj -scheme PriceDex -destination "id=$DEVICE" \
+            -derivedDataPath build/simulator CODE_SIGNING_ALLOWED=NO -quiet build-for-testing
+
+      # L'app s'ouvre, installe son catalogue et tourne encore ensuite. Les processus d'un
+      # simulateur sont ceux du Mac : `kill -0` suffit à savoir si l'app est toujours là.
+      - name: Launch the app on the simulator
+        timeout-minutes: 15
+        run: |
+          cd ios
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" build/simulator/Build/Products/Debug-iphonesimulator/PriceDex.app
+          PID=$(xcrun simctl launch "$DEVICE" fr.pepite.app -AppleLanguages "(fr)" -AppleLocale fr_FR | awk '{print $NF}')
+          echo "Pépite lancée, processus $PID"
+          sleep 45
+          xcrun simctl io "$DEVICE" screenshot build/iphone.png
+          kill -0 "$PID"
+          xcrun simctl terminate "$DEVICE" fr.pepite.app
+
+      # Sans clones du simulateur : chacun devrait redémarrer de zéro.
+      - name: Run the iOS tests (simulator)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          cd ios
+          xcodebuild -project PriceDex.xcodeproj -scheme PriceDex -destination "id=$DEVICE" \
+            -testLanguage fr -testRegion FR -parallel-testing-enabled NO \
+            -derivedDataPath build/simulator -resultBundlePath build/tests.xcresult \
+            CODE_SIGNING_ALLOWED=NO test-without-building
+
+      - name: Explain what went wrong on the simulator
+        if: failure()
+        run: |
+          cd ios
+          xcrun xcresulttool get test-results summary --path build/tests.xcresult || true
+          find ~/Library/Logs/DiagnosticReports -name 'PriceDex*' -print -exec head -c 6000 {} \; || true
+          xcrun simctl spawn "$DEVICE" log show --last 15m --style compact \
+            --predicate 'process == "PriceDex" AND messageType >= error' 2>/dev/null | tail -60 || true
+
+      - name: Upload the iPhone screenshot
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pepite-iphone-capture
+          path: ios/build/iphone.png
+          if-no-files-found: ignore
 
       # Même construction que pour l'App Store, sans la signature (elle demande un compte Apple).
       - name: Build the release app for a real iPhone (unsigned)
+        if: ${{ !cancelled() }}
         run: |
           cd ios
           xcodebuild -project PriceDex.xcodeproj -scheme PriceDex -configuration Release \
