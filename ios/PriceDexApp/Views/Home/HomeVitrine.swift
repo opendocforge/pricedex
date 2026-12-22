@@ -170,9 +170,10 @@ private struct ShowcasePage: View {
                     // Le prix glisse moins vite que la carte : il reste derrière elle.
                     .visualEffect { content, proxy in
                         let x = proxy.frame(in: .scrollView(axis: .horizontal)).minX
+                        let away = Double(min(abs(x) / max(proxy.size.width, 1), 1))
                         return content
-                            .offset(x: -x * 0.35)
-                            .opacity(1 - min(abs(x) / max(proxy.size.width, 1), 1))
+                            .offset(x: x * -0.35)
+                            .opacity(1.0 - away)
                     }
                 Button(action: onOpen) {
                     OwnedArtwork(item: item, cornerRadius: 12)
