@@ -1,35 +1,14 @@
 package fr.pepite.app.ui
 
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
+import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.rounded.ArrowDropDown
-import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
@@ -39,64 +18,133 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pepite.app.R
-import fr.pepite.app.ui.theme.HairlineCard
+import fr.pepite.app.ui.theme.AppStyle
 import fr.pepite.app.ui.theme.ObsidianPalette
-import fr.pepite.app.ui.theme.PortfolioSparkline
-import uniffi.pricedex_ffi.FfiCard
+import uniffi.pricedex_ffi.FfiCardSet
 import uniffi.pricedex_ffi.FfiPortfolioAnalytics
 import uniffi.pricedex_ffi.FfiPortfolioPoint
 import uniffi.pricedex_ffi.FfiPortfolioSummary
 import uniffi.pricedex_ffi.FfiPriceAlert
-import uniffi.pricedex_ffi.FfiSealedProduct
 import uniffi.pricedex_ffi.PriceDexEngine
 
-@OptIn(ExperimentalFoundationApi::class)
+/** Période de la courbe de l'accueil. */
+internal enum class HomeRange(val days: UInt, val labelRes: Int, val changeRes: Int) {
+    WEEK(7u, R.string.range_7d, R.string.change_over_7d),
+    MONTH(30u, R.string.range_30d, R.string.change_over_30d),
+    QUARTER(90u, R.string.range_90d, R.string.change_over_90d),
+    YEAR(365u, R.string.range_1y, R.string.change_over_1y);
+
+    fun next(): HomeRange = entries[(ordinal + 1) % entries.size]
+}
+
+/** Tout ce que l'accueil montre, quel que soit le style. */
+internal class HomeData(
+    val engine: PriceDexEngine,
+    /** Objets de la collection, déjà dans l'ordre choisi. */
+    val items: List<OwnedItem>,
+    val sets: List<FfiCardSet>,
+    val ownedBySet: Map<String, Int>,
+    val summary: FfiPortfolioSummary,
+    val analytics: FfiPortfolioAnalytics,
+    val currency: String,
+    val privacy: Boolean,
+    /** Vide sans historique réel : on n'invente pas de courbe. */
+    val history: List<FfiPortfolioPoint>,
+    val range: HomeRange,
+    val sort: HomeSort,
+    val realizedCents: Long,
+    val alerts: List<FfiPriceAlert>,
+    val counts: HomeCounts,
+    val goals: Set<CardGoal>,
+    /** « 21 décembre », ou null sans cotes. */
+    val priceDate: String?,
+    val isSyncing: Boolean,
+    val syncFailed: Boolean,
+    /** Augmente à chaque modification de la collection. */
+    val revision: Int
+) {
+    val total: String get() = formatMoney(summary.totalMarketValueCents, currency, privacy)
+
+    /** Gain sur la période, sinon depuis l'achat ; en centimes et en pourcentage. */
+    val change: Pair<Long, Double>
+        get() {
+            val first = history.firstOrNull()?.marketValueCents ?: 0L
+            return if (first > 0L) {
+                val delta = history.last().marketValueCents - first
+                delta to delta * 100.0 / first
+            } else {
+                summary.unrealizedPnlCents to summary.roiPercent.toDouble()
+            }
+        }
+
+    @Composable
+    fun changeText(): String {
+        if (privacy) return stringResource(R.string.amounts_hidden)
+        val (cents, percent) = change
+        val amount = "${formatGain(cents, currency)} (${formatPercent(percent)})"
+        return stringResource(if (history.isEmpty()) R.string.change_since_purchase else range.changeRes, amount)
+    }
+
+    @Composable
+    fun curveDescription(): String = stringResource(R.string.curve_a11y, changeText())
+}
+
+internal class HomeActions(
+    val onSearch: () -> Unit,
+    val onAlerts: () -> Unit,
+    val onTogglePrivacy: () -> Unit,
+    val onRange: (HomeRange) -> Unit,
+    val onSort: (HomeSort) -> Unit,
+    val onSyncPrices: () -> Unit,
+    val onAnalytics: () -> Unit,
+    val onPokedex: () -> Unit,
+    val onOpenItem: (OwnedItem) -> Unit,
+    val onOpenCard: (String) -> Unit,
+    val onRemoveItem: (OwnedItem) -> Unit,
+    val onOpenCollection: () -> Unit,
+    val onOpenWishlist: () -> Unit,
+    val onOpenDuplicates: () -> Unit,
+    val onOpenBinder: (String) -> Unit,
+    val onOpenTrade: () -> Unit,
+    val onOpenScanner: () -> Unit,
+    val onOpenSync: () -> Unit,
+    val onCollectionChanged: () -> Unit
+)
+
+/** Accueil : les mêmes données et les mêmes actions, dans la mise en page du style choisi. */
 @Composable
-internal fun ObsidianPortfolioScreen(
+internal fun PortfolioScreen(
     engine: PriceDexEngine,
+    items: List<OwnedItem>,
+    sets: List<FfiCardSet>,
+    ownedBySet: Map<String, Int>,
     summary: FfiPortfolioSummary,
     analytics: FfiPortfolioAnalytics,
     selectedCurrency: String,
     privacyMode: Boolean,
     historyRevision: Int,
     triggeredAlerts: List<FfiPriceAlert>,
-    cardLookup: Map<String, FfiCard>,
-    sealedLookup: Map<String, FfiSealedProduct>,
-    priceFeedDate: String,
+    priceDate: String?,
     isSyncingPrices: Boolean,
     syncErrorMsg: String?,
-    onTogglePrivacy: () -> Unit,
-    onSyncPrices: () -> Unit,
-    onOpenAlerts: () -> Unit,
-    onOpenAnalytics: () -> Unit,
-    onOpenPokedex: () -> Unit,
-    onOpenCard: (String) -> Unit,
-    onOpenSealed: (String) -> Unit,
-    onRemoveEntry: (String) -> Unit,
-    onGoToSearch: () -> Unit,
-    goals: Set<CardGoal> = emptySet(),
-    onOpenWishlist: () -> Unit = {},
-    onOpenDuplicates: () -> Unit = {},
-    onOpenBinder: (String) -> Unit = {},
-    onOpenTrade: () -> Unit = {},
-    onOpenScanner: () -> Unit = {},
-    onOpenSync: () -> Unit = {}
+    sort: HomeSort,
+    goals: Set<CardGoal>,
+    actions: HomeActions,
+    range: HomeRange
 ) {
     val context = LocalContext.current
     // Raccourcis et premiers pas : comptes relus à chaque modification de la collection.
-    val homeCounts by produceState(initialValue = HomeCounts(), historyRevision, summary.totalItems) {
+    val counts by produceState(initialValue = HomeCounts(), historyRevision, summary.totalItems) {
         value = onEngine {
-            val pinnedId = context.getSharedPreferences("pricedex_prefs", android.content.Context.MODE_PRIVATE)
+            val pinnedId = context.getSharedPreferences("pricedex_prefs", Context.MODE_PRIVATE)
                 .getString(PINNED_BINDER_KEY, null)
             HomeCounts(
                 wishlist = runCatching { engine.listWishlist().size }.getOrDefault(0),
@@ -107,631 +155,236 @@ internal fun ObsidianPortfolioScreen(
             )
         }
     }
-    var firstStepsHidden by remember { mutableStateOf(areFirstStepsHidden(context)) }
-    val homePrefs = remember { context.getSharedPreferences("pricedex_prefs", android.content.Context.MODE_PRIVATE) }
-    var sortMode by remember { mutableStateOf(HomeSort.fromKey(homePrefs.getString(HOME_SORT_KEY, null))) }
-    var sortMenuOpen by remember { mutableStateOf(false) }
-    var pendingDeleteEntry by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var gridMode by remember { mutableStateOf(true) } // Grande grille visuelle 3 colonnes par défaut
-    var selectedRange by remember { mutableIntStateOf(1) }
-    val ranges = listOf(R.string.range_7d to 7u, R.string.range_30d to 30u, R.string.range_90d to 90u, R.string.range_1y to 365u)
-    val historyPoints: List<FfiPortfolioPoint> by produceState(
-        initialValue = emptyList(),
-        selectedRange, selectedCurrency, historyRevision, summary.totalMarketValueCents
-    ) {
+    val history by produceState(emptyList<FfiPortfolioPoint>(), range, selectedCurrency, historyRevision, summary.totalMarketValueCents) {
         value = onEngine {
-            runCatching { engine.getPortfolioHistoryInCurrency(ranges[selectedRange].second, selectedCurrency) }
-                .getOrDefault(emptyList())
-        }
+            runCatching { engine.getPortfolioHistoryInCurrency(range.days, selectedCurrency) }.getOrDefault(emptyList())
+        }.takeIf { pts -> pts.size >= 2 && pts.any { it.marketValueCents > 0L } }.orEmpty()
     }
-    // null sans historique réel (moins de 2 points, ou que des zéros) : on n'invente pas de courbe.
-    val curveByRange: List<Float>? = remember(historyPoints, selectedCurrency) {
-        val divisor = if (selectedCurrency == "JPY") 1f else 100f
-        val pts = historyPoints.map { it.marketValueCents / divisor }
-        pts.takeIf { it.size >= 2 && it.any { v -> v > 0f } }
-    }
-
-    val rangeLabel = stringResource(ranges[selectedRange].first)
-    val periodChange: Triple<Long, Double, String>? = remember(historyPoints, curveByRange, rangeLabel) {
-        val first = historyPoints.firstOrNull()?.marketValueCents ?: 0L
-        val last = historyPoints.lastOrNull()?.marketValueCents ?: 0L
-        if (curveByRange == null || first <= 0L) null
-        else Triple(last - first, (last - first) * 100.0 / first, rangeLabel)
-    }
-
-    val sortedEntries = remember(summary.entries, sortMode, cardLookup, sealedLookup) {
-        sortPortfolioEntries(summary.entries, sortMode) { entry ->
-            cardLookup[entry.catalogId]?.name ?: sealedLookup[entry.catalogId]?.name ?: entry.catalogId
-        }
-    }
-    val isPositive = summary.unrealizedPnlCents >= 0L
-    val realizedInCurrency = remember(analytics.realizedProfitCents, selectedCurrency) {
+    val realized = remember(analytics.realizedProfitCents, selectedCurrency) {
         engine.convertEurCents(analytics.realizedProfitCents, selectedCurrency)
     }
+    val data = HomeData(
+        engine, items, sets, ownedBySet, summary, analytics, selectedCurrency, privacyMode, history, range, sort,
+        realized, triggeredAlerts, counts, goals, priceDate, isSyncingPrices, syncErrorMsg != null, historyRevision
+    )
+    when (ObsidianPalette.style) {
+        AppStyle.BOURSE -> BourseHome(data, actions)
+        AppStyle.VITRINE -> VitrineHome(data, actions)
+        AppStyle.CLASSEUR -> ClasseurHome(data, actions)
+    }
+}
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ObsidianPalette.Background)
-            .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // 1. En-tête : Discret à gauche, logo Pépite au centre, Alertes à droite
-        item {
-            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    IconButton(onClick = onTogglePrivacy, modifier = Modifier.align(Alignment.CenterStart)) {
-                        Icon(
-                            imageVector = if (privacyMode) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = stringResource(R.string.privacy_mode),
-                            tint = ObsidianPalette.TextPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    PepiteWordmark()
-                    IconButton(onClick = onOpenAlerts, modifier = Modifier.align(Alignment.CenterEnd)) {
-                        Box {
-                            Icon(
-                                imageVector = Icons.Rounded.NotificationsNone,
-                                contentDescription = stringResource(R.string.price_alerts),
-                                tint = ObsidianPalette.TextPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            if (triggeredAlerts.isNotEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(ObsidianPalette.Danger)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+/** En-tête commun : recherche, marque au centre, alertes (point rouge quand un seuil est atteint). */
+@Composable
+internal fun HomeHeader(actions: HomeActions, alertCount: Int) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+        IconButton(onClick = actions.onSearch, modifier = Modifier.align(Alignment.CenterStart)) {
+            Icon(Icons.Rounded.Search, stringResource(R.string.search_card_or_box_hint), tint = ObsidianPalette.TextPrimary)
         }
-
-        // 2. Recherche rapide unifiée (cartes + coffrets/scellés), en pilule
-        item {
-            Surface(
-                onClick = onGoToSearch,
-                shape = RoundedCornerShape(50),
-                color = ObsidianPalette.Surface,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
-                    Text(
-                        text = stringResource(R.string.search_card_or_box_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ObsidianPalette.TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+        PepiteWordmark(Modifier.align(Alignment.Center))
+        IconButton(onClick = actions.onAlerts, modifier = Modifier.align(Alignment.CenterEnd)) {
+            Box {
+                Icon(Icons.Rounded.NotificationsNone, stringResource(R.string.price_alerts), tint = ObsidianPalette.TextPrimary)
+                if (alertCount > 0) {
+                    Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(ObsidianPalette.Danger))
                 }
-            }
-        }
-
-        // 3. Valeur de la collection en grand, variation, courbe pleine largeur et périodes
-        item {
-            Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = formatMoney(summary.totalMarketValueCents, selectedCurrency, privacyMode),
-                            style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum", letterSpacing = (-1).sp),
-                            color = ObsidianPalette.TextPrimary,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                        // Variation sur la période choisie si l'historique existe, sinon depuis l'achat.
-                        val (deltaCents, deltaPct, deltaLabel) = periodChange
-                            ?: Triple(summary.unrealizedPnlCents, summary.roiPercent.toDouble(), stringResource(R.string.since_purchase))
-                        val up = deltaCents >= 0L
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (privacyMode) "••••" else "${if (up) "+" else ""}${formatMoney(deltaCents, selectedCurrency, false)} (${if (up) "+" else ""}${String.format("%.1f", deltaPct)} %)",
-                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (privacyMode) ObsidianPalette.TextMuted else if (up) ObsidianPalette.Gain else ObsidianPalette.Danger
-                            )
-                            Text(
-                                text = " · $deltaLabel",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = ObsidianPalette.TextMuted
-                            )
-                        }
-                    }
-                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Surface(
-                        onClick = onOpenPokedex,
-                        shape = RoundedCornerShape(50),
-                        color = ObsidianPalette.Surface,
-                        modifier = Modifier.padding(top = 6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(Icons.Rounded.Pets, contentDescription = null, tint = ObsidianPalette.TextPrimary, modifier = Modifier.size(14.dp))
-                            Text(
-                                text = "${analytics.pokedexOwned}/${analytics.pokedexTotal}",
-                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.SemiBold,
-                                color = ObsidianPalette.TextPrimary
-                            )
-                        }
-                    }
-                    // Date des cotes, en petit à côté de la courbe ; un tap relance l'actualisation.
-                    Text(
-                        text = when {
-                            isSyncingPrices -> stringResource(R.string.prices_sync_running_short)
-                            syncErrorMsg != null -> stringResource(R.string.prices_offline_short, priceFeedDate)
-                            else -> stringResource(R.string.prices_sync_short, priceFeedDate)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
-                        color = if (syncErrorMsg != null && !isSyncingPrices) ObsidianPalette.Danger else ObsidianPalette.TextMuted,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onSyncPrices)
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    )
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                // Courbe toujours affichée ; sans historique, la période ne changerait rien : état vide seul.
-                if (curveByRange == null) {
-                    Text(
-                        text = stringResource(R.string.portfolio_no_history),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ObsidianPalette.TextSecondary,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    // Bord à bord : la courbe déborde des marges de l'écran des deux côtés.
-                    PortfolioSparkline(
-                        points = curveByRange,
-                        lineColor = ObsidianPalette.Accent,
-                        baselineColor = ObsidianPalette.Border,
-                        endInset = 18.dp,
-                        modifier = Modifier.bleedHorizontally(16.dp).height(112.dp)
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        ranges.forEachIndexed { idx, (label, _) ->
-                            val active = selectedRange == idx
-                            Surface(
-                                onClick = { selectedRange = idx },
-                                shape = RoundedCornerShape(50),
-                                color = if (active) ObsidianPalette.Surface else Color.Transparent,
-                                modifier = Modifier.semantics { selected = active }
-                            ) {
-                                Text(
-                                    text = stringResource(label),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (active) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-            }
-        }
-
-        // Premiers pas (facultatifs, masquables) : sans classement ni points.
-        val firstSteps = listOf(
-            FirstStep(R.string.first_step_scan, isFirstScanDone(context), onOpenScanner),
-            FirstStep(R.string.first_step_add, summary.totalItems > 0u, onGoToSearch),
-            FirstStep(R.string.first_step_wishlist, homeCounts.wishlist > 0, onGoToSearch),
-            FirstStep(R.string.first_step_alert, homeCounts.alerts > 0, onOpenAlerts),
-            FirstStep(R.string.first_step_sync, fr.pepite.app.CloudSyncClient.loadSession(context).isLoggedIn, onOpenSync)
-        )
-        if (!firstStepsHidden && firstSteps.any { !it.done }) {
-            item {
-                FirstStepsCard(firstSteps) {
-                    setFirstStepsHidden(context, true)
-                    firstStepsHidden = true
-                }
-            }
-        }
-
-        // Bannière alertes déclenchées
-        if (triggeredAlerts.isNotEmpty()) {
-            item {
-                Surface(
-                    onClick = onOpenAlerts,
-                    shape = RoundedCornerShape(16.dp),
-                    color = ObsidianPalette.Surface,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = pluralStringResource(R.plurals.alerts_reached, triggeredAlerts.size, triggeredAlerts.size),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = ObsidianPalette.TextPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        triggeredAlerts.take(2).forEach { a ->
-                            val curStr = a.currentPriceCents?.let { formatMoney(it, a.currency, privacyMode) } ?: "—"
-                            Text(
-                                text = "${a.cardName} · $curStr (seuil ${formatMoney(a.thresholdCents, a.currency, privacyMode)})",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ObsidianPalette.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. En-tête de la galerie : « Ma collection » + Grille / Liste
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.collection_preview),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = ObsidianPalette.TextPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = pluralStringResource(R.plurals.items_count, summary.totalItems.toInt(), summary.totalItems.toInt()),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ObsidianPalette.TextMuted
-                        )
-                        if (summary.entries.size > 1) {
-                            Spacer(Modifier.width(8.dp))
-                            Box {
-                                SortChip(label = stringResource(sortMode.labelRes)) { sortMenuOpen = true }
-                                DropdownMenu(
-                                    expanded = sortMenuOpen,
-                                    onDismissRequest = { sortMenuOpen = false },
-                                    modifier = Modifier.background(ObsidianPalette.Surface)
-                                ) {
-                                    HomeSort.entries.forEach { mode ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    stringResource(mode.labelRes),
-                                                    color = ObsidianPalette.TextPrimary,
-                                                    fontWeight = if (mode == sortMode) FontWeight.SemiBold else FontWeight.Normal
-                                                )
-                                            },
-                                            trailingIcon = if (mode == sortMode) {
-                                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = ObsidianPalette.TextPrimary, modifier = Modifier.size(18.dp)) }
-                                            } else null,
-                                            onClick = {
-                                                sortMode = mode
-                                                sortMenuOpen = false
-                                                homePrefs.edit().putString(HOME_SORT_KEY, mode.key).apply()
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                Row {
-                    IconButton(onClick = { gridMode = true }, modifier = Modifier.semantics { selected = gridMode }) {
-                        Icon(
-                            imageVector = Icons.Rounded.GridView,
-                            contentDescription = stringResource(R.string.gallery_view),
-                            tint = if (gridMode) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    IconButton(onClick = { gridMode = false }, modifier = Modifier.semantics { selected = !gridMode }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ViewList,
-                            contentDescription = stringResource(R.string.list_view),
-                            tint = if (!gridMode) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        if (sortedEntries.isEmpty()) {
-            item {
-                HairlineCard(cornerRadius = 16.dp, modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(stringResource(R.string.collection_ready), style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
-                        Text(
-                            text = stringResource(R.string.empty_portfolio_help),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ObsidianPalette.TextSecondary
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Button(
-                            onClick = onGoToSearch,
-                            colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Accent, contentColor = ObsidianPalette.OnAccent),
-                            shape = RoundedCornerShape(50)
-                        ) {
-                            Text(stringResource(R.string.add_first_card), fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-        } else if (gridMode) {
-            // 5A. GRANDE GALERIE VISUELLE 3 COLONNES (plein cadre + pastille prix flottante)
-            val rows = sortedEntries.chunked(3)
-            items(rows, key = { row -> row.joinToString("_") { it.entryId } }) { rowEntries ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    rowEntries.forEach { entry ->
-                        val cardMeta = cardLookup[entry.catalogId]
-                        val sealedMeta = if (entry.itemKind != "card") sealedLookup[entry.catalogId] else null
-                        val displayName = cardMeta?.name ?: sealedMeta?.name ?: entry.catalogId
-                        val imageUrl = cardMeta?.imageUrl ?: sealedMeta?.let { sealedImageUrl(it.id) }
-                        val fallbackLabel = cardMeta?.number ?: "BOX"
-                        val isHighValue = entry.totalMarketValueCents >= 10_000L
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(63f / 88f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(
-                                    width = if (isHighValue) 1.5.dp else 1.dp,
-                                    color = if (isHighValue) ObsidianPalette.Accent.copy(alpha = 0.4f) else ObsidianPalette.Border,
-                                    shape = RoundedCornerShape(10.dp)
-                                )
-                                .background(ObsidianPalette.SurfaceElevated)
-                                .combinedClickable(
-                                    onClick = {
-                                        if (entry.itemKind == "card") {
-                                            onOpenCard(entry.catalogId)
-                                        } else {
-                                            onOpenSealed(entry.catalogId)
-                                        }
-                                    },
-                                    onLongClick = {
-                                        pendingDeleteEntry = entry.entryId to displayName
-                                    }
-                                )
-                        ) {
-                            CardArtworkImage(
-                                imageUrl = imageUrl,
-                                cardName = displayName,
-                                cardNumber = fallbackLabel,
-                                thumbnail = true,
-                                modifier = Modifier.fillMaxSize()
-                            )
-
-                            // Badge quantité (×2+) ou SCELLÉ en haut à gauche
-                            if (entry.quantity > 1u || entry.itemKind != "card") {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = ObsidianPalette.Background.copy(alpha = 0.8f),
-                                    border = BorderStroke(0.5.dp, ObsidianPalette.Border),
-                                    modifier = Modifier.align(Alignment.TopStart).padding(5.dp)
-                                ) {
-                                    Text(
-                                        text = buildString {
-                                            if (entry.itemKind != "card") append("BOX")
-                                            if (entry.itemKind != "card" && entry.quantity > 1u) append(" ")
-                                            if (entry.quantity > 1u) append("×${entry.quantity}")
-                                        },
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = ObsidianPalette.Accent,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-
-                            // Pastille prix flottante en bas à droite (style galerie premium)
-                            Surface(
-                                shape = RoundedCornerShape(7.dp),
-                                color = ObsidianPalette.Background.copy(alpha = 0.85f),
-                                border = BorderStroke(0.6.dp, ObsidianPalette.Border),
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = if (privacyMode) "••••" else formatGalleryPrice(entry.totalMarketValueCents, selectedCurrency),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = ObsidianPalette.TextPrimary,
-                                        maxLines = 1
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if ((entry.unrealizedPnlCents ?: 0L) >= 0L) ObsidianPalette.Gain
-                                                else ObsidianPalette.Danger
-                                            )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    // Compléter la dernière ligne pour garder des colonnes de largeur identique
-                    repeat(3 - rowEntries.size) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        } else {
-            // 5B. VUE LISTE DÉTAILLÉE (accessible en 1 tap)
-            items(sortedEntries, key = { it.entryId }) { entry ->
-                val cardMeta = cardLookup[entry.catalogId]
-                val sealedMeta = if (entry.itemKind != "card") sealedLookup[entry.catalogId] else null
-                val displayName = cardMeta?.name ?: sealedMeta?.name ?: entry.catalogId
-                HairlineCard(
-                    cornerRadius = 14.dp,
-                    modifier = Modifier.fillMaxWidth().clickable {
-                        if (entry.itemKind == "card") onOpenCard(entry.catalogId)
-                        else onOpenSealed(entry.catalogId)
-                    }
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (cardMeta != null) {
-                            CardArtworkImage(
-                                imageUrl = cardMeta.imageUrl,
-                                cardName = cardMeta.name,
-                                cardNumber = cardMeta.number,
-                                thumbnail = true,
-                                compactPlaceholder = true,
-                                modifier = Modifier.width(40.dp).height(56.dp).clip(RoundedCornerShape(6.dp))
-                            )
-                        } else if (sealedMeta != null) {
-                            CardArtworkImage(
-                                imageUrl = sealedImageUrl(sealedMeta.id),
-                                cardName = sealedMeta.name,
-                                cardNumber = "BOX",
-                                thumbnail = true,
-                                compactPlaceholder = true,
-                                modifier = Modifier.width(44.dp).height(56.dp).clip(RoundedCornerShape(6.dp))
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = displayName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ObsidianPalette.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = buildString {
-                                    when {
-                                        cardMeta != null -> append("#${cardMeta.number} · ")
-                                        sealedMeta != null -> append("${sealedCategoryLabel(context, sealedMeta.category)} · ")
-                                    }
-                                    append("×${entry.quantity}")
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ObsidianPalette.TextMuted
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = formatMoney(entry.totalMarketValueCents, selectedCurrency, privacyMode),
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-                                color = ObsidianPalette.TextPrimary
-                            )
-                            entry.unrealizedPnlCents?.let { pnl ->
-                                Text(
-                                    text = if (privacyMode) "•••" else "${if (pnl >= 0) "+" else ""}${formatMoney(pnl, selectedCurrency, false)}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = if (privacyMode) ObsidianPalette.TextMuted else if (pnl >= 0) ObsidianPalette.Gain else ObsidianPalette.Danger
-                                )
-                            }
-                        }
-                        IconButton(onClick = { pendingDeleteEntry = entry.entryId to displayName }, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.remove), tint = ObsidianPalette.TextMuted, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-            }
-        }
-
-        // 6. Répartition (brutes, gradées, scellé, réalisé), sous les cartes, en une barre épurée
-        if (summary.totalItems > 0u) {
-            item {
-                AllocationSection(
-                    rawCents = summary.singlesValueCents,
-                    gradedCents = summary.gradedValueCents,
-                    sealedCents = summary.sealedValueCents,
-                    realizedCents = realizedInCurrency,
-                    currency = selectedCurrency,
-                    privacyMode = privacyMode,
-                    onClick = onOpenAnalytics
-                )
-            }
-        }
-
-        // 7. Raccourcis (Wishlist, Doublons, Alertes…) sous les cartes
-        item {
-            Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(R.string.shortcuts_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = ObsidianPalette.TextSecondary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                HomeShortcuts(
-                    goals = goals,
-                    counts = homeCounts,
-                    onOpenWishlist = onOpenWishlist,
-                    onOpenDuplicates = onOpenDuplicates,
-                    onOpenBinder = onOpenBinder,
-                    onOpenTrade = onOpenTrade,
-                    onOpenAlerts = onOpenAlerts
-                )
             }
         }
     }
+}
 
-    pendingDeleteEntry?.let { (entryId, name) ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteEntry = null },
-            containerColor = ObsidianPalette.Surface,
-            titleContentColor = ObsidianPalette.TextPrimary,
-            textContentColor = ObsidianPalette.TextSecondary,
-            title = { Text(stringResource(R.string.remove_from_collection_q)) },
-            text = { Text(stringResource(R.string.remove_entry_q, name)) },
-            confirmButton = {
-                TextButton(
+@Composable
+internal fun PrivacyButton(hidden: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(onClick = onToggle, modifier = modifier) {
+        Icon(
+            if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+            stringResource(R.string.privacy_mode),
+            tint = ObsidianPalette.TextSecondary,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+/** Texte cliquable « Valeur décroissante ⌄ » qui ouvre les ordres possibles. */
+@Composable
+internal fun SortMenu(sort: HomeSort, onSort: (HomeSort) -> Unit, modifier: Modifier = Modifier, prefix: String = "") {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            Text(
+                prefix + stringResource(sort.labelRes),
+                style = MaterialTheme.typography.bodyMedium,
+                color = ObsidianPalette.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.sort_by), tint = ObsidianPalette.TextSecondary, modifier = Modifier.size(18.dp))
+        }
+        DropdownMenu(open, onDismissRequest = { open = false }, containerColor = ObsidianPalette.Surface) {
+            HomeSort.entries.forEach { mode ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(mode.labelRes),
+                            color = ObsidianPalette.TextPrimary,
+                            fontWeight = if (mode == sort) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    },
+                    trailingIcon = if (mode == sort) {
+                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = ObsidianPalette.TextPrimary, modifier = Modifier.size(18.dp)) }
+                    } else null,
                     onClick = {
-                        pendingDeleteEntry = null
-                        onRemoveEntry(entryId)
+                        open = false
+                        onSort(mode)
                     }
-                ) { Text(stringResource(R.string.delete), color = ObsidianPalette.Danger, fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteEntry = null }) {
-                    Text(stringResource(R.string.cancel), color = ObsidianPalette.TextMuted)
-                }
+                )
             }
-        )
+        }
     }
+}
+
+/** Premiers pas (masquables) et seuils d'alerte atteints ; rien quand il n'y a rien à dire. */
+@Composable
+internal fun HomeNotices(data: HomeData, actions: HomeActions, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var firstStepsHidden by remember { mutableStateOf(areFirstStepsHidden(context)) }
+    val firstSteps = listOf(
+        FirstStep(R.string.first_step_scan, isFirstScanDone(context), actions.onOpenScanner),
+        FirstStep(R.string.first_step_add, data.summary.totalItems > 0u, actions.onSearch),
+        FirstStep(R.string.first_step_wishlist, data.counts.wishlist > 0, actions.onSearch),
+        FirstStep(R.string.first_step_alert, data.counts.alerts > 0, actions.onAlerts),
+        FirstStep(R.string.first_step_sync, fr.pepite.app.CloudSyncClient.loadSession(context).isLoggedIn, actions.onOpenSync)
+    )
+    val showSteps = !firstStepsHidden && firstSteps.any { !it.done }
+    if (!showSteps && data.alerts.isEmpty()) return
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (data.alerts.isNotEmpty()) AlertsReached(data, actions.onAlerts)
+        if (showSteps) {
+            FirstStepsCard(firstSteps) {
+                setFirstStepsHidden(context, true)
+                firstStepsHidden = true
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlertsReached(data: HomeData, onOpen: () -> Unit) {
+    Surface(onClick = onOpen, shape = RoundedCornerShape(16.dp), color = ObsidianPalette.Surface, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                pluralStringResource(R.plurals.alerts_reached, data.alerts.size, data.alerts.size),
+                style = MaterialTheme.typography.titleMedium,
+                color = ObsidianPalette.TextPrimary
+            )
+            data.alerts.take(2).forEach { a ->
+                val price = a.currentPriceCents?.let { formatMoney(it, a.currency, data.privacy) } ?: "—"
+                Text(
+                    stringResource(R.string.alert_reached_line, a.cardName, price, formatMoney(a.thresholdCents, a.currency, data.privacy)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ObsidianPalette.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** Bas de l'accueil : répartition, date des cotes, raccourcis. */
+@Composable
+internal fun HomeFooter(data: HomeData, actions: HomeActions, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        if (data.summary.totalItems > 0u) {
+            AllocationSection(
+                rawCents = data.summary.singlesValueCents,
+                gradedCents = data.summary.gradedValueCents,
+                sealedCents = data.summary.sealedValueCents,
+                realizedCents = data.realizedCents,
+                currency = data.currency,
+                privacyMode = data.privacy,
+                onClick = actions.onAnalytics
+            )
+        }
+        HomeShortcuts(
+            goals = data.goals,
+            counts = data.counts,
+            pokedex = "${data.analytics.pokedexOwned}/${data.analytics.pokedexTotal}",
+            onOpenPokedex = actions.onPokedex,
+            onOpenWishlist = actions.onOpenWishlist,
+            onOpenDuplicates = actions.onOpenDuplicates,
+            onOpenBinder = actions.onOpenBinder,
+            onOpenTrade = actions.onOpenTrade,
+            onOpenAlerts = actions.onAlerts
+        )
+        PriceDateLine(data, actions.onSyncPrices)
+    }
+}
+
+/** Date des cotes ; un tap relance l'actualisation. */
+@Composable
+internal fun PriceDateLine(data: HomeData, onSync: () -> Unit, modifier: Modifier = Modifier) {
+    val failed = data.syncFailed && !data.isSyncing
+    Text(
+        text = when {
+            data.isSyncing -> stringResource(R.string.prices_sync_running_short)
+            data.priceDate == null -> stringResource(R.string.prices_none_yet)
+            failed -> stringResource(R.string.prices_offline_date, data.priceDate)
+            else -> stringResource(R.string.prices_date, data.priceDate)
+        },
+        style = MaterialTheme.typography.bodyMedium,
+        fontSize = 13.sp,
+        color = if (failed) ObsidianPalette.Danger else ObsidianPalette.TextMuted,
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClickLabel = stringResource(R.string.prices_refresh), onClick = onSync)
+            .heightIn(min = 44.dp)
+            .wrapContentHeight()
+    )
+}
+
+/** Collection vide : inviter à ajouter une première carte. */
+@Composable
+internal fun EmptyCollection(onSearch: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ObsidianPalette.Surface).padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(stringResource(R.string.collection_ready), style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
+        Text(
+            stringResource(R.string.empty_portfolio_help),
+            style = MaterialTheme.typography.bodyMedium,
+            color = ObsidianPalette.TextSecondary,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        Button(
+            onClick = onSearch,
+            colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Accent, contentColor = ObsidianPalette.OnAccent),
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.heightIn(min = 48.dp)
+        ) { Text(stringResource(R.string.add_first_card), fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+/** Confirmation avant de retirer un objet (appui long sur une carte). */
+@Composable
+internal fun RemoveItemDialog(item: OwnedItem, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianPalette.Surface,
+        titleContentColor = ObsidianPalette.TextPrimary,
+        textContentColor = ObsidianPalette.TextSecondary,
+        title = { Text(stringResource(R.string.remove_from_collection_q)) },
+        text = { Text(stringResource(R.string.remove_entry_q, item.name)) },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                onConfirm()
+            }) { Text(stringResource(R.string.delete), color = ObsidianPalette.Danger, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = ObsidianPalette.TextMuted) }
+        }
+    )
 }

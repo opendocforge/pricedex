@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use chrono::{Duration, Utc};
+use chrono::{Duration, NaiveDate, Utc};
 use pricedex_domain::{Card, CardLanguage, CollectionEntry, Currency, ItemKind};
 use rusqlite::{params, OptionalExtension};
 use uuid::Uuid;
@@ -64,8 +64,31 @@ pub struct TradeHistoryRecord {
 #[derive(Debug, Clone)]
 pub struct PortfolioHistoryPoint {
     pub date_label: String,
+    /// Jours écoulés depuis le 1er janvier 1970.
+    pub epoch_day: i64,
     pub market_value_cents: i64,
     pub invested_cents: i64,
+}
+
+/// Cotes d'un objet de la collection, une par jour relevé, de la plus ancienne à la plus récente.
+#[derive(Debug, Clone)]
+pub struct OwnedPriceSeries {
+    pub item_kind: ItemKind,
+    pub catalog_id: String,
+    pub days: Vec<(NaiveDate, i64)>,
+}
+
+impl OwnedPriceSeries {
+    /// Variation en pourcentage entre le premier et le dernier jour, et nombre de jours couverts.
+    pub fn change(&self) -> Option<(f32, u32)> {
+        let (first_day, first) = *self.days.first()?;
+        let (last_day, last) = *self.days.last()?;
+        let span = u32::try_from((last_day - first_day).num_days()).ok()?;
+        if span == 0 || first <= 0 {
+            return None;
+        }
+        Some(((last - first) as f32 / first as f32 * 100.0, span))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -606,11 +629,66 @@ impl PriceDexDb {
 
             points.push(PortfolioHistoryPoint {
                 date_label: cutoff.format("%d/%m").to_string(),
+                epoch_day: cutoff.timestamp().div_euclid(86_400),
                 market_value_cents: market_sum,
                 invested_cents: invested_sum,
             });
         }
         Ok(points)
+    }
+
+    /// Cote Cardmarket jour par jour, sur `days` jours, des cartes et scellés de la collection.
+    /// Les moyennes d'amorce (30 et 7 jours) n'y sont pas : ce ne sont pas des relevés du jour.
+    /// Quand la cote passe de la tendance à l'estimation (ou l'inverse), la série repart de là :
+    /// comparer les deux montrerait une hausse ou une baisse qui n'a pas eu lieu.
+    pub fn owned_price_series(&self, days: u32) -> Result<Vec<OwnedPriceSeries>, DbError> {
+        let since = (Utc::now() - Duration::days(i64::from(days))).date_naive();
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT q.item_kind, q.catalog_id, substr(q.recorded_at, 1, 10) AS day, q.price_cents,
+                   q.source
+            FROM (SELECT DISTINCT item_kind, catalog_id FROM collection_entries) e
+            JOIN price_quotes q ON q.item_kind = e.item_kind AND q.catalog_id = e.catalog_id
+            WHERE q.language = 'FR'
+              AND q.graded_key IS NULL
+              AND q.source IN ('cardmarket_trend', 'cardmarket_estimate')
+              AND substr(q.recorded_at, 1, 10) >= ?1
+            ORDER BY q.item_kind, q.catalog_id, q.recorded_at
+            "#,
+        )?;
+        let mut rows = stmt.query(params![since.format("%Y-%m-%d").to_string()])?;
+        let mut series: Vec<OwnedPriceSeries> = Vec::new();
+        let mut last_source = String::new();
+        while let Some(r) = rows.next()? {
+            let kind: String = r.get(0)?;
+            let catalog_id: String = r.get(1)?;
+            let day: String = r.get(2)?;
+            let cents: i64 = r.get(3)?;
+            let source: String = r.get(4)?;
+            let (Some(item_kind), Ok(day)) =
+                (ItemKind::from_str_code(&kind), NaiveDate::parse_from_str(&day, "%Y-%m-%d"))
+            else {
+                continue;
+            };
+            let same = series
+                .last()
+                .is_some_and(|s| s.item_kind == item_kind && s.catalog_id == catalog_id);
+            if !same {
+                series.push(OwnedPriceSeries { item_kind, catalog_id, days: Vec::new() });
+            }
+            let current = &mut series.last_mut().expect("série ajoutée juste au-dessus").days;
+            if source != last_source {
+                current.clear();
+                last_source = source;
+            }
+            match current.last_mut() {
+                // Plusieurs relevés le même jour : le dernier fait foi.
+                Some(last) if last.0 == day => last.1 = cents,
+                _ => current.push((day, cents)),
+            }
+        }
+        Ok(series)
     }
 
     /// Top hausses et baisses du marché (en priorité parmi la collection, sinon tout le catalogue).
@@ -782,7 +860,36 @@ mod tests {
         // Portfolio history & trade log
         let hist = db.compute_portfolio_history(30).unwrap();
         assert_eq!(hist.len(), 8);
+        assert_eq!(hist[7].epoch_day - hist[0].epoch_day, 30);
         assert!(hist.last().unwrap().market_value_cents > 0);
+
+        // Mini-courbe d'une carte possédée : un point par jour, le dernier relevé du jour, et la
+        // série repart quand la source change.
+        let quote = |days_ago: i64, source, cents| pricedex_domain::PriceQuote {
+            item_kind: ItemKind::Card,
+            catalog_id: "pkmn-sv3pt5-199".into(),
+            language: CardLanguage::Fr,
+            finish: CardFinish::AltArt,
+            graded_key: None,
+            source,
+            price_cents: cents,
+            currency: Currency::Eur,
+            sales_30d: 0,
+            recorded_at: now - Duration::days(days_ago),
+        };
+        db.lock().unwrap().execute("DELETE FROM price_quotes", []).unwrap();
+        use pricedex_domain::PriceSource::{CardmarketAverage, CardmarketEstimate, CardmarketTrend};
+        db.insert_price_quote(&quote(40, CardmarketTrend, 5_000)).unwrap();
+        db.insert_price_quote(&quote(6, CardmarketEstimate, 90_000)).unwrap();
+        db.insert_price_quote(&quote(4, CardmarketTrend, 10_000)).unwrap();
+        db.insert_price_quote(&quote(3, CardmarketAverage, 77_000)).unwrap();
+        db.insert_price_quote(&quote(2, CardmarketTrend, 11_000)).unwrap();
+        db.insert_price_quote(&quote(0, CardmarketTrend, 12_500)).unwrap();
+        let series = db.owned_price_series(30).unwrap();
+        assert_eq!(series.len(), 1);
+        assert_eq!(series[0].days.iter().map(|d| d.1).collect::<Vec<_>>(), [10_000, 11_000, 12_500]);
+        assert_eq!(series[0].change(), Some((25.0, 4)));
+        assert_eq!(db.owned_price_series(1).unwrap()[0].change(), None);
 
         let tr = db
             .record_trade_history("PDX-42", 19800, 19500, "Dracaufeu ex", "Noctali", "EUR")

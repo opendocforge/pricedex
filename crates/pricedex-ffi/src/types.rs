@@ -130,6 +130,8 @@ pub struct FfiPortfolioEntry {
     pub liquidity_score: u8,
     /// Date d'ajout à la collection, en secondes Unix (tri « Ajout récent »).
     pub added_at_unix: i64,
+    /// Note d'une carte gradée (« PSA 10 ») ; `None` pour une carte brute ou un scellé.
+    pub graded_label: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -277,8 +279,33 @@ pub struct FfiTradeItem {
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiPortfolioPoint {
     pub date_label: String,
+    /// Jours écoulés depuis le 1er janvier 1970, pour placer un ajout sur la courbe.
+    pub epoch_day: i64,
     pub market_value_cents: i64,
     pub invested_cents: i64,
+}
+
+/// Couleurs du style « Vitrine », tirées de la carte montrée (0xRRGGBB).
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct FfiCardTone {
+    /// Fond : le texte blanc y reste lisible.
+    pub ground: u32,
+    /// Même teinte plus claire, pour le prix géant derrière la carte.
+    pub glow: u32,
+}
+
+/// Évolution de la cote d'un objet de la collection.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiPriceChange {
+    /// `card` ou `sealed`.
+    pub item_kind: String,
+    pub catalog_id: String,
+    /// Variation en pourcentage ; `None` avec moins de deux jours relevés.
+    pub delta_percent: Option<f32>,
+    /// Jours réellement couverts par la variation : moins que demandé tant que l'historique est court.
+    pub span_days: u32,
+    /// Une cote par jour relevé, en centimes d'euro, de la plus ancienne à la plus récente.
+    pub points: Vec<i64>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -314,10 +341,17 @@ pub struct FfiOwnedCopy {
     pub binder_id: Option<String>,
     pub language: String,
     pub finish: String,
+    /// Nom de la finition dans la langue de l'app (« Reverse Holo »).
+    pub finish_label: String,
     pub condition: String,
     pub graded_label: Option<String>,
     pub quantity: u32,
     pub purchase_price_cents: Option<i64>,
+    /// Valeur actuelle de la ligne (toute la quantité, en centimes d'euro) selon l'état ou la note ;
+    /// `None` sans cote.
+    pub value_cents: Option<i64>,
+    /// Plus ou moins-value de la ligne ; `None` sans cote ou sans prix d'achat.
+    pub gain_cents: Option<i64>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

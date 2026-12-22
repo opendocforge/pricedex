@@ -14,8 +14,8 @@ use pricedex_domain::{
     PriceSource, TcgGame,
 };
 use pricedex_pricing::{
-    compute_portfolio, estimate_grading_roi, evaluate_price_alerts, take_new_alerts, FxRates,
-    LiquidityTier,
+    compute_portfolio, estimate_grading_roi, evaluate_price_alerts, take_new_alerts, value_entry,
+    FxRates, LiquidityTier,
 };
 use pricedex_trade::{FairnessVerdict, TradeLineItem, TradeSession, TradeSide};
 use pricedex_vision::{
@@ -40,6 +40,13 @@ pub struct PriceDexEngine {
     trades: Mutex<HashMap<String, TradeSession>>,
     scan_index: Mutex<Option<ScanIndex>>,
     english: AtomicBool,
+}
+
+/// Teinte dominante d'une image de carte (pixels RGBA, `width` par ligne) pour le style « Vitrine ».
+#[uniffi::export]
+pub fn card_tone(rgba: Vec<u8>, width: u32, dark: bool) -> FfiCardTone {
+    let tone = pricedex_vision::card_tone(&rgba, width as usize, dark);
+    FfiCardTone { ground: tone.ground, glow: tone.glow }
 }
 
 #[uniffi::export]
@@ -645,6 +652,7 @@ impl PriceDexEngine {
                     liquidity_label: liquidity_label(e.liquidity_tier, self.english()).to_string(),
                     liquidity_score: e.liquidity_score,
                     added_at_unix: e.added_at_unix,
+                    graded_label: e.graded_label,
                 })
                 .collect(),
         })
@@ -996,8 +1004,32 @@ impl PriceDexEngine {
             .into_iter()
             .map(|p| FfiPortfolioPoint {
                 date_label: p.date_label,
+                epoch_day: p.epoch_day,
                 market_value_cents: p.market_value_cents,
                 invested_cents: p.invested_cents,
+            })
+            .collect())
+    }
+
+    /// Mini-courbe et variation de chaque carte brute et scellé de la collection, sur `days`
+    /// jours au plus. Rien n'est inventé : un objet sans deux relevés à des jours différents
+    /// n'a pas de variation.
+    pub fn owned_price_changes(&self, days: u32) -> Result<Vec<FfiPriceChange>, FfiError> {
+        let series = self
+            .db
+            .owned_price_series(days)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(series
+            .into_iter()
+            .map(|s| {
+                let change = s.change();
+                FfiPriceChange {
+                    item_kind: s.item_kind.as_str().to_string(),
+                    catalog_id: s.catalog_id,
+                    delta_percent: change.map(|(percent, _)| percent),
+                    span_days: change.map_or(0, |(_, span)| span),
+                    points: s.days.into_iter().map(|(_, cents)| cents).collect(),
+                }
             })
             .collect())
     }
@@ -1251,19 +1283,27 @@ impl PriceDexEngine {
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         let owned_copies = owned
             .into_iter()
-            .map(|e| FfiOwnedCopy {
-                entry_id: e.id,
-                binder_id: e.binder_id,
-                language: e.language.as_str().to_string(),
-                finish: e.finish.as_str().to_string(),
-                condition: e.condition.as_str().to_string(),
-                graded_label: e
-                    .graded
-                    .map(|g| format!("{} {:.1}", g.company.as_str(), g.grade)),
-                quantity: e.quantity,
-                purchase_price_cents: e.purchase_price_cents,
+            .map(|e| {
+                // Même calcul que l'accueil : la valeur d'un exemplaire tient compte de son état ou de sa note.
+                let valued = value_entry(&self.db, &e, Currency::Eur, &self.fx)
+                    .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+                let value_cents =
+                    Some(valued.total_market_value_cents).filter(|cents| *cents > 0);
+                Ok(FfiOwnedCopy {
+                    entry_id: e.id,
+                    binder_id: e.binder_id,
+                    language: e.language.as_str().to_string(),
+                    finish: e.finish.as_str().to_string(),
+                    finish_label: finish_label(e.finish, self.english()).to_string(),
+                    condition: e.condition.as_str().to_string(),
+                    graded_label: valued.graded_label,
+                    quantity: e.quantity,
+                    purchase_price_cents: e.purchase_price_cents,
+                    value_cents,
+                    gain_cents: value_cents.and(valued.unrealized_pnl_cents),
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>, FfiError>>()?;
 
         let in_wishlist = self
             .db
@@ -1888,6 +1928,7 @@ impl PriceDexEngine {
             .into_iter()
             .map(|p| FfiPortfolioPoint {
                 date_label: p.date_label,
+                epoch_day: p.epoch_day,
                 market_value_cents: self.fx.convert_minor(p.market_value_cents, Currency::Eur, target),
                 invested_cents: self.fx.convert_minor(p.invested_cents, Currency::Eur, target),
             })
@@ -2357,6 +2398,14 @@ mod tests {
         let portfolio = engine.get_portfolio_summary("EUR".into(), None).unwrap();
         assert_eq!(portfolio.total_market_value_cents, 19800);
         assert_eq!(portfolio.unrealized_pnl_cents, 4800);
+
+        // La fiche donne la même valeur et la même plus-value que l'accueil, exemplaire par exemplaire.
+        let copies = engine.get_card_detail("pkmn-sv3pt5-199".into()).unwrap().owned_copies;
+        assert_eq!(copies.len(), 1);
+        assert_eq!(copies[0].value_cents, Some(19800));
+        assert_eq!(copies[0].gain_cents, Some(4800));
+        assert_eq!(copies[0].graded_label, None);
+        assert!(!copies[0].finish_label.is_empty());
 
         let trade = engine.create_trade_session("EUR".into()).unwrap();
         let updated = engine

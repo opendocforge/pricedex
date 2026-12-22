@@ -542,6 +542,11 @@ uint32_t uniffi_pricedex_ffi_fn_method_pricedexengine_merge_sync_json(void*_Nonn
 RustBuffer uniffi_pricedex_ffi_fn_method_pricedexengine_owned_card_count_by_set(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_FN_METHOD_PRICEDEXENGINE_OWNED_PRICE_CHANGES
+#define UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_FN_METHOD_PRICEDEXENGINE_OWNED_PRICE_CHANGES
+RustBuffer uniffi_pricedex_ffi_fn_method_pricedexengine_owned_price_changes(void*_Nonnull ptr, uint32_t days, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_FN_METHOD_PRICEDEXENGINE_PARSE_SLAB_QR
 #define UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_FN_METHOD_PRICEDEXENGINE_PARSE_SLAB_QR
 RustBuffer uniffi_pricedex_ffi_fn_method_pricedexengine_parse_slab_qr(void*_Nonnull ptr, RustBuffer raw_qr, RustCallStatus *_Nonnull out_status
@@ -615,6 +620,11 @@ RustBuffer uniffi_pricedex_ffi_fn_method_pricedexengine_take_new_alerts(void*_No
 #ifndef UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_FN_METHOD_PRICEDEXENGINE_TOGGLE_WISHLIST
 #define UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_FN_METHOD_PRICEDEXENGINE_TOGGLE_WISHLIST
 int8_t uniffi_pricedex_ffi_fn_method_pricedexengine_toggle_wishlist(void*_Nonnull ptr, RustBuffer card_id, RustBuffer language, RustBuffer target_price_cents, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_FN_FUNC_CARD_TONE
+#define UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_FN_FUNC_CARD_TONE
+RustBuffer uniffi_pricedex_ffi_fn_func_card_tone(RustBuffer rgba, uint32_t width, int8_t dark, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_PRICEDEX_FFI_RUSTBUFFER_ALLOC
@@ -895,6 +905,12 @@ void ffi_pricedex_ffi_rust_future_free_void(uint64_t handle
 #ifndef UNIFFI_FFIDEF_FFI_PRICEDEX_FFI_RUST_FUTURE_COMPLETE_VOID
 #define UNIFFI_FFIDEF_FFI_PRICEDEX_FFI_RUST_FUTURE_COMPLETE_VOID
 void ffi_pricedex_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_CHECKSUM_FUNC_CARD_TONE
+#define UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_CHECKSUM_FUNC_CARD_TONE
+uint16_t uniffi_pricedex_ffi_checksum_func_card_tone(void
+    
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_CHECKSUM_METHOD_PRICEDEXENGINE_ADD_CARD_TO_COLLECTION
@@ -1218,6 +1234,12 @@ uint16_t uniffi_pricedex_ffi_checksum_method_pricedexengine_merge_sync_json(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_CHECKSUM_METHOD_PRICEDEXENGINE_OWNED_CARD_COUNT_BY_SET
 #define UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_CHECKSUM_METHOD_PRICEDEXENGINE_OWNED_CARD_COUNT_BY_SET
 uint16_t uniffi_pricedex_ffi_checksum_method_pricedexengine_owned_card_count_by_set(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_CHECKSUM_METHOD_PRICEDEXENGINE_OWNED_PRICE_CHANGES
+#define UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_CHECKSUM_METHOD_PRICEDEXENGINE_OWNED_PRICE_CHANGES
+uint16_t uniffi_pricedex_ffi_checksum_method_pricedexengine_owned_price_changes(void
     
 );
 #endif

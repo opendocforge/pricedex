@@ -111,6 +111,8 @@ pub struct ValuedEntry {
     pub currency: Currency,
     /// Date d'ajout à la collection (secondes Unix) : sert au tri « Ajout récent ».
     pub added_at_unix: i64,
+    /// Note d'une carte gradée (« PSA 10 ») ; `None` pour une carte brute ou un scellé.
+    pub graded_label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -255,6 +257,10 @@ pub fn value_entry(
         liquidity_score: LiquidityTier::score_0_to_100(sales_30d),
         currency: target_currency,
         added_at_unix: entry.created_at.timestamp(),
+        graded_label: entry
+            .graded
+            .as_ref()
+            .map(|g| format!("{} {}", g.company.as_str(), g.grade)),
     })
 }
 

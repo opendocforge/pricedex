@@ -47,7 +47,7 @@ fun CardArtworkImage(
     compactPlaceholder: Boolean = false
 ) {
     val candidates = remember(imageUrl, thumbnail) {
-        buildFallbackUrls(imageUrl, thumbnail)
+        cardImageCandidates(imageUrl, thumbnail)
     }
     var candidateIdx by remember(imageUrl, thumbnail) { mutableIntStateOf(0) }
     var imageLoaded by remember(imageUrl, thumbnail) { mutableStateOf(false) }
@@ -130,7 +130,8 @@ fun CardArtworkImage(
     }
 }
 
-private fun buildFallbackUrls(rawUrl: String?, thumbnail: Boolean): List<String> {
+/** Adresses à essayer dans l'ordre : petite puis grande, français puis anglais. */
+internal fun cardImageCandidates(rawUrl: String?, thumbnail: Boolean): List<String> {
     val trimmed = rawUrl?.trim().orEmpty()
     if (trimmed.isEmpty()) return emptyList()
 

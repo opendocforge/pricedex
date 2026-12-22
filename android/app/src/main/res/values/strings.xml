@@ -39,16 +39,10 @@
     <string name="tracked_cards">Cards you follow &amp; want</string>
     <string name="duplicates_subtitle">Cards owned 2+ times</string>
     <string name="artwork_missing">Artwork not archived</string>
-    <string name="market_price_caps">MARKET PRICE (NM)</string>
     <string name="cardmarket_history">Cardmarket history</string>
-    <string name="by_condition_caps">BY CONDITION (ESTIMATE)</string>
-    <string name="by_variant_caps">BY VARIANT</string>
     <string name="variant_estimate_legend">≈ estimated from the catalogue finish; other prices are market quotes.</string>
-    <string name="graded_estimates_caps">GRADED ESTIMATES</string>
     <string name="graded_estimate_legend">≈ estimate: raw price × a coefficient for the grade. Other prices are recorded graded sales.</string>
     <string name="no_copy_saved">No copy saved yet</string>
-    <string name="add_card_help">Tap “Add to my collection” below to save your card (condition, FR/EN/JP language, grading, purchase price).</string>
-    <string name="sold_f">Sold</string>
     <string name="language_free">Language (FR / EN / JP free)</string>
     <string name="condition">Condition</string>
     <string name="variant">Variant</string>
@@ -65,7 +59,6 @@
     <string name="sold_price_eur">Sale price (€)</string>
     <string name="fees_eur">Postage &amp; commission fees (€)</string>
     <string name="confirm">Confirm</string>
-    <string name="alert">Alert</string>
     <string name="remove">Remove</string>
     <string name="close">Close</string>
     <string name="sync_collection">Sync my collection</string>
@@ -84,8 +77,6 @@
     <string name="empty_portfolio_help">Scan your first card or look it up among 57,000+ cards (FR/EN/JP) and 4,200+ boxes &amp; sealed products.</string>
     <string name="privacy_mode">Privacy mode</string>
     <string name="price_alerts">Price alerts</string>
-    <string name="gallery_view">Gallery view</string>
-    <string name="list_view">List view</string>
     <string name="enable_push">Enable push</string>
     <string name="create_alert_caps">CREATE AN ALERT</string>
     <string name="search_card_alert_hint">Search a card (e.g. Umbreon, Charizard…)</string>
@@ -264,7 +255,6 @@
     <string name="detail_tab_market">Market &amp; prices</string>
     <string name="detail_tab_collection">My collection (%1$d)</string>
     <string name="price_low_pill">Low %1$s</string>
-    <string name="purchase_price_label">Bought %1$s</string>
     <string name="err_delete_failed">Could not delete</string>
     <string name="copy_removed">Copy removed from the collection</string>
     <string name="add_another_copy">Add another copy</string>
@@ -273,12 +263,12 @@
     <string name="card_added_detail">✓ Added (%1$s · %2$s)</string>
     <string name="err_sale_not_saved">Sale not saved</string>
     <string name="sold_net_profit">Sold · Net profit: %1$s</string>
-    <string name="source_cardmarket_trend">Cardmarket · trend</string>
-    <string name="source_cardmarket_floor">Cardmarket · lowest price</string>
-    <string name="source_ebay_sold">eBay · sold listings</string>
+    <string name="source_cardmarket_trend">Cardmarket, trend</string>
+    <string name="source_cardmarket_floor">Cardmarket, lowest</string>
+    <string name="source_ebay_sold">eBay, sold listings</string>
     <string name="no_price_recorded">No price recorded for this card</string>
-    <string name="price_recorded_on">%1$s · recorded on %2$s</string>
-    <string name="price_recorded_on_stale">%1$s · recorded on %2$s (%3$d days ago)</string>
+    <string name="price_recorded_on">%1$s, recorded on %2$s</string>
+    <string name="price_recorded_on_stale">%1$s, recorded on %2$s (%3$d days ago)</string>
     <string name="alerts_notif_granted">Notifications on (automatic check every 6 h)</string>
     <string name="alerts_notif_denied">Notifications refused — alerts stay visible in the app</string>
     <string name="alert_dir_below">Drops BELOW (buy)</string>
@@ -321,8 +311,6 @@
     <string name="allocation_sealed">Sealed</string>
     <string name="allocation_raw">Raw</string>
     <string name="allocation_realized">Realised</string>
-    <string name="allocation_title">Breakdown</string>
-    <string name="since_purchase">since purchase</string>
     <plurals name="tools_active_alerts">
         <item quantity="one">%d active alert · auto check every 6 h</item>
         <item quantity="other">%d active alerts · auto check every 6 h</item>
@@ -378,8 +366,6 @@
         <item quantity="other">%d sealed products</item>
     </plurals>
     <string name="other_sets">Other sets</string>
-    <string name="binder_tab_sets">Sets (%1$d)</string>
-    <string name="binder_tab_lists">My lists</string>
     <string name="binder_empty_custom">Create a custom binder (e.g. “My Charizards”, “OP-05 binder”) to organise your cards freely.</string>
     <string name="binder_missing_value">Left to complete: %1$s</string>
     <string name="binder_default_title">Binder</string>
@@ -496,9 +482,8 @@
     <string name="see_japanese_version">See the Japanese version</string>
     <string name="see_french_version">See the French version</string>
     <string name="buy_on_cardmarket">Buy on Cardmarket</string>
-    <string name="see_on_ebay">See on eBay</string>
     <string name="ebay_sold_listings">eBay sold</string>
-    <string name="source_tcgplayer_us">TCGplayer · US market</string>
+    <string name="source_tcgplayer_us">TCGplayer, United States</string>
     <string name="report_price_error">Report a price error</string>
     <string name="price_issue_title">Wrong price: %1$s #%2$s</string>
     <string name="price_issue_body">Card: %1$s\nID: %2$s\nPrice shown: %3$s\nSource: %4$s\nRecorded: %5$s\nApp: %6$s\n\nWhat is wrong (expected price, link to a recent sale…):\n</string>
@@ -567,11 +552,6 @@
     <string name="sort_oldest">Oldest first</string>
     <string name="sort_name">Name (A → Z)</string>
     <string name="sort_gain">Biggest gain</string>
-    <string name="shortcuts_title">Shortcuts</string>
-    <plurals name="items_count">
-        <item quantity="one">%d item</item>
-        <item quantity="other">%d items</item>
-    </plurals>
     <string name="scan_pepite_badge">Pépite!</string>
     <string name="in_progress_title">In progress</string>
     <string name="in_progress_show_all">Show all (%1$d)</string>
@@ -677,21 +657,136 @@
     <string name="trends_footer">Changes in the Cardmarket price, in euros. Information only, not investment advice: past moves do not predict future prices.</string>
     <string name="trends_from_to">%1$s → %2$s</string>
     <string name="trends_momentum_basis">Estimate: 7-day sale average compared with 30 days</string>
-    <string name="prices_sync_short">Synced %1$s</string>
     <string name="prices_sync_running_short">Syncing…</string>
-    <string name="prices_offline_short">Offline · %1$s</string>
     <string name="app_language">en</string>
-    <string name="source_cardmarket_estimate">Cardmarket · estimate</string>
+    <string name="source_cardmarket_estimate">Cardmarket, estimate</string>
     <string name="price_estimate_note">An unusual sale skews today\'s trend: this price is the median of the other known prices.</string>
     <string name="no_price_japanese">No price available for Japanese cards</string>
     <string name="no_price_pocket">Card from the Pocket mobile game: it is not sold, so it has no price</string>
     <string name="estimate_value">Estimate (%1$s)</string>
     <string name="market_price_inline">Market %1$s</string>
     <string name="sold_for">Sold %1$s</string>
-    <string name="my_binders_caps">MY BINDERS (%1$d)</string>
     <string name="active_alerts_caps">ACTIVE ALERTS (%1$d)</string>
     <string name="alert_body_below">%1$s: now below your %2$s threshold.</string>
     <string name="alert_body_above">%1$s: now above your %2$s threshold.</string>
     <string name="forgot_password">Forgot your password?</string>
     <string name="password_reset_sent">If an account exists for this address, a link has just been sent to it. Check your spam folder too.</string>
+    <string name="style_bourse">Market</string>
+    <string name="style_bourse_pitch">Plain and precise. Value and curve first.</string>
+    <string name="style_vitrine">Showcase</string>
+    <string name="style_vitrine_pitch">One big card. The app takes its colours.</string>
+    <string name="style_classeur">Binder</string>
+    <string name="style_classeur_pitch">Your pages and empty pockets, like the real thing.</string>
+    <string name="app_style_title">App style</string>
+    <string name="app_style_help">Your cards and prices stay the same, only the look changes.</string>
+    <string name="brightness">Brightness</string>
+    <string name="alert_reached_line">%1$s: %2$s (threshold %3$s)</string>
+    <string name="amounts_hidden">Amounts hidden</string>
+    <string name="binder_a11y">%1$s, %2$d%% complete</string>
+    <string name="change_over_7d">%1$s in 7 days</string>
+    <string name="change_over_30d">%1$s in 30 days</string>
+    <string name="change_over_90d">%1$s in 90 days</string>
+    <string name="change_over_1y">%1$s in a year</string>
+    <string name="change_since_purchase">%1$s since purchase</string>
+    <string name="change_period">Change period</string>
+    <string name="curve_a11y">Value curve: %1$s</string>
+    <string name="empty_pocket_a11y">Empty pocket: %1$s, number %2$s</string>
+    <string name="previous_card">Previous card</string>
+    <string name="next_card">Next card</string>
+    <string name="previous_page">Previous page</string>
+    <string name="next_page">Next page</string>
+    <string name="no_quote_short">No price</string>
+    <string name="open_card">Open card</string>
+    <string name="page_complete">Page complete</string>
+    <plurals name="page_missing">
+        <item quantity="one">Complete the page: %1$d card, %2$s</item>
+        <item quantity="other">Complete the page: %1$d cards, %2$s</item>
+    </plurals>
+    <plurals name="page_missing_at_least">
+        <item quantity="one">Complete the page: %1$d card, at least %2$s</item>
+        <item quantity="other">Complete the page: %1$d cards, at least %2$s</item>
+    </plurals>
+    <plurals name="page_missing_unpriced">
+        <item quantity="one">%1$d card missing on this page</item>
+        <item quantity="other">%1$d cards missing on this page</item>
+    </plurals>
+    <string name="page_of">Page %1$d of %2$d, %3$d/%4$d cards</string>
+    <plurals name="percent_over_days">
+        <item quantity="one">%1$s in %2$d day</item>
+        <item quantity="other">%1$s in %2$d days</item>
+    </plurals>
+    <string name="prices_date">Prices as of %1$s</string>
+    <string name="prices_none_yet">No prices yet. Tap to load them.</string>
+    <string name="prices_offline_date">Offline, prices as of %1$s</string>
+    <string name="prices_refresh">Refresh prices</string>
+    <plurals name="see_all_items">
+        <item quantity="one">See your collection (%1$d item)</item>
+        <item quantity="other">See your %1$d items</item>
+    </plurals>
+    <string name="shortcut_pokedex">Species</string>
+    <string name="total_in_collection">%1$s in your collection</string>
+    <string name="touch_empty_pocket">Tap an empty pocket to wish for the card.</string>
+    <string name="wish_card">Wish for this card</string>
+    <string name="unwish_card">Stop wishing for this card</string>
+    <string name="wished">Wished</string>
+    <string name="hub_cards">Cards</string>
+    <string name="hub_sets">Sets</string>
+    <string name="hub_sealed">Sealed</string>
+    <string name="hub_lists">Lists</string>
+    <string name="hub_objects">My items</string>
+    <string name="hub_shelf">Shelf</string>
+    <string name="my_shelf">My shelf</string>
+    <plurals name="object_count">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <string name="filter_all_items">All</string>
+    <string name="view_larger">Larger</string>
+    <string name="view_smaller">Smaller</string>
+    <string name="outside_binders">Outside binders</string>
+    <string name="cards_out_of">%1$d of %2$d cards</string>
+    <string name="binder_complete">Binder complete.</string>
+    <plurals name="binder_missing">
+        <item quantity="one">%1$d missing.</item>
+        <item quantity="other">%1$d missing.</item>
+    </plurals>
+    <plurals name="binder_missing_cheap">
+        <item quantity="one">%1$d missing, %2$d of them under €1.</item>
+        <item quantity="other">%1$d missing, %2$d of them under €1.</item>
+    </plurals>
+    <string name="open_binder">Open binder</string>
+    <string name="see_all_cards">See all cards</string>
+    <string name="my_binders">My binders (%1$d)</string>
+    <string name="zoom_card">See the card full size</string>
+    <string name="create_price_alert">Create a price alert</string>
+    <plurals name="your_copies">
+        <item quantity="one">Your copy, %2$s</item>
+        <item quantity="other">Your %1$d copies, %2$s</item>
+    </plurals>
+    <plurals name="copies_bought">
+        <item quantity="one">Bought for %1$s</item>
+        <item quantity="other">Bought for %1$s each</item>
+    </plurals>
+    <plurals name="bought_label">
+        <item quantity="one">Bought for</item>
+        <item quantity="other">Bought for, each</item>
+    </plurals>
+    <string name="purchase_price_unknown">No purchase price saved</string>
+    <string name="copy_value">worth %1$s</string>
+    <string name="value_label">Value</string>
+    <string name="gain_label">Gain</string>
+    <string name="copy_options">Copy options</string>
+    <string name="remove_from_collection">Remove from my collection</string>
+    <string name="i_sold_it">I sold it</string>
+    <string name="add_duplicate">Add a duplicate</string>
+    <string name="lowest_on_sale">Lowest: %1$s</string>
+    <string name="highest_recorded">Highest seen: %1$s</string>
+    <string name="price_range_a11y">The price, %1$s, sits between the lowest on sale, %2$s, and the highest recorded, %3$s.</string>
+    <string name="binder_named">%1$s binder</string>
+    <string name="page_and_pocket">page %1$d, pocket %2$d</string>
+    <string name="chart_bought">Bought %1$s</string>
+    <string name="chart_bought_average">Average buy %1$s</string>
+    <string name="by_condition">Price by condition (estimate)</string>
+    <string name="by_variant">Price by variant</string>
+    <string name="graded_estimates">Graded card prices</string>
 </resources>

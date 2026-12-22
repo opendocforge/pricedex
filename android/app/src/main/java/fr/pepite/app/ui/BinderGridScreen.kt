@@ -1,5 +1,8 @@
 package fr.pepite.app.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -22,10 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -44,20 +43,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import fr.pepite.app.ui.theme.HairlineCard
 import fr.pepite.app.ui.theme.ObsidianPalette
-import fr.pepite.app.ui.theme.StatusPill
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 import uniffi.pricedex_ffi.FfiBinder
 import uniffi.pricedex_ffi.FfiBinderSlot
 import uniffi.pricedex_ffi.FfiCardSet
@@ -69,6 +62,10 @@ enum class CollectionQuickJump { POKEDEX, WISHLIST, DUPLICATES, MASTER }
 
 private sealed interface CollectionDest {
     data object Hub : CollectionDest
+    /** Style Classeur : une extension commencée, page par page. */
+    data class OpenBinder(val setId: String) : CollectionDest
+    /** Style Classeur : les objets sans classeur. */
+    data class Loose(val sealed: Boolean) : CollectionDest
     data class SetDetail(val set: FfiCardSet) : CollectionDest
     data class Family(val family: SeriesFamily) : CollectionDest
     data class CustomBinderDetail(val binderId: String) : CollectionDest
@@ -79,8 +76,9 @@ private sealed interface CollectionDest {
 }
 
 @Composable
-fun BinderGridScreen(
+internal fun BinderGridScreen(
     engine: PriceDexEngine,
+    owned: OwnedCollection,
     sets: List<FfiCardSet>,
     ownedBySet: Map<String, Int> = emptyMap(),
     refreshTrigger: Int = 0,
@@ -99,12 +97,24 @@ fun BinderGridScreen(
     ) -> Unit,
     onOpenTrade: () -> Unit = {},
     onOpenAlerts: () -> Unit = {},
+    /** Vrai quand la loupe de l'accueil vient d'être touchée : le champ de recherche prend la main. */
+    focusSearch: Boolean = false,
+    onSearchFocused: () -> Unit = {},
     /** Recherche du catalogue (cartes et scellés), fusionnée dans Collection. */
     catalogQuery: String = "",
     onCatalogQueryChange: (String) -> Unit = {},
     catalogResults: (@Composable (Modifier) -> Unit)? = null
 ) {
-    var hubTab by remember { mutableIntStateOf(0) } // 0 = Extensions, 1 = Mes Listes
+    // Onglet choisi ; sans choix, tes objets, ou les extensions tant que la collection est vide.
+    var chosenView by rememberSaveable { mutableStateOf(if (catalogQuery.isNotBlank()) HubView.SETS else null) }
+    val hubView = (chosenView ?: if (owned.items.isEmpty()) HubView.SETS else HubView.CARDS)
+        .let { view -> if (hubTabs(ObsidianPalette.style).any { it.first == view }) view else HubView.CARDS }
+    val searchField = remember { FocusRequester() }
+    var searchAsked by remember { mutableStateOf(false) }
+    fun askSearch() {
+        chosenView = HubView.SETS
+        searchAsked = true
+    }
     var dest by remember(initialCustomBinderId, initialQuickJump) {
         val start: CollectionDest = when {
             initialCustomBinderId != null -> CollectionDest.CustomBinderDetail(initialCustomBinderId)
@@ -175,7 +185,7 @@ fun BinderGridScreen(
             is CollectionDest.SetDetail -> {
                 setSlots = onEngine { engine.getBinderGrid(current.set.id) }
             }
-            is CollectionDest.Family -> Unit
+            is CollectionDest.Family, is CollectionDest.OpenBinder, is CollectionDest.Loose -> Unit
             is CollectionDest.CustomBinderDetail -> {
                 customSlots = onEngine { runCatching { engine.getCustomBinderGrid(current.binderId) }.getOrDefault(emptyList()) }
             }
@@ -235,54 +245,68 @@ fun BinderGridScreen(
         backFromDetail()
     }
 
+    LaunchedEffect(focusSearch) {
+        if (!focusSearch) return@LaunchedEffect
+        dest = CollectionDest.Hub
+        familyOrigin = null
+        askSearch()
+        onSearchFocused()
+    }
+
+    // Vues pleine largeur : elles gèrent leurs propres marges.
+    val current = dest
+    if (current is CollectionDest.OpenBinder) {
+        OpenBinder(
+            owned = owned,
+            setId = current.setId,
+            onSelect = { dest = CollectionDest.OpenBinder(it.set.id) },
+            onOpenCard = onOpenCard,
+            onAllCards = {
+                onlyMissing = false
+                dest = CollectionDest.SetDetail(it.set)
+            },
+            onChanged = onCollectionUpdated,
+            onBack = { backFromDetail() },
+            modifier = Modifier.fillMaxSize()
+        )
+        return
+    }
+    if (current is CollectionDest.Loose) {
+        LooseItems(owned, current.sealed, onBack = { backFromDetail() }, modifier = Modifier.fillMaxSize())
+        return
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianPalette.Background)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .then(if (current == CollectionDest.Hub) Modifier else Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
     ) {
-        when (val current = dest) {
+        when (current) {
+            is CollectionDest.OpenBinder, is CollectionDest.Loose -> Unit
+
             // ================= NIVEAU 1 : HUB COLLECTION =================
             is CollectionDest.Hub -> {
-                Text(
-                    text = stringResource(R.string.tab_collection),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = ObsidianPalette.TextPrimary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(10.dp))
-
-                // Switch sobre 2 choix : Extensions / Mes Listes
-                HairlineCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        listOf(0 to stringResource(R.string.binder_tab_sets, filteredSets.size), 1 to stringResource(R.string.binder_tab_lists)).forEach { (idx, label) ->
-                            val active = hubTab == idx
-                            Surface(
-                                onClick = { hubTab = idx },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(9.dp),
-                                color = if (active) ObsidianPalette.SurfaceElevated else Color.Transparent,
-                                border = if (active) BorderStroke(1.dp, ObsidianPalette.Border) else null
-                            ) {
-                                Box(Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = if (active) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted
-                                    )
-                                }
-                            }
+                HubHeader(owned.items.sumOf { it.entry.quantity.toInt() }, onSearch = ::askSearch)
+                HubTabBar(hubView) { chosenView = it }
+                if (hubView == HubView.CARDS || hubView == HubView.SEALED) {
+                    OwnedView(
+                        owned = owned,
+                        view = hubView,
+                        onSearch = ::askSearch,
+                        onOpenBinder = { dest = CollectionDest.OpenBinder(it.set.id) },
+                        onOpenLoose = { dest = CollectionDest.Loose(it) },
+                        modifier = Modifier.weight(1f)
+                    )
+                } else Column(Modifier.weight(1f).padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+                if (hubView == HubView.SETS) {
+                    // Demandé par la loupe : une fois le champ affiché, le clavier s'ouvre.
+                    LaunchedEffect(searchAsked) {
+                        if (searchAsked) {
+                            searchField.requestFocus()
+                            searchAsked = false
                         }
                     }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                if (hubTab == 0) {
                     // Recherche d'extension + filtre jeu propre
                     OutlinedTextField(
                         value = setSearch,
@@ -312,7 +336,7 @@ fun BinderGridScreen(
                             focusedTextColor = ObsidianPalette.TextPrimary,
                             unfocusedTextColor = ObsidianPalette.TextPrimary
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().focusRequester(searchField)
                     )
                     Spacer(Modifier.height(8.dp))
 
@@ -418,11 +442,9 @@ fun BinderGridScreen(
                             familyGroups.groupBy { it.family.section }.forEach { (section, groups) ->
                                 item(key = "section_${section.name}") {
                                     Text(
-                                        text = stringResource(section.titleRes).uppercase(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ObsidianPalette.Accent,
-                                        letterSpacing = 1.1.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        text = stringResource(section.titleRes),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = ObsidianPalette.TextPrimary,
                                         modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
                                     )
                                 }
@@ -507,10 +529,9 @@ fun BinderGridScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = stringResource(R.string.my_binders_caps, customBinders.size),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ObsidianPalette.TextMuted,
-                                    letterSpacing = 1.1.sp
+                                    text = stringResource(R.string.my_binders, customBinders.size),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = ObsidianPalette.TextPrimary
                                 )
                                 Surface(
                                     onClick = {
@@ -573,6 +594,7 @@ fun BinderGridScreen(
                             }
                         }
                     }
+                }
                 }
             }
 

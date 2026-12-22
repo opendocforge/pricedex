@@ -1,88 +1,66 @@
 package fr.pepite.app.ui
 
-import androidx.compose.ui.res.stringResource
-import fr.pepite.app.R
 import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
 import android.content.Intent
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AddAlert
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Sell
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
 import androidx.core.content.ContextCompat
-import fr.pepite.app.BuildConfig
 import fr.pepite.app.PriceAlertWorker
+import fr.pepite.app.R
+import fr.pepite.app.ui.theme.AppStyle
+import fr.pepite.app.ui.theme.DividerColor
 import fr.pepite.app.ui.theme.HairlineCard
 import fr.pepite.app.ui.theme.ObsidianPalette
-import fr.pepite.app.ui.theme.PortfolioSparkline
-import fr.pepite.app.ui.theme.StatusPill
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uniffi.pricedex_ffi.FfiBinder
 import uniffi.pricedex_ffi.FfiCard
-import uniffi.pricedex_ffi.FfiPriceAlert
 import uniffi.pricedex_ffi.FfiCardDetail
-import uniffi.pricedex_ffi.FfiAddCardRequest
+import uniffi.pricedex_ffi.FfiCardSet
 import uniffi.pricedex_ffi.FfiOwnedCopy
+import uniffi.pricedex_ffi.FfiPriceAlert
+import uniffi.pricedex_ffi.FfiPriceChart
 import uniffi.pricedex_ffi.PriceDexEngine
 
 @Composable
 fun CardDetailSheet(
     engine: PriceDexEngine,
     cardId: String,
+    sets: List<FfiCardSet> = emptyList(),
+    /** Couleur de l'intercalaire de chaque extension commencée (style Classeur). */
+    binderColors: Map<String, DividerColor> = emptyMap(),
     onCreateAlert: (String) -> Unit = {},
     onCollectionChanged: () -> Unit,
     onDismiss: () -> Unit
@@ -92,6 +70,8 @@ fun CardDetailSheet(
     CardDetailContent(
         engine = engine,
         cardId = shownCardId,
+        sets = sets,
+        binderColors = binderColors,
         onOpenCard = { shownCardId = it },
         onCreateAlert = onCreateAlert,
         onCollectionChanged = onCollectionChanged,
@@ -104,55 +84,54 @@ fun CardDetailSheet(
 private fun CardDetailContent(
     engine: PriceDexEngine,
     cardId: String,
+    sets: List<FfiCardSet>,
+    binderColors: Map<String, DividerColor>,
     onOpenCard: (String) -> Unit,
     onCreateAlert: (String) -> Unit,
     onCollectionChanged: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     // Non lié à cardId : la fiche précédente reste affichée pendant le chargement de l'autre version.
     var detail by remember { mutableStateOf<FfiCardDetail?>(null) }
+    var loadFailed by remember(cardId) { mutableStateOf(false) }
     var versions by remember(cardId) { mutableStateOf<List<FfiCard>>(emptyList()) }
     var cardAlerts by remember(cardId) { mutableStateOf<List<FfiPriceAlert>>(emptyList()) }
     var alertThresholdCents by remember(cardId) { mutableStateOf<Long?>(null) }
-    var loadFailed by remember(cardId) { mutableStateOf(false) }
     var binders by remember(cardId) { mutableStateOf<List<FfiBinder>>(emptyList()) }
-    val scope = rememberCoroutineScope()
-    var activeTab by remember(cardId) { mutableIntStateOf(0) } // 0 = Marché, 1 = Ma Collection
+    var chart by remember(cardId) { mutableStateOf<FfiPriceChart?>(null) }
+    var place by remember(cardId) { mutableStateOf<Pair<Int, Int>?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showFullscreenCard by remember { mutableStateOf(false) }
-
-    var selectedBinderId by remember(cardId) { mutableStateOf<String?>(null) }
-    var selectedLang by remember(cardId) { mutableStateOf("FR") }
-    var selectedFinish by remember(cardId) { mutableStateOf("normal") }
-    var selectedCondition by remember(cardId) { mutableStateOf("NM") }
-    var selectedGrade by remember(cardId) { mutableStateOf("Brute") }
-    var purchaseEurText by remember(cardId) { mutableStateOf("") }
-    var soldDialogCopy by remember { mutableStateOf<FfiOwnedCopy?>(null) }
-    var soldPriceText by remember { mutableStateOf("") }
-    var soldFeesText by remember { mutableStateOf("0.00") }
+    var copyToSell by remember { mutableStateOf<FfiOwnedCopy?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
+
+    suspend fun activeAlerts(): List<FfiPriceAlert> = onEngine {
+        runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList()).filter { it.catalogId == cardId && !it.triggered }
+    }
 
     // La fiche est lue hors du thread principal ; la feuille s'ouvre une fois les données prêtes.
     LaunchedEffect(cardId) {
         val loaded = onEngine { runCatching { engine.getCardDetail(cardId) }.getOrNull() }
         binders = onEngine { runCatching { engine.listBinders() }.getOrDefault(emptyList()) }
         versions = onEngine { runCatching { engine.listCardVersions(cardId) }.getOrDefault(emptyList()) }
-        cardAlerts = onEngine {
-            runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList()).filter { it.catalogId == cardId && !it.triggered }
-        }
+        cardAlerts = activeAlerts()
         if (loaded == null) {
             loadFailed = true
         } else {
-            selectedLang = if (loaded.card.setId.startsWith("pkmn-jp-")) "JP" else "FR"
-            selectedFinish = loaded.defaultFinish
-            purchaseEurText = loaded.card.marketPriceEurCents?.let { String.format("%.2f", it / 100.0) } ?: ""
             alertThresholdCents = loaded.card.marketPriceEurCents?.takeIf { it > 0 }?.let { suggestedAlertThreshold(it) }
             detail = loaded
         }
     }
+    LaunchedEffect(feedback) {
+        if (feedback != null) {
+            delay(5_000)
+            feedback = null
+        }
+    }
 
-    /** Applies a collection change off the main thread, then reloads the card. */
+    /** Applique un changement de la collection hors du thread principal, puis relit la carte. */
     fun change(failure: String, action: () -> String?) {
         scope.launch {
             runCatching { onEngine(action) }
@@ -170,9 +149,7 @@ private fun CardDetailContent(
             runCatching { onEngine { engine.createPriceAlert(cardId, "FR", "below", cents, "EUR") } }
                 .onSuccess {
                     PriceAlertWorker.schedulePeriodicCheck(context)
-                    cardAlerts = onEngine {
-                        runCatching { engine.listPriceAlerts() }.getOrDefault(emptyList()).filter { it.catalogId == cardId && !it.triggered }
-                    }
+                    cardAlerts = activeAlerts()
                     feedback = context.getString(R.string.alert_active_below, name, formatEuroCents(cents))
                 }
                 .onFailure { feedback = context.getString(R.string.alert_not_created, it.message ?: it.javaClass.simpleName) }
@@ -192,10 +169,28 @@ private fun CardDetailContent(
         if (loadFailed) LaunchedEffect(Unit) { onDismiss() }
         return
     }
+    val card = current.card
+    val style = ObsidianPalette.style
 
-    val marketLinks = rememberMarketLinks(engine, "card", current.card.id)
-    val ownedTotal = current.ownedCopies.sumOf { it.quantity.toInt() }
-    val nmPrice = current.card.marketPriceEurCents ?: 0L
+    // Vitrine : la fiche, et l'app derrière elle, prennent la couleur de la carte.
+    LaunchedEffect(card.imageUrl, style) {
+        if (style == AppStyle.VITRINE) CardTones.load(context, card.imageUrl)?.let { ObsidianPalette.showOpenCardTone(it) }
+    }
+    DisposableEffect(Unit) { onDispose { ObsidianPalette.showOpenCardTone(null) } }
+    // Classeur : la page et la case de la carte dans son extension.
+    LaunchedEffect(card.id, style) {
+        if (style == AppStyle.CLASSEUR) {
+            place = onEngine { runCatching { engine.getBinderGrid(card.setId) }.getOrDefault(emptyList()) }.let(::BinderPages).locate(card.id)
+        }
+    }
+
+    val page = CardPage(
+        detail = current,
+        setName = sets.firstOrNull { it.id == card.setId }?.name,
+        recent = recentChange(chart),
+        range = priceRange(chart, card.marketPriceEurCents, current.floorEurCents),
+        place = place?.let { (sheet, pocket) -> BinderPlace(sheet + 1, pocket + 1, binderColors[card.setId]) }
+    )
 
     fun openExternalUrl(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
@@ -204,716 +199,283 @@ private fun CardDetailContent(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = ObsidianPalette.Surface,
+        containerColor = ObsidianPalette.Background,
         contentColor = ObsidianPalette.TextPrimary,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = ObsidianPalette.Border) }
+        dragHandle = {
+            Box(Modifier.padding(top = 8.dp).size(32.dp, 4.dp).clip(CircleShape).background(ObsidianPalette.TextMuted.copy(alpha = 0.5f)))
+        }
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.94f)
-        ) {
-            // 1. En-tête compact + Alerte & Wishlist
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = current.card.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = ObsidianPalette.TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val meta = buildList {
-                        add("#${current.card.number}")
-                        if (current.card.setId.startsWith("pkmn-jp-")) add("JP")
-                        current.card.illustrator?.let { add(it) }
-                    }.joinToString(" · ")
-                    Text(
-                        text = meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ObsidianPalette.TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Surface(
-                        onClick = { onCreateAlert(cardId) },
-                        shape = RoundedCornerShape(10.dp),
-                        color = ObsidianPalette.SurfaceElevated,
-                        border = BorderStroke(1.dp, ObsidianPalette.Border)
-                    ) {
-                        Icon(Icons.Rounded.AddAlert, contentDescription = stringResource(R.string.alert), tint = ObsidianPalette.Accent, modifier = Modifier.padding(9.dp).size(18.dp))
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.95f)) {
+            CardTopBar(
+                wished = current.inWishlist,
+                onBack = onDismiss,
+                onAlert = { onCreateAlert(cardId) },
+                onToggleWish = {
+                    val language = if (card.setId.startsWith("pkmn-jp-")) "JP" else "FR"
+                    change(context.getString(R.string.err_wishlist_unchanged)) {
+                        engine.toggleWishlist(cardId, language, page.priceCents)
+                        null
                     }
-                    Surface(
-                        onClick = {
-                            val lang = selectedLang
-                            change(context.getString(R.string.err_wishlist_unchanged)) {
-                                engine.toggleWishlist(cardId, lang, nmPrice.takeIf { it > 0 })
-                                null
-                            }
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (current.inWishlist) ObsidianPalette.DangerTint else ObsidianPalette.SurfaceElevated,
-                        border = BorderStroke(1.dp, if (current.inWishlist) ObsidianPalette.Danger.copy(alpha = 0.6f) else ObsidianPalette.Border)
-                    ) {
-                        Icon(
-                            imageVector = if (current.inWishlist) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = stringResource(R.string.wishlist),
-                            tint = if (current.inWishlist) ObsidianPalette.Danger else ObsidianPalette.TextSecondary,
-                            modifier = Modifier.padding(9.dp).size(18.dp)
+                }
+            )
+            Column(Modifier.weight(1f).verticalScroll(scrollState)) {
+                val onZoom = { showFullscreenCard = true }
+                when (style) {
+                    AppStyle.BOURSE -> BourseHero(page, onZoom)
+                    AppStyle.VITRINE -> VitrineHero(page, onZoom)
+                    AppStyle.CLASSEUR -> ClasseurHero(page, onZoom)
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(if (style == AppStyle.CLASSEUR) ObsidianPalette.Surface else Color.Transparent)
+                        .padding(top = 16.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    val side = Modifier.padding(horizontal = 20.dp)
+                    if (page.priceCents == null) {
+                        Text(
+                            stringResource(noPriceText(current.noPriceReason)),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ObsidianPalette.TextSecondary,
+                            modifier = side
                         )
                     }
-                }
-            }
-
-            val tier = rarityTier(current.card.rarity)
-            if (tier != RarityTier.UNKNOWN) {
-                Spacer(Modifier.height(8.dp))
-                RarityBadge(current.card.rarity, tier, Modifier.padding(horizontal = 20.dp))
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // 2. Switch 2 onglets propres : Marché & Cotes / Ma Collection
-            HairlineCard(
-                cornerRadius = 11.dp,
-                backgroundColor = ObsidianPalette.SurfaceElevated,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
-            ) {
-                Row(modifier = Modifier.fillMaxWidth().padding(3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(0 to stringResource(R.string.detail_tab_market), 1 to stringResource(R.string.detail_tab_collection, ownedTotal)).forEach { (idx, label) ->
-                        val active = activeTab == idx
-                        Surface(
-                            onClick = { activeTab = idx },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (active) ObsidianPalette.Surface else Color.Transparent,
-                            border = if (active) BorderStroke(1.dp, ObsidianPalette.Border) else null
-                        ) {
-                            Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextMuted,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // 3. Contenu scrollable selon l'onglet
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                if (!feedback.isNullOrBlank()) {
-                    StatusPill(
-                        text = feedback!!,
-                        textColor = ObsidianPalette.Gain,
-                        backgroundColor = ObsidianPalette.GainTint
-                    )
-                }
-
-                if (activeTab == 0) {
-                    // Grande carte Holo 3D (tap pour agrandir plein écran)
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        HoloTiltCardImage(
-                            imageUrl = current.card.imageUrl,
-                            contentDescription = current.card.name,
-                            cardNumber = current.card.number,
-                            gilded = tier == RarityTier.TOP,
-                            onClick = { showFullscreenCard = true }
+                    val copies = @Composable {
+                        OwnedCopies(
+                            current,
+                            onSold = { copyToSell = it },
+                            onRemove = { copy ->
+                                change(context.getString(R.string.err_delete_failed)) {
+                                    engine.removeCollectionEntry(copy.entryId)
+                                    context.getString(R.string.copy_removed)
+                                }
+                            },
+                            modifier = side
                         )
                     }
+                    // Ce qui compte d'abord : la courbe pour la Bourse, l'exemplaire pour les deux autres.
+                    if (style != AppStyle.BOURSE) copies()
+                    MarketPriceChart(
+                        engine = engine,
+                        itemKind = "card",
+                        catalogId = card.id,
+                        boughtCents = averagePurchaseCents(current.ownedCopies),
+                        severalBought = current.ownedCopies.sumOf { it.quantity.toInt() } > 1,
+                        inset = 20.dp,
+                        onChart = { chart = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (style == AppStyle.BOURSE) copies()
+
+                    PriceSources(current, onReport = { openExternalUrl(priceIssueUrl(context, current, page.priceCents ?: 0L)) }, modifier = side)
 
                     // Même illustration dans l'autre langue (FR ↔ JP)
                     versions.firstOrNull()?.let { other ->
-                        OtherVersionRow(other) { onOpenCard(other.id) }
-                    }
-
-                    // Prix Cardmarket + Courbe
-                    HairlineCard(backgroundColor = ObsidianPalette.SurfaceElevated, modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                Column {
-                                    Text(stringResource(R.string.market_price_caps), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, letterSpacing = 1.sp)
-                                    // Sans cote, un tiret plutôt qu'un « 0,00 € » vert trompeur.
-                                    val hasPrice = current.card.marketPriceEurCents != null
-                                    Text(
-                                        text = if (hasPrice) formatEuroCents(nmPrice) else "—",
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        color = if (hasPrice) ObsidianPalette.Gain else ObsidianPalette.TextMuted,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    val provenance = priceProvenance(context, current.priceSource, current.priceRecordedAtIso, noPriceText(current.noPriceReason))
-                                    Text(
-                                        text = provenance.text,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (provenance.stale) ObsidianPalette.Accent else ObsidianPalette.TextMuted
-                                    )
-                                    if (current.priceSource == "cardmarket_estimate") {
-                                        Text(
-                                            text = stringResource(R.string.price_estimate_note),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = ObsidianPalette.TextMuted
-                                        )
-                                    }
-                                }
-                            }
-                            // Courbe : cote du jour, ventes du jour et « à partir de », de 1 semaine à tout l'historique.
-                            MarketPriceChart(
-                                engine = engine,
-                                itemKind = "card",
-                                catalogId = current.card.id,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            val sourceRows = buildList {
-                                current.trendEurCents?.let { add(context.getString(if (current.priceSource == "cardmarket_estimate") R.string.source_cardmarket_estimate else R.string.source_cardmarket_trend) to formatEuroCents(it)) }
-                                current.floorEurCents?.let { add(context.getString(R.string.source_cardmarket_floor) to formatEuroCents(it)) }
-                                current.usdMarketCents?.let { add(context.getString(R.string.source_tcgplayer_us) to String.format("US$ %,.2f", it / 100.0)) }
-                            }
-                            if (sourceRows.isNotEmpty()) {
-                                HorizontalDivider(thickness = 1.dp, color = ObsidianPalette.BorderSubtle)
-                                sourceRows.forEach { (label, value) ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(label, style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.TextSecondary)
-                                        Text(value, style = MaterialTheme.typography.bodyMedium, color = ObsidianPalette.TextPrimary, fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                            }
-                            Text(
-                                text = stringResource(R.string.report_price_error),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ObsidianPalette.TextSecondary,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable {
-                                        openExternalUrl(priceIssueUrl(context, current, nmPrice))
-                                    }
-                                    .padding(vertical = 4.dp)
-                            )
-                        }
+                        Box(side) { OtherVersionRow(other) { onOpenCard(other.id) } }
                     }
 
                     // Alerte en un geste, préremplie un peu sous la cote
                     alertThresholdCents?.let { threshold ->
-                        QuickAlertCard(
-                            thresholdCents = threshold,
-                            activeAlerts = cardAlerts,
-                            onThresholdChange = { alertThresholdCents = it },
-                            onCreate = {
-                                val name = current.card.name
-                                val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                                if (needsPermission) {
-                                    pendingAlert = name to threshold
-                                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    createQuickAlert(name, threshold)
-                                }
-                            },
-                            onDelete = { alert ->
-                                scope.launch {
-                                    runCatching { onEngine { engine.deletePriceAlert(alert.alertId) } }
-                                    cardAlerts = cardAlerts.filterNot { it.alertId == alert.alertId }
-                                }
-                            }
-                        )
-                    }
-
-                    // Liens directs marchés (routés selon le jeu Pokémon / One Piece / Lorcana)
-                    val encodedQuery = Uri.encode("${current.card.name} ${current.card.number.substringBefore("/")}")
-                    // Cardmarket : la fiche exacte du produit quand on la connaît (même jeu, même
-                    // extension, même numéro), sinon une recherche sur son nom anglais.
-                    MarketLinkButtons(marketLinks)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { openExternalUrl("https://www.ebay.fr/sch/i.html?_nkw=$encodedQuery") },
-                            modifier = Modifier.weight(1f).height(44.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                            border = BorderStroke(1.dp, ObsidianPalette.Border),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ObsidianPalette.TextPrimary)
-                        ) {
-                            Text(stringResource(R.string.see_on_ebay), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MarketLinkChip(stringResource(R.string.ebay_sold_listings), ObsidianPalette.TextSecondary, Modifier.weight(1f)) {
-                            openExternalUrl("https://www.ebay.fr/sch/i.html?_nkw=$encodedQuery&LH_Sold=1&LH_Complete=1")
-                        }
-                        MarketLinkChip("Vinted", ObsidianPalette.Sky, Modifier.weight(1f)) {
-                            openExternalUrl("https://www.vinted.fr/catalog?search_text=$encodedQuery")
-                        }
-                    }
-
-                    // Barème par État
-                    if (nmPrice > 0L && current.conditionPrices.isNotEmpty()) CollapsibleSection(stringResource(R.string.by_condition_caps), initiallyExpanded = true) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        current.conditionPrices.forEach { cp ->
-                            HairlineCard(cornerRadius = 10.dp, backgroundColor = ObsidianPalette.SurfaceElevated, modifier = Modifier.weight(1f)) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp, horizontal = 3.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(cp.condition, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ObsidianPalette.TextPrimary)
-                                    Text(formatCompactEuroCents(cp.priceCents), fontSize = 11.sp, color = ObsidianPalette.Gain, maxLines = 1)
-                                }
-                            }
-                        }
-                    }
-                    }
-
-                    // Variantes & Gradées
-                    if (current.variantPrices.isNotEmpty()) CollapsibleSection(stringResource(R.string.by_variant_caps), initiallyExpanded = false) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(current.variantPrices) { vp ->
-                                HairlineCard(cornerRadius = 10.dp, backgroundColor = ObsidianPalette.SurfaceElevated) {
-                                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
-                                        Text(vp.label, fontSize = 11.sp, color = ObsidianPalette.TextSecondary)
-                                        Text(
-                                            if (vp.isEstimate) "≈ ${formatEuroCents(vp.priceCents)}" else formatEuroCents(vp.priceCents),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (vp.isEstimate) ObsidianPalette.TextSecondary else ObsidianPalette.TextPrimary
-                                        )
+                        Box(side) {
+                            QuickAlertCard(
+                                thresholdCents = threshold,
+                                activeAlerts = cardAlerts,
+                                onThresholdChange = { alertThresholdCents = it },
+                                onCreate = {
+                                    val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                    if (needsPermission) {
+                                        pendingAlert = card.name to threshold
+                                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        createQuickAlert(card.name, threshold)
                                     }
-                                }
-                            }
-                        }
-                        if (current.variantPrices.any { it.isEstimate }) {
-                            Text(stringResource(R.string.variant_estimate_legend), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
-                        }
-                    }
-
-                    if (current.gradedEstimates.isNotEmpty()) CollapsibleSection(stringResource(R.string.graded_estimates_caps), initiallyExpanded = false) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(current.gradedEstimates) { g ->
-                                HairlineCard(cornerRadius = 10.dp, backgroundColor = ObsidianPalette.SurfaceElevated) {
-                                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
-                                        Text(g.label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ObsidianPalette.Accent)
-                                        Text(
-                                            if (g.isEstimate) "≈ ${formatEuroCents(g.estimatedEurCents)}" else formatEuroCents(g.estimatedEurCents),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (g.isEstimate) ObsidianPalette.TextSecondary else ObsidianPalette.TextPrimary
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        if (current.gradedEstimates.any { it.isEstimate }) {
-                            Text(stringResource(R.string.graded_estimate_legend), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
-                        }
-                    }
-                } else {
-                    // Onglet 2 : Ma Collection
-                    if (current.ownedCopies.isEmpty()) {
-                        HairlineCard(backgroundColor = ObsidianPalette.SurfaceElevated, modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(stringResource(R.string.no_copy_saved), style = MaterialTheme.typography.titleMedium, color = ObsidianPalette.TextPrimary)
-                                Text(
-                                    stringResource(R.string.add_card_help),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ObsidianPalette.TextSecondary
-                                )
-                            }
-                        }
-                    } else {
-                        current.ownedCopies.forEach { copy ->
-                            HairlineCard(backgroundColor = ObsidianPalette.SurfaceElevated, modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "×${copy.quantity} · ${copy.language} · ${copy.gradedLabel ?: copy.condition}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = ObsidianPalette.TextPrimary,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        val sub = buildList {
-                                            add(copy.finish)
-                                            copy.purchasePriceCents?.let { add(context.getString(R.string.purchase_price_label, formatEuroCents(it))) }
-                                        }.joinToString(" · ")
-                                        Text(sub, style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        TextButton(
-                                            onClick = {
-                                                soldDialogCopy = copy
-                                                soldPriceText = String.format("%.2f", nmPrice / 100.0)
-                                                soldFeesText = "0.00"
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.Sell, contentDescription = null, modifier = Modifier.size(16.dp), tint = ObsidianPalette.Accent)
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(stringResource(R.string.sold_f), color = ObsidianPalette.Accent, fontSize = 12.sp)
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                change(context.getString(R.string.err_delete_failed)) {
-                                                    engine.removeCollectionEntry(copy.entryId)
-                                                    context.getString(R.string.copy_removed)
-                                                }
-                                            }
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = stringResource(R.string.remove),
-                                                tint = ObsidianPalette.TextMuted,
-                                                modifier = Modifier.size(19.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. Barre d'action collée en bas — TOUJOURS visible en 1 tap !
-            HorizontalDivider(thickness = 1.dp, color = ObsidianPalette.BorderSubtle)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(ObsidianPalette.Surface)
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-            ) {
-                Button(
-                    onClick = {
-                        purchaseEurText = if (nmPrice > 0) String.format("%.2f", nmPrice / 100.0) else ""
-                        showAddDialog = true
-                    },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ObsidianPalette.Accent,
-                        contentColor = ObsidianPalette.Background
-                    )
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(if (ownedTotal > 0) R.string.add_another_copy else R.string.add_to_my_collection),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                }
-            }
-        }
-    }
-
-    // Dialogue d'ajout rapide propre (Langue, État, Variante, Gradation, Classeur, Prix)
-    if (showAddDialog) {
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            containerColor = ObsidianPalette.Surface,
-            titleContentColor = ObsidianPalette.TextPrimary,
-            title = { Text(stringResource(R.string.add_item, current.card.name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(stringResource(R.string.language_free), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("FR", "EN", "JP").forEach { code ->
-                            val active = selectedLang == code
-                            Surface(
-                                onClick = { selectedLang = code },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
-                            ) {
-                                Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                                    Text(code, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
-                                }
-                            }
-                        }
-                    }
-
-                    Text(stringResource(R.string.condition), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        current.conditionPrices.forEach { cp ->
-                            val active = selectedCondition == cp.condition
-                            Surface(
-                                onClick = {
-                                    selectedCondition = cp.condition
-                                    purchaseEurText = String.format("%.2f", cp.priceCents / 100.0)
                                 },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
-                            ) {
-                                Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                                    Text(cp.condition, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
+                                onDelete = { alert ->
+                                    scope.launch {
+                                        runCatching { onEngine { engine.deletePriceAlert(alert.alertId) } }
+                                        cardAlerts = cardAlerts.filterNot { it.alertId == alert.alertId }
+                                    }
                                 }
+                            )
+                        }
+                    }
+
+                    // Cardmarket : la fiche exacte du produit quand on la connaît, sinon une recherche sur son nom anglais.
+                    Column(side, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val query = Uri.encode("${card.name} ${card.number.substringBefore("/")}")
+                        MarketLinkButtons(rememberMarketLinks(engine, "card", card.id))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MarketLinkChip("eBay", ObsidianPalette.TextSecondary, Modifier.weight(1f)) {
+                                openExternalUrl("https://www.ebay.fr/sch/i.html?_nkw=$query")
+                            }
+                            MarketLinkChip(stringResource(R.string.ebay_sold_listings), ObsidianPalette.TextSecondary, Modifier.weight(1f)) {
+                                openExternalUrl("https://www.ebay.fr/sch/i.html?_nkw=$query&LH_Sold=1&LH_Complete=1")
+                            }
+                            MarketLinkChip("Vinted", ObsidianPalette.TextSecondary, Modifier.weight(1f)) {
+                                openExternalUrl("https://www.vinted.fr/catalog?search_text=$query")
                             }
                         }
                     }
 
-                    Text(stringResource(R.string.variant), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(current.variantPrices) { vp ->
-                            val active = selectedFinish == vp.finish
-                            Surface(
-                                onClick = { selectedFinish = vp.finish },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
-                            ) {
-                                Text(vp.label, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
-                            }
-                        }
-                    }
-
-                    Text(stringResource(R.string.grading_optional), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item {
-                            val active = selectedGrade == "Brute"
-                            Surface(
-                                onClick = { selectedGrade = "Brute" },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
-                            ) {
-                                Text(stringResource(R.string.raw), modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
-                            }
-                        }
-                        items(current.gradedEstimates) { g ->
-                            val active = selectedGrade == g.label
-                            Surface(
-                                onClick = { selectedGrade = g.label },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
-                            ) {
-                                Text(g.label, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
-                            }
-                        }
-                    }
-
-                    if (binders.isNotEmpty()) {
-                        Text(stringResource(R.string.binder_optional), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            item {
-                                val active = selectedBinderId == null
-                                Surface(
-                                    onClick = { selectedBinderId = null },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
-                                    border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
-                                ) {
-                                    Text(stringResource(R.string.none), modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
-                                }
-                            }
-                            items(binders) { b ->
-                                val active = selectedBinderId == b.id
-                                Surface(
-                                    onClick = { selectedBinderId = b.id },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
-                                    border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
-                                ) {
-                                    Text(b.name, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
-                                }
-                            }
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = purchaseEurText,
-                        onValueChange = { purchaseEurText = it },
-                        label = { Text(stringResource(R.string.price_paid_eur)) },
-                        placeholder = { Text(stringResource(R.string.price_paid_card_hint), fontSize = 12.sp) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        Surface(
-                            onClick = { purchaseEurText = "0.00" },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (purchaseEurText == "0.00" || purchaseEurText == "0") ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
-                            border = BorderStroke(1.dp, if (purchaseEurText == "0.00" || purchaseEurText == "0") ObsidianPalette.Accent else ObsidianPalette.Border),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                Text(stringResource(R.string.zero_booster), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.Accent)
-                            }
-                        }
-                        current.card.marketPriceEurCents?.takeIf { it > 0L }?.let { marketCents ->
-                            Surface(
-                                onClick = { purchaseEurText = String.format("%.2f", marketCents / 100.0) },
-                                shape = RoundedCornerShape(8.dp),
-                                color = ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, ObsidianPalette.Border),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                    Text(stringResource(R.string.market_price_value, formatCents(marketCents)), fontSize = 11.sp, color = ObsidianPalette.TextSecondary, maxLines = 1)
-                                }
-                            }
-                        }
-                    }
+                    PriceTables(current, side)
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val matchedGrade = current.gradedEstimates.firstOrNull { it.label == selectedGrade }
-                        val cents = purchaseEurText.trim().takeIf { it.isNotEmpty() }
-                            ?.replace(',', '.')
-                            ?.toDoubleOrNull()
-                            ?.let { kotlin.math.round(it * 100.0).toLong().coerceAtLeast(0L) }
-                        val request = FfiAddCardRequest(
-                            catalogId = cardId,
-                            binderId = selectedBinderId,
-                            language = selectedLang,
-                            finish = selectedFinish,
-                            condition = selectedCondition,
-                            gradedCompany = matchedGrade?.company,
-                            gradedScore = matchedGrade?.grade,
-                            gradedCert = null,
-                            quantity = 1u,
-                            purchasePriceCents = cents,
-                            purchaseCurrency = "EUR",
-                            notes = null
-                        )
-                        showAddDialog = false
-                        activeTab = 1
-                        change(context.getString(R.string.err_add_failed)) {
-                            engine.addCardToCollection(request)
-                            context.getString(R.string.card_added_detail, request.language, request.condition)
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ObsidianPalette.Accent, contentColor = ObsidianPalette.Background)
-                ) { Text(stringResource(R.string.add), fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text(stringResource(R.string.cancel), color = ObsidianPalette.TextMuted) }
             }
-        )
+
+            feedback?.let { message ->
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = ObsidianPalette.TextPrimary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ObsidianPalette.SurfaceElevated)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                )
+            }
+            // Toujours visible, quelle que soit la position dans la fiche.
+            CardActionBar(current.ownedCopies, onAdd = { showAddDialog = true }, onSold = { copyToSell = it })
+        }
     }
 
-    // Dialogue « Marquer comme vendue » avec frais réels
-    soldDialogCopy?.let { copy ->
-        AlertDialog(
-            onDismissRequest = { soldDialogCopy = null },
-            containerColor = ObsidianPalette.Surface,
-            titleContentColor = ObsidianPalette.TextPrimary,
-            textContentColor = ObsidianPalette.TextSecondary,
-            title = { Text(stringResource(R.string.mark_sold_f)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.sold_dialog_help))
-                    OutlinedTextField(
-                        value = soldPriceText,
-                        onValueChange = { soldPriceText = it },
-                        label = { Text(stringResource(R.string.sold_price_eur)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                    )
-                    OutlinedTextField(
-                        value = soldFeesText,
-                        onValueChange = { soldFeesText = it },
-                        label = { Text(stringResource(R.string.fees_eur)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                    )
+    if (showAddDialog) {
+        AddCopyDialog(
+            detail = current,
+            binders = binders,
+            onAdd = { request ->
+                showAddDialog = false
+                change(context.getString(R.string.err_add_failed)) {
+                    engine.addCardToCollection(request)
+                    context.getString(R.string.card_added_detail, request.language, request.condition)
                 }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val soldCents = soldPriceText.replace(',', '.').toDoubleOrNull()?.let { (it * 100.0).toLong() } ?: nmPrice
-                        val feesCents = soldFeesText.replace(',', '.').toDoubleOrNull()?.let { (it * 100.0).toLong() } ?: 0L
-                        soldDialogCopy = null
-                        change(context.getString(R.string.err_sale_not_saved)) {
-                            val rec = engine.markEntrySoldWithFees(copy.entryId, soldCents, feesCents, "EUR")
-                            context.getString(R.string.sold_net_profit, formatEuroCents(rec.realizedProfitCents))
-                        }
-                    }
-                ) { Text(stringResource(R.string.confirm), color = ObsidianPalette.Accent) }
-            },
-            dismissButton = {
-                TextButton(onClick = { soldDialogCopy = null }) { Text(stringResource(R.string.cancel), color = ObsidianPalette.TextMuted) }
-            }
+            onDismiss = { showAddDialog = false }
         )
     }
-    // Plein écran au tap sur la grande carte
-    if (showFullscreenCard) {
-        Dialog(
-            onDismissRequest = { showFullscreenCard = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(ObsidianPalette.Background.copy(alpha = 0.93f))
-                    .clickable { showFullscreenCard = false }
-                    .padding(20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.92f)
-                        .aspectRatio(63f / 88f)
-                        .clip(RoundedCornerShape(20.dp))
-                        .border(1.dp, ObsidianPalette.Accent.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
-                ) {
-                    CardArtworkImage(
-                        imageUrl = current.card.imageUrl,
-                        cardName = current.card.name,
-                        cardNumber = current.card.number,
-                        thumbnail = false,
-                        modifier = Modifier.fillMaxSize()
-                    )
+    copyToSell?.let { copy ->
+        SoldCopyDialog(
+            // La valeur de cet exemplaire (état ou note), à défaut la cote de la carte.
+            suggestedCents = copy.valueCents?.let { it / copy.quantity.toLong().coerceAtLeast(1L) } ?: page.priceCents ?: 0L,
+            onConfirm = { soldCents, feesCents ->
+                copyToSell = null
+                change(context.getString(R.string.err_sale_not_saved)) {
+                    val record = engine.markEntrySoldWithFees(copy.entryId, soldCents, feesCents, "EUR")
+                    context.getString(R.string.sold_net_profit, formatEuroCents(record.realizedProfitCents))
                 }
-                IconButton(
-                    onClick = { showFullscreenCard = false },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 12.dp, end = 4.dp)
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), tint = ObsidianPalette.TextPrimary)
+            },
+            onDismiss = { copyToSell = null }
+        )
+    }
+    if (showFullscreenCard) FullscreenCard(card) { showFullscreenCard = false }
+}
+
+@Composable
+private fun CardTopBar(wished: Boolean, onBack: () -> Unit, onAlert: () -> Unit, onToggleWish: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.close), tint = ObsidianPalette.TextPrimary)
+        }
+        Spacer(Modifier.weight(1f))
+        IconButton(onClick = onAlert) {
+            Icon(Icons.Rounded.NotificationsNone, stringResource(R.string.create_price_alert), tint = ObsidianPalette.TextPrimary)
+        }
+        IconButton(onClick = onToggleWish) {
+            Icon(
+                if (wished) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                stringResource(if (wished) R.string.unwish_card else R.string.wish_card),
+                tint = if (wished) ObsidianPalette.Danger else ObsidianPalette.TextPrimary
+            )
+        }
+    }
+}
+
+/** D'où vient la cote : chaque source connue, sa date, et le lien pour signaler une erreur. */
+@Composable
+private fun PriceSources(detail: FfiCardDetail, onReport: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val rows = buildList {
+        detail.trendEurCents?.let {
+            add(stringResource(if (detail.priceSource == "cardmarket_estimate") R.string.source_cardmarket_estimate else R.string.source_cardmarket_trend) to formatEuroCents(it))
+        }
+        detail.floorEurCents?.let { add(stringResource(R.string.source_cardmarket_floor) to formatEuroCents(it)) }
+        detail.usdMarketCents?.let { add(stringResource(R.string.source_tcgplayer_us) to formatMoney(it, "USD")) }
+    }
+    if (rows.isEmpty()) return
+    Column(modifier.fillMaxWidth()) {
+        rows.forEachIndexed { i, (label, value) -> LedgerRow(label, value, last = i == rows.lastIndex) }
+        val provenance = priceProvenance(context, detail.priceSource, detail.priceRecordedAtIso, noPriceText(detail.noPriceReason))
+        Text(
+            provenance.text,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (provenance.stale) ObsidianPalette.Danger else ObsidianPalette.TextMuted,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        if (detail.priceSource == "cardmarket_estimate") {
+            Text(stringResource(R.string.price_estimate_note), style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.TextMuted)
+        }
+        Text(
+            stringResource(R.string.report_price_error),
+            style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline),
+            color = ObsidianPalette.TextSecondary,
+            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onReport).padding(vertical = 10.dp)
+        )
+    }
+}
+
+/** Prix par état, par variante et par note ; « ≈ » devant ce qui est calculé et non relevé. */
+@Composable
+private fun PriceTables(detail: FfiCardDetail, modifier: Modifier = Modifier) {
+    if ((detail.card.marketPriceEurCents ?: 0L) > 0L && detail.conditionPrices.isNotEmpty()) {
+        Box(modifier) {
+            CollapsibleSection(stringResource(R.string.by_condition), initiallyExpanded = false) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    detail.conditionPrices.forEach { option ->
+                        PriceCell(option.condition, formatCompactEuroCents(option.priceCents), false, Modifier.weight(1f))
+                    }
                 }
             }
         }
     }
+    if (detail.variantPrices.isNotEmpty()) {
+        Box(modifier) {
+            CollapsibleSection(stringResource(R.string.by_variant), initiallyExpanded = false) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(detail.variantPrices) { PriceCell(it.label, formatEuroCents(it.priceCents), it.isEstimate) }
+                }
+                if (detail.variantPrices.any { it.isEstimate }) Legend(R.string.variant_estimate_legend)
+            }
+        }
+    }
+    if (detail.gradedEstimates.isNotEmpty()) {
+        Box(modifier) {
+            CollapsibleSection(stringResource(R.string.graded_estimates), initiallyExpanded = false) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(detail.gradedEstimates) { PriceCell(it.label, formatEuroCents(it.estimatedEurCents), it.isEstimate) }
+                }
+                if (detail.gradedEstimates.any { it.isEstimate }) Legend(R.string.graded_estimate_legend)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PriceCell(label: String, price: String, estimate: Boolean, modifier: Modifier = Modifier) {
+    HairlineCard(cornerRadius = 10.dp, backgroundColor = ObsidianPalette.SurfaceElevated, modifier = modifier) {
+        Column(Modifier.padding(horizontal = 9.dp, vertical = 8.dp)) {
+            Text(label, fontSize = 12.sp, color = ObsidianPalette.TextSecondary, maxLines = 1)
+            Text(
+                if (estimate) "≈ $price" else price,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                color = if (estimate) ObsidianPalette.TextSecondary else ObsidianPalette.TextPrimary,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun Legend(text: Int) {
+    Text(stringResource(text), style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.TextMuted)
 }

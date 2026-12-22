@@ -99,4 +99,10 @@ object PriceFeedClient {
         val parts = datePart.split('-')
         return if (parts.size == 3) "${parts[2]}/${parts[1]}" else datePart
     }
+
+    /** « 21 décembre » (dans la langue du téléphone), ou null sans date. */
+    fun formatLongDate(rfc3339: String?): String? {
+        val day = rfc3339?.substringBefore('T')?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+        return day?.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM", java.util.Locale.getDefault()))
+    }
 }

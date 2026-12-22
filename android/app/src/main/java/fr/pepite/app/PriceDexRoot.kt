@@ -5,10 +5,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.lifecycle.viewmodel.compose.viewModel
 import android.app.Application
-import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -37,7 +35,16 @@ import fr.pepite.app.ui.BinderGridScreen
 import fr.pepite.app.ui.CardDetailSheet
 import fr.pepite.app.ui.CloudSyncSheet
 import fr.pepite.app.ui.CollectionQuickJump
-import fr.pepite.app.ui.ObsidianPortfolioScreen
+import fr.pepite.app.ui.HomeActions
+import fr.pepite.app.ui.HomeRange
+import fr.pepite.app.ui.OwnedCollection
+import fr.pepite.app.ui.OwnedItem
+import fr.pepite.app.ui.PortfolioScreen
+import fr.pepite.app.ui.loadHomeSort
+import fr.pepite.app.ui.ownedItems
+import fr.pepite.app.ui.saveHomeSort
+import fr.pepite.app.ui.setBinders
+import fr.pepite.app.ui.sortedForHome
 import fr.pepite.app.ui.ObsidianSearchScreen
 import fr.pepite.app.ui.PriceAlertsSheet
 import fr.pepite.app.ui.QuickAddCardDialog
@@ -46,14 +53,10 @@ import fr.pepite.app.ui.SealedDetailSheet
 import fr.pepite.app.ui.ShareCollectionSheet
 import fr.pepite.app.ui.ToolsAndSettingsScreen
 import fr.pepite.app.ui.TrendsScreen
-import fr.pepite.app.ui.formatMoney
 import fr.pepite.app.ui.theme.ObsidianPalette
 import kotlinx.coroutines.launch
 import uniffi.pricedex_ffi.FfiAddSealedRequest
 import uniffi.pricedex_ffi.FfiCard
-import uniffi.pricedex_ffi.FfiCatalogStats
-import uniffi.pricedex_ffi.FfiPortfolioAnalytics
-import uniffi.pricedex_ffi.FfiPortfolioSummary
 import uniffi.pricedex_ffi.PriceDexEngine
 
 private data class NavDestination(@StringRes val label: Int, val icon: ImageVector)
@@ -77,6 +80,8 @@ fun PriceDexRoot(
     var showShareSheet by remember { mutableStateOf(false) }
     var collectionJump by remember { mutableStateOf<CollectionQuickJump?>(null) }
     var collectionBinderId by remember { mutableStateOf<String?>(null) }
+    // La loupe de l'accueil ouvre Collection avec le champ de recherche prêt à taper.
+    var searchRequested by remember { mutableStateOf(false) }
     var selectedCardIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSealedIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
     // Notification d'alerte touchée : sa carte s'ouvre par-dessus l'écran en cours.
@@ -140,6 +145,19 @@ fun PriceDexRoot(
         )
     }
 
+    // Objets de la collection, dans l'ordre choisi : la même liste sert à l'accueil et à Collection.
+    val priceChanges = vm.priceChanges
+    val items = remember(portfolio, cardIndex, sealedIndex, vm.sets, priceChanges, appLanguage) {
+        ownedItems(context, portfolio.entries, cardIndex, sealedIndex, vm.sets, priceChanges)
+    }
+    var homeSort by remember { mutableStateOf(loadHomeSort(context)) }
+    var homeRange by rememberSaveable { mutableStateOf(HomeRange.MONTH) }
+    val sortedItems = remember(items, homeSort) { sortedForHome(items, homeSort) }
+    val startedBinders = remember(sortedItems, vm.sets, vm.ownedBySet) { setBinders(sortedItems, vm.sets, vm.ownedBySet) }
+    fun openItem(item: OwnedItem) {
+        if (item.isCard) selectedCardIdForDetail = item.entry.catalogId else selectedSealedIdForDetail = item.entry.catalogId
+    }
+
     // Historique des onglets : « Retour » ramène à l'onglet précédent, sans recharger les données
     // (chaque modification appelle déjà refreshAll()).
     val tabHistory = remember { mutableStateListOf<Int>() }
@@ -157,6 +175,10 @@ fun PriceDexRoot(
         tabHistory.add(selectedTab)
         tabHistory.remove(idx)
         showTab(idx)
+    }
+    fun jumpInCollection(jump: CollectionQuickJump) {
+        goToTab(1)
+        collectionJump = jump
     }
 
     BackHandler(enabled = tabHistory.isNotEmpty() || selectedTab != 0) {
@@ -281,56 +303,79 @@ fun PriceDexRoot(
                 .background(ObsidianPalette.Background)
         ) {
             when (selectedTab) {
-                0 -> ObsidianPortfolioScreen(
+                0 -> PortfolioScreen(
                     engine = engine,
+                    items = sortedItems,
+                    sets = vm.sets,
+                    ownedBySet = vm.ownedBySet,
                     summary = portfolio,
                     analytics = analytics,
                     selectedCurrency = selectedCurrency,
                     privacyMode = privacyMode,
                     historyRevision = historyRevision,
                     triggeredAlerts = allAlerts.filter { it.triggered },
-                    cardLookup = cardIndex,
-                    sealedLookup = sealedIndex,
-                    priceFeedDate = PriceFeedClient.formatShortDate(priceFeedUpdatedAt),
+                    priceDate = PriceFeedClient.formatLongDate(priceFeedUpdatedAt),
                     isSyncingPrices = vm.isSyncingPrices,
                     syncErrorMsg = vm.syncErrorMsg,
-                    onTogglePrivacy = { vm.togglePrivacy() },
-                    onSyncPrices = { vm.syncPricesNow() },
-                    onOpenAlerts = {
-                        alertCardId = null
-                        showAlertsSheet = true
-                    },
-                    onOpenAnalytics = { showAnalyticsSheet = true },
-                    onOpenPokedex = {
-                        goToTab(1)
-                        collectionJump = CollectionQuickJump.POKEDEX
-                    },
-                    onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
-                    onOpenSealed = { sealedId -> selectedSealedIdForDetail = sealedId },
-                    onRemoveEntry = { entryId -> vm.removeEntry(entryId) },
-                    onGoToSearch = { goToTab(1) },
+                    sort = homeSort,
+                    range = homeRange,
                     goals = homeGoals,
-                    onOpenWishlist = {
-                        goToTab(1)
-                        collectionJump = CollectionQuickJump.WISHLIST
-                    },
-                    onOpenDuplicates = {
-                        goToTab(1)
-                        collectionJump = CollectionQuickJump.DUPLICATES
-                    },
-                    onOpenBinder = { binderId ->
-                        goToTab(1)
-                        collectionBinderId = binderId
-                    },
-                    onOpenTrade = {
-                        goToTab(4)
-                        showTradeRoom = true
-                    },
-                    onOpenScanner = { goToTab(2) },
-                    onOpenSync = { showCloudSheet = true }
+                    actions = HomeActions(
+                        onSearch = {
+                            searchRequested = true
+                            goToTab(1)
+                        },
+                        onAlerts = {
+                            alertCardId = null
+                            showAlertsSheet = true
+                        },
+                        onTogglePrivacy = { vm.togglePrivacy() },
+                        onRange = { homeRange = it },
+                        onSort = {
+                            homeSort = it
+                            saveHomeSort(context, it)
+                        },
+                        onSyncPrices = { vm.syncPricesNow() },
+                        onAnalytics = { showAnalyticsSheet = true },
+                        onPokedex = { jumpInCollection(CollectionQuickJump.POKEDEX) },
+                        onOpenItem = ::openItem,
+                        onOpenCard = { cardId -> selectedCardIdForDetail = cardId },
+                        onRemoveItem = { item -> vm.removeEntry(item.entry.entryId) },
+                        onOpenCollection = { goToTab(1) },
+                        onOpenWishlist = { jumpInCollection(CollectionQuickJump.WISHLIST) },
+                        onOpenDuplicates = { jumpInCollection(CollectionQuickJump.DUPLICATES) },
+                        onOpenBinder = { binderId ->
+                            goToTab(1)
+                            collectionBinderId = binderId
+                        },
+                        onOpenTrade = {
+                            goToTab(4)
+                            showTradeRoom = true
+                        },
+                        onOpenScanner = { goToTab(2) },
+                        onOpenSync = { showCloudSheet = true },
+                        onCollectionChanged = { refreshAll() }
+                    )
                 )
                 1 -> BinderGridScreen(
                     engine = engine,
+                    owned = OwnedCollection(
+                        engine = engine,
+                        items = sortedItems,
+                        binders = startedBinders,
+                        currency = selectedCurrency,
+                        privacy = privacyMode,
+                        sort = homeSort,
+                        revision = historyRevision,
+                        onSort = {
+                            homeSort = it
+                            saveHomeSort(context, it)
+                        },
+                        onOpen = ::openItem,
+                        onRemove = { item -> vm.removeEntry(item.entry.entryId) }
+                    ),
+                    focusSearch = searchRequested,
+                    onSearchFocused = { searchRequested = false },
                     sets = vm.sets,
                     ownedBySet = vm.ownedBySet,
                     refreshTrigger = historyRevision,
@@ -430,18 +475,9 @@ fun PriceDexRoot(
                         showAlertsSheet = true
                     },
                     onOpenShare = { showShareSheet = true },
-                    onOpenWishlist = {
-                        goToTab(1)
-                        collectionJump = CollectionQuickJump.WISHLIST
-                    },
-                    onOpenDuplicates = {
-                        goToTab(1)
-                        collectionJump = CollectionQuickJump.DUPLICATES
-                    },
-                    onOpenPokedex = {
-                        goToTab(1)
-                        collectionJump = CollectionQuickJump.POKEDEX
-                    },
+                    onOpenWishlist = { jumpInCollection(CollectionQuickJump.WISHLIST) },
+                    onOpenDuplicates = { jumpInCollection(CollectionQuickJump.DUPLICATES) },
+                    onOpenPokedex = { jumpInCollection(CollectionQuickJump.POKEDEX) },
                     onReplayTutorial = { showOnboarding = true }
                 )
             }
@@ -504,6 +540,8 @@ fun PriceDexRoot(
                 CardDetailSheet(
                     engine = engine,
                     cardId = detailId,
+                    sets = vm.sets,
+                    binderColors = startedBinders.associate { it.set.id to it.color },
                     onCreateAlert = { cid ->
                         selectedCardIdForDetail = null
                         alertCardId = cid

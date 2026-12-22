@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import fr.pepite.app.ui.formatMoney
+import fr.pepite.app.ui.priceChangeKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,6 +27,7 @@ import uniffi.pricedex_ffi.FfiCatalogStats
 import uniffi.pricedex_ffi.FfiPortfolioAnalytics
 import uniffi.pricedex_ffi.FfiPortfolioSummary
 import uniffi.pricedex_ffi.FfiPriceAlert
+import uniffi.pricedex_ffi.FfiPriceChange
 import uniffi.pricedex_ffi.FfiSealedProduct
 import uniffi.pricedex_ffi.FfiTradeBalance
 import uniffi.pricedex_ffi.FfiTradeItem
@@ -66,6 +68,9 @@ class PriceDexViewModel(
         private set
     /** Catalogue data of every owned card, keyed by card id. */
     var ownedCards by mutableStateOf<Map<String, FfiCard>>(emptyMap())
+        private set
+    /** Variation sur 7 jours des objets de la collection, par `priceChangeKey`. */
+    var priceChanges by mutableStateOf<Map<String, FfiPriceChange>>(emptyMap())
         private set
     var allAlerts by mutableStateOf<List<FfiPriceAlert>>(emptyList())
         private set
@@ -168,6 +173,9 @@ class PriceDexViewModel(
                     sets = engine.listSets(),
                     ownedBySet = engine.ownedCardCountBySet().mapValues { it.value.toInt() },
                     ownedCards = engine.listOwnedCards().associateBy { it.id },
+                    // Facultatif : sans elle, les cartes s'affichent sans variation.
+                    priceChanges = runCatching { engine.ownedPriceChanges(7u) }.getOrDefault(emptyList())
+                        .associateBy { priceChangeKey(it.itemKind, it.catalogId) },
                     alerts = engine.listPriceAlerts(),
                     cards = engine.searchCardsByGame(q, game, 300u),
                     sealed = engine.listSealedProducts(),
@@ -185,6 +193,7 @@ class PriceDexViewModel(
         sets = snapshot.sets
         ownedBySet = snapshot.ownedBySet
         ownedCards = snapshot.ownedCards
+        priceChanges = snapshot.priceChanges
         allAlerts = snapshot.alerts
         cards = snapshot.cards
         sealedProducts = snapshot.sealed
@@ -408,6 +417,7 @@ class PriceDexViewModel(
         val sets: List<FfiCardSet>,
         val ownedBySet: Map<String, Int>,
         val ownedCards: Map<String, FfiCard>,
+        val priceChanges: Map<String, FfiPriceChange>,
         val alerts: List<FfiPriceAlert>,
         val cards: List<FfiCard>,
         val sealed: List<FfiSealedProduct>,

@@ -1,6 +1,7 @@
 pub mod card_detect;
 pub mod ocr_index;
 pub mod rectify;
+pub mod tone;
 pub mod visual_index;
 
 use image::{imageops::FilterType, DynamicImage, GenericImageView, GrayImage};
@@ -15,6 +16,7 @@ pub use card_detect::{
 pub use ocr_index::{FusionWeights, ScanIndex, SetScanMeta};
 pub use visual_index::{locate_guided, locate_guided_in, GuidedLocation, Signature, VisualIndex, VisualMatch};
 pub use rectify::{rectify_card_perspective, CardQuad, Point2f};
+pub use tone::{card_tone, CardTone};
 
 #[derive(Debug, Error)]
 pub enum VisionError {

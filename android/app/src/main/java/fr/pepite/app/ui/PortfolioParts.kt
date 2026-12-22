@@ -1,39 +1,25 @@
 package fr.pepite.app.ui
 
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
+import android.content.Context
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Pets
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.NotificationsNone
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,23 +28,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pepite.app.R
 import fr.pepite.app.ui.theme.HairlineCard
 import fr.pepite.app.ui.theme.ObsidianPalette
-import fr.pepite.app.ui.theme.PortfolioSparkline
-import uniffi.pricedex_ffi.FfiCard
-import uniffi.pricedex_ffi.FfiPortfolioAnalytics
-import uniffi.pricedex_ffi.FfiPortfolioPoint
-import uniffi.pricedex_ffi.FfiPortfolioSummary
-import uniffi.pricedex_ffi.FfiPriceAlert
-import uniffi.pricedex_ffi.FfiSealedProduct
-import uniffi.pricedex_ffi.PriceDexEngine
 
 // Éléments de l'accueil : répartition, raccourcis, premiers pas, tri de la galerie.
 
@@ -78,14 +53,6 @@ internal fun formatGalleryPrice(minorUnits: Long, currency: String): String {
     }
 }
 
-/** Élargit un élément au-delà des marges horizontales de son parent (courbe bord à bord). */
-internal fun Modifier.bleedHorizontally(bleed: Dp): Modifier = layout { measurable, constraints ->
-    val extra = bleed.roundToPx()
-    val width = constraints.maxWidth + extra * 2
-    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
-}
-
 @Composable
 internal fun AllocationSection(
     rawCents: Long,
@@ -98,77 +65,57 @@ internal fun AllocationSection(
 ) {
     val parts = listOf(
         Triple(R.string.allocation_raw, rawCents, ObsidianPalette.Accent),
-        Triple(R.string.allocation_graded, gradedCents, ObsidianPalette.Accent.copy(alpha = 0.55f)),
-        Triple(R.string.allocation_sealed, sealedCents, ObsidianPalette.Accent.copy(alpha = 0.25f))
+        Triple(R.string.allocation_graded, gradedCents, ObsidianPalette.Accent.copy(alpha = 0.5f)),
+        Triple(R.string.allocation_sealed, sealedCents, ObsidianPalette.Accent.copy(alpha = 0.22f))
     )
     val total = parts.sumOf { it.second.coerceAtLeast(0L) }
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 14.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.allocation_title),
-                style = MaterialTheme.typography.titleSmall,
-                color = ObsidianPalette.TextSecondary,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            val rpPos = realizedCents >= 0L
-            Text(
-                text = stringResource(R.string.allocation_realized) + "  ",
-                style = MaterialTheme.typography.labelMedium,
-                color = ObsidianPalette.TextMuted
-            )
-            Text(
-                text = if (privacyMode) "••••" else "${if (rpPos) "+" else ""}${formatMoney(realizedCents, currency, false)}",
-                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                fontWeight = FontWeight.SemiBold,
-                color = if (privacyMode) ObsidianPalette.TextSecondary else if (rpPos) ObsidianPalette.Gain else ObsidianPalette.Danger
-            )
-        }
-        // Une seule barre fine, segmentée par part de valeur.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(50))
-                .background(ObsidianPalette.BorderSubtle),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            if (total > 0L) {
+        // Une seule barre, découpée par part de valeur.
+        if (total > 0L) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50)),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
                 parts.filter { it.second > 0L }.forEach { (_, cents, color) ->
-                    Box(
-                        modifier = Modifier
-                            .weight(cents.toFloat() / total)
-                            .fillMaxHeight()
-                            .background(color)
-                    )
+                    Box(Modifier.weight(cents.toFloat() / total).fillMaxHeight().background(color))
                 }
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            parts.forEach { (label, cents, color) ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-                    Column {
-                        Text(text = stringResource(label), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
-                        Text(
-                            text = formatMoney(cents, currency, privacyMode),
-                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                            color = ObsidianPalette.TextPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-                }
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            AllocationFigure(parts[0], currency, privacyMode, Modifier.weight(1f))
+            AllocationFigure(parts[1], currency, privacyMode, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            AllocationFigure(parts[2], currency, privacyMode, Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.allocation_realized), style = MaterialTheme.typography.bodyMedium, color = ObsidianPalette.TextSecondary)
+                Text(
+                    text = if (privacyMode) formatMoney(0L, currency, true) else formatGain(realizedCents, currency),
+                    style = allocationFigureStyle(),
+                    color = if (privacyMode) ObsidianPalette.TextPrimary else gainColor(realizedCents),
+                    maxLines = 1
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun allocationFigureStyle() =
+    MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+
+@Composable
+private fun AllocationFigure(part: Triple<Int, Long, Color>, currency: String, privacyMode: Boolean, modifier: Modifier) {
+    val (label, cents, color) = part
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.size(9.dp).clip(CircleShape).background(color))
+            Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, color = ObsidianPalette.TextSecondary)
+        }
+        Text(formatMoney(cents, currency, privacyMode), style = allocationFigureStyle(), color = ObsidianPalette.TextPrimary, maxLines = 1)
     }
 }
 
@@ -181,13 +128,16 @@ internal data class HomeCounts(
     val pinnedBinder: Pair<String, String>? = null
 )
 
-private enum class HomeShortcut { WISHLIST, DUPLICATES, BINDER, TRADES, ALERTS }
+private enum class HomeShortcut { POKEDEX, WISHLIST, DUPLICATES, BINDER, TRADES, ALERTS }
 
 /** Raccourcis sous la valeur, dans l'ordre des objectifs choisis à la prise en main. */
 @Composable
 internal fun HomeShortcuts(
     goals: Set<CardGoal>,
     counts: HomeCounts,
+    /** « 42/1025 » espèces possédées. */
+    pokedex: String,
+    onOpenPokedex: () -> Unit,
     onOpenWishlist: () -> Unit,
     onOpenDuplicates: () -> Unit,
     onOpenBinder: (String) -> Unit,
@@ -199,19 +149,20 @@ internal fun HomeShortcuts(
         if (CardGoal.PLAY in goals) addAll(listOf(HomeShortcut.DUPLICATES, HomeShortcut.TRADES))
         if (CardGoal.INVEST in goals) add(HomeShortcut.ALERTS)
         if (CardGoal.SELL in goals) addAll(listOf(HomeShortcut.ALERTS, HomeShortcut.DUPLICATES))
-        addAll(listOf(HomeShortcut.DUPLICATES, HomeShortcut.WISHLIST, HomeShortcut.BINDER, HomeShortcut.ALERTS))
+        addAll(listOf(HomeShortcut.POKEDEX, HomeShortcut.DUPLICATES, HomeShortcut.WISHLIST, HomeShortcut.BINDER, HomeShortcut.ALERTS))
     }.distinct().filter { it != HomeShortcut.BINDER || counts.pinnedBinder != null }
 
     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(order) { shortcut ->
             when (shortcut) {
-                HomeShortcut.WISHLIST -> ShortcutChip(Icons.Rounded.Favorite, "${stringResource(R.string.wishlist)} · ${counts.wishlist}", onOpenWishlist)
-                HomeShortcut.DUPLICATES -> ShortcutChip(Icons.Rounded.ContentCopy, "${stringResource(R.string.duplicates)} · ${counts.duplicates}", onOpenDuplicates)
+                HomeShortcut.POKEDEX -> ShortcutChip(Icons.Rounded.Pets, "${stringResource(R.string.shortcut_pokedex)} $pokedex", onOpenPokedex)
+                HomeShortcut.WISHLIST -> ShortcutChip(Icons.Rounded.Favorite, "${stringResource(R.string.wishlist)} ${counts.wishlist}", onOpenWishlist)
+                HomeShortcut.DUPLICATES -> ShortcutChip(Icons.Rounded.ContentCopy, "${stringResource(R.string.duplicates)} ${counts.duplicates}", onOpenDuplicates)
                 HomeShortcut.BINDER -> counts.pinnedBinder?.let { (id, name) ->
                     ShortcutChip(Icons.Rounded.Folder, stringResource(R.string.shortcut_pinned_binder, name)) { onOpenBinder(id) }
                 }
                 HomeShortcut.TRADES -> ShortcutChip(Icons.Rounded.SwapHoriz, stringResource(R.string.shortcut_trades), onOpenTrade)
-                HomeShortcut.ALERTS -> ShortcutChip(Icons.Rounded.NotificationsNone, "${stringResource(R.string.shortcut_alerts)} · ${counts.alerts}", onOpenAlerts)
+                HomeShortcut.ALERTS -> ShortcutChip(Icons.Rounded.NotificationsNone, "${stringResource(R.string.shortcut_alerts)} ${counts.alerts}", onOpenAlerts)
             }
         }
     }
@@ -226,7 +177,7 @@ private fun ShortcutChip(icon: androidx.compose.ui.graphics.vector.ImageVector, 
         border = BorderStroke(1.dp, ObsidianPalette.BorderSubtle)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            modifier = Modifier.heightIn(min = 44.dp).padding(horizontal = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -299,41 +250,28 @@ internal enum class HomeSort(val key: String, val labelRes: Int) {
     }
 }
 
-internal fun sortPortfolioEntries(
-    entries: List<uniffi.pricedex_ffi.FfiPortfolioEntry>,
-    mode: HomeSort,
-    nameOf: (uniffi.pricedex_ffi.FfiPortfolioEntry) -> String
-): List<uniffi.pricedex_ffi.FfiPortfolioEntry> = when (mode) {
-    HomeSort.VALUE_DESC -> entries.sortedByDescending { it.totalMarketValueCents }
-    // Les objets sans cote (0) passent après les autres, pas en tête.
-    HomeSort.VALUE_ASC -> entries.sortedWith(compareBy({ it.totalMarketValueCents <= 0L }, { it.totalMarketValueCents }))
-    HomeSort.RECENT -> entries.sortedWith(compareByDescending<uniffi.pricedex_ffi.FfiPortfolioEntry> { it.addedAtUnix }.thenByDescending { it.totalMarketValueCents })
-    HomeSort.OLDEST -> entries.sortedWith(compareBy<uniffi.pricedex_ffi.FfiPortfolioEntry> { it.addedAtUnix }.thenByDescending { it.totalMarketValueCents })
-    HomeSort.NAME -> {
-        val collator = java.text.Collator.getInstance(java.util.Locale.FRENCH).apply { strength = java.text.Collator.PRIMARY }
-        entries.sortedWith(compareBy(collator) { nameOf(it) })
-    }
-    // Sans prix d'achat, pas de plus-value connue : ces lignes passent en dernier.
-    HomeSort.GAIN -> entries.sortedWith(compareBy<uniffi.pricedex_ffi.FfiPortfolioEntry> { it.unrealizedPnlCents == null }.thenByDescending { it.unrealizedPnlCents ?: 0L })
+private fun homePrefs(context: Context) = context.getSharedPreferences("pricedex_prefs", Context.MODE_PRIVATE)
+
+internal fun loadHomeSort(context: Context): HomeSort = HomeSort.fromKey(homePrefs(context).getString(HOME_SORT_KEY, null))
+
+internal fun saveHomeSort(context: Context, sort: HomeSort) {
+    homePrefs(context).edit().putString(HOME_SORT_KEY, sort.key).apply()
 }
 
-@Composable
-internal fun SortChip(label: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = ObsidianPalette.Surface,
-        border = BorderStroke(1.dp, ObsidianPalette.BorderSubtle)
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = stringResource(R.string.sort_by), tint = ObsidianPalette.TextPrimary, modifier = Modifier.size(14.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = ObsidianPalette.TextPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = ObsidianPalette.TextPrimary, modifier = Modifier.size(18.dp))
+internal fun sortedForHome(items: List<OwnedItem>, mode: HomeSort): List<OwnedItem> {
+    val value = { item: OwnedItem -> item.entry.totalMarketValueCents }
+    return when (mode) {
+        HomeSort.VALUE_DESC -> items.sortedByDescending(value)
+        // Les objets sans cote (0) passent après les autres, pas en tête.
+        HomeSort.VALUE_ASC -> items.sortedWith(compareBy({ value(it) <= 0L }, { value(it) }))
+        HomeSort.RECENT -> items.sortedWith(compareByDescending<OwnedItem> { it.entry.addedAtUnix }.thenByDescending(value))
+        HomeSort.OLDEST -> items.sortedWith(compareBy<OwnedItem> { it.entry.addedAtUnix }.thenByDescending(value))
+        HomeSort.NAME -> {
+            val collator = java.text.Collator.getInstance(java.util.Locale.FRENCH).apply { strength = java.text.Collator.PRIMARY }
+            items.sortedWith(compareBy(collator) { it.name })
         }
+        // Sans prix d'achat, pas de plus-value connue : ces lignes passent en dernier.
+        HomeSort.GAIN -> items.sortedWith(compareBy<OwnedItem> { it.entry.unrealizedPnlCents == null }.thenByDescending { it.entry.unrealizedPnlCents ?: 0L })
     }
 }
 
