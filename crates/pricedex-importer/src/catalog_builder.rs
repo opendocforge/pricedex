@@ -247,6 +247,15 @@ pub fn wrong_images() -> impl Iterator<Item = [&'static str; 3]> {
     })
 }
 
+/// Même image chez Scrydex, qui remplace pokemontcg.io (fermé le 1er mars 2027) et en garde les
+/// identifiants : « …/swsh9tg/TG04.png » → « …/swsh9tg-TG04/large ».
+fn moved_image(url: &str) -> Option<String> {
+    let (set, file) = url.strip_prefix("https://images.pokemontcg.io/")?.split_once('/')?;
+    let number = file.strip_suffix(".png")?;
+    let number = number.strip_suffix("_hires").unwrap_or(number);
+    Some(format!("https://images.scrydex.com/pokemon/{set}-{number}/large"))
+}
+
 fn tcgplayer_image(product: i64) -> String {
     format!("https://tcgplayer-cdn.tcgplayer.com/product/{product}_in_400x400.jpg")
 }
@@ -450,8 +459,8 @@ impl Builder {
         }
     }
 
-    /// Corrige les cartes livrées avec l'image d'une autre (`data/card_images.tsv`). Une image arrivée
-    /// depuis d'une autre source est gardée.
+    /// Corrige les cartes livrées avec l'image d'une autre (`data/card_images.tsv`), puis celles dont
+    /// l'hébergeur ferme. Une image arrivée depuis d'une autre source est gardée.
     pub fn fix_images(&mut self) {
         for [id, wrong, product] in wrong_images() {
             let Some(card) = self.cards.get_mut(id).filter(|c| c.image_url.as_deref() == Some(wrong)) else { continue };
@@ -459,6 +468,17 @@ impl Builder {
             // Vide, et non absent : l'app garde l'ancienne valeur d'un champ absent.
             let image_url = card.image_url.clone().unwrap_or_default();
             self.change(id).image_url = Some(image_url);
+        }
+        let moved: Vec<(String, String)> = self
+            .cards
+            .values()
+            .filter_map(|c| Some((c.id.clone(), moved_image(c.image_url.as_deref()?)?)))
+            .collect();
+        for (id, url) in moved {
+            self.change(&id).image_url = Some(url.clone());
+            if let Some(card) = self.cards.get_mut(&id) {
+                card.image_url = Some(url);
+            }
         }
     }
 
@@ -949,6 +969,23 @@ mod tests {
         let update = b.finish();
         let images: Vec<_> = update.cards.iter().map(|c| (c.id.as_str(), c.image_url.clone())).collect();
         assert_eq!(images, [("pkmn-2018sm-fr-1", Some(String::new())), ("pkmn-cel25cc-CC002", Some(tcgplayer_image(250320)))]);
+    }
+
+    #[test]
+    fn images_follow_their_host_to_its_new_address() {
+        let on = |id: &str, url: &str| Card { image_url: Some(url.into()), ..card(id, "s", "1", "a", "a", None) };
+        let cards = vec![
+            on("a", "https://images.pokemontcg.io/swsh9tg/TG04.png"),
+            on("b", "https://images.pokemontcg.io/sm75/18_hires.png"),
+            on("c", "https://assets.tcgdex.net/fr/sm/sm7.5/18/high.webp"),
+        ];
+        let mut b = Builder::new(Vec::new(), cards, HashSet::new(), CatalogUpdate::default());
+        b.fix_images();
+        let images: Vec<_> = b.finish().cards.iter().map(|c| (c.id.clone(), c.image_url.clone().unwrap())).collect();
+        assert_eq!(images, [
+            ("a".into(), "https://images.scrydex.com/pokemon/swsh9tg-TG04/large".into()),
+            ("b".into(), "https://images.scrydex.com/pokemon/sm75-18/large".to_string()),
+        ]);
     }
 
     #[test]

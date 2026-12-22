@@ -28,11 +28,18 @@ pub struct OpenCard {
 /// Extensions du catalogue rattachées à la main : `extension \t idExpansion \t preuve`.
 const EXPANSIONS: &str = include_str!("../data/cardmarket_expansions.tsv");
 const CARDS: &str = include_str!("../data/cardmarket_cards.tsv");
+const LINKS: &str = include_str!("../data/cardmarket_links.tsv");
 
 /// Cartes dont la fiche est fixée à la main (`data/cardmarket_cards.tsv`) : Cardmarket range parfois
 /// deux versions du même nom dans l'autre ordre.
 pub fn known_products() -> HashMap<&'static str, i64> {
     two_columns(CARDS)
+}
+
+/// Fin de l'adresse Cardmarket de chaque carte (`data/cardmarket_links.tsv`, écrit par
+/// `scripts/cardmarket-links.py`).
+pub fn known_links() -> HashMap<&'static str, &'static str> {
+    LINKS.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once('\t')).collect()
 }
 
 pub fn known_expansions() -> HashMap<&'static str, i64> {
@@ -424,6 +431,17 @@ mod tests {
 
     fn product(id: i64, name: &str) -> CmProduct {
         CmProduct { id_product: id, name: name.into(), category_name: String::new(), id_expansion: 1 }
+    }
+
+    #[test]
+    fn every_card_link_is_the_end_of_a_product_address() {
+        let lines: Vec<&str> = LINKS.lines().filter(|l| !l.starts_with('#')).collect();
+        assert_eq!(known_links().len(), lines.len(), "ligne sans tabulation ou carte en double");
+        for (card, path) in known_links() {
+            let clean = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+            let (set, name) = path.split_once('/').unwrap_or_else(|| panic!("{card} : {path}"));
+            assert!(card.starts_with("pkmn-") && clean(set) && clean(name), "{card} : {path}");
+        }
     }
 
     #[test]

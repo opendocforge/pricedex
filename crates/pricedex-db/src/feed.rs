@@ -49,9 +49,10 @@ pub struct PriceFeedEntry {
     /// Cote Cardmarket (trend) de la version reverse, pour une carte qui existe aussi en normale.
     #[serde(rename = "rt", default, skip_serializing_if = "Option::is_none")]
     pub cm_reverse_trend: Option<i64>,
-    /// Identifiant pokemontcg.io : sa redirection ouvre la fiche exacte de la carte sur Cardmarket.
-    #[serde(rename = "k", default, skip_serializing_if = "Option::is_none")]
-    pub ptcg_id: Option<String>,
+    /// Fin de l'adresse de la carte sur Cardmarket : « Vivid-Voltage/Pikachu-VMAX-VIV44 ».
+    /// (« k » a servi aux identifiants pokemontcg.io, que lisent les versions jusqu'à 0.14.0.)
+    #[serde(rename = "c", default, skip_serializing_if = "Option::is_none")]
+    pub cm_path: Option<String>,
     /// Identifiant du produit sur Cardmarket. `0` : l'ancien lien était faux et aucun autre n'est
     /// connu ; l'app oublie alors les cotes de l'ancienne fiche.
     #[serde(rename = "p", default, skip_serializing_if = "Option::is_none")]
@@ -267,9 +268,9 @@ impl PriceDexDb {
             let mut finish_stmt = tx.prepare("SELECT default_finish FROM cards WHERE id = ?1")?;
             let mut sealed_stmt = tx.prepare("SELECT 1 FROM sealed_products WHERE id = ?1")?;
             let mut refs_stmt = tx.prepare(
-                "INSERT INTO market_refs (catalog_id, ptcg_id, cm_product_id, cm_name, tcgplayer_id) \
+                "INSERT INTO market_refs (catalog_id, cm_path, cm_product_id, cm_name, tcgplayer_id) \
                  VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(catalog_id) DO UPDATE SET \
-                 ptcg_id = COALESCE(excluded.ptcg_id, ptcg_id), \
+                 cm_path = COALESCE(excluded.cm_path, cm_path), \
                  cm_product_id = COALESCE(excluded.cm_product_id, cm_product_id), \
                  cm_name = COALESCE(excluded.cm_name, cm_name), \
                  tcgplayer_id = COALESCE(excluded.tcgplayer_id, tcgplayer_id)",
@@ -340,14 +341,14 @@ impl PriceDexDb {
                     forget_all.execute(params![kind, e.catalog_id])?;
                 }
 
-                if e.ptcg_id.is_some()
+                if e.cm_path.is_some()
                     || e.cm_product_id.is_some()
                     || e.cm_name.is_some()
                     || e.tcgplayer_id.is_some()
                 {
                     refs_stmt.execute(params![
                         e.catalog_id,
-                        e.ptcg_id,
+                        e.cm_path,
                         e.cm_product_id,
                         e.cm_name,
                         e.tcgplayer_id
