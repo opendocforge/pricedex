@@ -21,12 +21,15 @@ struct OwnedItem: Identifiable, Equatable {
     var title: String { entry.quantity > 1 ? "\(name) ×\(entry.quantity)" : name }
     var valueCents: Int64 { entry.totalMarketValueCents }
 
-    /// Variation relevée ; celle de la carte brute ne dit rien d'une carte gradée.
-    var deltaPercent: Double? { isGraded ? nil : change?.deltaPercent.map(Double.init) }
+    /// Celle de la carte brute ne dit rien d'une carte gradée, ni d'une reverse ou d'une 1re édition.
+    private var ownChange: FfiPriceChange? { isGraded || entry.otherVersion ? nil : change }
+
+    /// Variation relevée.
+    var deltaPercent: Double? { ownChange?.deltaPercent.map(Double.init) }
 
     /// Mini-courbe, seulement avec au moins deux jours relevés.
     var trend: [Double] {
-        guard !isGraded, let points = change?.points, points.count >= 2 else { return [] }
+        guard let points = ownChange?.points, points.count >= 2 else { return [] }
         return points.map(Double.init)
     }
 }

@@ -52,8 +52,10 @@ impl PriceDexEngine {
 
 impl PriceDexEngine {
     fn sealed_with_price(&self, p: SealedProduct) -> Result<FfiSealedProduct, FfiError> {
-        let quote =
-            self.db.latest_price_quote(ItemKind::Sealed, &p.id, p.language, CardFinish::Normal, None).map_err(database)?;
+        let quote = self
+            .db
+            .latest_shown_quote(ItemKind::Sealed, &p.id, p.language, CardFinish::Normal)
+            .map_err(database)?;
         let quoted = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
         Ok(self.shown_sealed(p, quoted))
     }

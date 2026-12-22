@@ -44,6 +44,10 @@ internal fun gradeText(grade: Float): String = if (grade % 1f == 0f) grade.toInt
 internal fun FfiCardDetail.gradedPrice(slab: SlabChoice): FfiGradedEstimate? =
     gradedEstimates.find { it.company == slab.company && it.grade == slab.grade }
 
+/** Notes proposées à l'ajout, même pour une carte sans cote. */
+internal val USUAL_GRADES = listOf("PSA" to 9f, "PSA" to 10f, "PCA" to 9.5f, "BGS" to 9.5f, "CGC" to 10f)
+    .map { (company, grade) -> SlabChoice(company, grade, null) }
+
 private val GRADES = listOf(10f, 9.5f, 9f, 8.5f, 8f, 7.5f, 7f, 6f, 5f, 4f, 3f, 2f, 1f)
 
 /** Société et certificat lus sur l'étiquette, note à confirmer ou à corriger. */

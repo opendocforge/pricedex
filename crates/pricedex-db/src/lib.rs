@@ -676,10 +676,11 @@ impl PriceDexDb {
     }
 
     /// Article du catalogue par numéro de produit ; `column` : `cm_product_id` ou `tcgplayer_id`.
+    /// Un numéro 0 veut dire « ancien lien faux, le vrai est inconnu ».
     pub(crate) fn catalog_ids_by_product(&self, column: &'static str) -> Result<HashMap<i64, String>, DbError> {
         let conn = self.lock()?;
         let mut stmt =
-            conn.prepare(&format!("SELECT {column}, catalog_id FROM market_refs WHERE {column} IS NOT NULL"))?;
+            conn.prepare(&format!("SELECT {column}, catalog_id FROM market_refs WHERE {column} > 0"))?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         rows.collect::<Result<_, _>>().map_err(DbError::from)
     }
@@ -861,13 +862,63 @@ impl PriceDexDb {
         catalog_id: &str,
         finish: CardFinish,
     ) -> Result<Option<PriceQuote>, DbError> {
-        for language in [CardLanguage::Fr, CardLanguage::En] {
-            let quote = self.latest_price_quote(ItemKind::Card, catalog_id, language, finish, None)?;
+        self.latest_shown_quote(ItemKind::Card, catalog_id, CardLanguage::Fr, finish)
+    }
+
+    /// Comme [`Self::latest_card_quote`], pour une carte ou un scellé, avec la cote propre à sa langue
+    /// entre celle de Cardmarket et celle du marché américain.
+    pub fn latest_shown_quote(
+        &self,
+        item_kind: ItemKind,
+        catalog_id: &str,
+        own_language: CardLanguage,
+        finish: CardFinish,
+    ) -> Result<Option<PriceQuote>, DbError> {
+        for language in pricedex_domain::valuation_languages(own_language) {
+            let quote = self.latest_price_quote(item_kind, catalog_id, language, finish, None)?;
             if quote.is_some() {
                 return Ok(quote);
             }
         }
         Ok(None)
+    }
+
+    /// Relevés passés d'une cote, du plus ancien au plus récent. Vide pour celle d'une version à part
+    /// (reverse, 1re édition…) : `finish_quotes` ne garde que la dernière.
+    pub fn quote_points(&self, quote: &PriceQuote) -> Result<Vec<PriceQuote>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare_cached(
+            r#"
+            SELECT item_kind, catalog_id, language, finish, graded_key,
+                   source, price_cents, currency, sales_30d, recorded_at
+            FROM price_quotes
+            WHERE item_kind = ?1 AND catalog_id = ?2 AND language = ?3
+              AND ((?4 IS NULL AND graded_key IS NULL) OR graded_key = ?4)
+            ORDER BY recorded_at
+            "#,
+        )?;
+        let rows = stmt.query_map(
+            params![quote.item_kind.as_str(), quote.catalog_id, quote.language.as_str(), quote.graded_key],
+            row_to_price_quote,
+        )?;
+        let points: Vec<PriceQuote> = rows.collect::<Result<_, _>>()?;
+        Ok(if points.iter().any(|p| p.finish == quote.finish) { points } else { Vec::new() })
+    }
+
+    /// Vrai si la cote est celle d'une version à part : l'historique de la carte ne la concerne pas.
+    pub fn is_version_quote(&self, quote: &PriceQuote) -> Result<bool, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare_cached(
+            "SELECT 1 FROM price_quotes WHERE item_kind = ?1 AND catalog_id = ?2 AND language = ?3 \
+             AND finish = ?4 LIMIT 1",
+        )?;
+        let known = stmt.exists(params![
+            quote.item_kind.as_str(),
+            quote.catalog_id,
+            quote.language.as_str(),
+            quote.finish.as_str()
+        ])?;
+        Ok(!known)
     }
 
     /// Cotes des finitions autres que celle du catalogue (une par finition et par source).

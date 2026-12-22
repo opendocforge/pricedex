@@ -5002,6 +5002,10 @@ public struct FfiPortfolioEntry {
      * Note d'une carte gradée (« PSA 10 ») ; `None` pour une carte brute ou un scellé.
      */
     public var gradedLabel: String?
+    /**
+     * Reverse, 1re édition… : valeur de cette version, dont la variation n'est pas connue.
+     */
+    public var otherVersion: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5011,7 +5015,10 @@ public struct FfiPortfolioEntry {
          */addedAtUnix: Int64, 
         /**
          * Note d'une carte gradée (« PSA 10 ») ; `None` pour une carte brute ou un scellé.
-         */gradedLabel: String?) {
+         */gradedLabel: String?, 
+        /**
+         * Reverse, 1re édition… : valeur de cette version, dont la variation n'est pas connue.
+         */otherVersion: Bool = false) {
         self.entryId = entryId
         self.catalogId = catalogId
         self.itemKind = itemKind
@@ -5023,6 +5030,7 @@ public struct FfiPortfolioEntry {
         self.liquidityScore = liquidityScore
         self.addedAtUnix = addedAtUnix
         self.gradedLabel = gradedLabel
+        self.otherVersion = otherVersion
     }
 }
 
@@ -5063,6 +5071,9 @@ extension FfiPortfolioEntry: Equatable, Hashable {
         if lhs.gradedLabel != rhs.gradedLabel {
             return false
         }
+        if lhs.otherVersion != rhs.otherVersion {
+            return false
+        }
         return true
     }
 
@@ -5078,6 +5089,7 @@ extension FfiPortfolioEntry: Equatable, Hashable {
         hasher.combine(liquidityScore)
         hasher.combine(addedAtUnix)
         hasher.combine(gradedLabel)
+        hasher.combine(otherVersion)
     }
 }
 
@@ -5099,7 +5111,8 @@ public struct FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer {
                 liquidityLabel: FfiConverterString.read(from: &buf), 
                 liquidityScore: FfiConverterUInt8.read(from: &buf), 
                 addedAtUnix: FfiConverterInt64.read(from: &buf), 
-                gradedLabel: FfiConverterOptionString.read(from: &buf)
+                gradedLabel: FfiConverterOptionString.read(from: &buf), 
+                otherVersion: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -5115,6 +5128,7 @@ public struct FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer {
         FfiConverterUInt8.write(value.liquidityScore, into: &buf)
         FfiConverterInt64.write(value.addedAtUnix, into: &buf)
         FfiConverterOptionString.write(value.gradedLabel, into: &buf)
+        FfiConverterBool.write(value.otherVersion, into: &buf)
     }
 }
 

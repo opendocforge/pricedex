@@ -5147,7 +5147,11 @@ data class FfiPortfolioEntry (
     /**
      * Note d'une carte gradée (« PSA 10 ») ; `None` pour une carte brute ou un scellé.
      */
-    var `gradedLabel`: kotlin.String?
+    var `gradedLabel`: kotlin.String?, 
+    /**
+     * Reverse, 1re édition… : valeur de cette version, dont la variation n'est pas connue.
+     */
+    var `otherVersion`: kotlin.Boolean = false
 ) {
     
     companion object
@@ -5170,6 +5174,7 @@ public object FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer<FfiPortf
             FfiConverterUByte.read(buf),
             FfiConverterLong.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -5184,7 +5189,8 @@ public object FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer<FfiPortf
             FfiConverterString.allocationSize(value.`liquidityLabel`) +
             FfiConverterUByte.allocationSize(value.`liquidityScore`) +
             FfiConverterLong.allocationSize(value.`addedAtUnix`) +
-            FfiConverterOptionalString.allocationSize(value.`gradedLabel`)
+            FfiConverterOptionalString.allocationSize(value.`gradedLabel`) +
+            FfiConverterBoolean.allocationSize(value.`otherVersion`)
     )
 
     override fun write(value: FfiPortfolioEntry, buf: ByteBuffer) {
@@ -5199,6 +5205,7 @@ public object FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer<FfiPortf
             FfiConverterUByte.write(value.`liquidityScore`, buf)
             FfiConverterLong.write(value.`addedAtUnix`, buf)
             FfiConverterOptionalString.write(value.`gradedLabel`, buf)
+            FfiConverterBoolean.write(value.`otherVersion`, buf)
     }
 }
 

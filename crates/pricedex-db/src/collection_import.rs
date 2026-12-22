@@ -324,6 +324,12 @@ fn cell_text(cell: &Data) -> String {
     match cell {
         // Excel range tous les nombres en décimaux : « 4 » et non « 4.0 ».
         Data::Float(f) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{f:.0}"),
+        // Deux décimales au moins, jamais trois : « 12.345 » se lirait « 12 345 » dans un prix.
+        Data::Float(f) => {
+            let text = f.to_string();
+            let decimals = text.rsplit_once('.').map_or(0, |(_, d)| d.len());
+            if decimals == 3 { format!("{text}0") } else { text }
+        }
         Data::DateTime(d) if d.is_datetime() => {
             // Jours depuis le 30 décembre 1899, l'origine des dates d'Excel.
             let origin = NaiveDate::from_ymd_opt(1899, 12, 30);
@@ -561,8 +567,8 @@ impl Matcher {
         let number_text = if raw_number.is_empty() { number_in_name(raw_name).unwrap_or_default() } else { raw_number };
         let (number, total) = number_key(number_text);
         let written_language = get(Column::Language);
-        let japanese = (!written_language.is_empty())
-            .then(|| parse_language(written_language) == CardLanguage::Jp);
+        let known_language = parse_language(written_language);
+        let japanese = (!written_language.is_empty()).then(|| known_language == Some(CardLanguage::Jp));
         let mut sets = self.sets_named(raw_set);
         if sets.is_empty() {
             sets = self.sets_named(get(Column::SetCode));
@@ -596,12 +602,17 @@ impl Matcher {
         };
 
         let card = catalog_id.as_ref().and_then(|id| self.by_id.get(id)).map(|i| &self.cards[*i]);
-        let language = if written_language.is_empty() {
-            if card.is_some_and(is_japanese) { CardLanguage::Jp } else { CardLanguage::Fr }
-        } else {
-            parse_language(written_language)
+        let language = known_language
+            .unwrap_or(if card.is_some_and(is_japanese) { CardLanguage::Jp } else { CardLanguage::Fr });
+        // Une langue écrite mais inconnue : à vérifier, plutôt que française sans le dire.
+        let quality = match quality {
+            ImportMatch::Sure if !written_language.is_empty() && known_language.is_none() => ImportMatch::Check,
+            other => other,
         };
-        let finish = version.or_else(|| parse_finish(get(Column::Finish))).unwrap_or(CardFinish::Normal);
+        let finish = version
+            .or_else(|| parse_finish(get(Column::Finish)))
+            .or_else(|| finish_in_condition(get(Column::Condition)))
+            .unwrap_or(CardFinish::Normal);
         let notes = get(Column::Notes);
         let written = [raw_name, raw_set, raw_number].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>();
         Some(ImportRow {
@@ -691,7 +702,8 @@ impl Matcher {
 
         let found = self.anywhere(numbered, clues);
         // Même numéro, même total et même nom : une seule carte. Sans extension connue, il faut les trois.
-        let exact = |i: &usize| self.names[*i].contains(&clues.name);
+        let same_total = |i: &usize| clues.total.is_none() || number_key(&self.cards[*i].number).1 == clues.total;
+        let exact = |i: &usize| self.names[*i].contains(&clues.name) && same_total(i);
         let certain = found.len() == 1
             && found.iter().all(exact)
             && !clues.number.is_empty()
@@ -900,8 +912,8 @@ fn parse_price_cents(raw: &str) -> Option<i64> {
     if !has_digit(&digits) {
         return None;
     }
-    // Le dernier séparateur est décimal, sauf s'il isole trois chiffres (« 1,234 »).
-    let decimal = digits.rfind([',', '.']).filter(|i| digits.len() - i - 1 != 3);
+    // Le dernier séparateur est décimal, sauf s'il isole trois chiffres (« 1,234 », mais pas « 0,345 »).
+    let decimal = digits.rfind([',', '.']).filter(|i| digits.len() - i - 1 != 3 || &digits[..*i] == "0");
     let clean: String = digits
         .char_indices()
         .filter_map(|(i, c)| match c {
@@ -930,17 +942,41 @@ fn parse_date(raw: &str) -> Option<NaiveDate> {
         .filter(|d| *d >= NaiveDate::from_ymd_opt(1996, 1, 1).unwrap_or_default())
 }
 
-fn parse_language(raw: &str) -> CardLanguage {
+/// Langue écrite en code ou en toutes lettres (« DE », « Allemand », « German », « Deutsch »).
+fn parse_language(raw: &str) -> Option<CardLanguage> {
+    const STARTS: [(&str, CardLanguage); 19] = [
+        ("fr", CardLanguage::Fr),
+        ("en", CardLanguage::En),
+        ("angl", CardLanguage::En),
+        ("ingl", CardLanguage::En),
+        ("ja", CardLanguage::Jp),
+        ("jp", CardLanguage::Jp),
+        ("allem", CardLanguage::De),
+        ("germ", CardLanguage::De),
+        ("deu", CardLanguage::De),
+        ("esp", CardLanguage::Es),
+        ("spa", CardLanguage::Es),
+        ("ital", CardLanguage::It),
+        ("core", CardLanguage::Kr),
+        ("kor", CardLanguage::Kr),
+        ("chin", CardLanguage::Zh),
+        ("simplified chin", CardLanguage::Zh),
+        ("traditional chin", CardLanguage::Zh),
+        ("s chin", CardLanguage::Zh),
+        ("t chin", CardLanguage::Zh),
+    ];
     let s = fold(raw);
-    if s.starts_with("fr") {
-        CardLanguage::Fr
-    } else if s.starts_with("en") || s.starts_with("an") || s == "us" || s == "uk" {
-        CardLanguage::En
-    } else if s.starts_with("j") {
-        CardLanguage::Jp
-    } else {
-        CardLanguage::from_str_code(&s).unwrap_or(CardLanguage::Fr)
+    if matches!(s.as_str(), "us" | "uk" | "gb") {
+        return Some(CardLanguage::En);
     }
+    CardLanguage::from_str_code(&s)
+        .or_else(|| STARTS.iter().find(|(start, _)| s.starts_with(start)).map(|(_, language)| *language))
+}
+
+/// TCGplayer écrit la version à la suite de l'état : « Near Mint Reverse Holofoil ».
+fn finish_in_condition(raw: &str) -> Option<CardFinish> {
+    let s = fold(raw);
+    ["foil", "holo", "reverse", "1st edition", "unlimited"].iter().any(|w| s.contains(w)).then(|| parse_finish(raw))?
 }
 
 fn parse_condition(raw: &str) -> CardCondition {
@@ -981,7 +1017,7 @@ fn parse_finish(raw: &str) -> Option<CardFinish> {
         CardFinish::FirstEdition
     } else if has(&["reverse"]) || matches!(s.as_str(), "1" | "oui" | "yes" | "true" | "vrai") {
         CardFinish::ReverseHolo
-    } else if has(&["normal", "non holo", "unlimited", "standard"]) {
+    } else if has(&["normal", "non holo", "standard"]) || (s.contains("unlimited") && !has(&["holo", "foil"])) {
         CardFinish::Normal
     } else if has(&["holo", "foil"]) {
         CardFinish::Holo
@@ -1193,6 +1229,63 @@ mod tests {
         let renamed = db.read_collection_file(saved.replace("sky-25", "ancien-id").as_bytes()).unwrap();
         assert_eq!(ids(&renamed.rows), [(Some("sky-25"), ImportMatch::Sure)]);
         assert_eq!(renamed.items["sky-25"].set_fr, "Évolution Céleste");
+    }
+
+    /// Une extension inconnue ne laisse que le numéro : le total écrit doit être celui de la carte.
+    #[test]
+    fn a_card_from_an_unknown_set_is_not_taken_for_another_one() {
+        let rows = read(
+            "Extension,Numéro,Nom,Langue\n\
+             Inconnue,25/142,Pikachu,FR\n\
+             Inconnue,25/203,Pikachu,FR\n\
+             ,25/142,Pikachu,FR\n",
+        );
+        assert_eq!(
+            rows.iter().map(|r| r.quality).collect::<Vec<_>>(),
+            [ImportMatch::Check, ImportMatch::Sure, ImportMatch::Check]
+        );
+    }
+
+    #[test]
+    fn languages_and_versions_are_read_wherever_they_are_written() {
+        let rows = read(
+            "Set,Number,Name,Language,Condition\n\
+             151,4,Charmander,German,Near Mint Reverse Holofoil\n\
+             151,4,Charmander,Allemand,Near Mint\n\
+             151,4,Charmander,Klingon,Altered\n\
+             151,4,Charmander,Anglais,Lightly Played 1st Edition Holofoil\n\
+             151,4,Charmander,Español,Near Mint Unlimited Holofoil\n",
+        );
+        let read: Vec<_> = rows.iter().map(|r| (r.language, r.finish, r.quality)).collect();
+        assert_eq!(
+            read,
+            [
+                (CardLanguage::De, CardFinish::ReverseHolo, ImportMatch::Sure),
+                (CardLanguage::De, CardFinish::Normal, ImportMatch::Sure),
+                (CardLanguage::Fr, CardFinish::Normal, ImportMatch::Check),
+                (CardLanguage::En, CardFinish::FirstEdition, ImportMatch::Sure),
+                (CardLanguage::Es, CardFinish::Holo, ImportMatch::Sure),
+            ]
+        );
+    }
+
+    /// Un numéro de produit à 0 veut dire « inconnu », dans un fichier comme dans le catalogue.
+    #[test]
+    fn a_product_number_of_zero_designates_nothing() {
+        let db = catalog();
+        db.lock().unwrap().execute("INSERT INTO market_refs (catalog_id, cm_product_id) VALUES ('sky-25', 0)", []).unwrap();
+        let file = "Cardmarket ID,Set,Number,Name\n0,151,4,Charmander\n";
+        let rows = db.read_collection_file(file.as_bytes()).unwrap().rows;
+        assert_eq!(ids(&rows), [(Some("sv-4"), ImportMatch::Sure)]);
+    }
+
+    #[test]
+    fn excel_numbers_keep_their_decimal_point() {
+        for (number, cents) in [(12.345, 1_235), (12.5, 1_250), (1_234.0, 123_400), (0.345, 35)] {
+            assert_eq!(parse_price_cents(&cell_text(&Data::Float(number))), Some(cents), "{number}");
+        }
+        assert_eq!(parse_price_cents("0,345 €"), Some(35));
+        assert_eq!(parse_price_cents("1,234"), Some(123_400));
     }
 
     #[test]

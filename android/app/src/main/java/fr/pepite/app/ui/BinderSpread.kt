@@ -94,8 +94,9 @@ internal fun BinderSpread(
     val book = pages
     val page = pageIndex.coerceAtLeast(0)
     fun turn(by: Int) {
+        // Lit la page du moment : le geste garde cette fonction d'une page à l'autre.
         val count = book?.count ?: return
-        pageIndex = (page + by).coerceIn(0, (count - 1).coerceAtLeast(0))
+        pageIndex = (pageIndex.coerceAtLeast(0) + by).coerceIn(0, (count - 1).coerceAtLeast(0))
     }
 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {

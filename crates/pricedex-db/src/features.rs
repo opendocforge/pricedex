@@ -61,15 +61,6 @@ pub struct TradeHistoryRecord {
     pub currency: String,
 }
 
-#[derive(Debug, Clone)]
-pub struct PortfolioHistoryPoint {
-    pub date_label: String,
-    /// Jours écoulés depuis le 1er janvier 1970.
-    pub epoch_day: i64,
-    pub market_value_cents: i64,
-    pub invested_cents: i64,
-}
-
 /// Cotes d'un objet de la collection, une par jour relevé, de la plus ancienne à la plus récente.
 #[derive(Debug, Clone)]
 pub struct OwnedPriceSeries {
@@ -565,123 +556,6 @@ impl PriceDexDb {
         rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
     }
 
-    /// Calcule la courbe historique réelle du portefeuille sur `days` jours (Valeur marché vs Investi)
-    /// à partir des `price_quotes` réelles en base.
-    pub fn compute_portfolio_history(&self, days: u32) -> Result<Vec<PortfolioHistoryPoint>, DbError> {
-        let entries = self.list_collection_entries(None)?;
-        let now = Utc::now();
-        let buckets: Vec<i64> = match days {
-            0..=7 => vec![7, 6, 5, 4, 3, 2, 1, 0],
-            8..=30 => vec![30, 25, 20, 15, 10, 7, 3, 0],
-            31..=90 => vec![90, 75, 60, 45, 30, 15, 7, 0],
-            _ => vec![365, 300, 240, 180, 120, 60, 30, 0],
-        };
-
-        let conn = self.lock()?;
-        let mut quote_stmt = conn.prepare(
-            r#"
-            SELECT price_cents
-            FROM price_quotes
-            WHERE item_kind = ?1
-              AND catalog_id = ?2
-              AND language = ?3
-              AND ((?4 IS NULL AND graded_key IS NULL) OR graded_key = ?4)
-              AND recorded_at <= ?5
-            ORDER BY recorded_at DESC
-            LIMIT 1
-            "#,
-        )?;
-        let mut earliest_stmt = conn.prepare(
-            r#"
-            SELECT price_cents
-            FROM price_quotes
-            WHERE item_kind = ?1
-              AND catalog_id = ?2
-              AND language = ?3
-              AND ((?4 IS NULL AND graded_key IS NULL) OR graded_key = ?4)
-            ORDER BY recorded_at ASC
-            LIMIT 1
-            "#,
-        )?;
-
-        let mut points = Vec::with_capacity(buckets.len());
-        for d in buckets {
-            let cutoff = now - Duration::days(d);
-            let cutoff_str = cutoff.to_rfc3339();
-            let mut market_sum = 0i64;
-            let mut invested_sum = 0i64;
-
-            for entry in &entries {
-                // Mêmes replis que la valeur affichée : cote Cardmarket, puis langue de
-                // l'exemplaire, puis EN ; pour une carte gradée sans cote à sa note, cote brute
-                // × coefficient de la note.
-                let gkey = entry
-                    .graded
-                    .as_ref()
-                    .map(pricedex_domain::format_graded_key);
-                let langs = pricedex_domain::valuation_languages(entry.language);
-                let raw_multiplier = match (&entry.graded, entry.item_kind) {
-                    (Some(g), ItemKind::Card) => {
-                        pricedex_domain::graded_value_multiplier(g.company, g.grade)
-                    }
-                    (None, ItemKind::Card) => entry.condition.price_multiplier(),
-                    _ => 1.0,
-                };
-                let mut candidates: Vec<(CardLanguage, Option<&str>, f64)> = Vec::new();
-                if let Some(key) = gkey.as_deref() {
-                    candidates.extend(langs.iter().map(|l| (*l, Some(key), 1.0)));
-                }
-                candidates.extend(langs.iter().map(|l| (*l, None, raw_multiplier)));
-
-                let mut unit = 0i64;
-                for (lang, key, multiplier) in candidates {
-                    let at_cutoff: Option<i64> = quote_stmt
-                        .query_row(
-                            params![
-                                entry.item_kind.as_str(),
-                                entry.catalog_id,
-                                lang.as_str(),
-                                key,
-                                cutoff_str
-                            ],
-                            |r| r.get(0),
-                        )
-                        .optional()?;
-                    let cents = match at_cutoff {
-                        Some(c) => Some(c),
-                        None => earliest_stmt
-                            .query_row(
-                                params![
-                                    entry.item_kind.as_str(),
-                                    entry.catalog_id,
-                                    lang.as_str(),
-                                    key
-                                ],
-                                |r| r.get(0),
-                            )
-                            .optional()?,
-                    };
-                    if let Some(c) = cents {
-                        unit = (c as f64 * multiplier).round() as i64;
-                        break;
-                    }
-                }
-                market_sum += unit * entry.quantity as i64;
-                if let Some(cost) = entry.purchase_price_cents {
-                    invested_sum += cost * entry.quantity as i64;
-                }
-            }
-
-            points.push(PortfolioHistoryPoint {
-                date_label: cutoff.format("%d/%m").to_string(),
-                epoch_day: cutoff.timestamp().div_euclid(86_400),
-                market_value_cents: market_sum,
-                invested_cents: invested_sum,
-            });
-        }
-        Ok(points)
-    }
-
     /// Cote Cardmarket jour par jour, sur `days` jours, des cartes et scellés de la collection.
     /// Les moyennes d'amorce (30 et 7 jours) n'y sont pas : ce ne sont pas des relevés du jour.
     /// Quand la cote passe de la tendance à l'estimation (ou l'inverse), la série repart de là :
@@ -736,46 +610,33 @@ impl PriceDexDb {
         Ok(series)
     }
 
-    /// Top hausses et baisses du marché (en priorité parmi la collection, sinon tout le catalogue).
+    /// Plus fortes hausses et baisses des cartes de la collection sur 30 jours, d'après leurs relevés.
+    /// Celles du marché entier sont publiées avec les prix (onglet Tendances).
     pub fn compute_top_movers(&self, limit: usize) -> Result<Vec<CardMoverRecord>, DbError> {
-        let conn = self.lock()?;
-        let mut stmt = conn.prepare(
-            r#"
-            WITH ranked AS (
-                SELECT catalog_id, price_cents, recorded_at,
-                       ROW_NUMBER() OVER (PARTITION BY catalog_id ORDER BY recorded_at ASC) AS rn_first,
-                       ROW_NUMBER() OVER (PARTITION BY catalog_id ORDER BY recorded_at DESC) AS rn_last
-                FROM price_quotes
-                WHERE item_kind = 'card' AND language = 'FR' AND graded_key IS NULL AND source IN ('cardmarket_trend', 'cardmarket_estimate')
-            )
-            SELECT c.id, c.name_fr, c.number, NULLIF(c.image_url, ''),
-                   f.price_cents AS first_price,
-                   l.price_cents AS last_price,
-                   c.name_en
-            FROM cards c
-            JOIN ranked f ON f.catalog_id = c.id AND f.rn_first = 1
-            JOIN ranked l ON l.catalog_id = c.id AND l.rn_last = 1
-            WHERE f.price_cents >= 200 AND l.price_cents > 0 AND f.price_cents != l.price_cents
-            ORDER BY ABS(CAST(l.price_cents - f.price_cents AS REAL) / f.price_cents) DESC
-            LIMIT ?1
-            "#,
-        )?;
-        let rows = stmt.query_map(params![limit.max(1) as i64], |r| {
-            let prev: i64 = r.get(4)?;
-            let curr: i64 = r.get(5)?;
-            let delta = ((curr - prev) as f32 / prev as f32) * 100.0;
-            Ok(CardMoverRecord {
-                card_id: r.get(0)?,
-                name_fr: r.get(1)?,
-                name_en: r.get(6)?,
-                number: r.get(2)?,
-                image_url: r.get(3)?,
-                previous_cents: prev,
-                current_cents: curr,
-                delta_percent: delta,
-            })
-        })?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+        let mut moves: Vec<(f32, OwnedPriceSeries)> = self
+            .owned_price_series(30)?
+            .into_iter()
+            .filter(|s| s.item_kind == ItemKind::Card && s.days.first().is_some_and(|d| d.1 >= 200))
+            .filter_map(|s| Some((s.change()?.0, s)))
+            .filter(|(percent, _)| *percent != 0.0)
+            .collect();
+        moves.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+        moves.truncate(limit);
+        let mut out = Vec::with_capacity(moves.len());
+        for (delta_percent, series) in moves {
+            let Some(card) = self.get_card(&series.catalog_id)? else { continue };
+            out.push(CardMoverRecord {
+                card_id: card.id,
+                name_fr: card.name_fr,
+                name_en: card.name_en,
+                number: card.number,
+                image_url: card.image_url,
+                previous_cents: series.days.first().map_or(0, |d| d.1),
+                current_cents: series.days.last().map_or(0, |d| d.1),
+                delta_percent,
+            });
+        }
+        Ok(out)
     }
 
     /// Retourne toutes les cartes correspondant à un Pokémon précis (ex. « Dracaufeu ») sur toutes les extensions.
@@ -917,12 +778,6 @@ mod tests {
             .unwrap()
             .contains("\"deleted\""));
 
-        // Portfolio history & trade log
-        let hist = db.compute_portfolio_history(30).unwrap();
-        assert_eq!(hist.len(), 8);
-        assert_eq!(hist[7].epoch_day - hist[0].epoch_day, 30);
-        assert!(hist.last().unwrap().market_value_cents > 0);
-
         // Mini-courbe d'une carte possédée : un point par jour, le dernier relevé du jour, et la
         // série repart quand la source change.
         let quote = |days_ago: i64, source, cents| pricedex_domain::PriceQuote {
@@ -950,6 +805,9 @@ mod tests {
         assert_eq!(series[0].days.iter().map(|d| d.1).collect::<Vec<_>>(), [10_000, 11_000, 12_500]);
         assert_eq!(series[0].change(), Some((25.0, 4)));
         assert_eq!(db.owned_price_series(1).unwrap()[0].change(), None);
+        let movers = db.compute_top_movers(5).unwrap();
+        assert_eq!(movers.len(), 1);
+        assert_eq!((movers[0].previous_cents, movers[0].current_cents), (10_000, 12_500));
 
         let tr = db
             .record_trade_history("PDX-42", 19800, 19500, "Dracaufeu ex", "Noctali", "EUR")

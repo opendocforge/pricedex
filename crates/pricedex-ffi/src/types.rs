@@ -132,6 +132,9 @@ pub struct FfiPortfolioEntry {
     pub added_at_unix: i64,
     /// Note d'une carte gradée (« PSA 10 ») ; `None` pour une carte brute ou un scellé.
     pub graded_label: Option<String>,
+    /// Reverse, 1re édition… : valeur de cette version, dont la variation n'est pas connue.
+    #[uniffi(default = false)]
+    pub other_version: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

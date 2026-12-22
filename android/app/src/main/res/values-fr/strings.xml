@@ -8,7 +8,7 @@
     <string name="export_csv">Exporter CSV</string>
     <string name="import_csv">Importer CSV</string>
     <string name="analytics_title">Analyse P&amp;L &amp; Export CSV</string>
-    <string name="top_movers_caps">TOP VARIATIONS DU MARCHÉ (30 J)</string>
+    <string name="top_movers_caps">MES PLUS FORTES VARIATIONS (30 J)</string>
     <string name="filter_set_hint">Filtrer une extension (151, Skyridge, Eevee Heroes…)</string>
     <string name="new_label">Nouveau</string>
     <string name="missing_label">Manquantes</string>

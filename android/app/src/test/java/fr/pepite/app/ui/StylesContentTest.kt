@@ -11,6 +11,7 @@ import uniffi.pricedex_ffi.FfiChartPoint
 import uniffi.pricedex_ffi.FfiOwnedCopy
 import uniffi.pricedex_ffi.FfiPortfolioEntry
 import uniffi.pricedex_ffi.FfiPortfolioPoint
+import uniffi.pricedex_ffi.FfiPriceChange
 import uniffi.pricedex_ffi.FfiPriceChart
 
 /** Ce que les trois styles calculent avant d'afficher : pages, courbe, tri, variation. */
@@ -64,6 +65,19 @@ class StylesContentTest {
         val binder = setBinders(listOf(item("brute", 300L), item("psa", 90_000L, graded = "PSA 10")), listOf(set("s1", 10)), mapOf("s1" to 2)).single()
         assertEquals(300L, binder.valueCents)
         assertEquals(listOf("brute"), binder.topItems.map { it.name })
+    }
+
+    /** Une 1re édition ou une carte gradée ne varie pas comme la carte ordinaire. */
+    @Test
+    fun onlyThePlainCardShowsItsVariation() {
+        val change = FfiPriceChange("card", "c", 12.5f, 6u, listOf(100L, 112L))
+        val plain = item("c", 112L).copy(change = change)
+        assertEquals(12.5f, plain.deltaPercent!!, 0f)
+        assertEquals(2, plain.trend.size)
+        for (other in listOf(plain.copy(entry = plain.entry.copy(otherVersion = true)), plain.copy(entry = plain.entry.copy(gradedLabel = "PSA 10")))) {
+            assertNull(other.deltaPercent)
+            assertEquals(0, other.trend.size)
+        }
     }
 
     @Test

@@ -143,7 +143,7 @@ internal fun AddCopyDialog(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item { Choice(stringResource(R.string.raw), grade == null) { grade = null } }
                     // La note lue par le scanner d'abord : elle porte aussi le certificat.
-                    val options = listOfNotNull(readGrade) + detail.gradedEstimates.map { SlabChoice(it.company, it.grade, null) }
+                    val options = listOfNotNull(readGrade) + USUAL_GRADES
                     items(options.distinctBy { it.title }) { option -> Choice(option.title, grade?.title == option.title) { grade = option } }
                 }
                 if (binders.isNotEmpty()) {

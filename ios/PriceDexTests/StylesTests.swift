@@ -91,6 +91,32 @@ final class StylesContentTests: XCTestCase {
         )
     }
 
+    // MARK: - Variation
+
+    /// Une 1re édition ou une carte gradée ne varie pas comme la carte ordinaire.
+    func testOnlyThePlainCardShowsItsVariation() {
+        let change = FfiPriceChange(itemKind: "card", catalogId: "c", deltaPercent: 12.5, spanDays: 6, points: [100, 112])
+        func shown(_ entry: FfiPortfolioEntry) -> OwnedItem {
+            OwnedItem(entry: entry, name: "c", number: "1", setId: "s1", subtitle: "", imageUrl: nil, change: change)
+        }
+        var entry = item("c", 112).entry
+        XCTAssertEqual(shown(entry).deltaPercent, 12.5)
+        XCTAssertEqual(shown(entry).trend.count, 2)
+        entry.otherVersion = true
+        XCTAssertNil(shown(entry).deltaPercent)
+        XCTAssertTrue(shown(entry).trend.isEmpty)
+        entry = item("c", 112, graded: "PSA 10").entry
+        XCTAssertNil(shown(entry).deltaPercent)
+    }
+
+    /// Une carte sans cote garde le choix de la note.
+    func testUsualGradesAreAlwaysOffered() {
+        XCTAssertEqual(SlabChoice.options(read: nil).map(\.title), ["PSA 9", "PSA 10", "PCA 9.5", "BGS 9.5", "CGC 10"])
+        let read = SlabChoice(company: "PSA", grade: 10, cert: "123")
+        XCTAssertEqual(SlabChoice.options(read: read).first, read)
+        XCTAssertEqual(SlabChoice.options(read: read).count, 5)
+    }
+
     // MARK: - Classeur
 
     func testBinderPagesHoldNinePockets() {

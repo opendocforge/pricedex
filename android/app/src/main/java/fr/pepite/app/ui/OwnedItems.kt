@@ -40,11 +40,14 @@ internal data class OwnedItem(
     val isGraded: Boolean get() = entry.gradedLabel != null
     val title: String get() = if (entry.quantity > 1u) "$name ×${entry.quantity}" else name
 
-    /** Variation relevée ; celle de la carte brute ne dit rien d'une carte gradée. */
-    val deltaPercent: Float? get() = change?.deltaPercent?.takeIf { !isGraded }
+    /** Celle de la carte brute ne dit rien d'une carte gradée, ni d'une reverse ou d'une 1re édition. */
+    private val ownChange: FfiPriceChange? get() = change?.takeIf { !isGraded && !entry.otherVersion }
+
+    /** Variation relevée. */
+    val deltaPercent: Float? get() = ownChange?.deltaPercent
 
     /** Mini-courbe, seulement avec au moins deux jours relevés. */
-    val trend: List<Float> get() = change?.points.orEmpty().map { it.toFloat() }.takeIf { it.size >= 2 && !isGraded }.orEmpty()
+    val trend: List<Float> get() = ownChange?.points.orEmpty().map { it.toFloat() }.takeIf { it.size >= 2 }.orEmpty()
 }
 
 internal fun ownedItems(

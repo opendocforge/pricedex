@@ -326,6 +326,7 @@ impl PriceDexDb {
                         .flatten();
                     if old.is_some_and(|old| old != new) {
                         forget_euros.execute(params![kind, e.catalog_id])?;
+                        forget_versions.execute(params![kind, e.catalog_id, fr])?;
                     }
                 }
                 let quoted = e.reference().is_some() || e.tp_market_usd.is_some_and(|c| c > 0);
@@ -409,6 +410,9 @@ impl PriceDexDb {
                     let codes: Vec<&str> = known.iter().map(|(code, _)| *code).collect();
                     versions_stmt.execute(params![e.catalog_id, codes.join(",")])?;
                     forget_versions.execute(params![card, e.catalog_id, en])?;
+                    if !e.cm_reverse_trend.is_some_and(|c| c > 0) {
+                        forget_versions.execute(params![card, e.catalog_id, fr])?;
+                    }
                     for (code, cents) in known.into_iter().filter(|(_, cents)| *cents > 0) {
                         upsert_finish.execute(params![
                             card,
@@ -437,10 +441,13 @@ impl PriceDexDb {
         tx.execute("DELETE FROM schema_meta WHERE key = ?1", params![NEW_CARDS_KEY])?;
         tx.commit()?;
         // Rend la place des anciens relevés (une seule fois en pratique : ensuite la base est stable).
-        let pages = |name: &str| conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, i64>(0));
-        let (free, total, size) = (pages("freelist_count")?, pages("page_count")?, pages("page_size")?);
+        // Les prix sont déjà enregistrés : un téléphone trop plein pour ce ménage n'est pas une erreur.
+        let pages = |name: &str| {
+            conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, i64>(0)).unwrap_or_default()
+        };
+        let (free, total, size) = (pages("freelist_count"), pages("page_count"), pages("page_size"));
         if free * 3 > total && free * size > 20_000_000 {
-            conn.execute_batch("VACUUM")?;
+            let _ = conn.execute_batch("VACUUM");
         }
         Ok(stats)
     }
@@ -735,6 +742,34 @@ mod tests {
         apply(0, &[]);
         assert_eq!(known(&db), Some(vec![]));
         assert_eq!(quote(CardFinish::FirstEdition), (40_000, Currency::Eur));
+    }
+
+    /// La reverse cotée un jour par Cardmarket disparaît quand le flux ne la donne plus, ou quand la
+    /// carte change de fiche : son prix serait celui d'un autre jour ou d'un autre produit.
+    #[test]
+    fn a_reverse_price_does_not_outlive_its_source() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        let id = "pkmn-base1-4";
+        let apply = |days: i64, product: i64, reverse: Option<i64>, versions: Option<BTreeMap<String, i64>>| {
+            let entry = PriceFeedEntry {
+                catalog_id: id.into(),
+                cm_product_id: Some(product),
+                cm_trend: Some(40_000),
+                cm_reverse_trend: reverse,
+                versions,
+                ..Default::default()
+            };
+            let generated_at = Utc::now() - Duration::days(days);
+            db.apply_price_feed(&PriceFeed { version: 1, generated_at, source: "test".into(), entries: vec![entry] })
+                .unwrap();
+            db.finish_quotes(ItemKind::Card, id, CardLanguage::Fr).unwrap().len()
+        };
+        assert_eq!(apply(4, 1, Some(500), None), 1);
+        assert_eq!(apply(3, 1, None, None), 1, "un flux qui n'en dit rien ne l'efface pas");
+        assert_eq!(apply(2, 1, None, Some(BTreeMap::new())), 0);
+        assert_eq!(apply(1, 1, Some(600), None), 1);
+        assert_eq!(apply(0, 2, None, None), 0);
     }
 
     #[test]

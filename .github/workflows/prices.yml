@@ -28,7 +28,7 @@ concurrency:
 jobs:
   feed:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -47,23 +47,31 @@ jobs:
           fi
           ls feed
 
+      - name: Télécharger le catalogue livré
+        run: scripts/fetch-catalog.sh --out /tmp/catalog.db
+
       # Une panne ici ne prive pas l'app de ses prix : le catalogue garde la mise à jour de la veille.
       - name: Mettre à jour le catalogue
         id: catalog
         continue-on-error: true
+        # Sa propre limite : une source lente ne doit pas manger le temps des prix.
+        timeout-minutes: 40
         env:
           REBUILD: ${{ inputs.rebuild_catalog && 'oui' || '' }}
         run: |
-          scripts/fetch-catalog.sh --out /tmp/catalog.db
-          if [ -n "$REBUILD" ]; then rm -f /tmp/prev-catalog.json; fi
+          # « rebuild » repart de zéro, mais garde le fichier de la veille en secours.
+          previous=(--previous /tmp/prev-catalog.json)
+          if [ -n "$REBUILD" ]; then previous=(); fi
           cargo run --release -p pricedex-importer --bin pricedex-catalogupdate -- \
-            --catalog /tmp/catalog.db --previous /tmp/prev-catalog.json --previous-feed /tmp/prev-prices.json \
+            --catalog /tmp/catalog.db "${previous[@]}" --previous-feed /tmp/prev-prices.json \
             --tcgcsv-dir /tmp/tcgcsv --out feed/catalog-update.json --revision-out feed/catalog.json
 
       - name: Garder le catalogue de la veille
-        if: steps.catalog.outcome == 'failure'
+        # « failure », ou « cancelled » quand le temps est écoulé.
+        if: steps.catalog.outcome != 'success'
         run: |
           echo "::warning::Catalogue non mis à jour : celui de la veille est gardé."
+          rm -f feed/catalog-update.json feed/catalog.json
           if [ -s /tmp/prev-catalog.json ]; then
             cp /tmp/prev-catalog.json feed/catalog-update.json
             jq -c '{v, revision}' feed/catalog-update.json > feed/catalog.json

@@ -8,7 +8,7 @@
     <string name="export_csv">Export CSV</string>
     <string name="import_csv">Import CSV</string>
     <string name="analytics_title">P&amp;L analysis &amp; CSV export</string>
-    <string name="top_movers_caps">TOP MARKET MOVERS (30 D)</string>
+    <string name="top_movers_caps">MY BIGGEST MOVERS (30 D)</string>
     <string name="filter_set_hint">Filter a set (151, Skyridge, Eevee Heroes…)</string>
     <string name="new_label">New</string>
     <string name="missing_label">Missing</string>

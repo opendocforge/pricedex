@@ -9,6 +9,4 @@ pricedex-domain = { path = "../pricedex-domain" }
 pricedex-db = { path = "../pricedex-db" }
 serde = { workspace = true }
 thiserror = { workspace = true }
-
-[dev-dependencies]
 chrono = { workspace = true }

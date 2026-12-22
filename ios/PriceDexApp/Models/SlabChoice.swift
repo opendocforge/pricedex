@@ -18,6 +18,16 @@ struct SlabChoice: Equatable {
         cert = label.certNumber
     }
 
+    /// Notes proposées à l'ajout, même pour une carte sans cote.
+    static let usual = [("PSA", 9), ("PSA", 10), ("PCA", 9.5), ("BGS", 9.5), ("CGC", 10)]
+        .map { SlabChoice(company: $0.0, grade: Float($0.1)) }
+
+    /// Celle lue par le scanner d'abord, elle porte aussi le certificat.
+    static func options(read: SlabChoice?) -> [SlabChoice] {
+        guard let read else { return usual }
+        return [read] + usual.filter { $0.title != read.title }
+    }
+
     var title: String { grade.map { "\(company) \(gradeText($0))" } ?? company }
 
     /// Notes à proposer ; la note lue vient en premier, pour la voir sans faire défiler.
@@ -39,10 +49,4 @@ extension FfiCardDetail {
         gradedEstimates.first { $0.company == slab.company && $0.grade == slab.grade }
     }
 
-    /// Notes proposées à l'ajout ; celle lue par le scanner d'abord, elle porte aussi le certificat.
-    func gradeOptions(read: SlabChoice?) -> [SlabChoice] {
-        let quoted = gradedEstimates.map { SlabChoice(company: $0.company, grade: $0.grade) }
-        guard let read else { return quoted }
-        return [read] + quoted.filter { $0.title != read.title }
-    }
 }

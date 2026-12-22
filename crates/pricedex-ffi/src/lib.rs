@@ -14,7 +14,8 @@ use pricedex_domain::{
     PriceSource, TcgGame,
 };
 use pricedex_pricing::{
-    compute_portfolio, estimate_grading_roi, evaluate_price_alerts, take_new_alerts, value_entry,
+    compute_portfolio, estimate_grading_roi, evaluate_price_alerts, portfolio_history, take_new_alerts,
+    value_entry,
     FxRates, LiquidityTier,
 };
 use pricedex_trade::{FairnessVerdict, TradeLineItem, TradeSession, TradeSide};
@@ -610,6 +611,7 @@ impl PriceDexEngine {
                     liquidity_score: e.liquidity_score,
                     added_at_unix: e.added_at_unix,
                     graded_label: e.graded_label,
+                    other_version: e.other_version,
                 })
                 .collect(),
         })
@@ -945,9 +947,7 @@ impl PriceDexEngine {
 
     /// Courbe historique réelle du portefeuille (Valeur marché vs Capital investi).
     pub fn get_portfolio_history(&self, days: u32) -> Result<Vec<FfiPortfolioPoint>, FfiError> {
-        let pts = self
-            .db
-            .compute_portfolio_history(days)
+        let pts = portfolio_history(&self.db, days, &self.fx)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         Ok(pts
             .into_iter()
@@ -1160,9 +1160,10 @@ impl PriceDexEngine {
             ("BGS 9.5", GradingCompany::Bgs, 9.5),
             ("CGC 10", GradingCompany::Cgc, 10.0),
         ];
+        // Ni cote gradée ni cote brute : aucun prix, plutôt que 0 €.
         let graded_estimates: Vec<FfiGradedEstimate> = graded_defs
             .iter()
-            .map(|(label, company, grade)| {
+            .filter_map(|(label, company, grade)| {
                 let company_code = company.as_str();
                 let mult = pricedex_domain::graded_value_multiplier(*company, *grade);
                 let gkey = format!("{company_code}:{grade:.1}");
@@ -1172,13 +1173,14 @@ impl PriceDexEngine {
                     .ok()
                     .flatten()
                     .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
-                FfiGradedEstimate {
+                let estimate = (base_nm > 0).then(|| (base_nm as f64 * mult).round() as i64);
+                Some(FfiGradedEstimate {
                     label: (*label).to_string(),
                     company: company_code.to_string(),
                     grade: *grade,
-                    estimated_eur_cents: real_quote.unwrap_or_else(|| (base_nm as f64 * mult).round() as i64),
+                    estimated_eur_cents: real_quote.or(estimate)?,
                     is_estimate: real_quote.is_none(),
-                }
+                })
             })
             .collect();
 
@@ -1834,9 +1836,7 @@ impl PriceDexEngine {
         currency: String,
     ) -> Result<Vec<FfiPortfolioPoint>, FfiError> {
         let target = Currency::from_str_code(&currency).unwrap_or(Currency::Eur);
-        let pts = self
-            .db
-            .compute_portfolio_history(days)
+        let pts = portfolio_history(&self.db, days, &self.fx)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         Ok(pts
             .into_iter()
@@ -1867,7 +1867,7 @@ impl PriceDexEngine {
                 .unwrap_or(CardFinish::Normal);
             let quote = self
                 .db
-                .latest_price_quote(ItemKind::Card, &a.catalog_id, a.language, finish, None)
+                .latest_shown_quote(ItemKind::Card, &a.catalog_id, a.language, finish)
                 .ok()
                 .flatten();
             let current_price_cents =
@@ -1997,7 +1997,9 @@ fn session_to_ffi_balance(session: &TradeSession, english: bool) -> FfiTradeBala
 fn english_roi_verdict(roi: &pricedex_pricing::GradingRoiEstimate) -> String {
     let eur = |cents: i64| cents as f64 / 100.0;
     let company = roi.company.as_str();
-    if roi.recommended {
+    if roi.raw_value_cents <= 0 {
+        "No price for this card: no way to tell whether grading would pay off.".into()
+    } else if roi.recommended {
         format!("Worth it: expected net gain of €{:.2} with {company}", eur(roi.expected_value_cents))
     } else if roi.net_profit_if_10_cents > 0 {
         format!(

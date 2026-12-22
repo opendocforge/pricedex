@@ -104,7 +104,7 @@ struct AddCopySheet: View {
                     }
                     choices("Gradation (optionnel)") {
                         FilterChip(label: "Brute", active: grade == nil) { grade = nil }
-                        ForEach(detail.gradeOptions(read: readGrade), id: \.title) { option in
+                        ForEach(SlabChoice.options(read: readGrade), id: \.title) { option in
                             FilterChip(label: option.title, active: grade?.title == option.title) { grade = option }
                         }
                     }
