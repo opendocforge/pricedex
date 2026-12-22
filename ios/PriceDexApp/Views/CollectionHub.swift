@@ -189,13 +189,18 @@ private struct ShowcaseWall: View {
         // La première carte vaut quatre cases ; en trois colonnes, deux petites la bordent.
         let lead = large || shown.count < 3 ? 1 : 3
         VStack(alignment: .leading, spacing: Self.gap) {
+            // Sans filtre à proposer, le tri prend leur place : une ligne au lieu de deux.
+            let filterable = filters.count > 1
             HStack(spacing: 0) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 0) {
-                        if filters.count > 1 {
+                if filterable {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 0) {
                             ForEach(filters, id: \.self) { f in chip(f, active: f == active) }
                         }
                     }
+                } else {
+                    SortMenu()
+                    Spacer(minLength: 0)
                 }
                 Button { withAnimation { large.toggle() } } label: {
                     Text(large ? "Plus petit" : "Plus grand")
@@ -205,7 +210,7 @@ private struct ShowcaseWall: View {
                         .frame(minHeight: 46)
                 }
             }
-            SortMenu()
+            if filterable { SortMenu() }
             if lead == 1, let first = shown.first {
                 card(first, big: true)
             } else if shown.count >= 3 {

@@ -180,6 +180,9 @@ struct MarketPriceChartView: View {
         }
         let (bottom, top) = (lo, hi)
         let sales = visible.filter { $0.salesCents != nil }
+        // Étiquette du prix payé du côté du trait où la courbe ne passe pas, pour ne pas la cacher.
+        let recent = line.suffix(max(1, line.count / 3))
+        let curveAbove = recent.filter { Self.euros($0.priceCents ?? 0) > (bought ?? 0) }.count * 2 > recent.count
 
         return Chart {
             ForEach(line, id: \.epochDay) { p in
@@ -227,7 +230,7 @@ struct MarketPriceChartView: View {
                 RuleMark(y: .value("Achat", bought))
                     .foregroundStyle(color.opacity(0.45))
                     .lineStyle(StrokeStyle(lineWidth: 1))
-                    .annotation(position: bought > (bottom + top) / 2 ? .bottom : .top, alignment: .trailing) {
+                    .annotation(position: curveAbove ? .bottom : .top, alignment: .trailing) {
                         Text(severalBought ? "Achat moyen \(formatEuro(cents))" : "Achetée \(formatEuro(cents))")
                             .font(.app(size: 11, .semibold))
                             .foregroundStyle(color)

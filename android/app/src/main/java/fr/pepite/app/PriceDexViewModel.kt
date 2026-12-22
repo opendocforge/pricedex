@@ -18,6 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.pricedex_ffi.FfiAddCardRequest
 import uniffi.pricedex_ffi.FfiAddSealedRequest
@@ -108,6 +110,13 @@ class PriceDexViewModel(
 
     private var searchJob: Job? = null
 
+    /**
+     * Une lecture à la fois : deux lectures croisées pouvaient finir dans le désordre, et l'ancienne
+     * remettre à l'écran la valeur d'avant les cotes du jour.
+     * Déclaré avant `init`, qui lance la première lecture.
+     */
+    private val reloadLock = Mutex()
+
     init {
         viewModelScope.launch {
             refreshAll()
@@ -159,7 +168,9 @@ class PriceDexViewModel(
         viewModelScope.launch { reload() }
     }
 
-    private suspend fun reload() {
+    private suspend fun reload() = reloadLock.withLock { readAndShow() }
+
+    private suspend fun readAndShow() {
         val cur = selectedCurrency
         val game = selectedCatalogGame
         val q = query

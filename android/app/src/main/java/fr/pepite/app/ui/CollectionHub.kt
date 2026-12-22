@@ -281,9 +281,15 @@ private fun ShowcaseWall(owned: OwnedCollection, onRemove: (OwnedItem) -> Unit, 
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
+                // Sans filtre à proposer, le tri prend leur place : une ligne au lieu de deux.
+                val filterable = filters.size > 1
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
-                        if (filters.size > 1) filters.forEach { f -> WallChip(stringResource(f.labelRes), f == active) { filter = f } }
+                    if (filterable) {
+                        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                            filters.forEach { f -> WallChip(stringResource(f.labelRes), f == active) { filter = f } }
+                        }
+                    } else {
+                        Box(Modifier.weight(1f)) { SortMenu(owned.sort, owned.onSort) }
                     }
                     TextButton(onClick = { large = !large }) {
                         Text(
@@ -294,7 +300,7 @@ private fun ShowcaseWall(owned: OwnedCollection, onRemove: (OwnedItem) -> Unit, 
                         )
                     }
                 }
-                SortMenu(owned.sort, owned.onSort)
+                if (filterable) SortMenu(owned.sort, owned.onSort)
             }
         }
         // La première carte vaut quatre cases ; en trois colonnes, deux petites la bordent.

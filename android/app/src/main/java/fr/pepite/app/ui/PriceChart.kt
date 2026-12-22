@@ -443,7 +443,9 @@ private fun PriceChartCanvas(
         // Ventes du jour (moyenne Cardmarket) : un point par jour.
         points.forEach { p ->
             val s = p.salesCents ?: return@forEach
-            drawCircle(dots.copy(alpha = 0.75f), radius = 2.8.dp.toPx(), center = Offset(x(p.epochDay), y(s)))
+            // Le premier et le dernier point restent entiers au bord de l'écran.
+            val r = 2.8.dp.toPx()
+            drawCircle(dots.copy(alpha = 0.75f), radius = r, center = Offset(x(p.epochDay).coerceIn(r, size.width - r), y(s)))
         }
 
         // Étiquettes en dernier, sur un fond, à gauche : les points les plus récents sont à droite.
@@ -475,7 +477,12 @@ private fun PriceChartCanvas(
         if (bought != null && boughtLabel != null) {
             val text = textMeasurer.measure(boughtLabel, labelStyle.copy(color = lineColor, fontWeight = FontWeight.SemiBold))
             val above = y(bought) - text.size.height - 2.dp.toPx()
-            label(text, if (above < 0f) y(bought) + 3.dp.toPx() else above, atEnd = true)
+            val below = y(bought) + 3.dp.toPx()
+            // Du côté du trait où la courbe ne passe pas, pour ne pas la cacher.
+            val near = linePts.filter { x(it.epochDay) >= size.width - inset.toPx() * 2 - text.size.width }
+            val curveAbove = near.count { it.priceCents!! > bought } * 2 > near.size
+            val fitsBelow = below + text.size.height <= size.height
+            label(text, if (above < 0f || (curveAbove && fitsBelow)) below else above, atEnd = true)
         }
 
         // Jour touché : repère vertical.

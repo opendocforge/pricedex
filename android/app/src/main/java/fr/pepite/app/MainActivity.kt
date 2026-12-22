@@ -124,10 +124,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val dark = ObsidianPalette.isDark
-            // Icônes de la barre d'état foncées en mode clair, claires en mode sombre.
-            LaunchedEffect(dark) {
-                val bar = ObsidianPalette.Background.toArgb()
-                val nav = ObsidianPalette.NavBackground.toArgb()
+            // Icônes de la barre d'état foncées en mode clair, claires en mode sombre. En style
+            // Vitrine, le fond suit la carte affichée : les barres du système changent avec lui.
+            val bar = ObsidianPalette.Background.toArgb()
+            val nav = ObsidianPalette.NavBackground.toArgb()
+            LaunchedEffect(dark, bar, nav) {
                 enableEdgeToEdge(
                     statusBarStyle = if (dark) SystemBarStyle.dark(bar) else SystemBarStyle.light(bar, bar),
                     navigationBarStyle = if (dark) SystemBarStyle.dark(nav) else SystemBarStyle.light(nav, nav)

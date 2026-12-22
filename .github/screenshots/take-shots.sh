@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Captures des écrans principaux de Pépite dans l'émulateur, pour les fiches des stores.
 # Lancé par .github/workflows/screenshots.yml, depuis la racine du dépôt, une fois l'émulateur
-# démarré. Il faut : l'APK debug, demo.db (collection de démonstration) et demo-first-card.txt.
+# démarré. Il faut : l'APK debug, demo.db (collection de démonstration) et demo-cards.txt.
 #
 # Usage : take-shots.sh <locale> <dossier de sortie>     (ex. fr-FR shots/fr-FR)
 set -uo pipefail
@@ -38,7 +38,7 @@ shot() { adb exec-out screencap -p > "$OUT/$1.png"; echo "capture $LOCALE/$1"; }
 tap() {
   local P
   P=$(find_node "$@")
-  echo "tap $* -> ${P:-introuvable}"
+  echo "tap $1 ${2} -> ${P:-introuvable}"
   [ -n "$P" ] && adb shell input tap $P
   [ -n "$P" ]
 }
@@ -73,9 +73,9 @@ install_state() {  # <thème sombre : true/false> <style : bourse, vitrine ou cl
 adb shell cmd locale set-app-locales "$PKG" --locales "$LOCALE" || true
 adb push demo.db /data/local/tmp/pricedex.db > /dev/null
 
-NAMES=("$(sed -n 1p demo-first-card.txt)" "$(sed -n 2p demo-first-card.txt)")
-# La carte la plus chère, sur l'accueil de chaque style. Le nom affiché est celui de la langue de
-# l'exemplaire, pas de l'interface : les deux sont essayés, après un défilement si besoin.
+mapfile -t NAMES < demo-cards.txt
+# La première carte visible sur l'accueil de chaque style. Le nom affiché est celui de la langue de
+# l'exemplaire, pas de l'interface : le fichier donne les deux. Un défilement si besoin.
 open_first() { tap contains "${NAMES[@]}" || { adb shell input swipe 540 1500 540 700 400; sleep 2; tap contains "${NAMES[@]}"; }; }
 
 install_state false bourse
