@@ -10,3 +10,7 @@
 }
 -dontwarn com.sun.jna.**
 -dontwarn java.awt.**
+
+# ML Kit crée ces classes par leur nom, d'après le manifeste. Depuis AGP 9, garder une classe ne garde
+# plus son constructeur : sans cette règle, le scanner ne lit plus ni texte ni code-barres en release.
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
