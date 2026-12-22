@@ -7,7 +7,8 @@ use argon2::Argon2;
 use chrono::{DateTime, Utc};
 use pricedex_domain::SyncEntry;
 
-use crate::auth::{new_token, token_digest, MIN_PASSWORD_LEN, TOKEN_TTL_DAYS};
+use crate::accounts::{self, MailToken};
+use crate::auth::{new_token, token_digest, MAX_PASSWORD_LEN, MIN_PASSWORD_LEN, TOKEN_TTL_DAYS};
 use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
@@ -18,6 +19,8 @@ pub struct UserRecord {
     pub user_id: String,
     pub email: String,
     pub password_hash: String,
+    /// L'adresse a été confirmée (lien reçu par e-mail ou connexion Google).
+    pub email_verified: bool,
     /// Entrées et pierres tombales (entrées supprimées), en Last-Write-Wins.
     pub entries: Vec<SyncEntry>,
 }
@@ -36,9 +39,11 @@ type IssuedToken = (String, DateTime<Utc>);
 
 #[derive(Clone, Default)]
 pub struct MemorySyncStore {
-    users_by_email: Arc<Mutex<HashMap<String, UserRecord>>>,
+    pub(crate) users_by_email: Arc<Mutex<HashMap<String, UserRecord>>>,
     /// Empreinte du jeton → (e-mail, date d'émission).
-    tokens_to_email: Arc<Mutex<HashMap<String, IssuedToken>>>,
+    pub(crate) tokens_to_email: Arc<Mutex<HashMap<String, IssuedToken>>>,
+    /// Empreinte d'un jeton envoyé par e-mail → (usage, e-mail, date d'émission).
+    pub(crate) mail_tokens: Arc<Mutex<HashMap<String, MailToken>>>,
     shares_by_id: Arc<Mutex<HashMap<String, PublicShareRecord>>>,
 }
 
@@ -52,6 +57,9 @@ impl Default for SyncStore {
 pub struct AuthRequest {
     pub email: String,
     pub password: String,
+    /// Langue de l'app (`fr` ou `en`), pour l'e-mail de confirmation.
+    #[serde(default)]
+    pub lang: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -72,6 +80,7 @@ pub struct AccountExport {
     pub exported_at: DateTime<Utc>,
     pub user_id: String,
     pub email: String,
+    pub email_verified: bool,
     /// Inconnue pour le stockage en mémoire (développement local).
     pub created_at: Option<DateTime<Utc>>,
     pub open_sessions: u32,
@@ -242,16 +251,15 @@ impl SyncStore {
         .execute(pool)
         .await?;
 
-        Ok(())
+        accounts::init_schema(pool).await
     }
 
     pub async fn register(&self, email: &str, password: &str) -> Result<AuthResponse, String> {
         let normalized = email.trim().to_ascii_lowercase();
-        if !normalized.contains('@') || password.chars().count() < MIN_PASSWORD_LEN {
-            return Err(format!(
-                "invalid email or password (min {MIN_PASSWORD_LEN} chars)"
-            ));
+        if !normalized.contains('@') || normalized.len() > 254 {
+            return Err(format!("invalid email or password (min {MIN_PASSWORD_LEN} chars)"));
         }
+        valid_password(password)?;
         let password_hash = hash_password(password)?;
         let user_id = Uuid::new_v4().to_string();
         let token = new_token();
@@ -296,6 +304,7 @@ impl SyncStore {
                         user_id: user_id.clone(),
                         email: normalized.clone(),
                         password_hash,
+                        email_verified: false,
                         entries: Vec::new(),
                     },
                 );
@@ -435,7 +444,7 @@ impl SyncStore {
         match self {
             Self::Postgres(pool) => {
                 let row = sqlx::query(
-                    "SELECT u.id, u.email, u.created_at FROM users u \
+                    "SELECT u.id, u.email, u.email_verified, u.created_at FROM users u \
                      JOIN auth_tokens t ON t.user_id = u.id \
                      WHERE t.token = $1 AND t.created_at > NOW() - make_interval(days => $2)",
                 )
@@ -447,6 +456,7 @@ impl SyncStore {
                 .ok_or_else(|| "unauthorized".to_string())?;
                 let user_id: String = row.get("id");
                 let email: String = row.get("email");
+                let email_verified: bool = row.get("email_verified");
                 let created_at: DateTime<Utc> = row.get("created_at");
 
                 let open_sessions: i64 =
@@ -477,6 +487,7 @@ impl SyncStore {
                     exported_at: Utc::now(),
                     user_id,
                     email,
+                    email_verified,
                     created_at: Some(created_at),
                     open_sessions: open_sessions.max(0) as u32,
                     collection: entries,
@@ -498,6 +509,7 @@ impl SyncStore {
                     exported_at: Utc::now(),
                     user_id: user.user_id.clone(),
                     email: user.email.clone(),
+                    email_verified: user.email_verified,
                     created_at: None,
                     open_sessions: open_sessions as u32,
                     collection,
@@ -667,17 +679,27 @@ impl SyncStore {
 
         match self {
             Self::Postgres(pool) => {
-                let existing = sqlx::query("SELECT id FROM users WHERE email = $1")
+                let existing = sqlx::query("SELECT id, email_verified FROM users WHERE email = $1")
                     .bind(&normalized)
                     .fetch_optional(pool)
                     .await
                     .map_err(|e| format!("database error: {e}"))?;
                 let user_id = match existing {
-                    Some(row) => row.get::<String, _>("id"),
+                    Some(row) => {
+                        let id = row.get::<String, _>("id");
+                        // Compte créé avec cette adresse sans l'avoir confirmée : peut-être par
+                        // quelqu'un d'autre. Google prouve qui en est le propriétaire, l'ancien
+                        // mot de passe et ses sessions ne valent plus rien.
+                        if !row.get::<bool, _>("email_verified") {
+                            self.replace_password(&id, random_hash.clone()).await?;
+                        }
+                        id
+                    }
                     None => {
                         let new_id = Uuid::new_v4().to_string();
                         sqlx::query(
-                            "INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3) ON CONFLICT (email) DO NOTHING",
+                            "INSERT INTO users (id, email, password_hash, email_verified) \
+                             VALUES ($1, $2, $3, TRUE) ON CONFLICT (email) DO NOTHING",
                         )
                         .bind(&new_id)
                         .bind(&normalized)
@@ -701,6 +723,15 @@ impl SyncStore {
                 })
             }
             Self::Memory(mem) => {
+                let unverified = mem
+                    .users_by_email
+                    .lock()
+                    .map_err(|_| "lock poisoned")?
+                    .get(&normalized)
+                    .is_some_and(|u| !u.email_verified);
+                if unverified {
+                    self.replace_password(&normalized, random_hash.clone()).await?;
+                }
                 let mut users = mem.users_by_email.lock().map_err(|_| "lock poisoned")?;
                 let user_id = if let Some(u) = users.get(&normalized) {
                     u.user_id.clone()
@@ -712,6 +743,7 @@ impl SyncStore {
                             user_id: id.clone(),
                             email: normalized.clone(),
                             password_hash: random_hash,
+                            email_verified: true,
                             entries: Vec::new(),
                         },
                     );
@@ -827,7 +859,17 @@ impl SyncStore {
     }
 }
 
-fn hash_password(password: &str) -> Result<String, String> {
+/// Longueur du mot de passe : assez long pour résister, borné pour ne pas faire hacher un roman.
+pub(crate) fn valid_password(password: &str) -> Result<(), String> {
+    let len = password.chars().count();
+    if (MIN_PASSWORD_LEN..=MAX_PASSWORD_LEN).contains(&len) {
+        Ok(())
+    } else {
+        Err(format!("invalid email or password (min {MIN_PASSWORD_LEN} chars)"))
+    }
+}
+
+pub(crate) fn hash_password(password: &str) -> Result<String, String> {
     let salt = SaltString::generate(&mut OsRng);
     Argon2::default()
         .hash_password(password.as_bytes(), &salt)
@@ -835,7 +877,7 @@ fn hash_password(password: &str) -> Result<String, String> {
         .map_err(|e| format!("password hash error: {e}"))
 }
 
-fn verify_password(password: &str, encoded_hash: &str) -> bool {
+pub(crate) fn verify_password(password: &str, encoded_hash: &str) -> bool {
     let Ok(parsed) = PasswordHash::new(encoded_hash) else {
         return false;
     };

@@ -72,6 +72,7 @@ pub struct PortfolioHistoryPoint {
 pub struct CardMoverRecord {
     pub card_id: String,
     pub name_fr: String,
+    pub name_en: String,
     pub number: String,
     pub image_url: Option<String>,
     pub previous_cents: i64,
@@ -622,11 +623,12 @@ impl PriceDexDb {
                        ROW_NUMBER() OVER (PARTITION BY catalog_id ORDER BY recorded_at ASC) AS rn_first,
                        ROW_NUMBER() OVER (PARTITION BY catalog_id ORDER BY recorded_at DESC) AS rn_last
                 FROM price_quotes
-                WHERE item_kind = 'card' AND language = 'FR' AND graded_key IS NULL AND source = 'cardmarket_trend'
+                WHERE item_kind = 'card' AND language = 'FR' AND graded_key IS NULL AND source IN ('cardmarket_trend', 'cardmarket_estimate')
             )
             SELECT c.id, c.name_fr, c.number, c.image_url,
                    f.price_cents AS first_price,
-                   l.price_cents AS last_price
+                   l.price_cents AS last_price,
+                   c.name_en
             FROM cards c
             JOIN ranked f ON f.catalog_id = c.id AND f.rn_first = 1
             JOIN ranked l ON l.catalog_id = c.id AND l.rn_last = 1
@@ -642,6 +644,7 @@ impl PriceDexDb {
             Ok(CardMoverRecord {
                 card_id: r.get(0)?,
                 name_fr: r.get(1)?,
+                name_en: r.get(6)?,
                 number: r.get(2)?,
                 image_url: r.get(3)?,
                 previous_cents: prev,

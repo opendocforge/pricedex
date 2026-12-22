@@ -24,6 +24,13 @@ services:
       # Absent = connexion Google désactivée.
       - key: GOOGLE_CLIENT_IDS
         sync: false
+      # E-mails de compte (mot de passe oublié, adresse à confirmer) par l'API de Brevo, offre
+      # gratuite : clé d'API et adresse d'expéditeur validée chez Brevo.
+      # Absents = « Mot de passe oublié » masqué dans l'app.
+      - key: BREVO_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
       # Jeton exigé par POST /api/v1/sync/prices/refresh (en-tête Authorization: Bearer).
       # Absent = rafraîchissement manuel désactivé (le worker interne tourne toujours toutes les 6 h).
       - key: PRICEDEX_ADMIN_TOKEN

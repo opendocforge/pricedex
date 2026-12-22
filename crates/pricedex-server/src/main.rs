@@ -1,5 +1,8 @@
+mod account_pages;
+mod accounts;
 mod auth;
 mod connectors;
+mod mailer;
 mod sync;
 
 use std::net::SocketAddr;
@@ -54,6 +57,8 @@ pub struct AppState {
     /// Comptes et synchronisation ouverts. Faux quand les comptes ne seraient gardés qu'en
     /// mémoire (sans `DATABASE_URL`) : ils disparaîtraient au premier redémarrage.
     pub accounts_enabled: bool,
+    /// Envoi des e-mails de compte (désactivé sans service configuré).
+    pub mailer: mailer::Mailer,
 }
 
 #[derive(Serialize)]
@@ -101,6 +106,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/auth/account",
             get(export_account).delete(delete_account),
         )
+        .merge(account_pages::routes())
         .route("/api/v1/sync/collection", post(sync_collection))
         .route("/api/v1/share", post(create_public_share))
         .route("/api/v1/share/{share_id}", get(get_public_share_json))
@@ -354,6 +360,9 @@ async fn register(
         .register(&req.email, &req.password)
         .await
         .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let lang = req.lang.as_deref().unwrap_or("fr");
+    let verify = accounts::MailPurpose::VerifyEmail;
+    account_pages::send_in_background(&state, &res.email, verify, lang);
     Ok(Json(serde_json::json!(res)))
 }
 
@@ -827,6 +836,11 @@ async fn main() {
         tracing::info!("PRICEDEX_ADMIN_TOKEN absent — rafraîchissement manuel des prix désactivé");
     }
 
+    let mailer = mailer::Mailer::from_env();
+    if !mailer.is_enabled() {
+        tracing::warn!("BREVO_API_KEY ou EMAIL_FROM absent — mot de passe oublié désactivé");
+    }
+
     let state = AppState {
         db,
         fx: Arc::new(FxRates::default()),
@@ -835,6 +849,7 @@ async fn main() {
         admin_token,
         auth_limits: Arc::new(AuthLimits::default()),
         accounts_enabled,
+        mailer,
     };
 
     let app = build_router(state);
@@ -936,7 +951,7 @@ mod tests {
         assert!(!admin_token_matches(Some(""), ""));
     }
 
-    fn test_state(admin_token: Option<&str>) -> AppState {
+    pub(crate) fn test_state(admin_token: Option<&str>) -> AppState {
         AppState {
             db: PriceDexDb::open_in_memory().unwrap(),
             fx: Arc::new(FxRates::default()),
@@ -945,6 +960,7 @@ mod tests {
             admin_token: admin_token.map(Arc::from),
             auth_limits: Arc::new(AuthLimits::default()),
             accounts_enabled: true,
+            mailer: mailer::Mailer::disabled(),
         }
     }
 
@@ -981,6 +997,7 @@ mod tests {
         Json(AuthRequest {
             email: email.into(),
             password: password.into(),
+            lang: None,
         })
     }
 

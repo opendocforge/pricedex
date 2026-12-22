@@ -148,6 +148,8 @@ pub struct TriggeredAlert {
     pub alert: PriceAlert,
     pub current_price_cents: i64,
     pub currency: Currency,
+    /// La cote du jour est une estimation (tendance Cardmarket aberrante).
+    pub is_estimate: bool,
 }
 
 /// Cote de marché d'un exemplaire et coefficient à lui appliquer.
@@ -431,7 +433,9 @@ pub fn evaluate_price_alerts(
             alert.item_kind,
             &alert.catalog_id,
             alert.language,
-            pricedex_domain::CardFinish::Normal,
+            db.get_card(&alert.catalog_id)?
+                .map(|c| c.default_finish)
+                .unwrap_or(pricedex_domain::CardFinish::Normal),
             None,
         )? {
             let current = fx.convert_minor(quote.price_cents, quote.currency, alert.currency);
@@ -444,12 +448,35 @@ pub fn evaluate_price_alerts(
                     currency: alert.currency,
                     alert,
                     current_price_cents: current,
+                    is_estimate: quote.source == pricedex_domain::PriceSource::CardmarketEstimate,
                 });
             }
         }
     }
 
     Ok(triggered)
+}
+
+/// Alertes à signaler maintenant : une seule fois par franchissement du seuil. L'alerte se réarme
+/// quand le prix repasse de l'autre côté. Une cote estimée ne compte pas : l'alerte attend un vrai
+/// relevé.
+pub fn take_new_alerts(db: &PriceDexDb, fx: &FxRates) -> Result<Vec<TriggeredAlert>, PricingError> {
+    let hits = evaluate_price_alerts(db, fx)?;
+    let mut fresh = Vec::new();
+    for alert in db.list_active_alerts()? {
+        match hits.iter().find(|h| h.alert.id == alert.id) {
+            Some(hit) if !hit.is_estimate => {
+                if db.set_alert_notified(&alert.id, true)? {
+                    fresh.push(hit.clone());
+                }
+            }
+            Some(_) => {}
+            None => {
+                db.set_alert_notified(&alert.id, false)?;
+            }
+        }
+    }
+    Ok(fresh)
 }
 
 #[cfg(test)]
@@ -631,7 +658,7 @@ mod tests {
             language: CardLanguage::Fr,
             finish: CardFinish::AltArt,
             graded_key: None,
-            source: PriceSource::CardmarketTrend,
+            source: pricedex_domain::PriceSource::CardmarketTrend,
             price_cents: 250_000,
             currency: Currency::Eur,
             sales_30d: 0,
@@ -779,4 +806,47 @@ mod tests {
         assert_eq!(history.last().map(|p| p.market_value_cents), Some(10_000));
     }
 
+    #[test]
+    fn an_alert_is_reported_once_per_crossing() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        let fx = FxRates::default();
+        let card = db.get_card("pkmn-sv3pt5-199").unwrap().unwrap();
+        db.upsert_price_alert(&PriceAlert {
+            id: "a".into(),
+            item_kind: ItemKind::Card,
+            catalog_id: card.id.clone(),
+            language: CardLanguage::Fr,
+            direction: AlertDirection::Below,
+            threshold_cents: 10_000,
+            currency: Currency::Eur,
+            active: true,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+        let mut minute = 0;
+        let mut quote = |cents: i64, source: pricedex_domain::PriceSource| {
+            minute += 1;
+            db.insert_price_quote(&PriceQuote {
+                item_kind: ItemKind::Card,
+                catalog_id: card.id.clone(),
+                language: CardLanguage::Fr,
+                finish: card.default_finish,
+                graded_key: None,
+                source,
+                price_cents: cents,
+                currency: Currency::Eur,
+                sales_30d: 0,
+                recorded_at: Utc::now() + chrono::Duration::minutes(minute),
+            })
+            .unwrap();
+            take_new_alerts(&db, &fx).unwrap().len()
+        };
+        assert_eq!(quote(12_000, pricedex_domain::PriceSource::CardmarketTrend), 0);
+        assert_eq!(quote(9_000, pricedex_domain::PriceSource::CardmarketEstimate), 0, "estimation : on attend");
+        assert_eq!(quote(9_500, pricedex_domain::PriceSource::CardmarketTrend), 1);
+        assert_eq!(quote(9_000, pricedex_domain::PriceSource::CardmarketTrend), 0, "déjà signalée");
+        assert_eq!(quote(11_000, pricedex_domain::PriceSource::CardmarketTrend), 0, "réarmée");
+        assert_eq!(quote(9_900, pricedex_domain::PriceSource::CardmarketTrend), 1);
+    }
 }

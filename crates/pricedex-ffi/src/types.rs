@@ -21,7 +21,8 @@ pub struct FfiCardSet {
     pub id: String,
     pub game: String,
     pub code: String,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub name_en: String,
     pub series: String,
     pub total_cards: u32,
@@ -37,7 +38,8 @@ pub struct FfiCard {
     pub game: String,
     pub set_id: String,
     pub number: String,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub name_en: String,
     pub name_jp: Option<String>,
     pub rarity: String,
@@ -52,7 +54,8 @@ pub struct FfiCard {
 pub struct FfiBinderSlot {
     pub card_id: String,
     pub number: String,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub rarity: String,
     pub image_url: Option<String>,
     pub owned_quantity: u32,
@@ -64,7 +67,8 @@ pub struct FfiBinderSlot {
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiSealedProduct {
     pub id: String,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub name_en: String,
     pub category: String,
     pub ean_barcode: Option<String>,
@@ -186,7 +190,8 @@ pub struct FfiLocatedCard {
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiScanCandidate {
     pub card_id: String,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub number: String,
     pub confidence: f32,
     pub matched_by_ocr: bool,
@@ -240,6 +245,8 @@ pub struct FfiTriggeredAlert {
     pub threshold_cents: i64,
     pub current_price_cents: i64,
     pub currency: String,
+    /// Nom et numéro de la carte, pour le texte de la notification.
+    pub card_name: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -277,7 +284,8 @@ pub struct FfiPortfolioPoint {
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiCardMover {
     pub card_id: String,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub number: String,
     pub image_url: Option<String>,
     pub previous_cents: i64,
@@ -399,7 +407,8 @@ pub struct FfiSoldEntry {
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiPokedexSlot {
     pub pokedex_number: u32,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub name_en: String,
     pub representative_card_id: String,
     pub image_url: Option<String>,
@@ -431,7 +440,8 @@ pub struct FfiTradeRecord {
 pub struct FfiBinderPageMatch {
     pub slot_index: u32,
     pub card_id: String,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub number: String,
     pub confidence: f32,
 }

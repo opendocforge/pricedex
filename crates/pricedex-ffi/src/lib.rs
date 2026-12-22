@@ -1,5 +1,8 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 
 use chrono::{Datelike, Utc};
 use pricedex_db::{
@@ -11,7 +14,8 @@ use pricedex_domain::{
     PriceSource, TcgGame,
 };
 use pricedex_pricing::{
-    compute_portfolio, estimate_grading_roi, evaluate_price_alerts, FxRates, LiquidityTier,
+    compute_portfolio, estimate_grading_roi, evaluate_price_alerts, take_new_alerts, FxRates,
+    LiquidityTier,
 };
 use pricedex_trade::{FairnessVerdict, TradeLineItem, TradeSession, TradeSide};
 use pricedex_vision::{
@@ -36,6 +40,7 @@ pub struct PriceDexEngine {
     trades: Mutex<HashMap<String, TradeSession>>,
     scan_cache: Mutex<Option<Vec<Card>>>,
     scan_index: Mutex<Option<ScanIndex>>,
+    english: AtomicBool,
 }
 
 #[uniffi::export]
@@ -57,6 +62,7 @@ impl PriceDexEngine {
             trades: Mutex::new(HashMap::new()),
             scan_cache: Mutex::new(None),
             scan_index: Mutex::new(None),
+            english: AtomicBool::new(false),
         }))
     }
 
@@ -77,7 +83,30 @@ impl PriceDexEngine {
             trades: Mutex::new(HashMap::new()),
             scan_cache: Mutex::new(None),
             scan_index: Mutex::new(None),
+            english: AtomicBool::new(false),
         }))
+    }
+
+    /// Langue des noms et des libellés renvoyés par le moteur : `en`, sinon français.
+    pub fn set_language(&self, language: String) {
+        let english = language.trim().to_ascii_lowercase().starts_with("en");
+        self.english.store(english, Ordering::Relaxed);
+    }
+
+    /// Sauvegarde légère (JSON) : ce que l'utilisateur a saisi, sans le catalogue ni les cotes.
+    pub fn export_user_backup(&self) -> Result<String, FfiError> {
+        self.db
+            .export_user_backup()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })
+    }
+
+    /// Restaure une sauvegarde sur une installation neuve ; sans effet si une collection existe.
+    /// Rend le nombre d'éléments restaurés.
+    pub fn restore_user_backup(&self, json: String) -> Result<u32, FfiError> {
+        self.db
+            .restore_user_backup(&json)
+            .map(|n| n as u32)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })
     }
 
     /// Merges a bundled offline SQLite catalog snapshot (e.g., TCGdex FR/EN/JP) into the user DB.
@@ -144,7 +173,7 @@ impl PriceDexEngine {
                 game: c.game.as_str().to_string(),
                 set_id: c.set_id,
                 number: c.number,
-                name_fr: c.name_fr,
+                name: self.shown(c.name_fr, &c.name_en),
                 name_en: c.name_en,
                 name_jp: c.name_jp,
                 rarity: c.rarity,
@@ -239,7 +268,7 @@ impl PriceDexEngine {
             slots.push(FfiBinderSlot {
                 card_id: c.id,
                 number: c.number,
-                name_fr: c.name_fr,
+                name: self.shown(c.name_fr, &c.name_en),
                 rarity: c.rarity,
                 image_url: c.image_url,
                 owned_quantity: qty,
@@ -273,7 +302,7 @@ impl PriceDexEngine {
             });
             out.push(FfiSealedProduct {
                 id: p.id,
-                name_fr: p.name_fr,
+                name: self.shown(p.name_fr, &p.name_en),
                 name_en: p.name_en,
                 category: p.category.as_str().to_string(),
                 ean_barcode: p.ean_barcode,
@@ -314,7 +343,7 @@ impl PriceDexEngine {
                 });
                 Ok(Some(FfiSealedProduct {
                     id: p.id,
-                    name_fr: p.name_fr,
+                    name: self.shown(p.name_fr, &p.name_en),
                     name_en: p.name_en,
                     category: p.category.as_str().to_string(),
                     ean_barcode: p.ean_barcode,
@@ -350,8 +379,8 @@ impl PriceDexEngine {
         Ok(matches
             .into_iter()
             .map(|m| FfiScanCandidate {
+                name: self.shown_by_id(&m.card_id, m.name_fr),
                 card_id: m.card_id,
-                name_fr: m.name_fr,
                 number: m.number,
                 confidence: m.confidence,
                 matched_by_ocr: m.matched_by_ocr,
@@ -375,7 +404,7 @@ impl PriceDexEngine {
         self.with_scan_index(|index| {
             index.match_hybrid(query_hashes, ocr_text_hint.as_deref(), top_k.max(1) as usize)
         })
-        .map(to_ffi_candidates)
+        .map(|m| self.to_ffi_candidates(m))
     }
 
     /// Repère une carte sur une image de l'aperçu (plan Y d'une image YUV), pour dessiner son
@@ -431,7 +460,7 @@ impl PriceDexEngine {
         self.with_scan_index(|index| {
             index.match_hybrid_multi(&visual_hashes, ocr_text_hint.as_deref(), top_k.max(1) as usize)
         })
-        .map(to_ffi_candidates)
+        .map(|m| self.to_ffi_candidates(m))
     }
 
     pub fn analyze_centering(&self, image_bytes: Vec<u8>) -> Result<FfiCenteringReport, FfiError> {
@@ -470,7 +499,7 @@ impl PriceDexEngine {
             estimated_grade_9_value_cents: roi.estimated_grade_9_value_cents,
             expected_value_cents: roi.expected_value_cents,
             recommended: roi.recommended,
-            verdict: roi.verdict,
+            verdict: if self.english() { english_roi_verdict(&roi) } else { roi.verdict },
         })
     }
 
@@ -539,17 +568,15 @@ impl PriceDexEngine {
     pub fn check_triggered_alerts(&self) -> Result<Vec<FfiTriggeredAlert>, FfiError> {
         let hits = evaluate_price_alerts(&self.db, &self.fx)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        Ok(hits
-            .into_iter()
-            .map(|h| FfiTriggeredAlert {
-                alert_id: h.alert.id,
-                catalog_id: h.alert.catalog_id,
-                direction: h.alert.direction.as_str().to_string(),
-                threshold_cents: h.alert.threshold_cents,
-                current_price_cents: h.current_price_cents,
-                currency: h.currency.as_str().to_string(),
-            })
-            .collect())
+        Ok(hits.into_iter().map(|h| self.to_ffi_alert(h)).collect())
+    }
+
+    /// Alertes franchies depuis le dernier appel, à notifier : une seule fois par franchissement.
+    /// L'alerte se réarme quand le prix repasse de l'autre côté du seuil.
+    pub fn take_new_alerts(&self) -> Result<Vec<FfiTriggeredAlert>, FfiError> {
+        let hits = take_new_alerts(&self.db, &self.fx)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(hits.into_iter().map(|h| self.to_ffi_alert(h)).collect())
     }
 
     pub fn add_card_to_collection(&self, input: FfiAddCardRequest) -> Result<String, FfiError> {
@@ -655,7 +682,7 @@ impl PriceDexEngine {
                     unit_market_value_cents: e.unit_market_value_cents,
                     total_market_value_cents: e.total_market_value_cents,
                     unrealized_pnl_cents: e.unrealized_pnl_cents,
-                    liquidity_label: liquidity_label(e.liquidity_tier).to_string(),
+                    liquidity_label: liquidity_label(e.liquidity_tier, self.english()).to_string(),
                     liquidity_score: e.liquidity_score,
                     added_at_unix: e.added_at_unix,
                 })
@@ -723,7 +750,7 @@ impl PriceDexEngine {
     pub fn create_trade_session(&self, currency: String) -> Result<FfiTradeBalance, FfiError> {
         let cur = Currency::from_str_code(&currency).unwrap_or(Currency::Eur);
         let session = TradeSession::new(cur);
-        let balance = session_to_ffi_balance(&session);
+        let balance = session_to_ffi_balance(&session, self.english());
         let mut guard = self.trades.lock().map_err(|_| FfiError::Trade {
             msg: "trade lock poisoned".into(),
         })?;
@@ -780,7 +807,7 @@ impl PriceDexEngine {
                 unit_value_cents,
             })
             .map_err(|e| FfiError::Trade { msg: e.to_string() })?;
-        Ok(session_to_ffi_balance(session))
+        Ok(session_to_ffi_balance(session, self.english()))
     }
 
     pub fn get_trade_qr_uri(&self, session_id: String) -> Result<String, FfiError> {
@@ -845,7 +872,7 @@ impl PriceDexEngine {
         session
             .remove_item(&item_id)
             .map_err(|e| FfiError::Trade { msg: e.to_string() })?;
-        Ok(session_to_ffi_balance(session))
+        Ok(session_to_ffi_balance(session, self.english()))
     }
 
     /// Importe la table scannée sur le téléphone de l'autre, vue de mon côté : ce qu'il donne,
@@ -854,7 +881,7 @@ impl PriceDexEngine {
         let session = TradeSession::from_qr_uri(&qr_uri)
             .map_err(|e| FfiError::Trade { msg: e.to_string() })?
             .mirrored();
-        let balance = session_to_ffi_balance(&session);
+        let balance = session_to_ffi_balance(&session, self.english());
         let mut guard = self.trades.lock().map_err(|_| FfiError::Trade {
             msg: "trade lock poisoned".into(),
         })?;
@@ -1054,7 +1081,7 @@ impl PriceDexEngine {
                 .into_iter()
                 .map(|m| FfiCardMover {
                     card_id: m.card_id,
-                    name_fr: m.name_fr,
+                    name: self.shown(m.name_fr, &m.name_en),
                     number: m.number,
                     image_url: m.image_url,
                     previous_cents: m.previous_cents,
@@ -1108,7 +1135,7 @@ impl PriceDexEngine {
         let trend_quote = fr_history
             .iter()
             .rev()
-            .find(|q| q.source == PriceSource::CardmarketTrend);
+            .find(|q| q.source.is_cardmarket_reference());
         let floor_eur = floor_quote.map(|q| {
             self.fx
                 .convert_minor(q.price_cents, q.currency, Currency::Eur)
@@ -1176,7 +1203,12 @@ impl PriceDexEngine {
                 (Some(Holo), "holo", "Holo", 1.15),
                 (None, "pokeball_reverse", "Poké Ball Rev.", 1.85),
                 (None, "masterball_reverse", "Master Ball Rev.", 3.60),
-                (Some(FirstEdition), "first_edition", "1ère Édition", 2.40),
+                (
+                    Some(FirstEdition),
+                    "first_edition",
+                    finish_label(FirstEdition, self.english()),
+                    2.40,
+                ),
             ]
         };
         let default_mult = variant_defs
@@ -1205,7 +1237,7 @@ impl PriceDexEngine {
                 .filter_map(|(finish, eur)| {
                     eur.map(|price_cents| FfiVariantPrice {
                         finish: finish.as_str().to_string(),
-                        label: finish_label(finish).to_string(),
+                        label: finish_label(finish, self.english()).to_string(),
                         price_cents,
                         is_estimate: false,
                     })
@@ -1285,7 +1317,7 @@ impl PriceDexEngine {
                 game: card.game.as_str().to_string(),
                 set_id: card.set_id,
                 number: card.number,
-                name_fr: card.name_fr,
+                name: self.shown(card.name_fr, &card.name_en),
                 name_en: card.name_en,
                 name_jp: card.name_jp,
                 rarity: card.rarity,
@@ -1368,9 +1400,9 @@ impl PriceDexEngine {
         for q in &fr {
             let day = days.entry(q.recorded_at.date_naive()).or_default();
             match q.source {
-                PriceSource::CardmarketTrend => {
+                PriceSource::CardmarketTrend | PriceSource::CardmarketEstimate => {
                     day.price = Some(eur(q));
-                    day.estimated = false;
+                    day.estimated = q.source == PriceSource::CardmarketEstimate;
                     current = Some(q);
                 }
                 PriceSource::CardmarketAverage if day.price.is_none() => {
@@ -1385,8 +1417,9 @@ impl PriceDexEngine {
         for p in &remote {
             let day = days.entry(p.day).or_default();
             if let Some(t) = p.trend_cents {
+                // Même valeur que l'estimation relevée par le téléphone : reste une estimation.
+                day.estimated &= day.price == Some(t);
                 day.price = Some(t);
-                day.estimated = false;
             }
             if p.sales_cents.is_some() {
                 day.sales = p.sales_cents;
@@ -1512,7 +1545,7 @@ impl PriceDexEngine {
                             .get_set(&c.set_id)
                             .ok()
                             .flatten()
-                            .map(|s| s.name_fr)
+                            .map(|s| self.shown(s.name_fr, &s.name_en))
                             .unwrap_or_default();
                         set_names.insert(c.set_id.clone(), n.clone());
                         n
@@ -1521,7 +1554,7 @@ impl PriceDexEngine {
                 return Some(FfiTrendItem {
                     item_kind: "card".into(),
                     catalog_id: c.id,
-                    name: c.name_fr,
+                    name: self.shown(c.name_fr, &c.name_en),
                     subtitle: [set_name, c.number]
                         .into_iter()
                         .filter(|s| !s.is_empty())
@@ -1539,7 +1572,7 @@ impl PriceDexEngine {
             Some(FfiTrendItem {
                 item_kind: "sealed".into(),
                 catalog_id: p.id,
-                name: p.name_fr,
+                name: self.shown(p.name_fr, &p.name_en),
                 subtitle: String::new(),
                 image_url: None,
                 sealed_category: Some(p.category.as_str().to_string()),
@@ -1599,7 +1632,7 @@ impl PriceDexEngine {
                         game: c.game.as_str().to_string(),
                         set_id: c.set_id,
                         number: c.number,
-                        name_fr: c.name_fr,
+                        name: self.shown(c.name_fr, &c.name_en),
                         name_en: c.name_en,
                         name_jp: c.name_jp,
                         rarity: c.rarity,
@@ -1636,7 +1669,7 @@ impl PriceDexEngine {
                     rarity_tier: self.rarity_tier_of(&c, &totals),
                     card_id: c.id,
                     number: c.number,
-                    name_fr: c.name_fr,
+                    name: self.shown(c.name_fr, &c.name_en),
                     rarity: c.rarity,
                     image_url: c.image_url,
                     owned_quantity: qty,
@@ -1661,7 +1694,7 @@ impl PriceDexEngine {
                 .into_iter()
                 .map(|s| FfiPokedexSlot {
                     pokedex_number: s.pokedex_number,
-                    name_fr: s.name_fr,
+                    name: self.shown(s.name_fr, &s.name_en),
                     name_en: s.name_en,
                     representative_card_id: s.representative_card_id,
                     image_url: s.image_url,
@@ -1728,8 +1761,8 @@ impl PriceDexEngine {
             .into_iter()
             .map(|m| FfiBinderPageMatch {
                 slot_index: m.slot_index,
+                name: self.shown_by_id(&m.card_id, m.name_fr),
                 card_id: m.card_id,
-                name_fr: m.name_fr,
                 number: m.number,
                 confidence: m.confidence,
             })
@@ -1775,7 +1808,7 @@ impl PriceDexEngine {
                 game: c.game.as_str().to_string(),
                 set_id: c.set_id,
                 number: c.number,
-                name_fr: c.name_fr,
+                name: self.shown(c.name_fr, &c.name_en),
                 name_en: c.name_en,
                 name_jp: c.name_jp,
                 rarity: c.rarity,
@@ -1822,7 +1855,7 @@ impl PriceDexEngine {
                 rarity_tier: self.rarity_tier_of(&c, &totals),
                 card_id: c.id,
                 number: c.number,
-                name_fr: c.name_fr,
+                name: self.shown(c.name_fr, &c.name_en),
                 rarity: c.rarity,
                 image_url: c.image_url,
                 owned_quantity: owned,
@@ -1906,7 +1939,7 @@ impl PriceDexEngine {
             let card = self.db.get_card_by_id(&a.catalog_id).ok().flatten();
             let card_name = card
                 .as_ref()
-                .map(|c| format!("{} ({})", c.name_fr, c.number))
+                .map(|c| format!("{} ({})", self.shown(c.name_fr.clone(), &c.name_en), c.number))
                 .unwrap_or_else(|| a.catalog_id.clone());
             let finish = card
                 .as_ref()
@@ -1979,7 +2012,7 @@ impl PriceDexEngine {
                 rarity_tier: self.rarity_tier_of(&c, &totals),
                 card_id: c.id,
                 number: c.number,
-                name_fr: c.name_fr,
+                name: self.shown(c.name_fr, &c.name_en),
                 rarity: c.rarity,
                 image_url: c.image_url,
                 owned_quantity: qty,
@@ -2003,22 +2036,29 @@ impl PriceDexEngine {
     }
 }
 
-fn liquidity_label(tier: LiquidityTier) -> &'static str {
+fn liquidity_label(tier: LiquidityTier, english: bool) -> &'static str {
     match tier {
+        LiquidityTier::High if english => "Sells very fast",
         LiquidityTier::High => "Très liquide",
+        LiquidityTier::Medium if english => "Sells easily",
         LiquidityTier::Medium => "Liquide",
+        LiquidityTier::Low if english => "Sells slowly",
         LiquidityTier::Low => "Peu liquide",
+        LiquidityTier::Illiquid if english => "Rare / hard to sell",
         LiquidityTier::Illiquid => "Rare / Illiquide",
         // Volume de ventes inconnu : les apps n'affichent pas de libellé vide.
         LiquidityTier::Unknown => "",
     }
 }
 
-fn session_to_ffi_balance(session: &TradeSession) -> FfiTradeBalance {
+fn session_to_ffi_balance(session: &TradeSession, english: bool) -> FfiTradeBalance {
     let b = session.compute_balance();
     let verdict = match b.verdict {
+        FairnessVerdict::Balanced if english => "Balanced (±5%)",
         FairnessVerdict::Balanced => "Équilibré (±5%)",
+        FairnessVerdict::FavorsMine if english => "In your favour",
         FairnessVerdict::FavorsMine => "À ton avantage",
+        FairnessVerdict::FavorsPartner if english => "In your partner's favour",
         FairnessVerdict::FavorsPartner => "À l'avantage du partenaire",
     };
     FfiTradeBalance {
@@ -2033,9 +2073,30 @@ fn session_to_ffi_balance(session: &TradeSession) -> FfiTradeBalance {
     }
 }
 
+/// Même conclusion que `GradingRoiEstimate::verdict`, en anglais.
+fn english_roi_verdict(roi: &pricedex_pricing::GradingRoiEstimate) -> String {
+    let eur = |cents: i64| cents as f64 / 100.0;
+    let company = roi.company.as_str();
+    if roi.recommended {
+        format!("Worth it: expected net gain of €{:.2} with {company}", eur(roi.expected_value_cents))
+    } else if roi.net_profit_if_10_cents > 0 {
+        format!(
+            "Risky: only pays off with a {company} 10 (+€{:.2}), likely loss with a 9 (€{:.2})",
+            eur(roi.net_profit_if_10_cents),
+            eur(roi.net_profit_if_9_cents)
+        )
+    } else {
+        "Not worth grading: better to keep or sell the card raw.".into()
+    }
+}
+
 /// Libellé d'une finition pour la fiche carte.
-fn finish_label(finish: CardFinish) -> &'static str {
+fn finish_label(finish: CardFinish, english: bool) -> &'static str {
     match finish {
+        CardFinish::AltArt if english => "Alt. art",
+        CardFinish::SecretRare if english => "Secret rare",
+        CardFinish::FirstEdition if english => "1st Edition",
+        CardFinish::StampedPromo if english => "Stamped promo",
         CardFinish::Normal => "Normal",
         CardFinish::ReverseHolo => "Reverse Holo",
         CardFinish::Holo => "Holo",
@@ -2048,6 +2109,45 @@ fn finish_label(finish: CardFinish) -> &'static str {
 }
 
 impl PriceDexEngine {
+    fn english(&self) -> bool {
+        self.english.load(Ordering::Relaxed)
+    }
+
+    /// Nom à afficher dans la langue de l'app.
+    fn shown(&self, name_fr: String, name_en: &str) -> String {
+        if self.english() && !name_en.trim().is_empty() {
+            name_en.to_string()
+        } else {
+            name_fr
+        }
+    }
+
+    /// Comme [`Self::shown`], quand seul le nom français est connu.
+    fn shown_by_id(&self, card_id: &str, name_fr: String) -> String {
+        if !self.english() {
+            return name_fr;
+        }
+        match self.db.get_card_by_id(card_id) {
+            Ok(Some(card)) => self.shown(name_fr, &card.name_en),
+            _ => name_fr,
+        }
+    }
+
+    fn to_ffi_alert(&self, hit: pricedex_pricing::TriggeredAlert) -> FfiTriggeredAlert {
+        let card = self.db.get_card_by_id(&hit.alert.catalog_id).ok().flatten();
+        FfiTriggeredAlert {
+            card_name: card
+                .map(|c| format!("{} ({})", self.shown(c.name_fr, &c.name_en), c.number))
+                .unwrap_or_else(|| hit.alert.catalog_id.clone()),
+            alert_id: hit.alert.id,
+            catalog_id: hit.alert.catalog_id,
+            direction: hit.alert.direction.as_str().to_string(),
+            threshold_cents: hit.alert.threshold_cents,
+            current_price_cents: hit.current_price_cents,
+            currency: hit.currency.as_str().to_string(),
+        }
+    }
+
     /// Carte du catalogue avec sa cote NM en euros (référence française, finition par défaut).
     fn card_with_price(&self, c: Card) -> Result<FfiCard, FfiError> {
         let quote = self
@@ -2063,7 +2163,7 @@ impl PriceDexEngine {
             game: c.game.as_str().to_string(),
             set_id: c.set_id,
             number: c.number,
-            name_fr: c.name_fr,
+            name: self.shown(c.name_fr, &c.name_en),
             name_en: c.name_en,
             name_jp: c.name_jp,
             rarity: c.rarity,
@@ -2091,12 +2191,25 @@ impl PriceDexEngine {
                 id: s.id,
                 game: s.game.as_str().to_string(),
                 code: s.code,
-                name_fr: s.name_fr,
+                name: self.shown(s.name_fr, &s.name_en),
                 name_en: s.name_en,
                 series: s.series,
                 total_cards: s.total_cards,
             })
             .collect())
+    }
+
+    fn to_ffi_candidates(&self, matches: Vec<pricedex_vision::ScanCandidate>) -> Vec<FfiScanCandidate> {
+        matches
+            .into_iter()
+            .map(|m| FfiScanCandidate {
+                name: self.shown_by_id(&m.card_id, m.name_fr),
+                card_id: m.card_id,
+                number: m.number,
+                confidence: m.confidence,
+                matched_by_ocr: m.matched_by_ocr,
+            })
+            .collect()
     }
 
     /// Construit l'index de reconnaissance au premier scan puis le réutilise.
@@ -2142,19 +2255,6 @@ fn to_ffi_quad(q: &CardQuad) -> FfiCardQuad {
         bl_x: q.bottom_left.x,
         bl_y: q.bottom_left.y,
     }
-}
-
-fn to_ffi_candidates(matches: Vec<pricedex_vision::ScanCandidate>) -> Vec<FfiScanCandidate> {
-    matches
-        .into_iter()
-        .map(|m| FfiScanCandidate {
-            card_id: m.card_id,
-            name_fr: m.name_fr,
-            number: m.number,
-            confidence: m.confidence,
-            matched_by_ocr: m.matched_by_ocr,
-        })
-        .collect()
 }
 
 /// Logo TCGdex d'une extension, à partir de l'image d'une de ses cartes :
@@ -2423,7 +2523,7 @@ mod tests {
             assert!(
                 ok,
                 "{label}: expected {expected_id}, got top3={:?}",
-                res.iter().map(|c| (&c.card_id, &c.name_fr, &c.number, c.confidence)).collect::<Vec<_>>()
+                res.iter().map(|c| (&c.card_id, &c.name, &c.number, c.confidence)).collect::<Vec<_>>()
             );
         }
 
@@ -2624,6 +2724,7 @@ mod tests {
                 ],
                 avg7: None,
                 avg30: None,
+                ..Default::default()
             }],
             now,
             10,

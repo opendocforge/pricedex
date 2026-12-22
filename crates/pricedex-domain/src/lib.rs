@@ -486,6 +486,9 @@ pub enum PriceSource {
     /// Moyenne des ventes Cardmarket sur 30 ou 7 jours, placée à J-30 / J-7 pour amorcer la
     /// courbe d'une carte tant qu'aucun relevé quotidien n'existe à ces dates.
     CardmarketAverage,
+    /// Cote recalculée : la tendance Cardmarket du jour contredit nettement les moyennes des ventes
+    /// et le prix TCGplayer, on affiche leur médiane à la place.
+    CardmarketEstimate,
     EbaySoldAvg,
     TcgPlayerMarket,
     MercariJp,
@@ -497,10 +500,16 @@ impl PriceSource {
             Self::CardmarketFloorNm => "cardmarket_floor_nm",
             Self::CardmarketTrend => "cardmarket_trend",
             Self::CardmarketAverage => "cardmarket_avg",
+            Self::CardmarketEstimate => "cardmarket_estimate",
             Self::EbaySoldAvg => "ebay_sold_avg",
             Self::TcgPlayerMarket => "tcgplayer_market",
             Self::MercariJp => "mercari_jp",
         }
+    }
+
+    /// Cote de référence d'une carte : la tendance Cardmarket, ou l'estimation qui la remplace.
+    pub fn is_cardmarket_reference(&self) -> bool {
+        matches!(self, Self::CardmarketTrend | Self::CardmarketEstimate)
     }
 
     pub fn from_str_code(code: &str) -> Option<Self> {
@@ -508,6 +517,7 @@ impl PriceSource {
             "cardmarket_floor_nm" => Some(Self::CardmarketFloorNm),
             "cardmarket_trend" => Some(Self::CardmarketTrend),
             "cardmarket_avg" => Some(Self::CardmarketAverage),
+            "cardmarket_estimate" => Some(Self::CardmarketEstimate),
             "ebay_sold_avg" => Some(Self::EbaySoldAvg),
             "tcgplayer_market" => Some(Self::TcgPlayerMarket),
             "mercari_jp" => Some(Self::MercariJp),
