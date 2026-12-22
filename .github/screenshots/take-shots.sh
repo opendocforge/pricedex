@@ -77,9 +77,10 @@ install_state false
 shot 01-accueil
 # La carte la plus chère ouvre la galerie de l'accueil ; un défilement si elle est sous la courbe.
 # Le nom affiché est celui de la langue de l'exemplaire, pas de l'interface : les deux sont essayés.
+# La fiche défile par la marge gauche : un glissé sur l'image de la carte l'incline (effet holo).
 NAMES=("$(sed -n 1p demo-first-card.txt)" "$(sed -n 2p demo-first-card.txt)")
 open_first() { tap exact "${NAMES[@]}" || { adb shell input swipe 540 1500 540 700 400; sleep 2; tap exact "${NAMES[@]}"; }; }
-open_first && { sleep 6; shot 02-fiche; for _ in 1 2; do adb shell input swipe 540 1500 540 500 400; sleep 1; done; sleep 2; shot 03-fiche-courbe; adb shell input keyevent 4; sleep 2; }
+open_first && { sleep 6; shot 02-fiche; for _ in 1 2; do adb shell input swipe 60 1500 60 500 400; sleep 1; done; sleep 2; shot 03-fiche-courbe; adb shell input keyevent 4; sleep 2; }
 tap exact "$T_COLLECTION" && { sleep 5; dismiss; shot 04-collection; }
 tap exact "$T_TRENDS" && { sleep 5; dismiss; shot 05-tendances; }
 tap exact "$T_MORE" && { sleep 3; shot 06-plus; }
