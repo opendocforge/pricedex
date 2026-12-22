@@ -7,9 +7,10 @@ pokemontcg.io relie chaque carte à sa fiche Cardmarket par une redirection. Son
 1er mars 2027 : l'app garde donc l'adresse d'arrivée au lieu de passer par lui. Le dossier CACHE
 permet de reprendre un relevé interrompu (environ une heure en entier, quatre demandes à la fois).
 
-Une adresse n'est gardée que si elle finit par le numéro de la carte (« Pikachu-VMAX-VIV44 » pour la
-044/185) : sans lui, elle date d'avant la sortie ou vise une autre version. L'app ouvre alors une
-recherche. Aucune page de Cardmarket n'est lue.
+Une adresse est gardée si elle finit par le numéro de la carte (« Pikachu-VMAX-VIV44 » pour la 044/185),
+ou si elle n'est que son nom et que ce nom est unique dans l'extension (« Celebrations/Ho-Oh »). Les
+autres visent peut-être une autre version : l'app ouvre alors une recherche. Aucune page de Cardmarket
+n'est lue.
 """
 
 import http.client
@@ -134,12 +135,21 @@ def numbered(path, number):
     return bool(digits and tail and tail[1].endswith(digits[0].lstrip("0") or "0"))
 
 
+def letters(text):
+    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower())
+
+
 def main():
     db = sqlite3.connect(f"file:{pathlib.Path(sys.argv[1]).resolve()}?mode=ro", uri=True)
     cache = pathlib.Path(sys.argv[2])
     wanted = {}
+    # Cartes dont aucune autre de l'extension ne porte le nom.
+    alone = {}
     for set_id, theirs in sorted(match_sets(db, fetch(cache, "sets/en.json"))):
-        ids = {c["number"]: c["id"] for c in fetch(cache, f"cards/en/{theirs}.json")}
+        cards = fetch(cache, f"cards/en/{theirs}.json")
+        ids = {c["number"]: c["id"] for c in cards}
+        names = [letters(c["name"]) for c in cards]
+        alone.update({c["id"]: n for c, n in zip(cards, names) if names.count(n) == 1})
         for card_id, number in db.execute("SELECT id, number FROM cards WHERE set_id = ?", (set_id,)):
             if short(number) in ids:
                 wanted[card_id] = (ids[short(number)], short(number))
@@ -157,7 +167,10 @@ def main():
                 out.write(f"{ptcg_id}\t{path}\n")
             if done % 500 == 0:
                 print(f"{done}/{len(todo)}, sans réponse : {silent}", flush=True)
-    kept = {c: known[p] for c, (p, n) in wanted.items() if known.get(p) and numbered(known[p], n)}
+    kept = {
+        c: known[p] for c, (p, n) in wanted.items()
+        if known.get(p) and (numbered(known[p], n) or alone.get(p) == letters(known[p].split("/")[1]))
+    }
     # Deux cartes différentes de pokemontcg.io sur la même fiche : l'une est mal reliée, sans qu'on
     # sache laquelle.
     owners = {}
@@ -167,7 +180,7 @@ def main():
     for card in shared:
         del kept[card]
     print(f"{len(kept)} adresses gardées ; sans fiche : {sum(known.get(p) == '' for p, _ in wanted.values())} ; "
-          f"sans numéro : {sum(bool(known.get(p)) and not numbered(known[p], n) for p, n in wanted.values())} ; "
+          f"incertaines : {sum(bool(known.get(p)) for p, _ in wanted.values()) - len(kept) - len(shared)} ; "
           f"fiche partagée : {len(shared)} ; sans réponse : {silent}")
     lines = ["# Carte du catalogue → fiche Cardmarket. Écrit par scripts/cardmarket-links.py."]
     lines += [f"{c}\t{path}" for c, path in sorted(kept.items())]

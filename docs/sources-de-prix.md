@@ -65,7 +65,8 @@ L'adresse de chaque carte est gardée dans `crates/pricedex-importer/data/cardma
 flux (champ `c`) ; l'app l'ouvre directement. `scripts/cardmarket-links.py` l'a relevée en suivant les
 redirections de pokemontcg.io, dont le service ferme le 1er mars 2027.
 
-Une adresse n'est gardée que si elle finit par le numéro de la carte. Sans adresse (kits du dresseur, promos de
+Une adresse n'est gardée que si elle finit par le numéro de la carte, ou si elle n'est que son nom et que ce
+nom est unique dans l'extension. Sans adresse (kits du dresseur, promos de
 ligue, extensions récentes, japonaises…), l'app propose « Chercher sur Cardmarket ». Le lien par numéro de
 produit (`?idProduct=…`) est bloqué par Cardmarket : ne pas s'en servir.
 
