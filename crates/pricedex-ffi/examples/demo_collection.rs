@@ -46,10 +46,10 @@ fn main() {
             notes: None,
         };
         if engine.add_card_to_collection(req).is_ok() {
-            println!("{id} {} | {} {}", detail.card.name_fr, detail.card.name_en, trend);
+            println!("{id} {} | {} {}", detail.card.name, detail.card.name_en, trend);
             if added == 0 {
                 // Première carte : ouverte par le script de captures pour la fiche détaillée.
-                let names = format!("{}\n{}\n", detail.card.name_fr, detail.card.name_en);
+                let names = format!("{}\n{}\n", detail.card.name, detail.card.name_en);
                 std::fs::write("demo-first-card.txt", names).ok();
             }
             if !set_ids.contains(&detail.card.set_id) {

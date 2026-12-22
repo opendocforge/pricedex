@@ -33,15 +33,15 @@ struct HomeShortcuts: View {
                 ForEach(order, id: \.self) { shortcut in
                     switch shortcut {
                     case .wishlist:
-                        chip("heart", "Wishlist · \(counts.wishlist)") { nav.openInCollection(.wishlist) }
+                        chip("heart", tr("Wishlist · \(counts.wishlist)")) { nav.openInCollection(.wishlist) }
                     case .duplicates:
-                        chip("square.on.square", "Doublons · \(counts.duplicates)") { nav.openInCollection(.duplicates) }
+                        chip("square.on.square", tr("Doublons · \(counts.duplicates)")) { nav.openInCollection(.duplicates) }
                     case .pinned:
-                        chip("pin", "Épinglé : \(pinnedSetName ?? "")") { nav.openInCollection(.set(pinnedSetId)) }
+                        chip("pin", tr("Épinglé : \(pinnedSetName ?? "")")) { nav.openInCollection(.set(pinnedSetId)) }
                     case .trades:
                         chip("arrow.left.arrow.right", "Échanges") { nav.openInPlus(.trade) }
                     case .alerts:
-                        chip("bell", "Alertes · \(counts.alerts)") { nav.openInPlus(.alerts) }
+                        chip("bell", tr("Alertes · \(counts.alerts)")) { nav.openInPlus(.alerts) }
                     }
                 }
             }
@@ -77,6 +77,8 @@ struct FirstStepsCard: View {
     let steps: [FirstStep]
     let onHide: () -> Void
 
+    private var doneCount: Int { steps.filter(\.done).count }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
@@ -84,7 +86,7 @@ struct FirstStepsCard: View {
                     Text("Premiers pas")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Obsidian.textPrimary)
-                    Text("\(steps.filter(\.done).count) sur \(steps.count)")
+                    Text("\(doneCount) sur \(steps.count)")
                         .font(.caption)
                         .foregroundStyle(Obsidian.textMuted)
                 }
@@ -98,7 +100,7 @@ struct FirstStepsCard: View {
                     HStack(spacing: 10) {
                         Image(systemName: step.done ? "checkmark.circle.fill" : "circle")
                             .foregroundStyle(step.done ? Obsidian.gain : Obsidian.textMuted)
-                        Text(step.label)
+                        uiText(step.label)
                             .font(.subheadline)
                             .strikethrough(step.done)
                             .foregroundStyle(step.done ? Obsidian.textMuted : Obsidian.textPrimary)

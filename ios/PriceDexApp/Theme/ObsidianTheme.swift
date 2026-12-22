@@ -165,6 +165,18 @@ struct StatusPill: View {
     }
 }
 
+/// Langue de l'interface, choisie par le système parmi celles de l'app (réglage du téléphone).
+enum AppLanguage {
+    static let code = Bundle.main.preferredLocalizations.first?.hasPrefix("en") == true ? "en" : "fr"
+    static let locale = Locale(identifier: code == "en" ? "en_GB" : "fr_FR")
+}
+
+/// Phrase dans la langue de l'app, pour les textes construits en `String` (messages, valeurs
+/// insérées). La clé est la phrase française, comme pour `Text` : voir en.lproj.
+func tr(_ phrase: String.LocalizationValue) -> String {
+    String(localized: phrase)
+}
+
 /// Libellé fixe passé en `String` (composants maison) : traduit quand `en.lproj` a une traduction,
 /// sinon affiché tel quel. Un libellé avec « % » est affiché sans passer par la traduction, qui
 /// le prendrait pour un format.
@@ -268,12 +280,12 @@ func formatEuro(_ cents: Int64) -> String {
 func formatMoney(_ minorUnits: Int64, currency: String, hidden: Bool = false) -> String {
     if hidden { return "••••••" }
     if currency == "JPY" {
-        return "\(minorUnits) ¥"
+        return "\(formatCount(minorUnits)) ¥"
     }
     let f = NumberFormatter()
     f.numberStyle = .currency
     f.currencyCode = currency
-    f.locale = Locale(identifier: "fr_FR")
+    f.locale = AppLanguage.locale
     return f.string(from: NSNumber(value: Double(minorUnits) / 100.0)) ?? "\(minorUnits / 100) \(currency)"
 }
 

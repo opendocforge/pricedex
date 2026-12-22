@@ -1,5 +1,8 @@
+mod account_pages;
+mod accounts;
 mod auth;
 mod connectors;
+mod mailer;
 mod sync;
 
 use std::net::SocketAddr;
@@ -54,6 +57,8 @@ pub struct AppState {
     /// Comptes et synchronisation ouverts. Faux quand les comptes ne seraient gardés qu'en
     /// mémoire (sans `DATABASE_URL`) : ils disparaîtraient au premier redémarrage.
     pub accounts_enabled: bool,
+    /// Envoi des e-mails de compte (désactivé sans service configuré).
+    pub mailer: mailer::Mailer,
 }
 
 #[derive(Serialize)]
@@ -101,6 +106,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/auth/account",
             get(export_account).delete(delete_account),
         )
+        .merge(account_pages::routes())
         .route("/api/v1/sync/collection", post(sync_collection))
         .route("/api/v1/share", post(create_public_share))
         .route("/api/v1/share/{share_id}", get(get_public_share_json))
@@ -354,6 +360,9 @@ async fn register(
         .register(&req.email, &req.password)
         .await
         .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let lang = req.lang.as_deref().unwrap_or("fr");
+    let verify = accounts::MailPurpose::VerifyEmail;
+    account_pages::send_in_background(&state, &res.email, verify, lang);
     Ok(Json(serde_json::json!(res)))
 }
 
@@ -672,6 +681,7 @@ async fn render_privacy_html() -> Html<String> {
         r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Pépite — Confidentialité</title><link rel="icon" type="image/png" href="/favicon.ico"><style>{css}
 body{{line-height:1.6;padding:32px 20px}}
 main{{max-width:720px;margin:0 auto}}
+a{{color:inherit}}
 .mark{{width:40px;height:40px}}
 h1{{font-size:30px;letter-spacing:-.5px}}
 h2{{font-size:18px;margin-top:32px}}
@@ -685,8 +695,17 @@ code{{background:var(--soft);border-radius:6px;padding:1px 6px;color:var(--fg)}}
 }
 
 /// Convertit le sous-ensemble de Markdown de `PRIVACY.md` : titres `#`/`##`, listes `- `
-/// (suite de ligne indentée), paragraphes et `code`. Le texte est échappé.
+/// (suite de ligne indentée), paragraphes, `code` et liens internes `[texte](/page)`. Le texte
+/// est échappé.
 fn markdown_to_html(markdown: &str) -> String {
+    /// `[texte](/page)` → lien ; seules les adresses du serveur lui-même sont acceptées.
+    fn links(text: &str) -> String {
+        let Some((before, rest)) = text.split_once('[') else { return text.to_string() };
+        if let Some((label, (path, after))) = rest.split_once("](/").and_then(|(l, r)| Some((l, r.split_once(')')?))) {
+            return format!("{before}<a href=\"/{path}\">{label}</a>{}", links(after));
+        }
+        format!("{before}[{}", links(rest))
+    }
     fn inline(text: &str) -> String {
         let escaped = html_escape(text);
         let mut out = String::new();
@@ -694,7 +713,7 @@ fn markdown_to_html(markdown: &str) -> String {
             if i % 2 == 1 {
                 out.push_str(&format!("<code>{part}</code>"));
             } else {
-                out.push_str(part);
+                out.push_str(&links(part));
             }
         }
         out
@@ -827,6 +846,11 @@ async fn main() {
         tracing::info!("PRICEDEX_ADMIN_TOKEN absent — rafraîchissement manuel des prix désactivé");
     }
 
+    let mailer = mailer::Mailer::from_env();
+    if !mailer.is_enabled() {
+        tracing::warn!("BREVO_API_KEY ou EMAIL_FROM absent — mot de passe oublié désactivé");
+    }
+
     let state = AppState {
         db,
         fx: Arc::new(FxRates::default()),
@@ -835,6 +859,7 @@ async fn main() {
         admin_token,
         auth_limits: Arc::new(AuthLimits::default()),
         accounts_enabled,
+        mailer,
     };
 
     let app = build_router(state);
@@ -936,7 +961,7 @@ mod tests {
         assert!(!admin_token_matches(Some(""), ""));
     }
 
-    fn test_state(admin_token: Option<&str>) -> AppState {
+    pub(crate) fn test_state(admin_token: Option<&str>) -> AppState {
         AppState {
             db: PriceDexDb::open_in_memory().unwrap(),
             fx: Arc::new(FxRates::default()),
@@ -945,6 +970,7 @@ mod tests {
             admin_token: admin_token.map(Arc::from),
             auth_limits: Arc::new(AuthLimits::default()),
             accounts_enabled: true,
+            mailer: mailer::Mailer::disabled(),
         }
     }
 
@@ -981,6 +1007,7 @@ mod tests {
         Json(AuthRequest {
             email: email.into(),
             password: password.into(),
+            lang: None,
         })
     }
 
@@ -1066,6 +1093,9 @@ mod tests {
         assert!(page.contains("<li>votre collection : références des cartes et produits, langue,"));
         assert!(page.contains("l&#39;application"));
         assert!(page.contains("<code>/privacy</code>"));
+        assert!(page.contains("<a href=\"/account/delete\">/account/delete</a>"));
+        // Un crochet seul (champ à compléter) reste tel quel.
+        assert!(page.contains("[nom ou raison sociale à compléter]"));
         assert!(!page.contains("## "));
     }
 

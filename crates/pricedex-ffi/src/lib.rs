@@ -1,5 +1,8 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::collections::{HashMap, HashSet};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 
 use chrono::{Datelike, Utc};
 use pricedex_db::{
@@ -11,13 +14,14 @@ use pricedex_domain::{
     PriceSource, TcgGame,
 };
 use pricedex_pricing::{
-    compute_portfolio, estimate_grading_roi, evaluate_price_alerts, FxRates, LiquidityTier,
+    compute_portfolio, estimate_grading_roi, evaluate_price_alerts, take_new_alerts, FxRates,
+    LiquidityTier,
 };
 use pricedex_trade::{FairnessVerdict, TradeLineItem, TradeSession, TradeSide};
 use pricedex_vision::{
-    analyze_card_centering_from_bytes, compute_dhash_from_bytes, compute_dual_dhash_from_bytes,
-    detect_card_luma, locate_card, match_card_by_dhash, normalize_barcode, parse_slab_qr_or_cert,
-    CardQuad, ScanIndex, SetScanMeta,
+    analyze_card_centering_from_bytes, detect_card_luma, locate_guided, normalize_barcode,
+    parse_slab_qr_or_cert, rectify_card_perspective, CardQuad, Point2f, ScanIndex, SetScanMeta,
+    VisualIndex,
 };
 use uuid::Uuid;
 
@@ -34,8 +38,8 @@ pub struct PriceDexEngine {
     db: PriceDexDb,
     fx: FxRates,
     trades: Mutex<HashMap<String, TradeSession>>,
-    scan_cache: Mutex<Option<Vec<Card>>>,
     scan_index: Mutex<Option<ScanIndex>>,
+    english: AtomicBool,
 }
 
 #[uniffi::export]
@@ -55,8 +59,8 @@ impl PriceDexEngine {
             db,
             fx: FxRates::default(),
             trades: Mutex::new(HashMap::new()),
-            scan_cache: Mutex::new(None),
             scan_index: Mutex::new(None),
+            english: AtomicBool::new(false),
         }))
     }
 
@@ -75,9 +79,31 @@ impl PriceDexEngine {
             db,
             fx: FxRates::default(),
             trades: Mutex::new(HashMap::new()),
-            scan_cache: Mutex::new(None),
             scan_index: Mutex::new(None),
+            english: AtomicBool::new(false),
         }))
+    }
+
+    /// Langue des noms et des libellés renvoyés par le moteur : `en`, sinon français.
+    pub fn set_language(&self, language: String) {
+        let english = language.trim().to_ascii_lowercase().starts_with("en");
+        self.english.store(english, Ordering::Relaxed);
+    }
+
+    /// Sauvegarde légère (JSON) : ce que l'utilisateur a saisi, sans le catalogue ni les cotes.
+    pub fn export_user_backup(&self) -> Result<String, FfiError> {
+        self.db
+            .export_user_backup()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })
+    }
+
+    /// Restaure une sauvegarde après une réinstallation, sans rien écraser. À appeler une fois le
+    /// catalogue installé. Rend le nombre d'éléments restaurés.
+    pub fn restore_user_backup(&self, json: String) -> Result<u32, FfiError> {
+        self.db
+            .restore_user_backup(&json)
+            .map(|n| n as u32)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })
     }
 
     /// Merges a bundled offline SQLite catalog snapshot (e.g., TCGdex FR/EN/JP) into the user DB.
@@ -86,9 +112,6 @@ impl PriceDexEngine {
             .db
             .merge_catalog_from_path(&snapshot_path)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        if let Ok(mut guard) = self.scan_cache.lock() {
-            *guard = None;
-        }
         if let Ok(mut guard) = self.scan_index.lock() {
             *guard = None;
         }
@@ -144,7 +167,7 @@ impl PriceDexEngine {
                 game: c.game.as_str().to_string(),
                 set_id: c.set_id,
                 number: c.number,
-                name_fr: c.name_fr,
+                name: self.shown(c.name_fr, &c.name_en),
                 name_en: c.name_en,
                 name_jp: c.name_jp,
                 rarity: c.rarity,
@@ -239,7 +262,7 @@ impl PriceDexEngine {
             slots.push(FfiBinderSlot {
                 card_id: c.id,
                 number: c.number,
-                name_fr: c.name_fr,
+                name: self.shown(c.name_fr, &c.name_en),
                 rarity: c.rarity,
                 image_url: c.image_url,
                 owned_quantity: qty,
@@ -273,7 +296,7 @@ impl PriceDexEngine {
             });
             out.push(FfiSealedProduct {
                 id: p.id,
-                name_fr: p.name_fr,
+                name: self.shown(p.name_fr, &p.name_en),
                 name_en: p.name_en,
                 category: p.category.as_str().to_string(),
                 ean_barcode: p.ean_barcode,
@@ -314,7 +337,7 @@ impl PriceDexEngine {
                 });
                 Ok(Some(FfiSealedProduct {
                     id: p.id,
-                    name_fr: p.name_fr,
+                    name: self.shown(p.name_fr, &p.name_en),
                     name_en: p.name_en,
                     category: p.category.as_str().to_string(),
                     ean_barcode: p.ean_barcode,
@@ -332,50 +355,6 @@ impl PriceDexEngine {
             company: p.company.as_str().to_string(),
             cert_number: p.cert_number,
         })
-    }
-
-    pub fn scan_card_image(
-        &self,
-        image_bytes: Vec<u8>,
-        top_k: u32,
-    ) -> Result<Vec<FfiScanCandidate>, FfiError> {
-        let query_hash = compute_dhash_from_bytes(&image_bytes).map_err(|e| FfiError::Vision {
-            msg: e.to_string(),
-        })?;
-        let index = self
-            .db
-            .list_cards_with_visual_hashes()
-            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        let matches = match_card_by_dhash(query_hash, &index, top_k.max(1) as usize);
-        Ok(matches
-            .into_iter()
-            .map(|m| FfiScanCandidate {
-                card_id: m.card_id,
-                name_fr: m.name_fr,
-                number: m.number,
-                confidence: m.confidence,
-                matched_by_ocr: m.matched_by_ocr,
-            })
-            .collect())
-    }
-
-    /// Hybrid industrial scanner fusing 4-corner perspective rectification + visual hash
-    /// with on-device OCR text hints from ML Kit (Android) or Apple Vision (iOS).
-    pub fn scan_card_hybrid(
-        &self,
-        image_bytes: Vec<u8>,
-        ocr_text_hint: Option<String>,
-        top_k: u32,
-    ) -> Result<Vec<FfiScanCandidate>, FfiError> {
-        let query_hashes = if image_bytes.is_empty() {
-            None
-        } else {
-            compute_dual_dhash_from_bytes(&image_bytes).ok()
-        };
-        self.with_scan_index(|index| {
-            index.match_hybrid(query_hashes, ocr_text_hint.as_deref(), top_k.max(1) as usize)
-        })
-        .map(to_ffi_candidates)
     }
 
     /// Repère une carte sur une image de l'aperçu (plan Y d'une image YUV), pour dessiner son
@@ -399,39 +378,49 @@ impl PriceDexEngine {
         })
     }
 
-    /// Analyse une photo (JPEG/PNG, déjà à l'endroit, ≈ 1600 px de côté long) : repère la
-    /// carte, la redresse et choisit, entre les contours possibles (bord, bordure imprimée,
-    /// pochette, toploader, tête en bas), celui qui ressemble le plus à une carte connue.
-    pub fn locate_card_in_photo(&self, image_bytes: Vec<u8>) -> Result<FfiLocatedCard, FfiError> {
+    /// Analyse une photo (JPEG/PNG, déjà à l'endroit) : repère la carte, même en pochette, dans un
+    /// toploader ou tête en bas, en cherchant le cadrage qui ressemble le plus à une carte connue,
+    /// puis la redresse. La carte est rendue à la définition de la photo, pour bien lire le texte.
+    ///
+    /// `measure_edges` : pré-gradation d'une carte nue, redressée sur son bord physique, dont
+    /// dépend la mesure du centrage, plutôt que sur le cadrage qui la reconnaît le mieux.
+    pub fn locate_card_in_photo(&self, image_bytes: Vec<u8>, measure_edges: bool) -> Result<FfiLocatedCard, FfiError> {
         let img = image::load_from_memory(&image_bytes).map_err(|e| FfiError::Vision { msg: e.to_string() })?;
-        let located = self.with_scan_index(|index| {
-            locate_card(&img, 630, 880, |h| index.nearest_visual_distance(h))
-        })?;
+        let located = locate_guided(&img, VisualIndex::embedded());
+        let quad = if measure_edges { &located.edge } else { &located.quad };
+        let (width, height) = straight_card_size(quad);
+        let card = rectify_card_perspective(&img, quad, width, height);
         let mut jpeg = Vec::new();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
-            .encode_image(&located.image.to_rgb8())
+            .encode_image(&card.to_rgb8())
             .map_err(|e| FfiError::Vision { msg: e.to_string() })?;
         Ok(FfiLocatedCard {
             card_jpeg: jpeg,
-            quad: to_ffi_quad(&located.quad),
+            quad: to_ffi_quad(quad),
             detected: located.detected,
             confidence: located.confidence,
-            visual_hashes: located.match_hashes,
+            visual_signature: located.signature,
         })
     }
 
-    /// Identifie une carte à partir des empreintes de `locate_card_in_photo` et du texte lu
-    /// sur la carte redressée (zones `[HEADER]`, `[FOOTER]`, `[BODY]` acceptées).
+    /// Identifie une carte à partir de l'empreinte visuelle de `locate_card_in_photo` (liste vide :
+    /// texte seul) et du texte lu sur la carte redressée (zones `[HEADER]`, `[FOOTER]`, `[BODY]`
+    /// acceptées). Avec une empreinte, `confidence` est une vraie probabilité : 0,9 veut dire
+    /// « juste neuf fois sur dix ». Rien n'est proposé quand aucune carte connue ne colle.
     pub fn identify_card(
         &self,
-        visual_hashes: Vec<u64>,
+        visual_signature: Vec<f32>,
         ocr_text_hint: Option<String>,
         top_k: u32,
     ) -> Result<Vec<FfiScanCandidate>, FfiError> {
-        self.with_scan_index(|index| {
-            index.match_hybrid_multi(&visual_hashes, ocr_text_hint.as_deref(), top_k.max(1) as usize)
+        let text = ocr_text_hint.as_deref();
+        let similarities = (!visual_signature.is_empty()).then(|| VisualIndex::embedded().similarities(&visual_signature));
+        self.with_scan_index(|index| match (&similarities, text) {
+            (Some(s), _) => index.match_photo(s, text, top_k as usize),
+            (None, Some(t)) => index.match_text(t, top_k as usize),
+            (None, None) => Vec::new(),
         })
-        .map(to_ffi_candidates)
+        .map(|m| self.to_ffi_candidates(m))
     }
 
     pub fn analyze_centering(&self, image_bytes: Vec<u8>) -> Result<FfiCenteringReport, FfiError> {
@@ -470,7 +459,7 @@ impl PriceDexEngine {
             estimated_grade_9_value_cents: roi.estimated_grade_9_value_cents,
             expected_value_cents: roi.expected_value_cents,
             recommended: roi.recommended,
-            verdict: roi.verdict,
+            verdict: if self.english() { english_roi_verdict(&roi) } else { roi.verdict },
         })
     }
 
@@ -539,17 +528,15 @@ impl PriceDexEngine {
     pub fn check_triggered_alerts(&self) -> Result<Vec<FfiTriggeredAlert>, FfiError> {
         let hits = evaluate_price_alerts(&self.db, &self.fx)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        Ok(hits
-            .into_iter()
-            .map(|h| FfiTriggeredAlert {
-                alert_id: h.alert.id,
-                catalog_id: h.alert.catalog_id,
-                direction: h.alert.direction.as_str().to_string(),
-                threshold_cents: h.alert.threshold_cents,
-                current_price_cents: h.current_price_cents,
-                currency: h.currency.as_str().to_string(),
-            })
-            .collect())
+        Ok(hits.into_iter().map(|h| self.to_ffi_alert(h)).collect())
+    }
+
+    /// Alertes franchies depuis le dernier appel, à notifier : une seule fois par franchissement.
+    /// L'alerte se réarme quand le prix repasse de l'autre côté du seuil.
+    pub fn take_new_alerts(&self) -> Result<Vec<FfiTriggeredAlert>, FfiError> {
+        let hits = take_new_alerts(&self.db, &self.fx)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        Ok(hits.into_iter().map(|h| self.to_ffi_alert(h)).collect())
     }
 
     pub fn add_card_to_collection(&self, input: FfiAddCardRequest) -> Result<String, FfiError> {
@@ -655,7 +642,7 @@ impl PriceDexEngine {
                     unit_market_value_cents: e.unit_market_value_cents,
                     total_market_value_cents: e.total_market_value_cents,
                     unrealized_pnl_cents: e.unrealized_pnl_cents,
-                    liquidity_label: liquidity_label(e.liquidity_tier).to_string(),
+                    liquidity_label: liquidity_label(e.liquidity_tier, self.english()).to_string(),
                     liquidity_score: e.liquidity_score,
                     added_at_unix: e.added_at_unix,
                 })
@@ -723,7 +710,7 @@ impl PriceDexEngine {
     pub fn create_trade_session(&self, currency: String) -> Result<FfiTradeBalance, FfiError> {
         let cur = Currency::from_str_code(&currency).unwrap_or(Currency::Eur);
         let session = TradeSession::new(cur);
-        let balance = session_to_ffi_balance(&session);
+        let balance = session_to_ffi_balance(&session, self.english());
         let mut guard = self.trades.lock().map_err(|_| FfiError::Trade {
             msg: "trade lock poisoned".into(),
         })?;
@@ -780,7 +767,7 @@ impl PriceDexEngine {
                 unit_value_cents,
             })
             .map_err(|e| FfiError::Trade { msg: e.to_string() })?;
-        Ok(session_to_ffi_balance(session))
+        Ok(session_to_ffi_balance(session, self.english()))
     }
 
     pub fn get_trade_qr_uri(&self, session_id: String) -> Result<String, FfiError> {
@@ -845,7 +832,7 @@ impl PriceDexEngine {
         session
             .remove_item(&item_id)
             .map_err(|e| FfiError::Trade { msg: e.to_string() })?;
-        Ok(session_to_ffi_balance(session))
+        Ok(session_to_ffi_balance(session, self.english()))
     }
 
     /// Importe la table scannée sur le téléphone de l'autre, vue de mon côté : ce qu'il donne,
@@ -854,7 +841,7 @@ impl PriceDexEngine {
         let session = TradeSession::from_qr_uri(&qr_uri)
             .map_err(|e| FfiError::Trade { msg: e.to_string() })?
             .mirrored();
-        let balance = session_to_ffi_balance(&session);
+        let balance = session_to_ffi_balance(&session, self.english());
         let mut guard = self.trades.lock().map_err(|_| FfiError::Trade {
             msg: "trade lock poisoned".into(),
         })?;
@@ -1054,7 +1041,7 @@ impl PriceDexEngine {
                 .into_iter()
                 .map(|m| FfiCardMover {
                     card_id: m.card_id,
-                    name_fr: m.name_fr,
+                    name: self.shown(m.name_fr, &m.name_en),
                     number: m.number,
                     image_url: m.image_url,
                     previous_cents: m.previous_cents,
@@ -1108,7 +1095,7 @@ impl PriceDexEngine {
         let trend_quote = fr_history
             .iter()
             .rev()
-            .find(|q| q.source == PriceSource::CardmarketTrend);
+            .find(|q| q.source.is_cardmarket_reference());
         let floor_eur = floor_quote.map(|q| {
             self.fx
                 .convert_minor(q.price_cents, q.currency, Currency::Eur)
@@ -1176,7 +1163,12 @@ impl PriceDexEngine {
                 (Some(Holo), "holo", "Holo", 1.15),
                 (None, "pokeball_reverse", "Poké Ball Rev.", 1.85),
                 (None, "masterball_reverse", "Master Ball Rev.", 3.60),
-                (Some(FirstEdition), "first_edition", "1ère Édition", 2.40),
+                (
+                    Some(FirstEdition),
+                    "first_edition",
+                    finish_label(FirstEdition, self.english()),
+                    2.40,
+                ),
             ]
         };
         let default_mult = variant_defs
@@ -1205,7 +1197,7 @@ impl PriceDexEngine {
                 .filter_map(|(finish, eur)| {
                     eur.map(|price_cents| FfiVariantPrice {
                         finish: finish.as_str().to_string(),
-                        label: finish_label(finish).to_string(),
+                        label: finish_label(finish, self.english()).to_string(),
                         price_cents,
                         is_estimate: false,
                     })
@@ -1278,6 +1270,19 @@ impl PriceDexEngine {
             .is_in_wishlist(&card.id)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
 
+        let no_price_reason = if reference_eur.is_some() {
+            None
+        } else if card.set_id.starts_with("pkmn-jp-") {
+            Some("japanese")
+        } else {
+            let set = self
+                .db
+                .get_set(&card.set_id)
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+            let pocket = set.is_some_and(|s| s.series.contains("Pocket"));
+            Some(if pocket { "pocket" } else { "unknown" })
+        };
+
         let sales_30d = fr_history.last().map(|q| q.sales_30d).unwrap_or(0);
         Ok(FfiCardDetail {
             card: FfiCard {
@@ -1285,7 +1290,7 @@ impl PriceDexEngine {
                 game: card.game.as_str().to_string(),
                 set_id: card.set_id,
                 number: card.number,
-                name_fr: card.name_fr,
+                name: self.shown(card.name_fr, &card.name_en),
                 name_en: card.name_en,
                 name_jp: card.name_jp,
                 rarity: card.rarity,
@@ -1307,6 +1312,7 @@ impl PriceDexEngine {
             price_source: reference_quote.map(|q| q.source.as_str().to_string()),
             price_recorded_at_iso: reference_quote.map(|q| q.recorded_at.to_rfc3339()),
             default_finish: card.default_finish.as_str().to_string(),
+            no_price_reason: no_price_reason.map(str::to_string),
         })
     }
 
@@ -1368,9 +1374,9 @@ impl PriceDexEngine {
         for q in &fr {
             let day = days.entry(q.recorded_at.date_naive()).or_default();
             match q.source {
-                PriceSource::CardmarketTrend => {
+                PriceSource::CardmarketTrend | PriceSource::CardmarketEstimate => {
                     day.price = Some(eur(q));
-                    day.estimated = false;
+                    day.estimated = q.source == PriceSource::CardmarketEstimate;
                     current = Some(q);
                 }
                 PriceSource::CardmarketAverage if day.price.is_none() => {
@@ -1385,8 +1391,9 @@ impl PriceDexEngine {
         for p in &remote {
             let day = days.entry(p.day).or_default();
             if let Some(t) = p.trend_cents {
+                // Même valeur que l'estimation relevée par le téléphone : reste une estimation.
+                day.estimated &= day.price == Some(t);
                 day.price = Some(t);
-                day.estimated = false;
             }
             if p.sales_cents.is_some() {
                 day.sales = p.sales_cents;
@@ -1512,7 +1519,7 @@ impl PriceDexEngine {
                             .get_set(&c.set_id)
                             .ok()
                             .flatten()
-                            .map(|s| s.name_fr)
+                            .map(|s| self.shown(s.name_fr, &s.name_en))
                             .unwrap_or_default();
                         set_names.insert(c.set_id.clone(), n.clone());
                         n
@@ -1521,7 +1528,7 @@ impl PriceDexEngine {
                 return Some(FfiTrendItem {
                     item_kind: "card".into(),
                     catalog_id: c.id,
-                    name: c.name_fr,
+                    name: self.shown(c.name_fr, &c.name_en),
                     subtitle: [set_name, c.number]
                         .into_iter()
                         .filter(|s| !s.is_empty())
@@ -1539,7 +1546,7 @@ impl PriceDexEngine {
             Some(FfiTrendItem {
                 item_kind: "sealed".into(),
                 catalog_id: p.id,
-                name: p.name_fr,
+                name: self.shown(p.name_fr, &p.name_en),
                 subtitle: String::new(),
                 image_url: None,
                 sealed_category: Some(p.category.as_str().to_string()),
@@ -1599,7 +1606,7 @@ impl PriceDexEngine {
                         game: c.game.as_str().to_string(),
                         set_id: c.set_id,
                         number: c.number,
-                        name_fr: c.name_fr,
+                        name: self.shown(c.name_fr, &c.name_en),
                         name_en: c.name_en,
                         name_jp: c.name_jp,
                         rarity: c.rarity,
@@ -1636,7 +1643,7 @@ impl PriceDexEngine {
                     rarity_tier: self.rarity_tier_of(&c, &totals),
                     card_id: c.id,
                     number: c.number,
-                    name_fr: c.name_fr,
+                    name: self.shown(c.name_fr, &c.name_en),
                     rarity: c.rarity,
                     image_url: c.image_url,
                     owned_quantity: qty,
@@ -1661,7 +1668,7 @@ impl PriceDexEngine {
                 .into_iter()
                 .map(|s| FfiPokedexSlot {
                     pokedex_number: s.pokedex_number,
-                    name_fr: s.name_fr,
+                    name: self.shown(s.name_fr, &s.name_en),
                     name_en: s.name_en,
                     representative_card_id: s.representative_card_id,
                     image_url: s.image_url,
@@ -1711,25 +1718,16 @@ impl PriceDexEngine {
 
     /// Scanne une page complète de classeur 3×3 en une seule photo (hors-ligne, Rust).
     pub fn scan_binder_page(&self, image_bytes: Vec<u8>) -> Result<Vec<FfiBinderPageMatch>, FfiError> {
-        let mut cache_guard = self.scan_cache.lock().map_err(|_| FfiError::Database {
-            msg: "scan cache mutex poisoned".into(),
-        })?;
-        if cache_guard.is_none() {
-            let loaded = self
-                .db
-                .list_all_cards(250_000)
-                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-            *cache_guard = Some(loaded);
-        }
-        let cards = cache_guard.as_deref().unwrap_or(&[]);
-        let matches = pricedex_vision::scan_binder_page_3x3(&image_bytes, cards)
+        let page = image::load_from_memory(&image_bytes).map_err(|e| FfiError::Vision { msg: e.to_string() })?;
+        let matches = self
+            .with_scan_index(|index| pricedex_vision::scan_binder_page_3x3(&page, VisualIndex::embedded(), index))?
             .map_err(|e| FfiError::Vision { msg: e.to_string() })?;
         Ok(matches
             .into_iter()
             .map(|m| FfiBinderPageMatch {
                 slot_index: m.slot_index,
+                name: self.shown_by_id(&m.card_id, m.name_fr),
                 card_id: m.card_id,
-                name_fr: m.name_fr,
                 number: m.number,
                 confidence: m.confidence,
             })
@@ -1775,7 +1773,7 @@ impl PriceDexEngine {
                 game: c.game.as_str().to_string(),
                 set_id: c.set_id,
                 number: c.number,
-                name_fr: c.name_fr,
+                name: self.shown(c.name_fr, &c.name_en),
                 name_en: c.name_en,
                 name_jp: c.name_jp,
                 rarity: c.rarity,
@@ -1822,7 +1820,7 @@ impl PriceDexEngine {
                 rarity_tier: self.rarity_tier_of(&c, &totals),
                 card_id: c.id,
                 number: c.number,
-                name_fr: c.name_fr,
+                name: self.shown(c.name_fr, &c.name_en),
                 rarity: c.rarity,
                 image_url: c.image_url,
                 owned_quantity: owned,
@@ -1906,7 +1904,7 @@ impl PriceDexEngine {
             let card = self.db.get_card_by_id(&a.catalog_id).ok().flatten();
             let card_name = card
                 .as_ref()
-                .map(|c| format!("{} ({})", c.name_fr, c.number))
+                .map(|c| format!("{} ({})", self.shown(c.name_fr.clone(), &c.name_en), c.number))
                 .unwrap_or_else(|| a.catalog_id.clone());
             let finish = card
                 .as_ref()
@@ -1979,7 +1977,7 @@ impl PriceDexEngine {
                 rarity_tier: self.rarity_tier_of(&c, &totals),
                 card_id: c.id,
                 number: c.number,
-                name_fr: c.name_fr,
+                name: self.shown(c.name_fr, &c.name_en),
                 rarity: c.rarity,
                 image_url: c.image_url,
                 owned_quantity: qty,
@@ -2003,22 +2001,29 @@ impl PriceDexEngine {
     }
 }
 
-fn liquidity_label(tier: LiquidityTier) -> &'static str {
+fn liquidity_label(tier: LiquidityTier, english: bool) -> &'static str {
     match tier {
+        LiquidityTier::High if english => "Sells very fast",
         LiquidityTier::High => "Très liquide",
+        LiquidityTier::Medium if english => "Sells easily",
         LiquidityTier::Medium => "Liquide",
+        LiquidityTier::Low if english => "Sells slowly",
         LiquidityTier::Low => "Peu liquide",
+        LiquidityTier::Illiquid if english => "Rare / hard to sell",
         LiquidityTier::Illiquid => "Rare / Illiquide",
         // Volume de ventes inconnu : les apps n'affichent pas de libellé vide.
         LiquidityTier::Unknown => "",
     }
 }
 
-fn session_to_ffi_balance(session: &TradeSession) -> FfiTradeBalance {
+fn session_to_ffi_balance(session: &TradeSession, english: bool) -> FfiTradeBalance {
     let b = session.compute_balance();
     let verdict = match b.verdict {
+        FairnessVerdict::Balanced if english => "Balanced (±5%)",
         FairnessVerdict::Balanced => "Équilibré (±5%)",
+        FairnessVerdict::FavorsMine if english => "In your favour",
         FairnessVerdict::FavorsMine => "À ton avantage",
+        FairnessVerdict::FavorsPartner if english => "In your partner's favour",
         FairnessVerdict::FavorsPartner => "À l'avantage du partenaire",
     };
     FfiTradeBalance {
@@ -2033,9 +2038,30 @@ fn session_to_ffi_balance(session: &TradeSession) -> FfiTradeBalance {
     }
 }
 
+/// Même conclusion que `GradingRoiEstimate::verdict`, en anglais.
+fn english_roi_verdict(roi: &pricedex_pricing::GradingRoiEstimate) -> String {
+    let eur = |cents: i64| cents as f64 / 100.0;
+    let company = roi.company.as_str();
+    if roi.recommended {
+        format!("Worth it: expected net gain of €{:.2} with {company}", eur(roi.expected_value_cents))
+    } else if roi.net_profit_if_10_cents > 0 {
+        format!(
+            "Risky: only pays off with a {company} 10 (+€{:.2}), likely loss with a 9 (€{:.2})",
+            eur(roi.net_profit_if_10_cents),
+            eur(roi.net_profit_if_9_cents)
+        )
+    } else {
+        "Not worth grading: better to keep or sell the card raw.".into()
+    }
+}
+
 /// Libellé d'une finition pour la fiche carte.
-fn finish_label(finish: CardFinish) -> &'static str {
+fn finish_label(finish: CardFinish, english: bool) -> &'static str {
     match finish {
+        CardFinish::AltArt if english => "Alt. art",
+        CardFinish::SecretRare if english => "Secret rare",
+        CardFinish::FirstEdition if english => "1st Edition",
+        CardFinish::StampedPromo if english => "Stamped promo",
         CardFinish::Normal => "Normal",
         CardFinish::ReverseHolo => "Reverse Holo",
         CardFinish::Holo => "Holo",
@@ -2048,6 +2074,45 @@ fn finish_label(finish: CardFinish) -> &'static str {
 }
 
 impl PriceDexEngine {
+    fn english(&self) -> bool {
+        self.english.load(Ordering::Relaxed)
+    }
+
+    /// Nom à afficher dans la langue de l'app.
+    fn shown(&self, name_fr: String, name_en: &str) -> String {
+        if self.english() && !name_en.trim().is_empty() {
+            name_en.to_string()
+        } else {
+            name_fr
+        }
+    }
+
+    /// Comme [`Self::shown`], quand seul le nom français est connu.
+    fn shown_by_id(&self, card_id: &str, name_fr: String) -> String {
+        if !self.english() {
+            return name_fr;
+        }
+        match self.db.get_card_by_id(card_id) {
+            Ok(Some(card)) => self.shown(name_fr, &card.name_en),
+            _ => name_fr,
+        }
+    }
+
+    fn to_ffi_alert(&self, hit: pricedex_pricing::TriggeredAlert) -> FfiTriggeredAlert {
+        let card = self.db.get_card_by_id(&hit.alert.catalog_id).ok().flatten();
+        FfiTriggeredAlert {
+            card_name: card
+                .map(|c| format!("{} ({})", self.shown(c.name_fr, &c.name_en), c.number))
+                .unwrap_or_else(|| hit.alert.catalog_id.clone()),
+            alert_id: hit.alert.id,
+            catalog_id: hit.alert.catalog_id,
+            direction: hit.alert.direction.as_str().to_string(),
+            threshold_cents: hit.alert.threshold_cents,
+            current_price_cents: hit.current_price_cents,
+            currency: hit.currency.as_str().to_string(),
+        }
+    }
+
     /// Carte du catalogue avec sa cote NM en euros (référence française, finition par défaut).
     fn card_with_price(&self, c: Card) -> Result<FfiCard, FfiError> {
         let quote = self
@@ -2063,7 +2128,7 @@ impl PriceDexEngine {
             game: c.game.as_str().to_string(),
             set_id: c.set_id,
             number: c.number,
-            name_fr: c.name_fr,
+            name: self.shown(c.name_fr, &c.name_en),
             name_en: c.name_en,
             name_jp: c.name_jp,
             rarity: c.rarity,
@@ -2091,12 +2156,25 @@ impl PriceDexEngine {
                 id: s.id,
                 game: s.game.as_str().to_string(),
                 code: s.code,
-                name_fr: s.name_fr,
+                name: self.shown(s.name_fr, &s.name_en),
                 name_en: s.name_en,
                 series: s.series,
                 total_cards: s.total_cards,
             })
             .collect())
+    }
+
+    fn to_ffi_candidates(&self, matches: Vec<pricedex_vision::ScanCandidate>) -> Vec<FfiScanCandidate> {
+        matches
+            .into_iter()
+            .map(|m| FfiScanCandidate {
+                name: self.shown_by_id(&m.card_id, m.name_fr),
+                card_id: m.card_id,
+                number: m.number,
+                confidence: m.confidence,
+                matched_by_ocr: m.matched_by_ocr,
+            })
+            .collect()
     }
 
     /// Construit l'index de reconnaissance au premier scan puis le réutilise.
@@ -2105,7 +2183,7 @@ impl PriceDexEngine {
             msg: "scan index mutex poisoned".into(),
         })?;
         if idx_guard.is_none() {
-            let cards = self
+            let mut cards = self
                 .db
                 .list_all_cards(250_000)
                 .map_err(|e| FfiError::Database { msg: e.to_string() })?;
@@ -2113,6 +2191,10 @@ impl PriceDexEngine {
                 .db
                 .list_sets(None)
                 .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+            // Les cartes du jeu mobile Pokémon Pocket n'existent pas en vrai.
+            let digital: HashSet<&str> =
+                sets_vec.iter().filter(|s| s.series.contains("Pokémon Pocket")).map(|s| s.id.as_str()).collect();
+            cards.retain(|c| !digital.contains(c.set_id.as_str()));
             let set_meta: HashMap<String, SetScanMeta> = sets_vec
                 .into_iter()
                 .map(|s| {
@@ -2125,10 +2207,18 @@ impl PriceDexEngine {
                     )
                 })
                 .collect();
-            *idx_guard = Some(ScanIndex::build(&cards, &set_meta));
+            *idx_guard = Some(ScanIndex::build(&cards, &set_meta, VisualIndex::embedded()));
         }
         Ok(f(idx_guard.as_ref().expect("scan index initialized")))
     }
+}
+
+/// Taille de la carte redressée : celle qu'elle a dans la photo, entre 630 et 1260 px de large.
+fn straight_card_size(q: &CardQuad) -> (u32, u32) {
+    let side = |a: Point2f, b: Point2f| (a.x - b.x).hypot(a.y - b.y);
+    let seen = side(q.top_left, q.top_right).max(side(q.bottom_left, q.bottom_right));
+    let width = (seen.round() as u32).clamp(630, 1260);
+    (width, (width as f32 * 88.0 / 63.0).round() as u32)
 }
 
 fn to_ffi_quad(q: &CardQuad) -> FfiCardQuad {
@@ -2142,19 +2232,6 @@ fn to_ffi_quad(q: &CardQuad) -> FfiCardQuad {
         bl_x: q.bottom_left.x,
         bl_y: q.bottom_left.y,
     }
-}
-
-fn to_ffi_candidates(matches: Vec<pricedex_vision::ScanCandidate>) -> Vec<FfiScanCandidate> {
-    matches
-        .into_iter()
-        .map(|m| FfiScanCandidate {
-            card_id: m.card_id,
-            name_fr: m.name_fr,
-            number: m.number,
-            confidence: m.confidence,
-            matched_by_ocr: m.matched_by_ocr,
-        })
-        .collect()
 }
 
 /// Logo TCGdex d'une extension, à partir de l'image d'une de ses cartes :
@@ -2252,7 +2329,7 @@ mod tests {
 
         // Hybrid OCR scan identifies exact card even without image bytes
         let hybrid = engine
-            .scan_card_hybrid(vec![], Some("Dracaufeu ex 199/165".to_string()), 3)
+            .identify_card(vec![], Some("Dracaufeu ex 199/165".to_string()), 3)
             .unwrap();
         assert_eq!(hybrid[0].card_id, "pkmn-sv3pt5-199");
         assert!(hybrid[0].matched_by_ocr);
@@ -2368,7 +2445,7 @@ mod tests {
 
         // Warmup builds ScanIndex once
         let t_build = std::time::Instant::now();
-        let _ = engine.scan_card_hybrid(vec![], Some("[HEADER]\nPikachu\n[FOOTER]\n58/102".into()), 3).unwrap();
+        let _ = engine.identify_card(vec![], Some("[HEADER]\nPikachu\n[FOOTER]\n58/102".into()), 3).unwrap();
         let build_ms = t_build.elapsed().as_millis();
 
         let cases: &[(&str, &str, &str)] = &[
@@ -2406,7 +2483,7 @@ mod tests {
 
         for &(label, ocr, expected_id) in cases {
             let t0 = std::time::Instant::now();
-            let res = engine.scan_card_hybrid(vec![], Some(ocr.to_string()), 3).unwrap();
+            let res = engine.identify_card(vec![], Some(ocr.to_string()), 3).unwrap();
             let elapsed_ms = t0.elapsed().as_millis();
             println!(
                 "  [{elapsed_ms} ms] {label} -> top1={} ({:.0}%)",
@@ -2423,12 +2500,12 @@ mod tests {
             assert!(
                 ok,
                 "{label}: expected {expected_id}, got top3={:?}",
-                res.iter().map(|c| (&c.card_id, &c.name_fr, &c.number, c.confidence)).collect::<Vec<_>>()
+                res.iter().map(|c| (&c.card_id, &c.name, &c.number, c.confidence)).collect::<Vec<_>>()
             );
         }
 
         // Empty OCR + no image -> must return empty (zero false positives)
-        let empty = engine.scan_card_hybrid(vec![], Some("".into()), 3).unwrap();
+        let empty = engine.identify_card(vec![], Some("".into()), 3).unwrap();
         assert!(empty.is_empty());
         println!("Full catalog ScanIndex build={build_ms}ms, all 6 real-world cases PASSED!");
     }
@@ -2476,11 +2553,10 @@ mod tests {
         );
     }
     #[test]
-    fn photo_scan_locates_tilted_card_and_identifies_it() {
+    fn photo_scan_straightens_a_tilted_card_and_does_not_invent_a_name() {
         use image::{DynamicImage, Rgb, RgbImage};
 
         let engine = PriceDexEngine::open_in_memory().unwrap();
-        let mut card = engine.db.list_all_cards(10).unwrap().remove(0);
 
         // Carte de 252 × 352 avec une illustration bien marquée.
         let face = RgbImage::from_fn(252, 352, |x, y| {
@@ -2492,8 +2568,6 @@ mod tests {
                 Rgb([v, 255 - v, (x / 2) as u8])
             }
         });
-        card.visual_hash = Some(pricedex_vision::compute_dhash(&DynamicImage::ImageRgb8(face.clone())));
-        engine.db.upsert_card(&card).unwrap();
 
         // Photo 900 × 1200 : la carte inclinée de 9° sur un fond de bois sombre.
         let ang = 9f32.to_radians();
@@ -2515,14 +2589,18 @@ mod tests {
             .encode_image(&DynamicImage::ImageRgb8(photo))
             .unwrap();
 
-        let located = engine.locate_card_in_photo(jpeg).unwrap();
+        let located = engine.locate_card_in_photo(jpeg, false).unwrap();
         assert!(located.detected);
-        assert!(located.visual_hashes.len() >= 2);
+        assert!(!located.visual_signature.is_empty());
         let decoded = image::load_from_memory(&located.card_jpeg).unwrap();
         assert_eq!((decoded.width(), decoded.height()), (630, 880));
+        // Coin haut-gauche de la carte dans la photo, à 5 % de sa largeur près.
+        let expected = (cx - (126.0 * ang.cos() - 176.0 * ang.sin()) * scale, cy - (126.0 * ang.sin() + 176.0 * ang.cos()) * scale);
+        let gap = (located.quad.tl_x - expected.0).hypot(located.quad.tl_y - expected.1);
+        assert!(gap < 0.05 * 252.0 * scale, "{gap}");
 
-        let matches = engine.identify_card(located.visual_hashes, None, 3).unwrap();
-        assert_eq!(matches.first().map(|m| m.card_id.as_str()), Some(card.id.as_str()));
+        // Cette carte n'existe pas : aucun nom plutôt qu'un nom inventé.
+        assert!(engine.identify_card(located.visual_signature, None, 3).unwrap().is_empty());
 
         // Aperçu caméra : plan Y en orientation capteur (90°), avec du rembourrage de ligne.
         let gray = image::imageops::rotate270(&image::load_from_memory(&located.card_jpeg).unwrap().to_luma8());
@@ -2624,6 +2702,7 @@ mod tests {
                 ],
                 avg7: None,
                 avg30: None,
+                ..Default::default()
             }],
             now,
             10,

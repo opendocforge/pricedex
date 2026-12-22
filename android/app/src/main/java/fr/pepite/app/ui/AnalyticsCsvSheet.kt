@@ -95,7 +95,7 @@ fun AnalyticsCsvSheet(
                         Spacer(Modifier.height(4.dp))
                         val pos = analytics.realizedProfitCents >= 0L
                         Text(
-                            text = "${if (pos) "+" else ""}${String.format("%.2f €", analytics.realizedProfitCents / 100.0)}",
+                            text = "${if (pos) "+" else ""}${formatCents(analytics.realizedProfitCents)}",
                             style = MaterialTheme.typography.titleMedium,
                             color = if (pos) ObsidianPalette.Gain else ObsidianPalette.Danger,
                             fontWeight = FontWeight.Bold
@@ -258,9 +258,9 @@ fun AnalyticsCsvSheet(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Column {
-                                    Text(m.nameFr, style = MaterialTheme.typography.bodyMedium, color = ObsidianPalette.TextPrimary, fontWeight = FontWeight.Medium)
+                                    Text(m.name, style = MaterialTheme.typography.bodyMedium, color = ObsidianPalette.TextPrimary, fontWeight = FontWeight.Medium)
                                     Text(
-                                        text = "#${m.number} · ${String.format("%.2f € → %.2f €", m.previousCents / 100.0, m.currentCents / 100.0)}",
+                                        text = "#${m.number} · ${formatCents(m.previousCents)} → ${formatCents(m.currentCents)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ObsidianPalette.TextMuted
                                     )
@@ -298,13 +298,13 @@ fun AnalyticsCsvSheet(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(s.displayName, style = MaterialTheme.typography.bodyMedium, color = ObsidianPalette.TextPrimary)
                                 Text(
-                                    text = "${s.language} · ${s.condition} · Vendue ${String.format("%.2f €", s.soldPriceCents / 100.0)}",
+                                    text = "${s.language} · ${s.condition} · ${stringResource(R.string.sold_for, formatCents(s.soldPriceCents))}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ObsidianPalette.TextMuted
                                 )
                             }
                             StatusPill(
-                                text = "${if (pos) "+" else ""}${String.format("%.2f €", s.realizedProfitCents / 100.0)}",
+                                text = "${if (pos) "+" else ""}${formatCents(s.realizedProfitCents)}",
                                 textColor = if (pos) ObsidianPalette.Gain else ObsidianPalette.Danger,
                                 backgroundColor = if (pos) ObsidianPalette.GainTint else ObsidianPalette.DangerTint
                             )

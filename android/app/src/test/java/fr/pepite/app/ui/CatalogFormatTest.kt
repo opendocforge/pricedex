@@ -30,6 +30,15 @@ class CatalogFormatTest {
     }
 
     @Test
+    fun thousandsAreSeparated() {
+        fun plain(s: String) = s.replace('\u00a0', ' ').replace('\u202f', ' ')
+        assertEquals("12 345,60 €", plain(formatCents(1_234_560)))
+        assertEquals("-1 234,56 €", plain(formatCents(-123_456)))
+        assertEquals("1 235 €", plain(formatCompactEuroCents(123_456)))
+        assertEquals("1 235 €", plain(formatGalleryPrice(123_456, "EUR")))
+    }
+
+    @Test
     fun yenHasNoDecimals() {
         assertEquals("12\u202f345 ¥", formatMoney(12345, "JPY").replace('\u00a0', '\u202f'))
     }

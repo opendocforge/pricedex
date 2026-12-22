@@ -127,7 +127,7 @@ fun SealedDetailSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = product.nameFr,
+                        text = product.name,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = ObsidianPalette.TextPrimary,
@@ -230,7 +230,7 @@ fun SealedDetailSheet(
                         ) {
                             CardArtworkImage(
                                 imageUrl = imageUrl,
-                                cardName = product.nameFr,
+                                cardName = product.name,
                                 cardNumber = "BOX",
                                 thumbnail = false,
                                 modifier = Modifier.fillMaxSize()
@@ -269,7 +269,7 @@ fun SealedDetailSheet(
                                         letterSpacing = 1.sp
                                     )
                                     Text(
-                                        text = if (marketCents > 0L) formatSealedEuroCents(marketCents) else stringResource(R.string.price_unavailable),
+                                        text = if (marketCents > 0L) formatCents(marketCents) else stringResource(R.string.price_unavailable),
                                         style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
                                         color = when {
                                             marketCents <= 0L -> ObsidianPalette.TextSecondary
@@ -312,7 +312,7 @@ fun SealedDetailSheet(
                     }
 
                     // Liens directs marchés (Cardmarket, eBay Vendus, Vinted)
-                    val encodedQuery = Uri.encode(product.nameFr)
+                    val encodedQuery = Uri.encode(product.name)
                     // Cardmarket : fiche exacte du produit quand le flux de prix l'a reliée, sinon recherche.
                     MarketLinkButtons(marketLinks)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -335,7 +335,7 @@ fun SealedDetailSheet(
                             )
                             SealedInfoRow(stringResource(R.string.sealed_info_category), categoryLabel)
                             SealedInfoRow("Langue catalogue", product.language.ifBlank { "FR" })
-                            if (product.nameEn.isNotBlank() && product.nameEn != product.nameFr) {
+                            if (product.nameEn.isNotBlank() && product.nameEn != product.name) {
                                 SealedInfoRow(stringResource(R.string.sealed_info_name_en), product.nameEn)
                             }
                             product.eanBarcode?.takeIf { it.isNotBlank() }?.let { ean ->
@@ -374,7 +374,7 @@ fun SealedDetailSheet(
                                 ) {
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
-                                            text = stringResource(R.string.sealed_copy_line, entry.quantity.toInt(), formatSealedEuroCents(entry.totalMarketValueCents)),
+                                            text = stringResource(R.string.sealed_copy_line, entry.quantity.toInt(), formatCents(entry.totalMarketValueCents)),
                                             style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                                             color = ObsidianPalette.TextPrimary,
                                             fontWeight = FontWeight.SemiBold
@@ -382,10 +382,10 @@ fun SealedDetailSheet(
                                         val pnl = entry.unrealizedPnlCents
                                         val purchaseEst = pnl?.let { entry.totalMarketValueCents - it }
                                         val subParts = buildList {
-                                            purchaseEst?.takeIf { it >= 0L }?.let { add(context.getString(R.string.paid_label, formatSealedEuroCents(it))) }
+                                            purchaseEst?.takeIf { it >= 0L }?.let { add(context.getString(R.string.paid_label, formatCents(it))) }
                                             pnl?.let {
                                                 val sign = if (it >= 0L) "+" else ""
-                                                add("P&L $sign${formatSealedEuroCents(it)}")
+                                                add("P&L $sign${formatCents(it)}")
                                             }
                                             if (entry.liquidityLabel.isNotBlank()) add(entry.liquidityLabel)
                                         }
@@ -465,7 +465,7 @@ fun SealedDetailSheet(
             onDismissRequest = { showAddDialog = false },
             containerColor = ObsidianPalette.Surface,
             titleContentColor = ObsidianPalette.TextPrimary,
-            title = { Text(stringResource(R.string.add_item, product.nameFr), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
+            title = { Text(stringResource(R.string.add_item, product.name), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -500,7 +500,7 @@ fun SealedDetailSheet(
                             ) {
                                 Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
                                     Text(
-                                        "${if (isEstimate) "Estimation" else "Cote"} (${formatSealedEuroCents(marketCents)})",
+                                        stringResource(if (isEstimate) R.string.estimate_value else R.string.market_price_value, formatCents(marketCents)),
                                         fontSize = 11.sp,
                                         color = ObsidianPalette.TextSecondary,
                                         maxLines = 1
@@ -595,7 +595,7 @@ fun SealedDetailSheet(
             titleContentColor = ObsidianPalette.TextPrimary,
             textContentColor = ObsidianPalette.TextSecondary,
             title = { Text(stringResource(R.string.remove_copy_q)) },
-            text = { Text(stringResource(R.string.remove_sealed_q, entry.quantity.toString(), product.nameFr)) },
+            text = { Text(stringResource(R.string.remove_sealed_q, entry.quantity.toString(), product.name)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -662,7 +662,7 @@ fun SealedDetailSheet(
                             runCatching { onEngine { engine.markEntrySoldWithFees(entry.entryId, soldCents, feesCents, "EUR") } }
                                 .onSuccess {
                                     val sign = if (it.realizedProfitCents >= 0) "+" else ""
-                                    feedback = context.getString(R.string.sealed_sold, "$sign${formatSealedEuroCents(it.realizedProfitCents)}")
+                                    feedback = context.getString(R.string.sealed_sold, "$sign${formatCents(it.realizedProfitCents)}")
                                     onCollectionChanged()
                                 }
                                 .onFailure { feedback = context.getString(R.string.err_sale_not_saved_detail, it.message ?: it.javaClass.simpleName) }
@@ -706,7 +706,7 @@ fun SealedDetailSheet(
                 ) {
                     CardArtworkImage(
                         imageUrl = imageUrl,
-                        cardName = product.nameFr,
+                        cardName = product.name,
                         cardNumber = "BOX",
                         thumbnail = false,
                         modifier = Modifier.fillMaxSize()
@@ -777,6 +777,3 @@ internal fun buildSealedArtworkUrl(sealedId: String): String? {
         "https://tcgplayer-cdn.tcgplayer.com/product/${tail}_in_400x400.jpg"
     } else null
 }
-
-private fun formatSealedEuroCents(cents: Long): String = String.format("%.2f €", cents / 100.0)
-

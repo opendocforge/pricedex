@@ -42,7 +42,7 @@ struct CatalogView: View {
             if let game, sealedGameCode(p.id) != game { return false }
             if let category, p.category != category { return false }
             if terms.isEmpty { return true }
-            let hay = "\(p.nameFr) \(p.nameEn) \(sealedCategoryLabel(p.category)) \(p.eanBarcode ?? "")".lowercased()
+            let hay = "\(p.name) \(p.nameEn) \(sealedCategoryLabel(p.category)) \(p.eanBarcode ?? "")".lowercased()
             return terms.allSatisfy { hay.contains($0) }
         }
         guard category == nil && terms.isEmpty else { return base }
@@ -96,7 +96,7 @@ struct CatalogView: View {
             SealedDetailSheetView(sealedId: ref.id).environmentObject(store)
         }
         .confirmationDialog(
-            pendingSealed?.nameFr ?? "",
+            pendingSealed?.name ?? "",
             isPresented: Binding(get: { pendingSealed != nil }, set: { if !$0 { pendingSealed = nil } }),
             titleVisibility: .visible
         ) {
@@ -123,7 +123,7 @@ struct CatalogView: View {
                 HStack(spacing: 12) {
                     CardThumb(url: card.imageUrl)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(card.nameFr)
+                        Text(card.name)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Obsidian.textPrimary)
                             .lineLimit(1)
@@ -246,7 +246,7 @@ struct CatalogView: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(product.nameFr)
+                Text(product.name)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Obsidian.textPrimary)
                     .lineLimit(2)
@@ -303,10 +303,10 @@ struct CatalogView: View {
         )
         do {
             _ = try store.engine.addSealedToCollection(input: req)
-            feedback = "✓ \(product.nameFr) ajouté à ta collection"
+            feedback = tr("✓ \(product.name) ajouté à ta collection")
             store.refreshPortfolio()
         } catch {
-            store.addCardError = "\(product.nameFr) n'a pas été ajouté à la collection : \(PriceDexStore.describe(error))"
+            store.addCardError = tr("\(product.name) n'a pas été ajouté à la collection : \(PriceDexStore.describe(error))")
         }
     }
 }

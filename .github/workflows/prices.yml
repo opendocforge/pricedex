@@ -34,6 +34,7 @@ jobs:
           mkdir -p feed
           if git fetch --depth 1 origin price-feed; then
             git show FETCH_HEAD:status.json > /tmp/prev-status.json 2>/dev/null || true
+            git show FETCH_HEAD:prices.json > /tmp/prev-prices.json 2>/dev/null || true
             for dir in history refs; do
               git archive FETCH_HEAD "$dir" 2>/dev/null | tar -x -C feed || echo "pas encore de $dir/"
             done
@@ -46,8 +47,9 @@ jobs:
           cargo run --release -p pricedex-importer --bin pricedex-pricefeed -- \
             --catalog /tmp/catalog.db --out feed/prices.json --concurrency 16 \
             --history-dir feed/history --trends-out feed/trends.json \
-            --ptcg-cache feed/refs/ptcg-ids.json
-          jq '{generated_at, source, cards: (.entries | length)}' feed/prices.json | tee feed/status.json
+            --ptcg-cache feed/refs/ptcg-ids.json --previous-feed /tmp/prev-prices.json
+          jq '{generated_at, source, cards: (.entries | length), estimated: ([.entries[] | select(.e)] | length)}' \
+            feed/prices.json | tee feed/status.json
 
       # Garde-fou : une source qui change de format ou tombe en panne ne doit pas remplacer
       # le flux de la veille par un flux à moitié vide. Le job échoue alors sans rien publier.
@@ -63,6 +65,26 @@ jobs:
           if [ "$prev" -gt 0 ] && [ $(( new * 100 )) -lt $(( prev * 80 )) ]; then
             echo "::error::Le nombre de produits cotés chute de $prev à $new (plus de 20 %) : flux non publié."
             exit 1
+          fi
+          # Les valeurs aussi : quelques tendances aberrantes sont normales (elles sont remplacées
+          # par une estimation), un flux entier faux ne l'est pas.
+          est=$(jq -r '.estimated // 0' feed/status.json)
+          echo "cotes estimées : $est"
+          if [ $(( est * 100 )) -gt $(( new * 5 )) ]; then
+            echo "::error::$est cotes aberrantes sur $new (plus de 5 %) : flux non publié."
+            exit 1
+          fi
+          if [ -s /tmp/prev-prices.json ]; then
+            moved=$(jq -n --slurpfile a /tmp/prev-prices.json --slurpfile b feed/prices.json '
+              ($a[0].entries | map(select((.t // 0) >= 200) | {key: .i, value: .t}) | from_entries) as $old
+              | [$b[0].entries[] | select((.t // 0) > 0 and $old[.i] != null) | [$old[.i], .t]]
+              | {n: length, far: (map(select((.[0] / .[1]) > 2 or (.[1] / .[0]) > 2)) | length)}
+              | if .n == 0 then 0 else (100 * .far / .n | floor) end')
+            echo "cotes de plus de 2 € qui doublent ou chutent de moitié en un jour : $moved %"
+            if [ "$moved" -gt 15 ]; then
+              echo "::error::$moved % des cotes doublent ou chutent de moitié en un jour : flux non publié."
+              exit 1
+            fi
           fi
           test -s feed/trends.json || { echo "::error::trends.json manquant."; exit 1; }
 

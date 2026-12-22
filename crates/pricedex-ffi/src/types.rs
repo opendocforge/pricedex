@@ -21,7 +21,8 @@ pub struct FfiCardSet {
     pub id: String,
     pub game: String,
     pub code: String,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub name_en: String,
     pub series: String,
     pub total_cards: u32,
@@ -37,7 +38,8 @@ pub struct FfiCard {
     pub game: String,
     pub set_id: String,
     pub number: String,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub name_en: String,
     pub name_jp: Option<String>,
     pub rarity: String,
@@ -52,7 +54,8 @@ pub struct FfiCard {
 pub struct FfiBinderSlot {
     pub card_id: String,
     pub number: String,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub rarity: String,
     pub image_url: Option<String>,
     pub owned_quantity: u32,
@@ -64,7 +67,8 @@ pub struct FfiBinderSlot {
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiSealedProduct {
     pub id: String,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub name_en: String,
     pub category: String,
     pub ean_barcode: Option<String>,
@@ -172,21 +176,22 @@ pub struct FfiFrameDetection {
 /// Photo analysée : carte localisée, redressée et prête pour l'OCR et l'identification.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiLocatedCard {
-    /// Carte vue de face en JPEG (630 × 880), à l'endroit.
+    /// Carte vue de face en JPEG (63:88, 630 px de large au moins), à l'endroit.
     pub card_jpeg: Vec<u8>,
     /// Coins de la carte dans la photo envoyée.
     pub quad: FfiCardQuad,
     /// Faux si aucun contour n'a été trouvé (le cadre central a servi de repli).
     pub detected: bool,
     pub confidence: f32,
-    /// Empreintes visuelles à passer à `identify_card`.
-    pub visual_hashes: Vec<u64>,
+    /// Empreinte visuelle à passer à `identify_card`.
+    pub visual_signature: Vec<f32>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiScanCandidate {
     pub card_id: String,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub number: String,
     pub confidence: f32,
     pub matched_by_ocr: bool,
@@ -240,6 +245,8 @@ pub struct FfiTriggeredAlert {
     pub threshold_cents: i64,
     pub current_price_cents: i64,
     pub currency: String,
+    /// Nom et numéro de la carte, pour le texte de la notification.
+    pub card_name: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -277,7 +284,8 @@ pub struct FfiPortfolioPoint {
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiCardMover {
     pub card_id: String,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub number: String,
     pub image_url: Option<String>,
     pub previous_cents: i64,
@@ -371,6 +379,9 @@ pub struct FfiCardDetail {
     pub price_recorded_at_iso: Option<String>,
     /// Finition du catalogue (`normal`, `holo`, `alt_art`…), proposée par défaut à l'ajout.
     pub default_finish: String,
+    /// Sans cote, pourquoi : `japanese` (aucune source de prix ouverte), `pocket` (carte du jeu mobile,
+    /// qui ne se vend pas) ou `unknown`. `None` quand la carte a une cote.
+    pub no_price_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -399,7 +410,8 @@ pub struct FfiSoldEntry {
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiPokedexSlot {
     pub pokedex_number: u32,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub name_en: String,
     pub representative_card_id: String,
     pub image_url: Option<String>,
@@ -431,7 +443,8 @@ pub struct FfiTradeRecord {
 pub struct FfiBinderPageMatch {
     pub slot_index: u32,
     pub card_id: String,
-    pub name_fr: String,
+    /// Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
+    pub name: String,
     pub number: String,
     pub confidence: f32,
 }

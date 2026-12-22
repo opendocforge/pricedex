@@ -115,7 +115,7 @@ internal fun RevealPreviewDialog(
                     ) {
                         CardArtworkImage(
                             imageUrl = sampleCard?.imageUrl,
-                            cardName = sampleCard?.nameFr ?: stringResource(R.string.app_name),
+                            cardName = sampleCard?.name ?: stringResource(R.string.app_name),
                             cardNumber = sampleCard?.number ?: "",
                             thumbnail = false,
                             modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp))

@@ -12,6 +12,8 @@ use serde::Deserialize;
 
 pub const CARDMARKET_PRICE_GUIDE_URL: &str =
     "https://downloads.s3.cardmarket.com/productCatalog/priceGuide/price_guide_6.json";
+pub const CARDMARKET_SINGLES_URL: &str =
+    "https://downloads.s3.cardmarket.com/productCatalog/productList/products_singles_6.json";
 pub const CARDMARKET_NONSINGLES_URL: &str =
     "https://downloads.s3.cardmarket.com/productCatalog/productList/products_nonsingles_6.json";
 pub const PTCG_API: &str = "https://api.pokemontcg.io/v2";
@@ -49,6 +51,17 @@ pub struct CmPriceEntry {
     pub avg7: Option<f64>,
     #[serde(default)]
     pub avg30: Option<f64>,
+    // Colonnes « -holo » : la version reverse d'une carte qui existe aussi en normale.
+    #[serde(rename = "low-holo", default)]
+    pub low_holo: Option<f64>,
+    #[serde(rename = "trend-holo", default)]
+    pub trend_holo: Option<f64>,
+    #[serde(rename = "avg1-holo", default)]
+    pub avg1_holo: Option<f64>,
+    #[serde(rename = "avg7-holo", default)]
+    pub avg7_holo: Option<f64>,
+    #[serde(rename = "avg30-holo", default)]
+    pub avg30_holo: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -306,6 +319,185 @@ pub fn match_sealed_to_cardmarket(
 }
 
 // ---------------------------------------------------------------------------------------------
+// Cartes : fiches Cardmarket homonymes
+// ---------------------------------------------------------------------------------------------
+
+/// Une carte cotée et la fiche Cardmarket que TCGdex lui attribue.
+#[derive(Debug, Clone)]
+pub struct CardRef {
+    pub id: String,
+    pub set_id: String,
+    /// Numéro imprimé (`076/236`, `TG01/TG30`, `SL4/95`).
+    pub number: String,
+    pub cm_product_id: i64,
+}
+
+/// Rattachements vérifiés à la main, prioritaires sur les règles (carte → fiche Cardmarket).
+const CM_MANUAL_PRODUCTS: &[(&str, i64)] = &[];
+
+/// Cartes d'ancrage voisines qui doivent être dans l'ordre pour se fier aux identifiants.
+const MIN_ANCHORS: usize = 8;
+const MIN_ORDERED: f64 = 0.95;
+
+/// Numéro d'une carte séparé en préfixe et valeur : « 076/236 » → ("", 76), « SL4/95 » → ("SL", 4).
+fn split_number(number: &str) -> Option<(String, u32)> {
+    let head = number.split('/').next()?.trim();
+    let letters: String = head.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+    head[letters.len()..].parse().ok().map(|n| (letters, n))
+}
+
+/// Nom du Pokémon ou de la carte seul : « Voltorb Lv.33 [Fast Ball] » → « voltorb ».
+fn base_name(product: &str) -> String {
+    let name = product.split('[').next().unwrap_or(product);
+    let name = name.split(" Lv.").next().unwrap_or(name);
+    name.trim().to_lowercase()
+}
+
+/// Corrige les cartes rattachées à la mauvaise fiche Cardmarket ; rend seulement les changements.
+///
+/// Plusieurs fiches d'une extension portent parfois le même nom (carte normale et holo numérotée à
+/// part, version tamponnée, deux cartes du même Pokémon). TCGdex prend alors parfois la mauvaise,
+/// ou la même pour deux cartes. Or Cardmarket numérote les fiches d'une extension dans l'ordre des
+/// cartes : la bonne fiche est celle dont l'identifiant tombe entre ceux des cartes voisines dont
+/// le rattachement ne fait pas de doute. Sans réponse unique, rien ne change.
+///
+/// Quand la fiche proposée n'est encore attribuée à aucune carte, l'ordre ne suffit pas (Cardmarket
+/// crée aussi des fiches à part pour les versions tamponnées) : `confirm(carte, fiche)` tranche, en
+/// comparant les prix.
+pub fn resolve_card_products(
+    cards: &[CardRef],
+    products: &[CmProduct],
+    confirm: impl Fn(&CardRef, i64) -> bool,
+) -> HashMap<String, i64> {
+    let by_id: HashMap<i64, &CmProduct> = products.iter().map(|p| (p.id_product, p)).collect();
+    let mut exact_names: HashMap<(i64, &str), usize> = HashMap::new();
+    let mut homonyms: HashMap<(i64, String), Vec<i64>> = HashMap::new();
+    for p in products {
+        *exact_names.entry((p.id_expansion, p.name.as_str())).or_default() += 1;
+        homonyms
+            .entry((p.id_expansion, base_name(&p.name)))
+            .or_default()
+            .push(p.id_product);
+    }
+    let mut uses: HashMap<i64, usize> = HashMap::new();
+    for c in cards {
+        *uses.entry(c.cm_product_id).or_default() += 1;
+    }
+    let sure = |c: &CardRef| {
+        by_id.get(&c.cm_product_id).is_some_and(|p| {
+            uses[&c.cm_product_id] == 1 && exact_names[&(p.id_expansion, p.name.as_str())] == 1
+        })
+    };
+
+    // Cartes regroupées par extension (catalogue et Cardmarket) et préfixe de numéro.
+    type Group<'a> = Vec<(u32, &'a CardRef)>;
+    let mut groups: HashMap<(&str, i64, String), Group> = HashMap::new();
+    for c in cards {
+        let (Some(p), Some((prefix, n))) = (by_id.get(&c.cm_product_id), split_number(&c.number))
+        else {
+            continue;
+        };
+        groups
+            .entry((c.set_id.as_str(), p.id_expansion, prefix))
+            .or_default()
+            .push((n, c));
+    }
+
+    let mut fixed: HashMap<String, i64> = HashMap::new();
+    let mut undecided: Vec<&CardRef> = Vec::new();
+    for ((_, expansion, _), mut group) in groups {
+        group.sort_by_key(|(n, c)| (*n, c.id.clone()));
+        let anchors: Vec<(u32, i64)> = group
+            .iter()
+            .filter(|(_, c)| sure(c))
+            .map(|(n, c)| (*n, c.cm_product_id))
+            .collect();
+        let ordered = anchors.windows(2).filter(|w| w[0].1 < w[1].1).count();
+        let reliable = anchors.len() > MIN_ANCHORS
+            && ordered as f64 >= MIN_ORDERED * (anchors.len() - 1) as f64;
+        // Cartes douteuses du même nom entre deux mêmes ancres, dans l'ordre des numéros.
+        let mut slots: HashMap<(i64, i64, String), Vec<&CardRef>> = HashMap::new();
+        for (n, c) in group.iter().filter(|(_, c)| !sure(c)) {
+            let at = anchors.partition_point(|(a, _)| a < n);
+            let bounds = (at > 0 && at < anchors.len()).then(|| (anchors[at - 1].1, anchors[at].1));
+            match bounds.filter(|(lo, hi)| reliable && lo < hi) {
+                Some((lo, hi)) => {
+                    let name = base_name(&by_id[&c.cm_product_id].name);
+                    slots.entry((lo, hi, name)).or_default().push(c);
+                }
+                None => undecided.push(c),
+            }
+        }
+        for ((lo, hi, name), slot) in slots {
+            let mut inside: Vec<i64> = homonyms
+                .get(&(expansion, name))
+                .into_iter()
+                .flatten()
+                .copied()
+                .filter(|id| lo < *id && *id < hi)
+                .collect();
+            inside.sort_unstable();
+            if inside.len() == slot.len() {
+                for (c, id) in slot.iter().zip(inside) {
+                    fixed.insert(c.id.clone(), id);
+                }
+            } else {
+                undecided.extend(slot);
+            }
+        }
+    }
+    // Une carte sans réponse dont la fiche vient d'être donnée à une autre : elle prend la seule
+    // fiche homonyme encore libre, s'il n'en reste qu'une.
+    let mut taken: HashSet<i64> = cards
+        .iter()
+        .filter(|c| sure(c))
+        .map(|c| c.cm_product_id)
+        .chain(fixed.values().copied())
+        .collect();
+    undecided.sort_by(|a, b| a.id.cmp(&b.id));
+    for c in undecided {
+        if !taken.contains(&c.cm_product_id) {
+            continue;
+        }
+        let p = by_id[&c.cm_product_id];
+        let free: Vec<i64> = homonyms[&(p.id_expansion, base_name(&p.name))]
+            .iter()
+            .copied()
+            .filter(|id| !taken.contains(id) && by_id[id].name == p.name)
+            .collect();
+        if let [only] = free[..] {
+            taken.insert(only);
+            fixed.insert(c.id.clone(), only);
+        }
+    }
+    let current: HashMap<&str, &CardRef> = cards.iter().map(|c| (c.id.as_str(), c)).collect();
+    fixed.retain(|id, product| {
+        let card = current[id.as_str()];
+        // Fiche partagée ou échangée avec une autre carte : l'ordre des numéros suffit.
+        let settled = uses[&card.cm_product_id] > 1 || uses.contains_key(product);
+        card.cm_product_id != *product && (settled || confirm(card, *product))
+    });
+    for (id, product) in CM_MANUAL_PRODUCTS {
+        if current.get(id).is_some_and(|c| c.cm_product_id != *product) {
+            fixed.insert(id.to_string(), *product);
+        }
+    }
+    // Un changement refusé peut laisser une fiche à sa carte d'origine : personne d'autre ne la prend.
+    loop {
+        let kept: HashSet<i64> = cards
+            .iter()
+            .filter(|c| !fixed.contains_key(&c.id))
+            .map(|c| c.cm_product_id)
+            .collect();
+        let before = fixed.len();
+        fixed.retain(|_, product| !kept.contains(product));
+        if fixed.len() == before {
+            return fixed;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // pokemontcg.io
 // ---------------------------------------------------------------------------------------------
 
@@ -551,6 +743,58 @@ mod tests {
         assert_eq!(m.get("i"), None);
         assert_eq!(m.get("j"), Some(&11));
         assert_eq!(m.get("k"), None);
+    }
+
+    #[test]
+    fn homonymous_cards_follow_the_order_of_their_neighbours() {
+        let product = |id: i64, name: &str| CmProduct {
+            id_product: id,
+            name: name.into(),
+            category_name: "Pokémon Single".into(),
+            id_expansion: 7,
+        };
+        // Fiches 101 à 120 dans l'ordre des cartes 1 à 20 ; la carte 10 a une jumelle holo (90),
+        // les cartes 15 et 16 sont deux « Voltorb » différents.
+        let mut products: Vec<CmProduct> = (1..=20)
+            .filter(|n| ![10, 15, 16].contains(n))
+            .map(|n| product(100 + n, &format!("Card {n} [Tackle]")))
+            .collect();
+        products.push(product(110, "Entei [Fire Spin]"));
+        products.push(product(90, "Entei [Fire Spin]"));
+        products.push(product(115, "Voltorb Lv.28 [Screech]"));
+        products.push(product(116, "Voltorb Lv.33 [Fast Ball]"));
+        let card = |id: &str, number: &str, product: i64| CardRef {
+            id: id.into(),
+            set_id: "pkmn-test".into(),
+            number: number.into(),
+            cm_product_id: product,
+        };
+        let mut cards: Vec<CardRef> = (1..=20)
+            .filter(|n| ![10, 15, 16].contains(n))
+            .map(|n| card(&format!("c{n}"), &format!("{n:03}/20"), 100 + n))
+            .collect();
+        cards.push(card("c10", "010/20", 90)); // devrait être 110
+        cards.push(card("H1", "H1/H5", 110)); // l'holo, qui devrait être 90
+        cards.push(card("c15", "015/20", 116)); // les deux Voltorb partagent une fiche
+        cards.push(card("c16", "016/20", 116));
+
+        let fixed = resolve_card_products(&cards, &products, |_, _| false);
+        assert_eq!(fixed.get("c10"), Some(&110));
+        assert_eq!(fixed.get("H1"), Some(&90));
+        assert_eq!(fixed.get("c15"), Some(&115));
+        assert_eq!(fixed.get("c16"), None, "déjà juste : pas un changement");
+        assert_eq!(fixed.len(), 3);
+
+        // Trop peu de repères sûrs : on ne touche à rien.
+        let few: Vec<CardRef> = cards.iter().filter(|c| c.id != "H1").take(5).cloned().chain([card("c10", "010/20", 90)]).collect();
+        assert!(resolve_card_products(&few, &products, |_, _| true).is_empty());
+
+        // Fiche proposée sans propriétaire (la carte H1 n'est pas au catalogue) : le prix tranche.
+        let alone: Vec<CardRef> = cards.iter().filter(|c| c.id != "H1").cloned().collect();
+        let refused = resolve_card_products(&alone, &products, |_, _| false);
+        assert_eq!(refused.get("c10"), None);
+        let accepted = resolve_card_products(&alone, &products, |c, p| c.id == "c10" && p == 110);
+        assert_eq!(accepted.get("c10"), Some(&110));
     }
 
     #[test]

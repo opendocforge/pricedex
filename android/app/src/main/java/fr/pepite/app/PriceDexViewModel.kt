@@ -116,6 +116,16 @@ class PriceDexViewModel(
         }
     }
 
+    private var language = application.getString(R.string.app_language)
+
+    /** Langue changée dans les réglages du téléphone : les noms des cartes suivent. */
+    fun useLanguage(code: String) {
+        if (code == language) return
+        language = code
+        engine.setLanguage(code)
+        refreshAll()
+    }
+
     fun clearError() {
         error = null
     }
@@ -307,7 +317,7 @@ class PriceDexViewModel(
                         sessionId = session.sessionId,
                         side = side,
                         catalogId = card.id,
-                        displayName = "${card.nameFr} (${card.number})",
+                        displayName = "${card.name} (${card.number})",
                         unitValueCents = value,
                         quantity = 1u
                     )

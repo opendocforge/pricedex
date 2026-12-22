@@ -169,7 +169,7 @@ fun formatCompactEuroCents(cents: Long): String {
     return when {
         abs < 1_000L -> "$sign${String.format("%.2f €", abs / 100.0)}"
         abs < 10_000L -> "$sign${String.format("%.1f €", abs / 100.0)}"
-        else -> "$sign${String.format("%.0f €", abs / 100.0)}"
+        else -> "$sign${String.format("%,.0f €", abs / 100.0)}"
     }
 }
 

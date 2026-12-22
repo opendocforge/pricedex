@@ -1,9 +1,10 @@
 pub mod card_detect;
 pub mod ocr_index;
 pub mod rectify;
+pub mod visual_index;
 
 use image::{imageops::FilterType, DynamicImage, GenericImageView, GrayImage};
-use pricedex_domain::{Card, GradingCompany};
+use pricedex_domain::GradingCompany;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -11,8 +12,9 @@ pub use card_detect::{
     detect_card, detect_card_gray, detect_card_hypotheses, detect_card_hypotheses_gray, detect_card_luma, CardDetection,
     CARD_ASPECT,
 };
-pub use ocr_index::{ScanIndex, SetScanMeta};
-pub use rectify::{detect_and_rectify_card, detect_card_quad, rectify_card_perspective, CardQuad, Point2f};
+pub use ocr_index::{FusionWeights, ScanIndex, SetScanMeta};
+pub use visual_index::{locate_guided, locate_guided_in, GuidedLocation, Signature, VisualIndex, VisualMatch};
+pub use rectify::{rectify_card_perspective, CardQuad, Point2f};
 
 #[derive(Debug, Error)]
 pub enum VisionError {
@@ -23,20 +25,11 @@ pub enum VisionError {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CardVisualDescriptor {
-    pub dhash: u64,
-    pub ahash: u64,
-    /// Normalized 12-bin RGB artwork color signature (4 bins per channel), robust to glare.
-    pub color_hist: [f32; 12],
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ScanCandidate {
     pub card_id: String,
     pub name_fr: String,
     pub number: String,
-    pub hamming_distance: u32,
-    /// Confidence score between 0.0 and 1.0 (1.0 = exact visual + OCR match).
+    /// Probabilité que ce soit la bonne carte, entre 0 et 1.
     pub confidence: f32,
     pub matched_by_ocr: bool,
 }
@@ -97,174 +90,15 @@ pub fn compute_dhash(img: &DynamicImage) -> u64 {
     hash
 }
 
-/// Computes a 64-bit average hash (aHash) over an 8x8 grayscale reduction.
-pub fn compute_ahash(img: &DynamicImage) -> u64 {
-    let small = img.resize_exact(8, 8, FilterType::Triangle).to_luma8();
-    let sum: u64 = small.pixels().map(|p| p[0] as u64).sum();
-    let mean = (sum / 64) as u8;
-    let mut hash: u64 = 0;
-    for (idx, p) in small.pixels().enumerate() {
-        if p[0] >= mean {
-            hash |= 1u64 << idx;
-        }
-    }
-    hash
-}
-
-/// Extracts a multi-scale visual descriptor (dHash + aHash + artwork RGB histogram)
-/// after automatic 4-corner perspective rectification.
-pub fn extract_descriptor(img: &DynamicImage) -> CardVisualDescriptor {
-    let (rectified, _) = detect_and_rectify_card(img);
-    let dhash = compute_dhash(&rectified);
-    let ahash = compute_ahash(&rectified);
-
-    let rgb = rectified.to_rgb8();
-    let (w, h) = rgb.dimensions();
-    // Sample central artwork box (12%..88% width, 12%..56% height).
-    let mut bins = [0u32; 12];
-    let mut total = 0u32;
-    for y in (h / 8)..((h * 56) / 100) {
-        for x in (w / 8)..((w * 7) / 8) {
-            let px = rgb.get_pixel(x, y).0;
-            bins[(px[0] as usize) / 64] += 1;
-            bins[4 + (px[1] as usize) / 64] += 1;
-            bins[8 + (px[2] as usize) / 64] += 1;
-            total += 1;
-        }
-    }
-    let denom = total.max(1) as f32;
-    let mut color_hist = [0f32; 12];
-    for (i, &c) in bins.iter().enumerate() {
-        color_hist[i] = c as f32 / denom;
-    }
-
-    CardVisualDescriptor {
-        dhash,
-        ahash,
-        color_hist,
-    }
-}
-
-pub fn compute_dhash_from_bytes(image_bytes: &[u8]) -> Result<u64, VisionError> {
-    let img = image::load_from_memory(image_bytes)?;
-    let (rectified, _) = detect_and_rectify_card(&img);
-    Ok(compute_dhash(&rectified))
-}
-
-/// Computes BOTH direct cropped dHash and 4-corner rectified dHash so clean viewfinder crops
-/// are never degraded by false border detection on yellow/silver Pokémon card edges.
-pub fn compute_dual_dhash_from_bytes(image_bytes: &[u8]) -> Result<(u64, u64), VisionError> {
-    let img = image::load_from_memory(image_bytes)?;
-    let direct = compute_dhash(&img);
-    let (rectified, _) = detect_and_rectify_card(&img);
-    let rect = compute_dhash(&rectified);
-    Ok((direct, rect))
-}
-
-/// Carte localisée et redressée, prête pour l'OCR et la comparaison visuelle.
-#[derive(Debug, Clone)]
-pub struct LocatedCard {
-    /// Carte vue de face, en portrait, au format 63:88.
-    pub image: DynamicImage,
-    /// Coins de la carte dans la photo d'origine.
-    pub quad: CardQuad,
-    pub dhash: u64,
-    /// Distance de Hamming de `dhash` à la carte la plus proche du catalogue.
-    pub catalog_distance: u32,
-    /// `dhash` et ceux de recadrages légèrement agrandis ou réduits : la comparaison au
-    /// catalogue garde la meilleure distance, ce qui rattrape un contour imprécis de 4 à 8 %.
-    pub match_hashes: Vec<u64>,
-    /// Faux si aucun contour n'a été trouvé (repli sur le cadre central).
-    pub detected: bool,
-    /// La carte était tête en bas dans la photo (l'image a été retournée).
-    pub rotated_180: bool,
-    pub confidence: f32,
-}
-
-/// Localise la carte dans une photo et la redresse.
-///
-/// Toutes les hypothèses de contour (bord de la carte, intérieur de la bordure imprimée,
-/// pochette, toploader), à l'endroit et tête en bas, sont redressées puis comparées au
-/// catalogue via `nearest` (distance de Hamming minimale d'un dHash au catalogue) : on garde
-/// celle qui ressemble le plus à une vraie carte. Sans contour, on se replie sur le cadre
-/// central que vise l'utilisateur.
-pub fn locate_card(img: &DynamicImage, out_w: u32, out_h: u32, nearest: impl Fn(u64) -> u32) -> LocatedCard {
-    let hyps = detect_card_hypotheses(img, 4);
-    let mut best: Option<LocatedCard> = None;
-    for h in &hyps {
-        let small = rectify_card_perspective(img, &h.quad, 252, 352);
-        for rotated in [false, true] {
-            let view = if rotated { small.rotate180() } else { small.clone() };
-            let dhash = compute_dhash(&view);
-            let d = nearest(dhash);
-            // À distance égale on garde l'ordre du détecteur (meilleur contour d'abord) et
-            // l'orientation à l'endroit.
-            if best.as_ref().is_none_or(|b| d < b.catalog_distance) {
-                best = Some(LocatedCard {
-                    image: DynamicImage::new_rgb8(1, 1),
-                    quad: h.quad,
-                    dhash,
-                    catalog_distance: d,
-                    match_hashes: Vec::new(),
-                    detected: true,
-                    rotated_180: rotated,
-                    confidence: h.confidence,
-                });
-            }
-        }
-    }
-    match best {
-        Some(mut b) => {
-            let full = rectify_card_perspective(img, &b.quad, out_w, out_h);
-            b.image = if b.rotated_180 { full.rotate180() } else { full };
-            b.match_hashes = jittered_hashes(img, &b.quad, b.dhash, b.rotated_180);
-            b
-        }
-        None => {
-            let (w, h) = img.dimensions();
-            let quad = guide_frame_quad(w, h);
-            let image = rectify_card_perspective(img, &quad, out_w, out_h);
-            let dhash = compute_dhash(&image);
-            LocatedCard {
-                catalog_distance: nearest(dhash),
-                match_hashes: jittered_hashes(img, &quad, dhash, false),
-                image,
-                quad,
-                dhash,
-                detected: false,
-                rotated_180: false,
-                confidence: 0.0,
-            }
-        }
-    }
-}
-
-fn jittered_hashes(img: &DynamicImage, quad: &CardQuad, dhash: u64, rotated_180: bool) -> Vec<u64> {
-    let pts = [quad.top_left, quad.top_right, quad.bottom_right, quad.bottom_left];
-    let cx = pts.iter().map(|p| p.x).sum::<f32>() / 4.0;
-    let cy = pts.iter().map(|p| p.y).sum::<f32>() / 4.0;
-    let mut out = vec![dhash];
-    for f in [1.04f32, 1.08, 0.96] {
-        let s = |p: Point2f| Point2f { x: cx + (p.x - cx) * f, y: cy + (p.y - cy) * f };
-        let q = CardQuad {
-            top_left: s(quad.top_left),
-            top_right: s(quad.top_right),
-            bottom_right: s(quad.bottom_right),
-            bottom_left: s(quad.bottom_left),
-        };
-        let r = rectify_card_perspective(img, &q, 252, 352);
-        let h = compute_dhash(&if rotated_180 { r.rotate180() } else { r });
-        if !out.contains(&h) {
-            out.push(h);
-        }
-    }
-    out
-}
-
 /// Cadre de visée par défaut : rectangle 63:88 centré, 62 % de la largeur de la photo.
 pub fn guide_frame_quad(w: u32, h: u32) -> CardQuad {
+    centered_quad(w, h, 0.62)
+}
+
+/// Rectangle 63:88 centré, de `share` de la largeur de l'image (90 % de sa hauteur au plus).
+fn centered_quad(w: u32, h: u32, share: f32) -> CardQuad {
     let (wf, hf) = (w as f32, h as f32);
-    let mut cw = wf * 0.62;
+    let mut cw = wf * share;
     let mut ch = cw / CARD_ASPECT;
     if ch > hf * 0.9 {
         ch = hf * 0.9;
@@ -283,10 +117,6 @@ pub fn guide_frame_quad(w: u32, h: u32) -> CardQuad {
 pub fn compute_dhash_from_flat_bytes(image_bytes: &[u8]) -> Result<u64, VisionError> {
     let img = image::load_from_memory(image_bytes)?;
     Ok(compute_dhash(&img))
-}
-
-pub fn hamming_distance(a: u64, b: u64) -> u32 {
-    (a ^ b).count_ones()
 }
 
 /// Folds French accents and punctuation into clean space-separated lowercase ASCII tokens.
@@ -324,349 +154,6 @@ pub(crate) fn fold_ascii_lower(input: &str) -> String {
     out.trim().to_string()
 }
 
-/// Checks if `needle` appears in `haystack` on word boundaries (so `"mew"` does NOT match `"mewtwo"`).
-fn contains_word_phrase(haystack: &str, needle: &str) -> bool {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return false;
-    }
-    let hb = haystack.as_bytes();
-    let nb = needle.as_bytes();
-    let mut start = 0usize;
-    while let Some(pos) = haystack[start..].find(needle) {
-        let abs = start + pos;
-        let left_ok = abs == 0 || hb[abs - 1] == b' ';
-        let right_idx = abs + nb.len();
-        let right_ok = right_idx == hb.len() || hb[right_idx] == b' ';
-        if left_ok && right_ok {
-            return true;
-        }
-        start = abs + 1;
-    }
-    false
-}
-
-fn fix_ocr_digit_confusions(token: &str) -> String {
-    // Only substitute O->0 and I/l->1 when the token already looks numeric/promo-like.
-    let digits = token.chars().filter(|c| c.is_ascii_digit()).count();
-    if digits == 0 {
-        return token.to_string();
-    }
-    token
-        .chars()
-        .map(|c| match c {
-            'O' | 'o' => '0',
-            'I' | 'l' => '1',
-            _ => c,
-        })
-        .collect()
-}
-
-/// Extracts candidate card collector numbers (`"199/165"`, `"199 / 165"`, `"TG05/TG30"`,
-/// `"XY101"`, `"SWSH260"`, `"SVP085"`, `"OP05-119"`) from raw on-device OCR text.
-pub fn extract_card_numbers_from_ocr(ocr_text: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    // Collapse spaces around `/` or `|` when flanked by alphanumeric tokens (e.g. "199 / 165" -> "199/165").
-    let raw_tokens: Vec<&str> = ocr_text
-        .split(|c: char| c.is_whitespace() || c == ',' || c == ';')
-        .filter(|s| !s.is_empty())
-        .collect();
-
-    let mut merged: Vec<String> = Vec::with_capacity(raw_tokens.len());
-    let mut i = 0;
-    while i < raw_tokens.len() {
-        if i + 2 < raw_tokens.len() && matches!(raw_tokens[i + 1], "/" | "|" | "\\") {
-            merged.push(format!("{}/{}", raw_tokens[i], raw_tokens[i + 2]));
-            i += 3;
-            continue;
-        }
-        // Merge split promo prefixes like "SVP 085", "MEP 012", "SWSH 260", "XY 101"
-        if i + 1 < raw_tokens.len() {
-            let p_up = raw_tokens[i].to_ascii_uppercase();
-            if matches!(
-                p_up.as_str(),
-                "SVP" | "SWSH" | "MEP" | "XY" | "SM" | "BW" | "DP" | "HGSS"
-            ) && raw_tokens[i + 1]
-                .chars()
-                .all(|c| c.is_ascii_digit() || matches!(c, 'O' | 'o' | 'I' | 'l'))
-            {
-                merged.push(format!(
-                    "{}{}",
-                    p_up,
-                    fix_ocr_digit_confusions(raw_tokens[i + 1])
-                ));
-            }
-        }
-        merged.push(raw_tokens[i].replace(['|', '\\'], "/"));
-        i += 1;
-    }
-
-    for token in &merged {
-        let clean = token.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '/' && c != '-');
-        if let Some((left, right)) = clean.split_once('/') {
-            let l_fix = fix_ocr_digit_confusions(left);
-            let r_fix = fix_ocr_digit_confusions(right);
-            let l_ok = !l_fix.is_empty()
-                && l_fix.len() <= 6
-                && l_fix.chars().any(|c| c.is_ascii_digit());
-            let r_ok = !r_fix.is_empty()
-                && r_fix.len() <= 6
-                && r_fix.chars().any(|c| c.is_ascii_digit())
-                && r_fix.chars().all(|c| c.is_ascii_alphanumeric());
-            if l_ok && r_ok {
-                let norm = normalize_card_number(&format!("{l_fix}/{r_fix}"));
-                if !found.contains(&norm) {
-                    found.push(norm);
-                }
-            }
-            continue;
-        }
-
-        // Standalone promo codes like XY101, SWSH260, SVP085, SM158, BW50, DP24, OP05-119
-        let up = clean.to_ascii_uppercase();
-        let is_promo = (up.starts_with("XY")
-            || up.starts_with("SWSH")
-            || up.starts_with("SVP")
-            || up.starts_with("MEP")
-            || up.starts_with("SM")
-            || up.starts_with("BW")
-            || up.starts_with("DP")
-            || up.starts_with("HGSS")
-            || up.starts_with("OP"))
-            && up.len() >= 4
-            && up.len() <= 10
-            && up.chars().any(|c| c.is_ascii_digit());
-        if is_promo {
-            let fixed = fix_ocr_digit_confusions(&up);
-            if !found.contains(&fixed) {
-                found.push(fixed);
-            }
-        }
-    }
-    found
-}
-
-/// Matches a scanned card image purely visually against an offline `(Card, visual_hash)` index.
-pub fn match_card_by_dhash(
-    query_hash: u64,
-    index: &[(Card, u64)],
-    top_k: usize,
-) -> Vec<ScanCandidate> {
-    let mut scored: Vec<ScanCandidate> = index
-        .iter()
-        .map(|(card, h)| {
-            let dist = hamming_distance(query_hash, *h);
-            let confidence = (1.0 - (dist as f32 / 64.0)).clamp(0.0, 1.0);
-            ScanCandidate {
-                card_id: card.id.clone(),
-                name_fr: card.name_fr.clone(),
-                number: card.number.clone(),
-                hamming_distance: dist,
-                confidence,
-                matched_by_ocr: false,
-            }
-        })
-        .collect();
-
-    scored.sort_by_key(|c| c.hamming_distance);
-    scored.truncate(top_k.max(1));
-    scored
-}
-
-/// Industrial hybrid matcher combining rectified visual similarity (`dHash`) with
-/// on-device OCR text hints (card number `199/165` + FR/EN/JP Pokémon name tokens).
-pub fn match_card_hybrid(
-    query_hash: Option<u64>,
-    ocr_text: Option<&str>,
-    cards: &[Card],
-    top_k: usize,
-) -> Vec<ScanCandidate> {
-    let dual = query_hash.map(|h| (h, h));
-    match_card_hybrid_dual(dual, ocr_text, cards, top_k)
-}
-
-/// Upgraded 4-anchor hybrid matcher fusing dual dHash (direct crop + rectified),
-/// top-of-card accent-folded name match, collector/promo number, illustrator, and set code.
-pub fn match_card_hybrid_dual(
-    query_hashes: Option<(u64, u64)>,
-    ocr_text: Option<&str>,
-    cards: &[Card],
-    top_k: usize,
-) -> Vec<ScanCandidate> {
-    let ocr_raw = ocr_text.unwrap_or("").trim();
-    let ocr_folded = fold_ascii_lower(ocr_raw);
-    let header_raw: String = ocr_raw
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .take(4)
-        .collect::<Vec<_>>()
-        .join(" ");
-    let header_folded = fold_ascii_lower(&header_raw);
-    let ocr_numbers = extract_card_numbers_from_ocr(ocr_raw);
-    let ocr_has_jp = ocr_raw.chars().any(|ch| {
-        ('\u{3040}'..='\u{309F}').contains(&ch)
-            || ('\u{30A0}'..='\u{30FF}').contains(&ch)
-            || ('\u{4E00}'..='\u{9FFF}').contains(&ch)
-    });
-    let ocr_upper_tokens: std::collections::HashSet<String> = ocr_folded
-        .split_whitespace()
-        .filter(|t| t.len() >= 2 && t.len() <= 10)
-        .map(|t| t.to_ascii_uppercase())
-        .collect();
-
-    // Numerator-only set for partial matches when the denominator is obscured by glare.
-    let ocr_numerators: Vec<&str> = ocr_numbers
-        .iter()
-        .filter_map(|n| n.split_once('/').map(|(l, _)| l))
-        .collect();
-
-    let mut scored: Vec<(ScanCandidate, usize)> = Vec::with_capacity(64);
-
-    for card in cards {
-        let (dist, visual_score, has_visual) = match (query_hashes, card.visual_hash) {
-            (Some((h_direct, h_rect)), Some(ch)) => {
-                let d = hamming_distance(h_direct, ch).min(hamming_distance(h_rect, ch));
-                (d, (1.0 - (d as f32 / 64.0)).clamp(0.0, 1.0), true)
-            }
-            _ => (32, 0.30, false),
-        };
-
-        let mut ocr_boost = 0.0f32;
-        let mut ocr_hit = false;
-        let mut number_matched = false;
-        let mut name_match_len = 0usize;
-
-        // 1. Collector / promo number match
-        if !ocr_numbers.is_empty() {
-            let card_num_norm = normalize_card_number(&card.number);
-            let card_left = card_num_norm.split_once('/').map(|(l, _)| l).unwrap_or(&card_num_norm);
-            if ocr_numbers
-                .iter()
-                .any(|n| n == &card_num_norm || (!n.contains('/') && n == card_left))
-            {
-                ocr_boost += 0.56;
-                ocr_hit = true;
-                number_matched = true;
-            } else if ocr_numerators.iter().any(|&l| l == card_left && card_left.len() >= 2) {
-                ocr_boost += 0.14;
-            }
-        }
-
-        // 2. Accent-folded word-boundary card name match (strong bonus when in top 4 header lines)
-        if !ocr_folded.is_empty() {
-            let fr_f = fold_ascii_lower(&card.name_fr);
-            let en_f = fold_ascii_lower(&card.name_en);
-            let jp_hit = card
-                .name_jp
-                .as_deref()
-                .is_some_and(|jp| !jp.is_empty() && ocr_raw.contains(jp));
-
-            let in_header = (fr_f.len() >= 3 && contains_word_phrase(&header_folded, &fr_f))
-                || (en_f.len() >= 3 && contains_word_phrase(&header_folded, &en_f));
-            let in_body = !in_header
-                && ((fr_f.len() >= 3 && contains_word_phrase(&ocr_folded, &fr_f))
-                    || (en_f.len() >= 3 && contains_word_phrase(&ocr_folded, &en_f)));
-
-            if in_header || jp_hit {
-                name_match_len = fr_f.len().max(en_f.len());
-                ocr_boost += 0.42 + (name_match_len.min(18) as f32 * 0.004);
-                ocr_hit = true;
-            } else if in_body {
-                name_match_len = fr_f.len().max(en_f.len());
-                ocr_boost += if number_matched { 0.30 } else { 0.14 };
-                ocr_hit = true;
-            }
-        }
-
-        // 3. Illustrator match (printed bottom-left: "Illus. ...")
-        if ocr_hit {
-            if let Some(illus) = card.illustrator.as_deref() {
-                let illus_f = fold_ascii_lower(illus);
-                if illus_f
-                    .split_whitespace()
-                    .any(|tok| tok.len() >= 4 && contains_word_phrase(&ocr_folded, tok))
-                {
-                    ocr_boost += 0.16;
-                }
-            }
-        }
-
-        // 4. Set code token match (e.g. MEW, SVI, OBF, PAL, XY, SV2A, S8B)
-        if ocr_hit && !ocr_upper_tokens.is_empty() {
-            let set_tail = card
-                .set_id
-                .strip_prefix("pkmn-jp-")
-                .or_else(|| card.set_id.strip_prefix("pkmn-"))
-                .unwrap_or(&card.set_id)
-                .to_ascii_uppercase();
-            if set_tail.len() >= 2 && ocr_upper_tokens.contains(&set_tail) {
-                ocr_boost += 0.12;
-            }
-        }
-
-        // Skip zero-signal cards early for blazing speed across 58,000+ cards!
-        if !ocr_hit && !has_visual {
-            continue;
-        }
-
-        let is_jp = card.set_id.starts_with("pkmn-jp-");
-        let lang_adj = match (ocr_has_jp, is_jp) {
-            (false, true) if !ocr_folded.is_empty() => -0.08,
-            (true, true) => 0.08,
-            _ => 0.0,
-        };
-
-        let combined = if ocr_hit {
-            let vis_part = if has_visual { visual_score * 0.25 } else { 0.08 };
-            (vis_part + ocr_boost + lang_adj).clamp(0.0, 0.99)
-        } else {
-            (visual_score + lang_adj).clamp(0.0, 0.99)
-        };
-
-        if combined < 0.32 {
-            continue;
-        }
-
-        scored.push((
-            ScanCandidate {
-                card_id: card.id.clone(),
-                name_fr: card.name_fr.clone(),
-                number: card.number.clone(),
-                hamming_distance: dist,
-                confidence: combined,
-                matched_by_ocr: ocr_hit,
-            },
-            name_match_len,
-        ));
-    }
-
-    scored.sort_by(|(a, len_a), (b, len_b)| {
-        b.confidence
-            .partial_cmp(&a.confidence)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| len_b.cmp(len_a))
-            .then_with(|| a.hamming_distance.cmp(&b.hamming_distance))
-    });
-    scored.truncate(top_k.max(1));
-    scored.into_iter().map(|(c, _)| c).collect()
-}
-
-fn normalize_card_number(num: &str) -> String {
-    if let Some((l, r)) = num.split_once('/') {
-        let l_trim = l.trim().trim_start_matches('0');
-        let r_trim = r.trim().trim_start_matches('0');
-        format!(
-            "{}/{}",
-            if l_trim.is_empty() { "0" } else { l_trim },
-            if r_trim.is_empty() { "0" } else { r_trim }
-        )
-        .to_ascii_uppercase()
-    } else {
-        num.trim().to_ascii_uppercase()
-    }
-}
-
-/// Analyzes the border centering of a trading card image after automatic 4-corner rectification.
 pub fn analyze_card_centering_from_bytes(image_bytes: &[u8]) -> Result<CenteringReport, VisionError> {
     let img = image::load_from_memory(image_bytes)?;
     analyze_card_centering(&img)
@@ -908,67 +395,52 @@ pub fn normalize_barcode(raw: &str) -> Option<String> {
     }
 }
 
-/// Découpe une photo d'une page de classeur 3×3 en 9 pochettes et identifie chaque carte hors-ligne.
+/// Confiance minimale pour nommer une carte du classeur sans que l'utilisateur la confirme.
+const BINDER_CONFIDENCE: f32 = 0.35;
+
+/// Découpe une photo d'une page de classeur 3×3 en 9 pochettes et identifie chaque carte hors
+/// ligne. Une pochette vide ou une carte qui ne ressemble à aucune connue est laissée de côté.
 pub fn scan_binder_page_3x3(
-    image_bytes: &[u8],
-    cards: &[Card],
+    page: &DynamicImage,
+    visual: &VisualIndex,
+    scan: &ScanIndex,
 ) -> Result<Vec<BinderPageCellMatch>, VisionError> {
-    let img = image::load_from_memory(image_bytes)?;
-    let (w, h) = img.dimensions();
+    let (w, h) = page.dimensions();
     if w < 180 || h < 240 {
         return Err(VisionError::ImageTooSmall { width: w, height: h });
     }
-
-    let indexed: Vec<(&Card, u64)> = cards
-        .iter()
-        .filter_map(|c| c.visual_hash.map(|h| (c, h)))
-        .collect();
-    if indexed.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let cell_w = w / 3;
-    let cell_h = h / 3;
-    let inset_x = ((cell_w as f32) * 0.04) as u32;
-    let inset_y = ((cell_h as f32) * 0.04) as u32;
-    let crop_w = cell_w.saturating_sub(inset_x * 2).max(16);
-    let crop_h = cell_h.saturating_sub(inset_y * 2).max(16);
-
-    let mut results = Vec::new();
-    for slot in 0..9u32 {
-        let row = slot / 3;
-        let col = slot % 3;
-        let x0 = col * cell_w + inset_x;
-        let y0 = row * cell_h + inset_y;
-        let cell = img.crop_imm(x0, y0, crop_w, crop_h);
-
-        // Ignore les pochettes vides (contraste très faible / fond uniforme).
-        if cell_luma_stddev(&cell) < 12.0 {
-            continue;
+    let identify = |slot: u32| {
+        let (cell_w, cell_h) = (w / 3, h / 3);
+        let (x, y) = (slot % 3 * cell_w, slot / 3 * cell_h);
+        let (inset_x, inset_y) = (cell_w / 25, cell_h / 25);
+        let inner = page.crop_imm(x + inset_x, y + inset_y, cell_w - 2 * inset_x, cell_h - 2 * inset_y);
+        if cell_luma_stddev(&inner) < 12.0 {
+            return None; // pochette vide
         }
-
-        let qh = compute_dhash(&cell);
-        let mut best: Option<(&Card, u32)> = None;
-        for &(card, ch) in &indexed {
-            let d = hamming_distance(qh, ch);
-            if best.is_none_or(|(_, bd)| d < bd) {
-                best = Some((card, d));
-            }
-        }
-        if let Some((card, dist)) = best {
-            let confidence = (1.0 - (dist as f32 / 64.0)).clamp(0.0, 1.0);
-            if confidence >= 0.55 {
-                results.push(BinderPageCellMatch {
-                    slot_index: slot,
-                    card_id: card.id.clone(),
-                    name_fr: card.name_fr.clone(),
-                    number: card.number.clone(),
-                    confidence,
-                });
-            }
-        }
-    }
-    Ok(results)
+        // Un peu de marge autour : la page n'est jamais cadrée au millimètre.
+        let (mx, my) = (cell_w / 12, cell_h / 12);
+        let (x0, y0) = (x.saturating_sub(mx), y.saturating_sub(my));
+        let cell = page.crop_imm(x0, y0, (x + cell_w + mx).min(w) - x0, (y + cell_h + my).min(h) - y0);
+        let guide = centered_quad(cell.width(), cell.height(), 0.80);
+        let located = locate_guided_in(&cell, visual, &guide);
+        let best = scan.match_photo(&visual.similarities(&located.signature), None, 1).into_iter().next()?;
+        (best.confidence >= BINDER_CONFIDENCE).then_some(BinderPageCellMatch {
+            slot_index: slot,
+            card_id: best.card_id,
+            name_fr: best.name_fr,
+            number: best.number,
+            confidence: best.confidence,
+        })
+    };
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).min(4) as u32;
+    let mut found: Vec<BinderPageCellMatch> = std::thread::scope(|s| {
+        let workers: Vec<_> = (0..threads)
+            .map(|t| s.spawn(move || (t..9).step_by(threads as usize).filter_map(identify).collect::<Vec<_>>()))
+            .collect();
+        workers.into_iter().flat_map(|w| w.join().unwrap_or_default()).collect()
+    });
+    found.sort_by_key(|m| m.slot_index);
+    Ok(found)
 }
 
 fn cell_luma_stddev(img: &DynamicImage) -> f32 {
@@ -991,7 +463,6 @@ fn cell_luma_stddev(img: &DynamicImage) -> f32 {
 mod tests {
     use super::*;
     use image::{ImageBuffer, Rgb};
-    use pricedex_domain::{CardFinish, TcgGame};
 
     fn make_synthetic_card(left: u32, right: u32, top: u32, bottom: u32) -> DynamicImage {
         let w = 250u32;
@@ -1037,88 +508,27 @@ mod tests {
                 }
             }))
         };
-        let nearest = |_: u64| 0u32;
+        let straightened = |photo: &DynamicImage| {
+            let located = locate_guided(photo, VisualIndex::embedded());
+            assert!(located.detected);
+            rectify_card_perspective(photo, &located.edge, 630, 880)
+        };
 
         let centered = place_on_table(&make_synthetic_card(18, 18, 22, 22));
-        let located = locate_card(&centered, 630, 880, nearest);
-        assert!(located.detected);
-        let report = analyze_card_centering(&located.image).unwrap();
+        let report = analyze_card_centering(&straightened(&centered)).unwrap();
         assert!(report.psa_10_eligible, "{}", report.summary);
 
         let offcenter = place_on_table(&make_synthetic_card(12, 28, 22, 22));
-        let located = locate_card(&offcenter, 630, 880, nearest);
-        assert!(located.detected);
-        let report = analyze_card_centering(&located.image).unwrap();
+        let report = analyze_card_centering(&straightened(&offcenter)).unwrap();
         assert!(!report.psa_10_eligible, "{}", report.summary);
         assert!(report.horizontal_left_pct < 40.0, "{}", report.summary);
-    }
-
-    #[test]
-    fn perspective_rectification_extracts_card_on_dark_table() {
-        let table = ImageBuffer::from_fn(320, 440, |x, y| {
-            if (40..280).contains(&x) && (45..395).contains(&y) {
-                Rgb([220u8, 215, 210])
-            } else {
-                Rgb([18u8, 20, 25])
-            }
-        });
-        let (rectified, quad) = detect_and_rectify_card(&DynamicImage::ImageRgb8(table));
-        assert_eq!(rectified.dimensions(), (252, 352));
-        assert!((quad.top_left.x - 40.0).abs() <= 4.0);
-        assert!((quad.bottom_right.x - 279.0).abs() <= 4.0);
-    }
-
-    #[test]
-    fn hybrid_ocr_plus_vision_identifies_exact_card() {
-        let cards = vec![
-            Card {
-                id: "pkmn-sv3pt5-199".into(),
-                game: TcgGame::Pokemon,
-                set_id: "pkmn-sv3pt5".into(),
-                number: "199/165".into(),
-                name_fr: "Dracaufeu ex".into(),
-                name_en: "Charizard ex".into(),
-                name_jp: Some("リザードンex".into()),
-                rarity: "SIR".into(),
-                illustrator: None,
-                pokedex_number: Some(6),
-                default_finish: CardFinish::AltArt,
-                image_url: None,
-                visual_hash: Some(0x1111_2222_3333_4444),
-            },
-            Card {
-                id: "pkmn-sv3pt5-198".into(),
-                game: TcgGame::Pokemon,
-                set_id: "pkmn-sv3pt5".into(),
-                number: "198/165".into(),
-                name_fr: "Florizarre ex".into(),
-                name_en: "Venusaur ex".into(),
-                name_jp: None,
-                rarity: "SIR".into(),
-                illustrator: None,
-                pokedex_number: Some(3),
-                default_finish: CardFinish::AltArt,
-                image_url: None,
-                visual_hash: Some(0x1111_2222_3333_4445),
-            },
-        ];
-
-        let matches = match_card_hybrid(
-            Some(0xaaaa_bbbb_cccc_dddd),
-            Some("PV 330 Dracaufeu ex ... MEW 199/165"),
-            &cards,
-            2,
-        );
-        assert_eq!(matches[0].card_id, "pkmn-sv3pt5-199");
-        assert!(matches[0].matched_by_ocr);
-        assert!(matches[0].confidence > 0.90);
     }
 
     #[test]
     fn dhash_is_stable_and_matches_exact_card() {
         let card_img = make_synthetic_card(18, 18, 22, 22);
         let hash = compute_dhash(&card_img);
-        assert_eq!(hamming_distance(hash, hash), 0);
+        assert_eq!(hash, compute_dhash(&card_img.resize_exact(500, 700, FilterType::Triangle)));
     }
 
     #[test]
@@ -1135,68 +545,5 @@ mod tests {
             normalize_barcode("820650556845"),
             Some("0820650556845".into())
         );
-    }
-
-    #[test]
-    fn binder_page_3x3_identifies_all_nine_cards() {
-        let cw = 90u32;
-        let ch = 126u32;
-        let mut page = image::RgbImage::new(cw * 3, ch * 3);
-        let mut cards = Vec::new();
-
-        for slot in 0..9u32 {
-            let row = slot / 3;
-            let col = slot % 3;
-            let mut card_buf = image::RgbImage::new(cw, ch);
-            for y in 0..ch {
-                for x in 0..cw {
-                    // Motif distinct par carte pour des dHash bien séparés
-                    let v1 = ((x * (slot + 2) + y * (9 - slot)) % 255) as u8;
-                    let v2 = if ((x / 10) + (y / 14) + slot) % 2 == 0 { 220 } else { 30 };
-                    let v3 = ((x * y / (slot + 1)) % 255) as u8;
-                    card_buf.put_pixel(x, y, image::Rgb([v1, v2, v3]));
-                }
-            }
-            let dyn_card = DynamicImage::ImageRgb8(card_buf.clone());
-            // Hash calculé sur la zone interne (hors bordure de pochette 4%)
-            let inset_x = (cw as f32 * 0.04) as u32;
-            let inset_y = (ch as f32 * 0.04) as u32;
-            let inner = dyn_card.crop_imm(inset_x, inset_y, cw - inset_x * 2, ch - inset_y * 2);
-            let h = compute_dhash(&inner);
-
-            for y in 0..ch {
-                for x in 0..cw {
-                    page.put_pixel(col * cw + x, row * ch + y, *card_buf.get_pixel(x, y));
-                }
-            }
-            cards.push(Card {
-                id: format!("pkmn-test-{slot}"),
-                game: TcgGame::Pokemon,
-                set_id: "pkmn-test".into(),
-                number: format!("{}/9", slot + 1),
-                name_fr: format!("Carte {slot}"),
-                name_en: format!("Card {slot}"),
-                name_jp: None,
-                rarity: "Rare".into(),
-                illustrator: None,
-                pokedex_number: Some(slot + 1),
-                default_finish: CardFinish::Normal,
-                image_url: None,
-                visual_hash: Some(h),
-            });
-        }
-
-        let mut png_bytes = Vec::new();
-        DynamicImage::ImageRgb8(page)
-            .write_to(&mut std::io::Cursor::new(&mut png_bytes), image::ImageFormat::Png)
-            .unwrap();
-
-        let matches = scan_binder_page_3x3(&png_bytes, &cards).unwrap();
-        assert_eq!(matches.len(), 9);
-        for (i, m) in matches.iter().enumerate() {
-            assert_eq!(m.slot_index, i as u32);
-            assert_eq!(m.card_id, format!("pkmn-test-{i}"));
-            assert!(m.confidence >= 0.90);
-        }
     }
 }

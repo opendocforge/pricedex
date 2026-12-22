@@ -57,15 +57,79 @@ pub struct PriceFeedEntry {
     /// Identifiant du produit sur TCGplayer.
     #[serde(rename = "tp", default, skip_serializing_if = "Option::is_none")]
     pub tcgplayer_id: Option<i64>,
+    /// `true` : la tendance publiée par Cardmarket était aberrante, `t` contient la médiane des
+    /// autres prix (voir [`PriceFeedEntry::correct_outliers`]).
+    #[serde(rename = "e", default, skip_serializing_if = "std::ops::Not::not")]
+    pub estimated: bool,
+}
+
+/// Écart (dans un sens ou dans l'autre) au-delà duquel une tendance est jugée aberrante face à
+/// la médiane d'au moins deux autres prix.
+const OUTLIER_FACTOR: f64 = 3.0;
+/// Même seuil quand un seul autre prix est connu : il faut un écart bien plus net.
+const OUTLIER_FACTOR_SINGLE: f64 = 10.0;
+/// Sous 1 €, quelques centimes suffisent à tripler un prix : on ne corrige pas.
+const OUTLIER_MIN_CENTS: i64 = 100;
+/// Même taux de secours que `FxRates::default` (1 € = 1,08 $).
+const USD_PER_EUR: f64 = 1.08;
+
+/// Prix TCGplayer (centimes de dollar) ramené en centimes d'euro, pour comparer des ordres de
+/// grandeur.
+pub fn usd_to_eur_cents(usd_cents: i64) -> i64 {
+    (usd_cents as f64 / USD_PER_EUR).round() as i64
+}
+
+/// Médiane des prix de comparaison si elle contredit nettement `trend`, sinon `None`.
+///
+/// Cardmarket publie parfois une tendance de 0,02 € pour une carte à plusieurs centaines d'euros,
+/// ou l'inverse après une vente atypique. Les moyennes des ventes sur 7 et 30 jours et le prix
+/// TCGplayer servent de témoins.
+pub fn outlier_correction(trend: i64, witnesses: &[Option<i64>]) -> Option<i64> {
+    let mut known: Vec<i64> = witnesses.iter().flatten().copied().filter(|c| *c > 0).collect();
+    known.sort_unstable();
+    let n = known.len();
+    if trend <= 0 || n == 0 {
+        return None;
+    }
+    let median = if n % 2 == 1 { known[n / 2] } else { (known[n / 2 - 1] + known[n / 2]) / 2 };
+    let factor = if n == 1 { OUTLIER_FACTOR_SINGLE } else { OUTLIER_FACTOR };
+    let (high, low) = (trend.max(median) as f64, trend.min(median).max(1) as f64);
+    (trend.max(median) >= OUTLIER_MIN_CENTS && high / low > factor).then_some(median)
 }
 
 impl PriceFeedEntry {
     /// Valeur de référence affichée (« cote ») : trend, sinon moyenne 7j, sinon prix plancher.
     pub fn reference_eur_cents(&self) -> Option<i64> {
-        [self.cm_trend, self.cm_avg7, self.cm_avg1, self.cm_low]
+        self.reference().map(|(cents, _)| cents)
+    }
+
+    /// Cote affichée et `true` s'il s'agit d'une estimation : la tendance Cardmarket quand elle est
+    /// plausible, la médiane des autres prix quand elle est aberrante.
+    pub fn reference(&self) -> Option<(i64, bool)> {
+        if let Some(trend) = self.cm_trend.filter(|c| *c > 0) {
+            if self.estimated {
+                return Some((trend, true));
+            }
+            let witnesses = [self.cm_avg7, self.cm_avg30, self.tp_market_usd.map(usd_to_eur_cents)];
+            return Some(match outlier_correction(trend, &witnesses) {
+                Some(median) => (median, true),
+                None => (trend, false),
+            });
+        }
+        [self.cm_avg7, self.cm_avg1, self.cm_low]
             .into_iter()
             .flatten()
             .find(|c| *c > 0)
+            .map(|c| (c, false))
+    }
+
+    /// Remplace une tendance aberrante par l'estimation, à la source : le flux publié est alors
+    /// juste aussi pour les versions de l'app qui ne savent pas la corriger.
+    pub fn correct_outliers(&mut self) {
+        if let Some((cents, true)) = self.reference() {
+            self.cm_trend = Some(cents);
+            self.estimated = true;
+        }
     }
 }
 
@@ -117,6 +181,7 @@ impl PriceDexDb {
         let eur = Currency::Eur.as_str();
         let usd = Currency::Usd.as_str();
         let trend_src = PriceSource::CardmarketTrend.as_str();
+        let estimate_src = PriceSource::CardmarketEstimate.as_str();
         let avg_src = PriceSource::CardmarketAverage.as_str();
         let floor_src = PriceSource::CardmarketFloorNm.as_str();
         let tp_src = PriceSource::TcgPlayerMarket.as_str();
@@ -209,8 +274,9 @@ impl PriceDexDb {
                     stats.quotes_inserted += 1;
                     touched = true;
                 }
-                if let Some(reference) = e.reference_eur_cents() {
-                    insert.execute(params![kind, e.catalog_id, fr, finish, trend_src, reference, eur, 0, now.to_rfc3339()])?;
+                if let Some((reference, estimated)) = e.reference() {
+                    let src = if estimated { estimate_src } else { trend_src };
+                    insert.execute(params![kind, e.catalog_id, fr, finish, src, reference, eur, 0, now.to_rfc3339()])?;
                     stats.quotes_inserted += 1;
                     touched = true;
                 }
@@ -302,6 +368,64 @@ mod tests {
         let again = db.apply_price_feed_json(&json).unwrap();
         assert!(again.skipped_already_applied);
         assert!(db.price_feed_generated_at().unwrap().is_some());
+    }
+
+    #[test]
+    fn absurd_trends_are_replaced_by_the_median_of_other_prices() {
+        let entry = |t, a7, a30, u| PriceFeedEntry {
+            cm_trend: Some(t),
+            cm_avg7: a7,
+            cm_avg30: a30,
+            tp_market_usd: u,
+            ..Default::default()
+        };
+        // M-Rayquaza EX 98/98, relevé le 21/12/2026 : tendance publiée à 0,02 €.
+        let ray = entry(2, Some(31_886), Some(104_237), Some(110_121));
+        assert_eq!(ray.reference(), Some((101_964, true)));
+        // Kyogre ex 94/101 : tendance gonflée par une vente atypique.
+        let kyogre = entry(86_697, Some(7_299), Some(57_262), Some(28_000));
+        assert_eq!(kyogre.reference(), Some((25_926, true)));
+        // Une vraie hausse (x2) reste une cote normale.
+        let rising = entry(20_000, Some(16_000), Some(10_000), Some(11_000));
+        assert_eq!(rising.reference(), Some((20_000, false)));
+        // Bruit sous 1 € : pas de correction.
+        assert_eq!(entry(2, Some(10), Some(12), None).reference(), Some((2, false)));
+        // Un seul témoin : seul un écart énorme est corrigé.
+        assert_eq!(entry(2, None, None, Some(69_000)).reference(), Some((63_889, true)));
+        assert_eq!(entry(1_000, None, None, Some(5_000)).reference(), Some((1_000, false)));
+
+        // Corrigée à la source, la valeur ne change plus et reste marquée comme estimation.
+        let mut fixed = ray.clone();
+        fixed.correct_outliers();
+        assert_eq!(fixed.reference(), Some((101_964, true)));
+        let json = serde_json::to_string(&fixed).unwrap();
+        assert!(json.contains("\"e\":true"));
+        assert!(!serde_json::to_string(&rising).unwrap().contains("\"e\""));
+    }
+
+    #[test]
+    fn corrected_quotes_are_stored_as_estimates() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        let card = db.list_all_cards(1).unwrap()[0].clone();
+        let feed = PriceFeed {
+            version: 1,
+            generated_at: Utc::now(),
+            source: "test".into(),
+            entries: vec![PriceFeedEntry {
+                catalog_id: card.id.clone(),
+                cm_trend: Some(2),
+                cm_avg7: Some(20_000),
+                cm_avg30: Some(22_000),
+                ..Default::default()
+            }],
+        };
+        db.apply_price_feed(&feed).unwrap();
+        let q = db
+            .latest_price_quote(ItemKind::Card, &card.id, CardLanguage::Fr, card.default_finish, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!((q.price_cents, q.source), (21_000, PriceSource::CardmarketEstimate));
     }
 
     #[test]

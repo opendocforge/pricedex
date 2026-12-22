@@ -82,7 +82,7 @@ internal fun ObsidianSearchScreen(
             .filter { p ->
                 if (terms.isEmpty()) true
                 else {
-                    val hay = "${p.nameFr} ${p.nameEn} ${sealedCategoryLabel(context, p.category)} ${p.eanBarcode.orEmpty()}".lowercase()
+                    val hay = "${p.name} ${p.nameEn} ${sealedCategoryLabel(context, p.category)} ${p.eanBarcode.orEmpty()}".lowercase()
                     terms.all { hay.contains(it) }
                 }
             }
@@ -526,7 +526,7 @@ internal fun ObsidianSearchScreen(
             onDismissRequest = { pendingAddSealed = null },
             containerColor = ObsidianPalette.Surface,
             titleContentColor = ObsidianPalette.TextPrimary,
-            title = { Text(prod.nameFr, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
+            title = { Text(prod.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(stringResource(R.string.sealed_language), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
@@ -646,7 +646,7 @@ private fun SearchCardRow(
         ) {
             CardArtworkImage(
                 imageUrl = card.imageUrl,
-                cardName = card.nameFr,
+                cardName = card.name,
                 cardNumber = card.number,
                 thumbnail = true,
                 compactPlaceholder = true,
@@ -657,7 +657,7 @@ private fun SearchCardRow(
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = card.nameFr,
+                    text = card.name,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = ObsidianPalette.TextPrimary,
@@ -719,7 +719,7 @@ private fun SearchSealedRow(
         ) {
             CardArtworkImage(
                 imageUrl = sealedImageUrl(product.id),
-                cardName = product.nameFr,
+                cardName = product.name,
                 cardNumber = "BOX",
                 thumbnail = true,
                 compactPlaceholder = true,
@@ -730,7 +730,7 @@ private fun SearchSealedRow(
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = product.nameFr,
+                    text = product.name,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = ObsidianPalette.TextPrimary,
@@ -801,7 +801,7 @@ private fun normalizeForMatch(text: String): String =
  */
 internal fun matchSealedSets(products: List<FfiSealedProduct>, sets: List<FfiCardSet>): Map<String, String> {
     val ranked = sets.flatMap { set ->
-        listOf(set.nameFr, set.nameEn).distinct()
+        listOf(set.name, set.nameEn).distinct()
             .filter { it.length >= 4 || (it.length >= 3 && it.any(Char::isDigit)) }
             .map { normalizeForMatch(it).trim() to set.id }
     }.filter { it.first.isNotEmpty() }.sortedByDescending { it.first.length }
@@ -819,7 +819,7 @@ internal fun matchSealedSets(products: List<FfiSealedProduct>, sets: List<FfiCar
     val result = HashMap<String, String>(products.size * 2)
     for (product in products) {
         var best: Pair<Int, String>? = null
-        for (text in listOf(product.nameFr, product.nameEn).distinct()) {
+        for (text in listOf(product.name, product.nameEn).distinct()) {
             val words = normalizeForMatch(text).trim().split(' ').filter { it.isNotEmpty() }
             for (start in words.indices) {
                 val phrase = StringBuilder()
@@ -859,7 +859,7 @@ internal fun groupSealedBySet(
         .sortedByDescending { setById[it.key]?.releaseDate.orEmpty() }
         .map { (id, list) ->
             val set = setById.getValue(id)
-            SealedGroup(id, set.nameFr, formatReleaseMonth(set.releaseDate), list)
+            SealedGroup(id, set.name, formatReleaseMonth(set.releaseDate), list)
         }
     return if (others.isEmpty()) groups else groups + SealedGroup("other", otherLabel, null, others)
 }

@@ -14,14 +14,14 @@ struct ScannerView: View {
     @State private var mode: IOSScannerMode = .card
     @State private var scannedSealed: FfiSealedProduct?
     @State private var parsedSlab: FfiParsedSlab?
-    @State private var statusText: String = "Vise le code-barres d'un coffret scellé, un QR Slab ou un QR Échange."
+    @State private var statusText: String = tr("Vise le code-barres d'un coffret scellé, un QR Slab ou un QR Échange.")
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("Mode", selection: $mode) {
                     ForEach(IOSScannerMode.allCases) { m in
-                        Text(m.rawValue).tag(m)
+                        uiText(m.rawValue).tag(m)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -53,10 +53,10 @@ struct ScannerView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 if let p = scannedSealed {
-                    Text("Scellé : \(p.nameFr)").font(.headline)
+                    Text("Scellé : \(p.name)").font(.headline)
                     if let price = p.marketPriceEurCents {
                         // Sans cote : valeur relevée à l'import du catalogue.
-                        Text("\(p.marketPriceIsEstimate ? "Valeur estimée" : "Cote") : \(String(format: "%.2f €", Double(price) / 100.0))")
+                        Text(p.marketPriceIsEstimate ? "Valeur estimée : \(formatEuro(price))" : "Cote : \(formatEuro(price))")
                             .font(.subheadline)
                     }
                 } else if let slab = parsedSlab {
@@ -78,17 +78,17 @@ struct ScannerView: View {
     private func handleDetectedCode(_ raw: String) {
         if raw.hasPrefix("pricedex://trade/") {
             store.importTradeQr(raw)
-            statusText = "✓ Salon d'échange importé !"
+            statusText = tr("✓ Salon d'échange importé !")
             return
         }
         scannedSealed = try? store.engine.scanSealedBarcode(rawBarcode: raw)
         parsedSlab = store.engine.parseSlabQr(rawQr: raw)
         if let p = scannedSealed {
-            statusText = "Scellé identifié : \(p.nameFr)"
+            statusText = tr("Scellé identifié : \(p.name)")
         } else if let s = parsedSlab {
-            statusText = "Certificat détecté : \(s.company) #\(s.certNumber)"
+            statusText = tr("Certificat détecté : \(s.company) #\(s.certNumber)")
         } else {
-            statusText = "Code lu : \(raw)"
+            statusText = tr("Code lu : \(raw)")
         }
     }
 }

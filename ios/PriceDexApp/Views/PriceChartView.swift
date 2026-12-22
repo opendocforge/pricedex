@@ -21,7 +21,7 @@ private enum ChartRange: String, CaseIterable, Identifiable {
 
 /// Courbe de prix d'une carte ou d'un scellé (même rendu que sur Android) : la cote du jour
 /// (ligne), la moyenne des ventes Cardmarket du jour (points) et le prix le plus bas proposé
-/// (tirets, « à partir de »).
+/// (tirets).
 ///
 /// Les cotes déjà en base s'affichent tout de suite ; l'historique publié chaque jour sur la
 /// branche `price-feed` (`history/<extension>.json`) est lu ensuite et complète la courbe.
@@ -92,7 +92,7 @@ struct MarketPriceChartView: View {
                         range = r
                         selectedDate = nil
                     } label: {
-                        Text(r.rawValue)
+                        uiText(r.rawValue)
                             .font(.caption.weight(active ? .bold : .medium))
                             .foregroundStyle(active ? Obsidian.textPrimary : Obsidian.textMuted)
                             .padding(.horizontal, 10)
@@ -133,7 +133,7 @@ struct MarketPriceChartView: View {
             } else if let first, let last, line.count >= 2 {
                 let delta = last - first
                 let pct = first > 0 ? Double(delta) * 100 / Double(first) : 0
-                Text("\(delta >= 0 ? "+" : "−")\(formatEuro(abs(delta))) (\(String(format: "%+.1f", pct)) %)")
+                Text(verbatim: "\(delta >= 0 ? "+" : "−")\(formatEuro(abs(delta))) (\(String(format: "%+.1f %%", locale: AppLanguage.locale, pct)))")
                     .font(.caption.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(color)
@@ -192,15 +192,17 @@ struct MarketPriceChartView: View {
                     .foregroundStyle(Obsidian.textSecondary.opacity(0.75))
                     .symbolSize(24)
             }
-            // Prix le plus bas proposé : tirets et libellé « à partir de ».
+            // Prix le plus bas proposé : tirets et étiquette à gauche, loin des derniers points.
             if let lowCents {
-                RuleMark(y: .value("À partir de", Self.euros(lowCents)))
+                RuleMark(y: .value("Le plus bas", Self.euros(lowCents)))
                     .foregroundStyle(Obsidian.textMuted)
                     .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [6, 4]))
-                    .annotation(position: .top, alignment: .trailing) {
-                        Text("à partir de \(formatEuro(lowCents))")
+                    .annotation(position: .top, alignment: .leading) {
+                        Text("le plus bas : \(formatEuro(lowCents))")
                             .font(.system(size: 10))
                             .foregroundStyle(Obsidian.textMuted)
+                            .padding(.horizontal, 3)
+                            .background(Obsidian.surface.opacity(0.88), in: RoundedRectangle(cornerRadius: 3))
                     }
             }
             // Jour touché : repère vertical.
@@ -240,7 +242,7 @@ struct MarketPriceChartView: View {
                 legendItem("Ventes du jour") { Circle().fill(Obsidian.textSecondary).frame(width: 6, height: 6) }
             }
             if hasLow {
-                legendItem("À partir de") {
+                legendItem("Prix le plus bas") {
                     HStack(spacing: 2) {
                         ForEach(0..<3, id: \.self) { _ in Rectangle().fill(Obsidian.textMuted).frame(width: 3, height: 1.5) }
                     }
@@ -282,31 +284,32 @@ struct MarketPriceChartView: View {
     }
 
     private static func summary(line: [FfiChartPoint], first: Int64?, last: Int64?) -> String {
-        guard let first, let last, line.count >= 2 else { return "Graphique des prix : historique en construction." }
+        guard let first, let last, line.count >= 2 else { return tr("Graphique des prix : historique en construction.") }
         let pct = first > 0 ? Double(last - first) * 100 / Double(first) : 0
-        return "Graphique des prix : \(String(format: "%+.1f", pct)) % depuis le \(dayLabel(line[0].day)), de \(formatEuro(first)) à \(formatEuro(last))."
+        let change = String(format: "%+.1f %%", locale: AppLanguage.locale, pct)
+        return tr("Graphique des prix : \(change) depuis le \(dayLabel(line[0].day)), de \(formatEuro(first)) à \(formatEuro(last)).")
     }
 
     /// Légende écrite : d'où viennent les points et depuis quand la cote est relevée.
     private static func caption(_ chart: FfiPriceChart, points: [FfiChartPoint]) -> String {
         switch chart.source {
         case "catalog":
-            return "Valeur indicative du catalogue, figée : pas encore de cote de marché pour ce produit."
+            return tr("Valeur indicative du catalogue, figée : pas encore de cote de marché pour ce produit.")
         case "none":
-            return "Pas encore de cote pour ce produit."
+            return tr("Pas encore de cote pour ce produit.")
         default:
             let recorded = points.filter { !$0.estimated && $0.priceCents != nil }
             var parts: [String] = []
             if recorded.count < 2 {
-                parts.append("Historique en construction : Pépite relève la cote chaque jour.")
+                parts.append(tr("Historique en construction : Pépite relève la cote chaque jour."))
             } else {
-                parts.append("Cote relevée chaque jour depuis le \(dayLabel(recorded[0].day)). Les points : moyenne des ventes Cardmarket du jour.")
+                parts.append(tr("Cote relevée chaque jour depuis le \(dayLabel(recorded[0].day)). Les points : moyenne des ventes Cardmarket du jour."))
             }
             if points.contains(where: { $0.estimated }) {
-                parts.append("Ronds creux : moyennes des ventes sur 30 et 7 jours, en attendant plus de relevés.")
+                parts.append(tr("Ronds creux : moyennes des ventes sur 30 et 7 jours, en attendant plus de relevés."))
             }
             if chart.source == "tcgplayer" {
-                parts.append("Pas de cote Cardmarket : prix TCGplayer converti en euros.")
+                parts.append(tr("Pas de cote Cardmarket : prix TCGplayer converti en euros."))
             }
             return parts.joined(separator: " ")
         }

@@ -17,6 +17,9 @@ struct CardRef: Identifiable, Hashable {
 /// Onglet affiché et écrans demandés d'un onglet à l'autre.
 @MainActor
 final class AppNavigation: ObservableObject {
+    /// Partagé avec les notifications, qui arrivent hors des écrans.
+    static let shared = AppNavigation()
+
     @Published var tab = 0
     /// Écran à ouvrir dans l'onglet Collection.
     @Published var collectionJump: AppRoute?
@@ -27,6 +30,14 @@ final class AppNavigation: ObservableObject {
     @Published var showCloudSheet = false
     /// Champ de recherche de la Collection à activer (la recherche vit dans l'onglet Collection).
     @Published var focusSearch = false
+
+    /// Fiche demandée par une notification d'alerte.
+    @Published var cardToOpen: CardRef?
+
+    func openCard(_ id: String) {
+        showCloudSheet = false
+        cardToOpen = CardRef(id: id)
+    }
 
     func openSearch() {
         focusSearch = true

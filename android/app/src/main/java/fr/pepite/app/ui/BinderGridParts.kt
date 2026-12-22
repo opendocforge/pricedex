@@ -222,7 +222,7 @@ private fun BinderCardTile(
         ) {
             CardArtworkImage(
                 imageUrl = slot.imageUrl,
-                cardName = slot.nameFr,
+                cardName = slot.name,
                 cardNumber = slot.number,
                 imageAlpha = if (owned) 1f else 0.42f,
                 thumbnail = true,
@@ -249,7 +249,7 @@ private fun BinderCardTile(
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            text = slot.nameFr,
+            text = slot.name,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             color = if (owned) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
@@ -298,7 +298,7 @@ internal fun SetLogo(set: FfiCardSet, modifier: Modifier = Modifier.width(64.dp)
         if (url != null) {
             AsyncImage(
                 model = url,
-                contentDescription = set.nameFr,
+                contentDescription = set.name,
                 contentScale = ContentScale.Fit,
                 onError = { model = if ("/fr/" in url) url.replace("/fr/", "/en/") else null },
                 modifier = Modifier.fillMaxSize()
@@ -384,7 +384,7 @@ private fun InProgressTile(set: FfiCardSet, owned: Int, modifier: Modifier, onCl
             SetLogo(set, Modifier.fillMaxWidth().height(58.dp))
             Spacer(Modifier.height(10.dp))
             Text(
-                text = set.nameFr,
+                text = set.name,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = ObsidianPalette.TextPrimary,
@@ -495,7 +495,7 @@ private fun BinderCardRow(slot: FfiBinderSlot, onOpenDetail: () -> Unit, onQuick
         ) {
             CardArtworkImage(
                 imageUrl = slot.imageUrl,
-                cardName = slot.nameFr,
+                cardName = slot.name,
                 cardNumber = slot.number,
                 imageAlpha = if (owned) 1f else 0.45f,
                 compactPlaceholder = true,
@@ -503,7 +503,7 @@ private fun BinderCardRow(slot: FfiBinderSlot, onOpenDetail: () -> Unit, onQuick
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    slot.nameFr,
+                    slot.name,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = if (owned) ObsidianPalette.TextPrimary else ObsidianPalette.TextSecondary,
@@ -561,7 +561,7 @@ internal fun SetListRow(set: FfiCardSet, ownedInSet: Int, onClick: () -> Unit) {
                 SetLogo(set)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = set.nameFr,
+                        text = set.name,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = ObsidianPalette.TextPrimary,

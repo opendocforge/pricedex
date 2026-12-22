@@ -59,7 +59,11 @@ import uniffi.pricedex_ffi.PriceDexEngine
 private data class NavDestination(@StringRes val label: Int, val icon: ImageVector)
 
 @Composable
-fun PriceDexRoot(engine: PriceDexEngine) {
+fun PriceDexRoot(
+    engine: PriceDexEngine,
+    cardToOpen: String? = null,
+    onCardOpened: () -> Unit = {}
+) {
     val context = LocalContext.current
     val vm: PriceDexViewModel = viewModel(
         factory = PriceDexViewModel.factory(context.applicationContext as Application, engine)
@@ -75,6 +79,14 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     var collectionBinderId by remember { mutableStateOf<String?>(null) }
     var selectedCardIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSealedIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
+    // Notification d'alerte touchée : sa carte s'ouvre par-dessus l'écran en cours.
+    LaunchedEffect(cardToOpen) {
+        val id = cardToOpen ?: return@LaunchedEffect
+        showAlertsSheet = false
+        selectedSealedIdForDetail = null
+        selectedCardIdForDetail = id
+        onCardOpened()
+    }
     // Ajout rapide depuis les résultats de recherche de Collection.
     var pendingAddCard by remember { mutableStateOf<FfiCard?>(null) }
 
@@ -95,6 +107,10 @@ fun PriceDexRoot(engine: PriceDexEngine) {
     val sealedIndex = remember(sealedProducts) { sealedProducts.associateBy { it.id } }
 
     fun refreshAll() = vm.refreshAll()
+
+    // Noms des cartes et libellés du moteur, dans la langue de l'app (elle peut changer en cours de route).
+    val appLanguage = stringResource(R.string.app_language)
+    LaunchedEffect(appLanguage) { vm.useLanguage(appLanguage) }
 
     // Erreurs du moteur : un message avec « Réessayer » plutôt qu'un échec silencieux.
     // Accueil guidé : seulement à la première installation (pas pour une mise à jour de l'app).
@@ -432,7 +448,7 @@ fun PriceDexRoot(engine: PriceDexEngine) {
 
             pendingAddCard?.let { card ->
                 QuickAddCardDialog(
-                    cardName = card.nameFr,
+                    cardName = card.name,
                     cardNumber = card.number,
                     defaultLanguage = if (card.setId.startsWith("pkmn-jp-")) "JP" else preferredCardLanguage(),
                     marketPriceEurCents = card.marketPriceEurCents,

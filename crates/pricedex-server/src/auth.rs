@@ -14,6 +14,7 @@ pub const TOKEN_TTL_DAYS: i64 = 90;
 
 /// Longueur minimale d'un mot de passe (recommandation NIST SP 800-63B).
 pub const MIN_PASSWORD_LEN: usize = 8;
+pub const MAX_PASSWORD_LEN: usize = 256;
 
 /// Nouveau jeton de session (244 bits aléatoires). Seule son empreinte est stockée.
 pub fn new_token() -> String {
@@ -128,6 +129,8 @@ pub struct AuthLimits {
     pub failures_per_account: RateLimiter,
     /// Tentatives (réussies ou non) par adresse : 60 par quart d'heure.
     pub attempts_per_ip: RateLimiter,
+    /// E-mails envoyés à une même adresse : 3 par heure.
+    pub mails_per_account: RateLimiter,
 }
 
 impl Default for AuthLimits {
@@ -136,6 +139,7 @@ impl Default for AuthLimits {
         Self {
             failures_per_account: RateLimiter::new(10, window),
             attempts_per_ip: RateLimiter::new(60, window),
+            mails_per_account: RateLimiter::new(3, Duration::from_secs(60 * 60)),
         }
     }
 }

@@ -148,6 +148,46 @@ object CloudSyncClient {
         }
     }
 
+    /** Le serveur sait-il envoyer un lien pour changer de mot de passe ? `false` s'il ne répond pas. */
+    suspend fun canResetPassword(serverUrl: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val conn = (URL("${serverUrl.trim().trimEnd('/')}/api/v1/auth/features").openConnection() as HttpURLConnection).apply {
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                setRequestProperty("User-Agent", PRICEDEX_USER_AGENT)
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                conn.responseCode == 200 &&
+                    JSONObject(conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }).optBoolean("password_reset")
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Demande un lien pour choisir un nouveau mot de passe. La réponse est la même que le compte
+     * existe ou non, pour ne pas révéler qui est inscrit.
+     */
+    suspend fun requestPasswordReset(context: Context, serverUrl: String, email: String): Pair<Boolean, String> =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject()
+                .put("email", email.trim())
+                .put("lang", context.getString(R.string.app_language))
+                .toString()
+            try {
+                val (code, text) = postJson("${serverUrl.trim().trimEnd('/')}/api/v1/auth/password/forgot", body, bearerToken = null)
+                if (code in 200..299) {
+                    true to context.getString(R.string.password_reset_sent)
+                } else {
+                    false to translateServerError(context, text.ifBlank { "HTTP $code" })
+                }
+            } catch (_: Exception) {
+                false to context.getString(R.string.cloud_unreachable)
+            }
+        }
+
     suspend fun authenticate(
         context: Context,
         serverUrl: String,
@@ -160,6 +200,7 @@ object CloudSyncClient {
         val bodyJson = JSONObject()
             .put("email", email.trim())
             .put("password", password)
+            .put("lang", context.getString(R.string.app_language))
             .toString()
 
         try {

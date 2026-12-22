@@ -19,7 +19,9 @@ use std::time::Duration;
 
 use chrono::Utc;
 use clap::Parser;
-use pricedex_db::feed::{PriceFeed, PriceFeedEntry, PRICE_FEED_VERSION};
+use pricedex_db::feed::{
+    outlier_correction, usd_to_eur_cents, PriceFeed, PriceFeedEntry, PRICE_FEED_VERSION,
+};
 use pricedex_db::market::{
     compute_trends, history_bucket, sealed_tcgplayer_id, DayValue, HistoryFile, TrendCandidate,
     TrendFamily,
@@ -27,10 +29,10 @@ use pricedex_db::market::{
 use pricedex_db::PriceDexDb;
 use pricedex_domain::{Card, ItemKind, SealedCategory, SealedProduct};
 use pricedex_importer::market_sources::{
-    is_digital_only_set, map_sets_to_ptcg, match_sealed_to_cardmarket, ptcg_number, CmPriceGuide, CmProductList,
-    PtcgCard, PtcgList, PtcgSet, SealedRef, SetRef, TcgcsvGroup, TcgcsvList, TcgcsvPrice,
-    CARDMARKET_NONSINGLES_URL, CARDMARKET_PRICE_GUIDE_URL, PTCG_API, TCGCSV_API,
-    TCGCSV_CATEGORIES,
+    is_digital_only_set, map_sets_to_ptcg, match_sealed_to_cardmarket, ptcg_number,
+    resolve_card_products, CardRef, CmPriceEntry, CmPriceGuide, CmProductList, PtcgCard, PtcgList, PtcgSet, SealedRef, SetRef, TcgcsvGroup, TcgcsvList, TcgcsvPrice,
+    CARDMARKET_NONSINGLES_URL, CARDMARKET_PRICE_GUIDE_URL, CARDMARKET_SINGLES_URL, PTCG_API,
+    TCGCSV_API, TCGCSV_CATEGORIES,
 };
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -61,6 +63,12 @@ struct Cli {
     /// Dossier contenant déjà les fichiers Cardmarket (essais hors ligne)
     #[arg(long)]
     cardmarket_dir: Option<PathBuf>,
+    /// Flux de la veille : une carte qui change de fiche Cardmarket repart d'un historique vide
+    #[arg(long)]
+    previous_feed: Option<PathBuf>,
+    /// Reprendre les cotes des cartes d'un flux déjà généré au lieu de TCGdex (essais)
+    #[arg(long)]
+    cards_from: Option<PathBuf>,
     #[arg(long)]
     skip_tcgdex: bool,
     #[arg(long)]
@@ -136,24 +144,50 @@ fn cents(v: Option<f64>) -> Option<i64> {
         .map(|x| (x * 100.0).round() as i64)
 }
 
+/// Reporte les prix Cardmarket d'une carte (TCGdex ou guide des prix, mêmes colonnes).
+fn set_cardmarket_prices(e: &mut PriceFeedEntry, cm: &CmPriceEntry) {
+    // Cartes uniquement holo : seuls les champs *-holo sont renseignés.
+    e.cm_low = cents(cm.low).or(cents(cm.low_holo));
+    e.cm_trend = cents(cm.trend).or(cents(cm.trend_holo));
+    e.cm_avg1 = cents(cm.avg1).or(cents(cm.avg1_holo));
+    e.cm_avg7 = cents(cm.avg7).or(cents(cm.avg7_holo));
+    e.cm_avg30 = cents(cm.avg30).or(cents(cm.avg30_holo));
+    // Carte qui existe en normale et en reverse : les champs *-holo sont ceux de la reverse
+    // (colonnes « Reverse Holo » du guide des prix Cardmarket). Une cote reverse aberrante est
+    // écartée : l'app affiche alors son estimation habituelle, marquée « ≈ ».
+    e.cm_reverse_trend = cents(cm.trend_holo).filter(|rev| {
+        let witnesses = [cents(cm.avg7_holo), cents(cm.avg30_holo)];
+        cents(cm.trend).is_some() && outlier_correction(*rev, &witnesses).is_none()
+    });
+}
+
 fn to_entry(catalog_id: String, pricing: Pricing) -> Option<PriceFeedEntry> {
     let mut e = PriceFeedEntry {
         catalog_id,
         ..Default::default()
     };
     if let Some(cm) = pricing.cardmarket {
-        e.cm_product_id = cm.id_product.filter(|id| *id > 0);
-        // Cartes uniquement holo : TCGdex renseigne les champs *-holo.
-        e.cm_low = cents(cm.low).or(cents(cm.low_holo));
-        e.cm_trend = cents(cm.trend).or(cents(cm.trend_holo));
-        e.cm_avg1 = cents(cm.avg1).or(cents(cm.avg1_holo));
-        e.cm_avg7 = cents(cm.avg7).or(cents(cm.avg7_holo));
-        e.cm_avg30 = cents(cm.avg30).or(cents(cm.avg30_holo));
-        // Carte qui existe en normale et en reverse : les champs *-holo sont ceux de la reverse
-        // (colonnes « Reverse Holo » du guide des prix Cardmarket).
-        if cents(cm.trend).is_some() {
-            e.cm_reverse_trend = cents(cm.trend_holo);
+        if let Some(id) = cm.id_product.filter(|id| *id > 0) {
+            e.cm_product_id = Some(id);
         }
+        set_cardmarket_prices(
+            &mut e,
+            &CmPriceEntry {
+                id_product: cm.id_product.unwrap_or(0),
+                id_category: 0,
+                avg: None,
+                low: cm.low,
+                trend: cm.trend,
+                avg1: cm.avg1,
+                avg7: cm.avg7,
+                avg30: cm.avg30,
+                low_holo: cm.low_holo,
+                trend_holo: cm.trend_holo,
+                avg1_holo: cm.avg1_holo,
+                avg7_holo: cm.avg7_holo,
+                avg30_holo: cm.avg30_holo,
+            },
+        );
     }
     if let Some(tp) = pricing.tcgplayer {
         let variants: Vec<TcgVariant> = [tp.holofoil, tp.normal, tp.reverse]
@@ -262,9 +296,8 @@ async fn cardmarket_sealed(
     client: &reqwest::Client,
     dir: Option<&Path>,
     sealed: &[SealedProduct],
+    guide: &CmPriceGuide,
 ) -> Result<Vec<PriceFeedEntry>, String> {
-    let guide: CmPriceGuide =
-        load_or_fetch(client, dir, "price_guide_6.json", CARDMARKET_PRICE_GUIDE_URL).await?;
     let products: CmProductList = load_or_fetch(
         client,
         dir,
@@ -314,6 +347,56 @@ async fn cardmarket_sealed(
         });
     }
     Ok(out)
+}
+
+/// Rend à chaque carte la bonne fiche Cardmarket quand plusieurs portent le même nom, et reprend
+/// les prix de cette fiche dans le guide. Rend le nombre de cartes corrigées.
+fn fix_card_products(
+    entries: &mut [PriceFeedEntry],
+    cards: &HashMap<&str, &Card>,
+    products: &CmProductList,
+    guide: &CmPriceGuide,
+) -> usize {
+    let refs: Vec<CardRef> = entries
+        .iter()
+        .filter_map(|e| {
+            let card = cards.get(e.catalog_id.as_str())?;
+            Some(CardRef {
+                id: e.catalog_id.clone(),
+                set_id: card.set_id.clone(),
+                number: card.number.clone(),
+                cm_product_id: e.cm_product_id?,
+            })
+        })
+        .collect();
+    let prices: HashMap<i64, &CmPriceEntry> =
+        guide.price_guides.iter().map(|p| (p.id_product, p)).collect();
+    let usd: HashMap<&str, i64> = entries
+        .iter()
+        .filter_map(|e| Some((e.catalog_id.as_str(), e.tp_market_usd?)))
+        .collect();
+    // Écart (en facteur) entre la cote d'une fiche et le prix TCGplayer de la carte.
+    let gap = |card: &CardRef, product: i64| -> Option<f64> {
+        let eur = usd_to_eur_cents(*usd.get(card.id.as_str())?).max(1) as f64;
+        let mut e = PriceFeedEntry::default();
+        set_cardmarket_prices(&mut e, prices.get(&product)?);
+        e.tp_market_usd = None;
+        let (cote, _) = e.reference()?;
+        Some((cote.max(1) as f64 / eur).ln().abs())
+    };
+    let fixes = resolve_card_products(&refs, &products.products, |card, product| {
+        matches!((gap(card, card.cm_product_id), gap(card, product)), (Some(old), Some(new)) if new < old)
+    });
+    let mut changed = 0;
+    for e in entries {
+        let Some(product) = fixes.get(&e.catalog_id) else { continue };
+        // Fiche sans aucun prix dans le guide : on garde l'ancienne plutôt que de perdre la cote.
+        let Some(price) = prices.get(product) else { continue };
+        e.cm_product_id = Some(*product);
+        set_cardmarket_prices(e, price);
+        changed += 1;
+    }
+    changed
 }
 
 async fn tcgplayer_sealed(
@@ -496,9 +579,30 @@ fn update_history(
     entries: &[PriceFeedEntry],
     card_sets: &HashMap<String, String>,
     sealed_ids: &HashSet<String>,
+    previous: Option<&PriceFeed>,
     today: chrono::NaiveDate,
 ) -> Result<BTreeMap<String, HistoryFile>, Box<dyn std::error::Error>> {
     std::fs::create_dir_all(dir)?;
+    let estimated: HashSet<&str> =
+        entries.iter().filter(|e| e.estimated).map(|e| e.catalog_id.as_str()).collect();
+    // Cartes passées d'une fiche Cardmarket à une autre : leurs anciens relevés sont ceux d'un
+    // autre produit.
+    let before: HashMap<&str, i64> = previous
+        .iter()
+        .flat_map(|f| &f.entries)
+        .filter_map(|e| Some((e.catalog_id.as_str(), e.cm_product_id?)))
+        .collect();
+    let moved: HashSet<&str> = entries
+        .iter()
+        .filter(|e| {
+            let old = before.get(e.catalog_id.as_str());
+            e.cm_product_id.is_some_and(|new| old.is_some_and(|old| *old != new))
+        })
+        .map(|e| e.catalog_id.as_str())
+        .collect();
+    if !moved.is_empty() {
+        eprintln!("✓ {} cartes ont changé de fiche : historique repris à zéro", moved.len());
+    }
     let mut by_bucket: BTreeMap<String, Vec<DayValue>> = BTreeMap::new();
     for e in entries {
         let (kind, set) = match card_sets.get(&e.catalog_id) {
@@ -539,7 +643,15 @@ fn update_history(
             }),
             Err(_) => HistoryFile::new(),
         };
+        for v in values.iter().filter(|v| moved.contains(v.catalog_id.as_str())) {
+            file.items.remove(&v.catalog_id);
+        }
         file.record_day(today, &values);
+        for v in values.iter().filter(|v| estimated.contains(v.catalog_id.as_str())) {
+            if let Some(t) = v.trend_cents {
+                file.drop_incoherent(&v.catalog_id, t);
+            }
+        }
         file.thin(today);
         if file.items.is_empty() {
             let _ = std::fs::remove_file(&path);
@@ -557,6 +669,14 @@ fn trend_candidates(
     card_ids: &HashSet<String>,
     sealed: &HashMap<String, SealedCategory>,
 ) -> Vec<TrendCandidate> {
+    // Deux cartes sur la même fiche Cardmarket : l'une des deux n'a pas sa vraie cote, et la même
+    // variation sortirait deux fois.
+    let mut uses: HashMap<i64, u32> = HashMap::new();
+    for e in entries.values().filter(|e| card_ids.contains(&e.catalog_id)) {
+        if let Some(p) = e.cm_product_id {
+            *uses.entry(p).or_default() += 1;
+        }
+    }
     let mut out = Vec::new();
     for file in files.values() {
         for id in file.items.keys() {
@@ -568,6 +688,9 @@ fn trend_candidates(
                 continue;
             };
             let Some(entry) = entries.get(id) else { continue };
+            if entry.cm_product_id.and_then(|p| uses.get(&p)).is_some_and(|n| *n > 1) {
+                continue;
+            }
             let points = file.points(id);
             // La cote Cardmarket, sinon (scellés absents de Cardmarket) le prix TCGplayer
             // converti en euros : un pourcentage ne dépend pas de la devise.
@@ -590,8 +713,11 @@ fn trend_candidates(
                 catalog_id: id.clone(),
                 family,
                 history,
+                avg1: entry.and_then(|e| e.cm_avg1),
                 avg7: entry.and_then(|e| e.cm_avg7),
                 avg30: entry.and_then(|e| e.cm_avg30),
+                other_market: entry.and_then(|e| e.tp_market_usd).map(usd_to_eur_cents),
+                estimated: entry.is_some_and(|e| e.estimated),
             });
         }
     }
@@ -603,7 +729,19 @@ fn trend_candidates(
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
-    let db = PriceDexDb::open_file(&cli.catalog)?;
+    // Copie de travail : ouvrir la base met son schéma à jour, donc change le fichier et son
+    // empreinte (catalog.lock).
+    let copy = std::env::temp_dir().join(format!("pepite-catalog-{}.db", std::process::id()));
+    std::fs::copy(&cli.catalog, &copy)?;
+    let done = build_feed(cli, &copy).await;
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", copy.display()));
+    }
+    done
+}
+
+async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let db = PriceDexDb::open_file(catalog)?;
     let cards: Vec<Card> = db
         .list_all_cards(200_000)?
         .into_iter()
@@ -644,13 +782,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let card_ids: Vec<String> = cards.iter().map(|c| c.id.clone()).collect();
     let tcgdex = async {
+        if let Some(path) = &cli.cards_from {
+            let feed: Option<PriceFeed> =
+                std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok());
+            let known: HashSet<&str> = card_ids.iter().map(String::as_str).collect();
+            let entries = feed.map(|f| f.entries).unwrap_or_default();
+            return entries.into_iter().filter(|e| known.contains(e.catalog_id.as_str())).collect();
+        }
         if cli.skip_tcgdex {
             return Vec::new();
         }
         eprintln!("Cotation de {} cartes via TCGdex…", card_ids.len());
         tcgdex_entries(&client, card_ids.clone(), cli.concurrency).await
     };
-    let cardmarket = cardmarket_sealed(&client, cli.cardmarket_dir.as_deref(), &sealed);
+    let cm_dir = cli.cardmarket_dir.as_deref();
+    let cardmarket = async {
+        let guide: CmPriceGuide =
+            load_or_fetch(&client, cm_dir, "price_guide_6.json", CARDMARKET_PRICE_GUIDE_URL).await?;
+        let sealed = cardmarket_sealed(&client, cm_dir, &sealed, &guide).await?;
+        let singles: Result<CmProductList, String> =
+            load_or_fetch(&client, cm_dir, "products_singles_6.json", CARDMARKET_SINGLES_URL).await;
+        Ok::<_, String>((guide, sealed, singles))
+    };
     let tcgplayer = async {
         if cli.skip_tcgcsv {
             return HashMap::new();
@@ -663,8 +816,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         ptcg_ids(&client, &cards, &sets, ptcg_cache.clone()).await
     };
-    let (card_entries, sealed_cm, sealed_tp, ptcg) =
+    let (mut card_entries, cardmarket, sealed_tp, ptcg) =
         tokio::join!(tcgdex, cardmarket, tcgplayer, ptcg);
+
+    let sealed_cm = match cardmarket {
+        Ok((guide, sealed, singles)) => {
+            match singles {
+                Ok(singles) => {
+                    let by_id: HashMap<&str, &Card> = cards.iter().map(|c| (c.id.as_str(), c)).collect();
+                    let n = fix_card_products(&mut card_entries, &by_id, &singles, &guide);
+                    eprintln!("✓ {n} cartes rendues à la bonne fiche Cardmarket");
+                }
+                Err(e) => eprintln!("⚠ Fiches Cardmarket des cartes indisponibles : {e}"),
+            }
+            sealed
+        }
+        Err(e) => {
+            eprintln!("⚠ Cardmarket indisponible : {e}");
+            Vec::new()
+        }
+    };
 
     // Fusion par identifiant du catalogue.
     let mut merged: BTreeMap<String, PriceFeedEntry> = BTreeMap::new();
@@ -672,10 +843,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for e in card_entries {
         merged.insert(e.catalog_id.clone(), e);
     }
-    let sealed_cm = sealed_cm.unwrap_or_else(|e| {
-        eprintln!("⚠ Cardmarket indisponible : {e}");
-        Vec::new()
-    });
     let sealed_cm_count = sealed_cm
         .iter()
         .filter(|e| e.reference_eur_cents().is_some())
@@ -699,7 +866,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
         e.ptcg_id = Some(ptcg_id.clone());
     }
-    let entries: Vec<PriceFeedEntry> = merged.into_values().collect();
+    let mut entries: Vec<PriceFeedEntry> = merged.into_values().collect();
+    entries.iter_mut().for_each(PriceFeedEntry::correct_outliers);
+    eprintln!(
+        "✓ {} tendances aberrantes remplacées par la médiane des autres prix",
+        entries.iter().filter(|e| e.estimated).count()
+    );
     eprintln!(
         "✓ {cards_priced} cartes cotées, {sealed_cm_count} scellés cotés sur Cardmarket, \
          {sealed_tp_count} sur TCGplayer, {} liens exacts",
@@ -724,7 +896,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .count();
 
     if let Some(dir) = &cli.history_dir {
-        let files = update_history(dir, &entries, &card_sets, &sealed_ids, today)?;
+        let previous: Option<PriceFeed> = cli
+            .previous_feed
+            .as_ref()
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        let files =
+            update_history(dir, &entries, &card_sets, &sealed_ids, previous.as_ref(), today)?;
         eprintln!("✓ historique : {} fichiers", files.len());
         if let Some(path) = &cli.trends_out {
             let by_id: HashMap<String, &PriceFeedEntry> =

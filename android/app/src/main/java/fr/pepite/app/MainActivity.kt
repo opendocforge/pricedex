@@ -3,6 +3,7 @@ package fr.pepite.app
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import android.content.Context
+import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -43,6 +44,7 @@ object EngineHolder {
             val ctx = appContext.applicationContext
             val dbFile = File(ctx.filesDir, "pricedex.db")
             val eng = PriceDexEngine(dbFile.absolutePath)
+            eng.setLanguage(ctx.getString(R.string.app_language))
             instance = eng
             return eng
         }
@@ -50,7 +52,8 @@ object EngineHolder {
 
     /** True until the bundled catalogue and prices have been installed once. */
     fun needsBundledData(ctx: Context): Boolean =
-        !File(ctx.filesDir, CATALOG_MARKER).exists() || !File(ctx.filesDir, PRICES_MARKER).exists()
+        !File(ctx.filesDir, CATALOG_MARKER).exists() || !File(ctx.filesDir, PRICES_MARKER).exists() ||
+            CollectionBackup.isPending(ctx)
 
     /**
      * Installs the bundled catalogue (57 757 cards) then its prices. Slow on first launch
@@ -61,6 +64,8 @@ object EngineHolder {
         synchronized(installLock) {
             mergeBundledCatalogOnce(ctx, engine)
             applyBundledPricesIfNewer(ctx, engine)
+            // Après le catalogue : un classeur restauré pointe vers son extension.
+            CollectionBackup.restoreIfPending(ctx, engine)
         }
     }
 
@@ -106,8 +111,13 @@ object EngineHolder {
 
 class MainActivity : ComponentActivity() {
 
+    /** Carte demandée par une notification d'alerte ; remise à null une fois la fiche ouverte. */
+    private var cardToOpen by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Écran recréé (rotation, langue…) : la notification a déjà été suivie.
+        if (savedInstanceState == null) cardToOpen = intent.getStringExtra(EXTRA_OPEN_CARD)
         // Mode clair par défaut, mode sombre si l'utilisateur l'a choisi dans « Plus ».
         ObsidianPalette.load(this)
         window.setBackgroundDrawable(ColorDrawable(ObsidianPalette.Background.toArgb()))
@@ -142,7 +152,11 @@ class MainActivity : ComponentActivity() {
                 }
 
                 when {
-                    readyEngine != null -> PriceDexRoot(engine = readyEngine!!)
+                    readyEngine != null -> PriceDexRoot(
+                        engine = readyEngine!!,
+                        cardToOpen = cardToOpen,
+                        onCardOpened = { cardToOpen = null }
+                    )
                     initError != null -> Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -196,5 +210,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_OPEN_CARD)?.let { cardToOpen = it }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        CollectionBackup.writeInBackground(this)
+    }
+
+    companion object {
+        const val EXTRA_OPEN_CARD = "fr.pepite.app.OPEN_CARD"
     }
 }

@@ -130,6 +130,18 @@ impl HistoryFile {
         self.items.retain(|_, s| !s.is_empty());
     }
 
+    /// Efface les cotes passées d'un produit qui n'ont pas le même ordre de grandeur que
+    /// `reference` : relevés publiés avant la correction d'une tendance aberrante.
+    pub fn drop_incoherent(&mut self, catalog_id: &str, reference: i64) {
+        let Some(series) = self.items.get_mut(catalog_id) else { return };
+        for (t, s) in series.t.iter_mut().zip(series.s.iter_mut()) {
+            if t.is_some_and(|c| !coherent(c, Some(reference))) {
+                *t = None;
+                *s = None;
+            }
+        }
+    }
+
     /// Allège l'historique : quotidien sur [`DAILY_RETENTION_DAYS`] jours, puis le dernier relevé
     /// de chaque semaine, jusqu'à [`MAX_HISTORY_DAYS`] jours.
     pub fn thin(&mut self, today: NaiveDate) {
@@ -231,9 +243,10 @@ pub fn history_bucket(item_kind: ItemKind, catalog_id: &str, set_id: Option<&str
 // ---------------------------------------------------------------------------------------------
 
 /// Familles de produits affichées dans l'onglet Tendances.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TrendFamily {
+    #[default]
     Cards,
     Etb,
     Displays,
@@ -299,14 +312,40 @@ pub struct TrendsFile {
 }
 
 /// Données d'un produit pour le calcul des tendances.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct TrendCandidate {
     pub catalog_id: String,
     pub family: TrendFamily,
     /// Points (jour, cote) du plus ancien au plus récent, aujourd'hui compris.
     pub history: Vec<(NaiveDate, i64)>,
+    /// Moyenne des ventes du dernier jour.
+    pub avg1: Option<i64>,
     pub avg7: Option<i64>,
     pub avg30: Option<i64>,
+    /// Prix TCGplayer converti en euros, pour recouper la cote Cardmarket.
+    pub other_market: Option<i64>,
+    /// La cote du jour est une estimation (tendance Cardmarket aberrante) : hors tendances.
+    pub estimated: bool,
+}
+
+/// Rapport maximal entre deux prix d'un même produit pour les juger cohérents.
+const COHERENT_FACTOR: i64 = 3;
+
+/// `true` si `other` est inconnu, ou du même ordre de grandeur que `value`.
+fn coherent(value: i64, other: Option<i64>) -> bool {
+    match other.filter(|o| *o > 0) {
+        Some(o) => value.max(o) <= value.min(o).saturating_mul(COHERENT_FACTOR),
+        None => true,
+    }
+}
+
+/// Une moyenne 7 jours au-dessus de la moyenne 30 jours peut venir d'une seule vente atypique.
+/// La variation n'est retenue que si la cote du jour et les ventes du dernier jour vont dans le
+/// même sens, et si l'autre place de marché confirme l'ordre de grandeur.
+fn momentum_confirmed(c: &TrendCandidate, from: i64, to: i64) -> bool {
+    let same_side = |v: i64| if to > from { v > from } else { v < from };
+    let (Some(avg1), Some((_, today))) = (c.avg1, c.history.last()) else { return false };
+    same_side(avg1) && same_side(*today) && coherent(from, Some(to)) && coherent(to, c.other_market)
 }
 
 /// Cote d'il y a `window` jours : le dernier relevé fait au moins `window` jours avant le
@@ -324,12 +363,21 @@ fn value_window_ago(history: &[(NaiveDate, i64)], window: i64) -> Option<(i64, i
 }
 
 /// Variation d'un produit sur `window` jours : l'historique réel s'il remonte assez loin, sinon
-/// (cartes seulement) la moyenne des ventes 7 jours comparée à la moyenne 30 jours.
+/// (cartes seulement, liste 7 jours) la moyenne des ventes 7 jours comparée à la moyenne 30 jours.
+/// Les prix que les autres sources contredisent sont écartés.
 pub fn trend_change(c: &TrendCandidate, window: i64) -> Option<TrendItem> {
+    if c.estimated {
+        return None;
+    }
     let (from, to, basis) = match value_window_ago(&c.history, window) {
-        Some((from, to)) => (from, to, TrendBasis::History),
+        Some((from, to)) if coherent(from, c.avg30) && coherent(to, c.avg30) => {
+            (from, to, TrendBasis::History)
+        }
+        Some(_) => return None,
         None => match (c.avg30, c.avg7) {
-            (Some(a30), Some(a7)) if c.family == TrendFamily::Cards => {
+            (Some(a30), Some(a7))
+                if window == 7 && c.family == TrendFamily::Cards && momentum_confirmed(c, a30, a7) =>
+            {
                 (a30, a7, TrendBasis::Momentum)
             }
             _ => return None,
@@ -584,6 +632,23 @@ mod tests {
     }
 
     #[test]
+    fn history_from_before_a_correction_is_dropped() {
+        let mut file = HistoryFile::new();
+        let value = |t: i64| DayValue {
+            catalog_id: "c".into(),
+            trend_cents: Some(t),
+            sales_cents: Some(t),
+            usd_cents: None,
+        };
+        file.record_day(d("2026-12-21"), &[value(45_640)]);
+        file.record_day(d("2026-12-22"), &[value(3_304)]);
+        file.drop_incoherent("c", 3_304);
+        let points = file.points("c");
+        assert_eq!(points.len(), 1);
+        assert_eq!(points[0].trend_cents, Some(3_304));
+    }
+
+    #[test]
     fn trends_prefer_real_history_and_ignore_cheap_noise() {
         let today = d("2026-12-31");
         let hist = |pairs: &[(i64, i64)]| {
@@ -597,38 +662,64 @@ mod tests {
                 catalog_id: "up".into(),
                 family: TrendFamily::Cards,
                 history: hist(&[(8, 10_000), (7, 10_000), (0, 15_000)]),
-                avg7: None,
-                avg30: None,
+                ..Default::default()
             },
             TrendCandidate {
                 catalog_id: "down".into(),
                 family: TrendFamily::Cards,
                 history: hist(&[(7, 4_000), (0, 3_000)]),
-                avg7: None,
-                avg30: None,
+                ..Default::default()
             },
             // Quelques centimes : exclu.
             TrendCandidate {
                 catalog_id: "bulk".into(),
                 family: TrendFamily::Cards,
                 history: hist(&[(7, 10), (0, 90)]),
-                avg7: None,
-                avg30: None,
+                ..Default::default()
             },
             // Sans historique : momentum des ventes 7 j / 30 j.
             TrendCandidate {
                 catalog_id: "momentum".into(),
                 family: TrendFamily::Cards,
                 history: hist(&[(0, 2_200)]),
+                avg1: Some(2_300),
                 avg7: Some(2_400),
                 avg30: Some(2_000),
+                ..Default::default()
+            },
+            // Arcanin 12/99 (21/12/2026) : une vente atypique gonfle la moyenne 7 jours, mais les
+            // ventes de la veille et TCGplayer la contredisent.
+            TrendCandidate {
+                catalog_id: "one_odd_sale".into(),
+                family: TrendFamily::Cards,
+                history: hist(&[(0, 12_748)]),
+                avg1: Some(1_600),
+                avg7: Some(16_792),
+                avg30: Some(4_112),
+                other_market: Some(311),
+                ..Default::default()
+            },
+            // Cote remplacée par une estimation : hors tendances, même avec un historique.
+            TrendCandidate {
+                catalog_id: "estimated".into(),
+                family: TrendFamily::Cards,
+                history: hist(&[(30, 5_000), (7, 5_000), (0, 9_000)]),
+                estimated: true,
+                ..Default::default()
+            },
+            // Relevé aberrant dans l'historique (0,02 € puis retour à la normale, ou l'inverse).
+            TrendCandidate {
+                catalog_id: "glitch".into(),
+                family: TrendFamily::Cards,
+                history: hist(&[(7, 90_000), (0, 9_000)]),
+                avg30: Some(8_800),
+                ..Default::default()
             },
             TrendCandidate {
                 catalog_id: "etb".into(),
                 family: TrendFamily::Etb,
                 history: hist(&[(30, 8_000), (0, 12_000)]),
-                avg7: None,
-                avg30: None,
+                ..Default::default()
             },
         ];
         let trends = compute_trends(&candidates, Utc::now(), 10);
@@ -644,7 +735,10 @@ mod tests {
         assert_eq!(ids, vec!["up", "momentum"]);
         assert_eq!(cards7.risers[0].basis, TrendBasis::History);
         assert_eq!(cards7.risers[1].basis, TrendBasis::Momentum);
+        assert_eq!(cards7.fallers.len(), 1);
         assert_eq!(cards7.fallers[0].catalog_id, "down");
+        // Sans relevé d'il y a 30 jours, la liste 30 jours reste vide au lieu de répéter celle des 7 jours.
+        assert!(group(TrendFamily::Cards, 30).risers.is_empty());
         assert!((cards7.risers[0].pct - 50.0).abs() < 0.01);
         assert_eq!(group(TrendFamily::Etb, 30).risers[0].catalog_id, "etb");
         assert!(group(TrendFamily::Etb, 7).risers.is_empty());

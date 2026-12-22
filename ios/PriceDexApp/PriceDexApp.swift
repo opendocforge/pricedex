@@ -1,15 +1,19 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct PriceDexApp: App {
-    @StateObject private var store = PriceDexStore()
-    @StateObject private var nav = AppNavigation()
+    @StateObject private var store = PriceDexStore.shared
+    @StateObject private var nav = AppNavigation.shared
+    @Environment(\.scenePhase) private var scenePhase
     /// Apparence choisie dans Plus : clair par défaut.
     @AppStorage(themeDarkKey) private var themeDark = false
 
     init() {
         // Rapports de plantage locaux (MetricKit) : proposés à l'envoi au lancement suivant.
         CrashLog.shared.install()
+        // Avant la fin du lancement, sinon la notification qui a ouvert l'app serait perdue.
+        UNUserNotificationCenter.current().delegate = NotificationTaps.shared
 
         // Couleurs dynamiques : barres claires en mode clair, noires en mode sombre.
         let tab = UITabBarAppearance()
@@ -36,6 +40,13 @@ struct PriceDexApp: App {
                 .environmentObject(nav)
                 .preferredColorScheme(themeDark ? .dark : .light)
                 .tint(Obsidian.accent)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { PriceRefreshTask.schedule() }
+        }
+        .backgroundTask(.appRefresh(PriceRefreshTask.identifier)) {
+            PriceRefreshTask.schedule()
+            await PriceDexStore.shared.syncPricesFromNetwork()
         }
     }
 }
@@ -125,6 +136,9 @@ struct ContentView: View {
         } message: {
             Text(store.addCardError ?? "")
         }
+        .sheet(item: $nav.cardToOpen) { ref in
+            CardDetailSheetView(cardId: ref.id).environmentObject(store)
+        }
         .sheet(isPresented: $nav.showCloudSheet) {
             CloudSyncSheetView().environmentObject(store)
         }
@@ -147,6 +161,9 @@ struct ContentView: View {
 enum PortfolioRange: String, CaseIterable, Identifiable {
     case week = "7J", month = "30J", quarter = "90J", year = "1A"
     var id: String { rawValue }
+    var label: String.LocalizationValue {
+        switch self { case .week: "7 j"; case .month: "30 j"; case .quarter: "90 j"; case .year: "1 an" }
+    }
     var days: UInt32 {
         switch self { case .week: 7; case .month: 30; case .quarter: 90; case .year: 365 }
     }
@@ -197,9 +214,9 @@ struct PortfolioView: View {
     /// Variation sur la période si l'historique existe, sinon depuis l'achat.
     private func change(_ pts: [FfiPortfolioPoint], hasCurve: Bool) -> (cents: Int64, pct: Double, label: String) {
         if hasCurve, let first = pts.first?.marketValueCents, let last = pts.last?.marketValueCents, first > 0 {
-            return (last - first, Double(last - first) * 100 / Double(first), range.rawValue)
+            return (last - first, Double(last - first) * 100 / Double(first), tr(range.label))
         }
-        return (store.portfolio.unrealizedPnlCents, Double(store.portfolio.roiPercent), "depuis l'achat")
+        return (store.portfolio.unrealizedPnlCents, Double(store.portfolio.roiPercent), tr("depuis l'achat"))
     }
 
     private var sortedEntries: [FfiPortfolioEntry] {
@@ -243,7 +260,7 @@ struct PortfolioView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
                         HStack(spacing: 0) {
-                            Text(store.privacyMode ? "••••" : "\(up ? "+" : "")\(formatMoney(delta.cents, currency: store.selectedCurrency)) (\(String(format: "%@%.1f %%", locale: Locale(identifier: "fr_FR"), up ? "+" : "", delta.pct)))")
+                            Text(verbatim: store.privacyMode ? "••••" : "\(up ? "+" : "")\(formatMoney(delta.cents, currency: store.selectedCurrency)) (\(String(format: "%@%.1f %%", locale: AppLanguage.locale, up ? "+" : "", delta.pct)))")
                                 .fontWeight(.semibold)
                                 .monospacedDigit()
                                 .foregroundStyle(store.privacyMode ? Obsidian.textMuted : (up ? Obsidian.gain : Obsidian.danger))
@@ -268,7 +285,7 @@ struct PortfolioView: View {
                             ForEach(PortfolioRange.allCases) { r in
                                 let active = range == r
                                 Button { range = r } label: {
-                                    Text(r.rawValue)
+                                    Text(tr(r.label))
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(active ? Obsidian.textPrimary : Obsidian.textMuted)
                                         .padding(.horizontal, 16)
@@ -319,7 +336,7 @@ struct PortfolioView: View {
                                 .foregroundStyle(Obsidian.textPrimary)
                             ForEach(store.alerts, id: \.alertId) { alert in
                                 HStack {
-                                    Text(alert.catalogId).font(.footnote).foregroundStyle(Obsidian.textSecondary).lineLimit(1)
+                                    Text(alert.cardName).font(.footnote).foregroundStyle(Obsidian.textSecondary).lineLimit(1)
                                     Spacer()
                                     Text(formatMoney(alert.currentPriceCents, currency: alert.currency, hidden: store.privacyMode))
                                         .font(.footnote.weight(.semibold)).monospacedDigit()
@@ -344,7 +361,7 @@ struct PortfolioView: View {
                             Text("Ma collection")
                                 .font(.title3.weight(.bold))
                                 .foregroundStyle(Obsidian.textPrimary)
-                            Text("\(store.portfolio.totalItems) objet\(store.portfolio.totalItems > 1 ? "s" : "") · triés par valeur")
+                            Text(store.portfolio.totalItems > 1 ? "\(Int(store.portfolio.totalItems)) objets · triés par valeur" : "\(Int(store.portfolio.totalItems)) objet")
                                 .font(.caption)
                                 .foregroundStyle(Obsidian.textMuted)
                         }
@@ -428,7 +445,7 @@ struct PortfolioView: View {
     }
 
     private var pinnedSetName: String? {
-        pinnedSetId.isEmpty ? nil : store.sets.first { $0.id == pinnedSetId }?.nameFr
+        pinnedSetId.isEmpty ? nil : store.sets.first { $0.id == pinnedSetId }?.name
     }
 
     private var firstSteps: [FirstStep] {
@@ -507,10 +524,10 @@ struct PortfolioView: View {
 
     private func artwork(for entry: FfiPortfolioEntry) -> (name: String, url: String?) {
         if let card = store.ownedCardIndex[entry.catalogId] {
-            return (card.nameFr, card.imageUrl)
+            return (card.name, card.imageUrl)
         }
         if let box = store.sealedIndex[entry.catalogId] {
-            return (box.nameFr, sealedImageUrl(box.id))
+            return (box.name, sealedImageUrl(box.id))
         }
         return (entry.catalogId, nil)
     }
@@ -568,7 +585,7 @@ struct PortfolioView: View {
         .contentShape(RoundedRectangle(cornerRadius: 10))
         .onTapGesture { if isCard { selectedCardId = entry.catalogId } }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(art.name), \(store.privacyMode ? "montant masqué" : formatMoney(entry.totalMarketValueCents, currency: store.selectedCurrency))")
+        .accessibilityLabel(Text(verbatim: "\(art.name), \(store.privacyMode ? tr("montant masqué") : formatMoney(entry.totalMarketValueCents, currency: store.selectedCurrency))"))
     }
 
     private func listRow(_ entry: FfiPortfolioEntry) -> some View {

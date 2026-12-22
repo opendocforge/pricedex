@@ -14,16 +14,16 @@ enum RevealStyle: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .holo: return "Holo"
-        case .burst: return "Éclat"
-        case .scan: return "Révélation"
+        case .burst: return tr("Éclat")
+        case .scan: return tr("Révélation")
         }
     }
 
     var summary: String {
         switch self {
-        case .holo: return "La carte monte en 3D, un halo arc-en-ciel tourne autour et un reflet holographique la traverse."
-        case .burst: return "La carte jaillit avec un rebond, une onde dorée part de son centre et des confettis retombent."
-        case .scan: return "Un trait lumineux balaie la carte et la dévoile, puis le viseur se referme sur elle."
+        case .holo: return tr("La carte monte en 3D, un halo arc-en-ciel tourne autour et un reflet holographique la traverse.")
+        case .burst: return tr("La carte jaillit avec un rebond, une onde dorée part de son centre et des confettis retombent.")
+        case .scan: return tr("Un trait lumineux balaie la carte et la dévoile, puis le viseur se referme sur elle.")
         }
     }
 }

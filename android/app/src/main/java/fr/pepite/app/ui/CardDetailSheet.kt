@@ -221,7 +221,7 @@ private fun CardDetailContent(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = current.card.nameFr,
+                        text = current.card.name,
                         style = MaterialTheme.typography.titleLarge,
                         color = ObsidianPalette.TextPrimary,
                         fontWeight = FontWeight.SemiBold,
@@ -333,7 +333,7 @@ private fun CardDetailContent(
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         HoloTiltCardImage(
                             imageUrl = current.card.imageUrl,
-                            contentDescription = current.card.nameFr,
+                            contentDescription = current.card.name,
                             cardNumber = current.card.number,
                             gilded = tier == RarityTier.TOP,
                             onClick = { showFullscreenCard = true }
@@ -363,12 +363,19 @@ private fun CardDetailContent(
                                         color = if (hasPrice) ObsidianPalette.Gain else ObsidianPalette.TextMuted,
                                         fontWeight = FontWeight.Bold
                                     )
-                                    val provenance = priceProvenance(context, current.priceSource, current.priceRecordedAtIso)
+                                    val provenance = priceProvenance(context, current.priceSource, current.priceRecordedAtIso, noPriceText(current.noPriceReason))
                                     Text(
                                         text = provenance.text,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (provenance.stale) ObsidianPalette.Accent else ObsidianPalette.TextMuted
                                     )
+                                    if (current.priceSource == "cardmarket_estimate") {
+                                        Text(
+                                            text = stringResource(R.string.price_estimate_note),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianPalette.TextMuted
+                                        )
+                                    }
                                 }
                             }
                             // Courbe : cote du jour, ventes du jour et « à partir de », de 1 semaine à tout l'historique.
@@ -379,9 +386,9 @@ private fun CardDetailContent(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             val sourceRows = buildList {
-                                current.trendEurCents?.let { add(context.getString(R.string.source_cardmarket_trend) to formatEuroCents(it)) }
+                                current.trendEurCents?.let { add(context.getString(if (current.priceSource == "cardmarket_estimate") R.string.source_cardmarket_estimate else R.string.source_cardmarket_trend) to formatEuroCents(it)) }
                                 current.floorEurCents?.let { add(context.getString(R.string.source_cardmarket_floor) to formatEuroCents(it)) }
-                                current.usdMarketCents?.let { add(context.getString(R.string.source_tcgplayer_us) to String.format("US$ %.2f", it / 100.0)) }
+                                current.usdMarketCents?.let { add(context.getString(R.string.source_tcgplayer_us) to String.format("US$ %,.2f", it / 100.0)) }
                             }
                             if (sourceRows.isNotEmpty()) {
                                 HorizontalDivider(thickness = 1.dp, color = ObsidianPalette.BorderSubtle)
@@ -418,7 +425,7 @@ private fun CardDetailContent(
                             activeAlerts = cardAlerts,
                             onThresholdChange = { alertThresholdCents = it },
                             onCreate = {
-                                val name = current.card.nameFr
+                                val name = current.card.name
                                 val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                     ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                                 if (needsPermission) {
@@ -438,7 +445,7 @@ private fun CardDetailContent(
                     }
 
                     // Liens directs marchés (routés selon le jeu Pokémon / One Piece / Lorcana)
-                    val encodedQuery = Uri.encode("${current.card.nameFr} ${current.card.number.substringBefore("/")}")
+                    val encodedQuery = Uri.encode("${current.card.name} ${current.card.number.substringBefore("/")}")
                     // Cardmarket : la fiche exacte du produit quand on la connaît (même jeu, même
                     // extension, même numéro), sinon une recherche sur son nom anglais.
                     MarketLinkButtons(marketLinks)
@@ -464,7 +471,7 @@ private fun CardDetailContent(
                     }
 
                     // Barème par État
-                    if (current.conditionPrices.isNotEmpty()) CollapsibleSection(stringResource(R.string.by_condition_caps), initiallyExpanded = true) {
+                    if (nmPrice > 0L && current.conditionPrices.isNotEmpty()) CollapsibleSection(stringResource(R.string.by_condition_caps), initiallyExpanded = true) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         current.conditionPrices.forEach { cp ->
                             HairlineCard(cornerRadius = 10.dp, backgroundColor = ObsidianPalette.SurfaceElevated, modifier = Modifier.weight(1f)) {
@@ -634,7 +641,7 @@ private fun CardDetailContent(
             onDismissRequest = { showAddDialog = false },
             containerColor = ObsidianPalette.Surface,
             titleContentColor = ObsidianPalette.TextPrimary,
-            title = { Text(stringResource(R.string.add_item, current.card.nameFr), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            title = { Text(stringResource(R.string.add_item, current.card.name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -779,7 +786,7 @@ private fun CardDetailContent(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                    Text(stringResource(R.string.market_price_value, String.format("%.2f €", marketCents / 100.0)), fontSize = 11.sp, color = ObsidianPalette.TextSecondary, maxLines = 1)
+                                    Text(stringResource(R.string.market_price_value, formatCents(marketCents)), fontSize = 11.sp, color = ObsidianPalette.TextSecondary, maxLines = 1)
                                 }
                             }
                         }
@@ -892,7 +899,7 @@ private fun CardDetailContent(
                 ) {
                     CardArtworkImage(
                         imageUrl = current.card.imageUrl,
-                        cardName = current.card.nameFr,
+                        cardName = current.card.name,
                         cardNumber = current.card.number,
                         thumbnail = false,
                         modifier = Modifier.fillMaxSize()

@@ -117,19 +117,22 @@ final class CardCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
         }
     }
 
-    /// Mise au point et exposition sur le point touché de l'aperçu.
-    func focus(atLayerPoint point: CGPoint) {
+    /// Mise au point et exposition sur un point de l'aperçu : une fois quand on le touche, en
+    /// continu (`tracking`) sur la carte repérée, qui peut encore bouger.
+    func focus(atLayerPoint point: CGPoint, tracking: Bool = false) {
         guard let layer = previewLayer else { return }
         let devicePoint = layer.captureDevicePointConverted(fromLayerPoint: point)
+        let focusMode: AVCaptureDevice.FocusMode = tracking ? .continuousAutoFocus : .autoFocus
+        let exposureMode: AVCaptureDevice.ExposureMode = tracking ? .continuousAutoExposure : .autoExpose
         sessionQueue.async {
             guard let device = self.device, (try? device.lockForConfiguration()) != nil else { return }
-            if device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus) {
+            if device.isFocusPointOfInterestSupported && device.isFocusModeSupported(focusMode) {
                 device.focusPointOfInterest = devicePoint
-                device.focusMode = .autoFocus
+                device.focusMode = focusMode
             }
-            if device.isExposurePointOfInterestSupported && device.isExposureModeSupported(.autoExpose) {
+            if device.isExposurePointOfInterestSupported && device.isExposureModeSupported(exposureMode) {
                 device.exposurePointOfInterest = devicePoint
-                device.exposureMode = .autoExpose
+                device.exposureMode = exposureMode
             }
             device.unlockForConfiguration()
         }
@@ -146,6 +149,14 @@ final class CardCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
             self.photoOutput.capturePhoto(with: settings, delegate: self)
         }
+    }
+
+    /// La même, à attendre depuis une tâche.
+    func capturePhoto() async -> UIImage? {
+        let data = await withCheckedContinuation { continuation in
+            capturePhoto { continuation.resume(returning: $0) }
+        }
+        return data.flatMap(UIImage.init(data:))
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {

@@ -45,7 +45,7 @@ struct BinderGridView: View {
         let q = setSearch.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return base }
         return base.filter {
-            $0.nameFr.localizedCaseInsensitiveContains(q) || $0.nameEn.localizedCaseInsensitiveContains(q)
+            $0.name.localizedCaseInsensitiveContains(q) || $0.nameEn.localizedCaseInsensitiveContains(q)
                 || $0.code.localizedCaseInsensitiveContains(q) || $0.series.localizedCaseInsensitiveContains(q)
         }
     }
@@ -161,7 +161,7 @@ struct BinderGridView: View {
                             HStack(spacing: 8) {
                                 SetLogoView(set: set).frame(width: 34, height: 22)
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(set.nameFr)
+                                    Text(set.name)
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(Obsidian.textPrimary)
                                         .lineLimit(1)
@@ -275,7 +275,7 @@ struct BinderGridView: View {
                 HStack(spacing: 12) {
                     SetLogoView(set: set).id(set.id)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(set.nameFr)
+                        Text(set.name)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Obsidian.textPrimary)
                             .lineLimit(1)
@@ -329,15 +329,15 @@ struct BinderGridView: View {
         let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
         return LazyVGrid(columns: columns, spacing: 8) {
             ListTile(symbol: "heart.fill", tint: Obsidian.danger, title: "Wishlist",
-                     subtitle: wishlistCount > 1 ? "\(wishlistCount) cartes suivies" : "\(wishlistCount) carte suivie",
+                     subtitle: wishlistCount > 1 ? tr("\(wishlistCount) cartes suivies") : tr("\(wishlistCount) carte suivie"),
                      route: .wishlist)
             ListTile(symbol: "square.on.square", tint: Obsidian.sky, title: "Doublons",
-                     subtitle: duplicatesCount > 1 ? "\(duplicatesCount) cartes en double" : "\(duplicatesCount) carte en double",
+                     subtitle: duplicatesCount > 1 ? tr("\(duplicatesCount) cartes en double") : tr("\(duplicatesCount) carte en double"),
                      route: .duplicates)
             ListTile(symbol: "arrow.left.arrow.right", tint: Obsidian.accent, title: "Échanger",
                      subtitle: "Équilibre un échange par QR code", route: .trade)
             ListTile(symbol: "bell.badge", tint: Obsidian.accent, title: "Alertes de prix",
-                     subtitle: alertCount > 0 ? "\(alertCount) active\(alertCount > 1 ? "s" : "")" : "Sois prévenu quand une cote bouge",
+                     subtitle: alertCount > 1 ? tr("\(alertCount) actives") : alertCount == 1 ? tr("1 active") : tr("Sois prévenu quand une cote bouge"),
                      route: .alerts)
         }
     }
@@ -480,7 +480,7 @@ struct SetDetailView: View {
             .padding(16)
         }
         .background(Obsidian.background)
-        .navigationTitle(cardSet?.nameFr ?? setId)
+        .navigationTitle(cardSet?.name ?? setId)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -533,7 +533,7 @@ struct BinderCardTile: View {
         // En 4 colonnes, « 001 » au lieu de « 001/165 » : le prix garde sa place.
         let number = compact ? (slot.number.components(separatedBy: "/").first ?? slot.number) : slot.number
         VStack(alignment: .leading, spacing: 4) {
-            CardArtwork(url: slot.imageUrl, name: slot.nameFr, dimmed: !owned)
+            CardArtwork(url: slot.imageUrl, name: slot.name, dimmed: !owned)
                 .overlay(alignment: .topTrailing) {
                     if owned {
                         Text("×\(slot.ownedQuantity)")
@@ -561,7 +561,7 @@ struct BinderCardTile: View {
                         .accessibilityLabel("Ajout rapide")
                     }
                 }
-            Text(slot.nameFr)
+            Text(slot.name)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(owned ? Obsidian.textPrimary : Obsidian.textMuted)
                 .lineLimit(1)
@@ -606,7 +606,7 @@ struct BinderCardRow: View {
             CardArtwork(url: slot.imageUrl, name: "", dimmed: !owned, cornerRadius: 4)
                 .frame(width: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text(slot.nameFr)
+                Text(slot.name)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(owned ? Obsidian.textPrimary : Obsidian.textSecondary)
                     .lineLimit(1)

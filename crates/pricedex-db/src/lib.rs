@@ -1,5 +1,6 @@
 pub mod csv_io;
 pub mod features;
+pub mod backup;
 pub mod feed;
 pub mod market;
 pub mod multitcg;
@@ -67,6 +68,11 @@ impl PriceDexDb {
         // Migration idempotente v0.13.0 : devise de l'échange (les anciens étaient tous en euros).
         let _ = conn.execute(
             "ALTER TABLE trade_history ADD COLUMN currency TEXT NOT NULL DEFAULT 'EUR'",
+            [],
+        );
+        // Migration idempotente v0.14.0 : alerte déjà signalée pour le franchissement en cours.
+        let _ = conn.execute(
+            "ALTER TABLE price_alerts ADD COLUMN notified INTEGER NOT NULL DEFAULT 0",
             [],
         );
         conn.execute(
@@ -924,7 +930,8 @@ impl PriceDexDb {
                 direction = excluded.direction,
                 threshold_cents = excluded.threshold_cents,
                 currency = excluded.currency,
-                active = excluded.active
+                active = excluded.active,
+                notified = 0
             "#,
             params![
                 alert.id,
@@ -954,6 +961,16 @@ impl PriceDexDb {
         )?;
         let rows = stmt.query_map([], row_to_price_alert)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+    }
+
+    /// Note si l'alerte a déjà été signalée. Rend `true` si l'état vient de changer.
+    pub fn set_alert_notified(&self, alert_id: &str, notified: bool) -> Result<bool, DbError> {
+        let conn = self.lock()?;
+        let n = conn.execute(
+            "UPDATE price_alerts SET notified = ?2 WHERE id = ?1 AND notified <> ?2",
+            params![alert_id, i64::from(notified)],
+        )?;
+        Ok(n > 0)
     }
 
     pub fn delete_price_alert(&self, alert_id: &str) -> Result<bool, DbError> {

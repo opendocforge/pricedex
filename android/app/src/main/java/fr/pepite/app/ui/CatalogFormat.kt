@@ -32,7 +32,8 @@ internal fun sealedCategoryLabel(context: android.content.Context, code: String)
         }
     )
 
-internal fun formatCents(cents: Long): String = String.format("%.2f €", cents / 100.0)
+/** « 1 234,56 € » : tous les montants en euros affichés passent par ici. */
+internal fun formatCents(cents: Long): String = formatMoney(cents, "EUR")
 
 internal fun formatMoney(minorUnits: Long, currency: String, hidden: Boolean = false): String {
     if (hidden) return "••••••"
@@ -44,5 +45,5 @@ internal fun formatMoney(minorUnits: Long, currency: String, hidden: Boolean = f
         "CAD" -> "CA$"
         else -> "€"
     }
-    return String.format("%.2f %s", minorUnits / 100.0, sym)
+    return String.format("%,.2f %s", minorUnits / 100.0, sym)
 }

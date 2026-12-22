@@ -4,7 +4,6 @@
 .DS_Store
 .env
 .env.*
-.neon
 
 
 # Local databases
@@ -29,7 +28,6 @@ ios/DerivedData/
 ios/Frameworks/
 ios/*.xcodeproj/
 *.xcuserstate
-node_modules/
 
 # Clés de signature Android : jamais dans le dépôt
 *.jks
