@@ -15,12 +15,15 @@ final class CardTones {
     /// Lit une petite version de l'image (souvent déjà en cache) et en tire la teinte.
     @discardableResult
     func load(_ imageUrl: String?) async -> VitrineTone? {
-        guard let imageUrl, let url = URL(string: imageUrl) else { return nil }
+        guard let imageUrl else { return nil }
         if let tone = known[imageUrl] { return tone }
-        guard let (data, _) = try? await URLSession.shared.data(from: url),
-              let tone = await runInBackground({ Self.tone(of: data) }) else { return nil }
-        known[imageUrl] = tone
-        return tone
+        for url in cardImageCandidates(imageUrl) {
+            guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+            guard let tone = await runInBackground({ Self.tone(of: data) }) else { continue }
+            known[imageUrl] = tone
+            return tone
+        }
+        return nil
     }
 
     private nonisolated static func tone(of data: Data) -> VitrineTone? {

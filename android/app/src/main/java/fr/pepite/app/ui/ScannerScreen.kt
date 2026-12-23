@@ -534,7 +534,7 @@ fun ScannerScreen(
                                                 runCatching {
                                                     engine.estimateGradingRoi(
                                                         catalogId = card.cardId,
-                                                        language = if (card.cardId.startsWith("pkmn-jp-")) "JP" else "FR",
+                                                        language = singleLanguage(card.cardId) ?: "FR",
                                                         company = "PSA",
                                                         probGrade10 = report.estimatedGrade10Prob
                                                     )

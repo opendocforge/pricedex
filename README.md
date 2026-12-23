@@ -102,10 +102,10 @@ Quand l'image d'une carte a été corrigée ou retirée, passer son identifiant 
 
 `scripts/visual-index/train.py` réapprend tout l'index ; ce n'est utile que pour changer la méthode.
 
-Les cartes allemandes, italiennes et espagnoles partagent la fiche de la carte française ou anglaise (même numéro, même produit Cardmarket). Leurs noms sont dans `crates/pricedex-domain/data/foreign-names.tsv`, compilé dans l'app : la recherche, l'import et le scanner s'en servent. À refaire quand plusieurs extensions sont sorties :
+Les cartes allemandes, italiennes, espagnoles et portugaises partagent la fiche de la carte française ou anglaise (même numéro, même produit Cardmarket). Deux fichiers de `crates/pricedex-domain/data`, compilés dans l'app, disent ce qui change d'une langue à l'autre : `foreign-names.tsv` donne le nom imprimé (recherche, import, scanner) et `card-images.tsv` les cartes dont l'image existe dans chaque langue (fiche carte, classeurs). À refaire quand plusieurs extensions sont sorties :
 
 ```bash
-scripts/foreign-names.py android/app/src/main/assets/pricedex-catalog.db
+scripts/card-languages.py android/app/src/main/assets/pricedex-catalog.db
 ```
 
 ### Cartes gradées et produits scellés

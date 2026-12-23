@@ -512,6 +512,7 @@ fun PriceDexRoot(
 
             pendingAddCard?.let { card ->
                 QuickAddCardDialog(
+                    cardId = card.id,
                     cardName = card.name,
                     cardNumber = card.number,
                     defaultLanguage = defaultAddLanguage(context, card.setId),

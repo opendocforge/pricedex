@@ -2533,6 +2533,15 @@ public struct FfiCardDetail {
      * quand la carte a une cote.
      */
     public var noPriceReason: String?
+    /**
+     * La carte dans chaque langue dont on a l'image. Vide pour une fiche d'une seule langue.
+     */
+    public var printed: [FfiPrintedCard]
+    /**
+     * La langue à montrer d'abord : celle des exemplaires possédés s'ils sont tous dans la même, sinon
+     * celle de l'image de la fiche.
+     */
+    public var shownLanguage: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -2550,7 +2559,14 @@ public struct FfiCardDetail {
         /**
          * Sans cote, pourquoi : `pocket` (carte du jeu mobile, qui ne se vend pas) ou `unknown`. `None`
          * quand la carte a une cote.
-         */noPriceReason: String?) {
+         */noPriceReason: String?, 
+        /**
+         * La carte dans chaque langue dont on a l'image. Vide pour une fiche d'une seule langue.
+         */printed: [FfiPrintedCard], 
+        /**
+         * La langue à montrer d'abord : celle des exemplaires possédés s'ils sont tous dans la même, sinon
+         * celle de l'image de la fiche.
+         */shownLanguage: String?) {
         self.card = card
         self.inWishlist = inWishlist
         self.floorEurCents = floorEurCents
@@ -2565,6 +2581,8 @@ public struct FfiCardDetail {
         self.priceRecordedAtIso = priceRecordedAtIso
         self.defaultFinish = defaultFinish
         self.noPriceReason = noPriceReason
+        self.printed = printed
+        self.shownLanguage = shownLanguage
     }
 }
 
@@ -2614,6 +2632,12 @@ extension FfiCardDetail: Equatable, Hashable {
         if lhs.noPriceReason != rhs.noPriceReason {
             return false
         }
+        if lhs.printed != rhs.printed {
+            return false
+        }
+        if lhs.shownLanguage != rhs.shownLanguage {
+            return false
+        }
         return true
     }
 
@@ -2632,6 +2656,8 @@ extension FfiCardDetail: Equatable, Hashable {
         hasher.combine(priceRecordedAtIso)
         hasher.combine(defaultFinish)
         hasher.combine(noPriceReason)
+        hasher.combine(printed)
+        hasher.combine(shownLanguage)
     }
 }
 
@@ -2656,7 +2682,9 @@ public struct FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer {
                 priceSource: FfiConverterOptionString.read(from: &buf), 
                 priceRecordedAtIso: FfiConverterOptionString.read(from: &buf), 
                 defaultFinish: FfiConverterString.read(from: &buf), 
-                noPriceReason: FfiConverterOptionString.read(from: &buf)
+                noPriceReason: FfiConverterOptionString.read(from: &buf), 
+                printed: FfiConverterSequenceTypeFfiPrintedCard.read(from: &buf), 
+                shownLanguage: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -2675,6 +2703,8 @@ public struct FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.priceRecordedAtIso, into: &buf)
         FfiConverterString.write(value.defaultFinish, into: &buf)
         FfiConverterOptionString.write(value.noPriceReason, into: &buf)
+        FfiConverterSequenceTypeFfiPrintedCard.write(value.printed, into: &buf)
+        FfiConverterOptionString.write(value.shownLanguage, into: &buf)
     }
 }
 
@@ -5026,6 +5056,10 @@ public struct FfiPortfolioEntry {
      * Reverse, 1re édition… : valeur de cette version, dont la variation n'est pas connue.
      */
     public var otherVersion: Bool
+    /**
+     * Image de la carte dans la langue de cet exemplaire ; `None` : celle de sa fiche.
+     */
+    public var imageUrl: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5038,7 +5072,10 @@ public struct FfiPortfolioEntry {
          */gradedLabel: String?, 
         /**
          * Reverse, 1re édition… : valeur de cette version, dont la variation n'est pas connue.
-         */otherVersion: Bool = false) {
+         */otherVersion: Bool = false, 
+        /**
+         * Image de la carte dans la langue de cet exemplaire ; `None` : celle de sa fiche.
+         */imageUrl: String? = nil) {
         self.entryId = entryId
         self.catalogId = catalogId
         self.itemKind = itemKind
@@ -5051,6 +5088,7 @@ public struct FfiPortfolioEntry {
         self.addedAtUnix = addedAtUnix
         self.gradedLabel = gradedLabel
         self.otherVersion = otherVersion
+        self.imageUrl = imageUrl
     }
 }
 
@@ -5094,6 +5132,9 @@ extension FfiPortfolioEntry: Equatable, Hashable {
         if lhs.otherVersion != rhs.otherVersion {
             return false
         }
+        if lhs.imageUrl != rhs.imageUrl {
+            return false
+        }
         return true
     }
 
@@ -5110,6 +5151,7 @@ extension FfiPortfolioEntry: Equatable, Hashable {
         hasher.combine(addedAtUnix)
         hasher.combine(gradedLabel)
         hasher.combine(otherVersion)
+        hasher.combine(imageUrl)
     }
 }
 
@@ -5132,7 +5174,8 @@ public struct FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer {
                 liquidityScore: FfiConverterUInt8.read(from: &buf), 
                 addedAtUnix: FfiConverterInt64.read(from: &buf), 
                 gradedLabel: FfiConverterOptionString.read(from: &buf), 
-                otherVersion: FfiConverterBool.read(from: &buf)
+                otherVersion: FfiConverterBool.read(from: &buf), 
+                imageUrl: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -5149,6 +5192,7 @@ public struct FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer {
         FfiConverterInt64.write(value.addedAtUnix, into: &buf)
         FfiConverterOptionString.write(value.gradedLabel, into: &buf)
         FfiConverterBool.write(value.otherVersion, into: &buf)
+        FfiConverterOptionString.write(value.imageUrl, into: &buf)
     }
 }
 
@@ -5869,6 +5913,95 @@ public func FfiConverterTypeFfiPricePoint_lift(_ buf: RustBuffer) throws -> FfiP
 #endif
 public func FfiConverterTypeFfiPricePoint_lower(_ value: FfiPricePoint) -> RustBuffer {
     return FfiConverterTypeFfiPricePoint.lower(value)
+}
+
+
+/**
+ * Une carte dans une des langues qui partagent sa fiche.
+ */
+public struct FfiPrintedCard {
+    /**
+     * Code de la langue (« DE »).
+     */
+    public var language: String
+    /**
+     * Nom écrit sur la carte.
+     */
+    public var name: String
+    public var imageUrl: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Code de la langue (« DE »).
+         */language: String, 
+        /**
+         * Nom écrit sur la carte.
+         */name: String, imageUrl: String) {
+        self.language = language
+        self.name = name
+        self.imageUrl = imageUrl
+    }
+}
+
+
+
+extension FfiPrintedCard: Equatable, Hashable {
+    public static func ==(lhs: FfiPrintedCard, rhs: FfiPrintedCard) -> Bool {
+        if lhs.language != rhs.language {
+            return false
+        }
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.imageUrl != rhs.imageUrl {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(language)
+        hasher.combine(name)
+        hasher.combine(imageUrl)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiPrintedCard: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiPrintedCard {
+        return
+            try FfiPrintedCard(
+                language: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                imageUrl: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiPrintedCard, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.language, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.imageUrl, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPrintedCard_lift(_ buf: RustBuffer) throws -> FfiPrintedCard {
+    return try FfiConverterTypeFfiPrintedCard.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPrintedCard_lower(_ value: FfiPrintedCard) -> RustBuffer {
+    return FfiConverterTypeFfiPrintedCard.lower(value)
 }
 
 
@@ -8208,6 +8341,31 @@ fileprivate struct FfiConverterSequenceTypeFfiPricePoint: FfiConverterRustBuffer
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeFfiPricePoint.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiPrintedCard: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiPrintedCard]
+
+    public static func write(_ value: [FfiPrintedCard], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiPrintedCard.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiPrintedCard] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiPrintedCard]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiPrintedCard.read(from: &buf))
         }
         return seq
     }

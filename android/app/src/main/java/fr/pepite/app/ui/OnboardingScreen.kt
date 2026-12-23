@@ -65,11 +65,9 @@ enum class OnboardingExit { HOME, SCANNER, SEARCH }
 fun isOnboardingDone(context: Context): Boolean =
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ONBOARDING_DONE, false)
 
-/** Langue proposée à l'ajout : JP pour une extension japonaise, sinon celle choisie à la prise en main. */
-fun defaultAddLanguage(context: Context, cardId: String): String = when {
-    cardId.startsWith("pkmn-jp-") -> "JP"
-    else -> context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CARD_LANGUAGE, null) ?: "FR"
-}
+/** Langue proposée à l'ajout : celle d'une extension qui n'en a qu'une, sinon celle choisie à la prise en main. */
+fun defaultAddLanguage(context: Context, cardId: String): String =
+    singleLanguage(cardId) ?: context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CARD_LANGUAGE, null) ?: "FR"
 
 /**
  * First-launch guide in four steps: what the user does with their cards, the language of
@@ -147,14 +145,14 @@ fun OnboardingScreen(onFinish: (OnboardingExit) -> Unit) {
             ) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                    maxItemsInEachRow = 3
+                    maxItemsInEachRow = 4
                 ) {
                     CARD_LANGUAGES.forEach { code ->
                         val selected = language == code
                         FilterChip(
                             selected = selected,
                             onClick = { language = code },
-                            label = { Text(code, fontWeight = FontWeight.SemiBold) },
+                            label = { Text("${languageFlag(code)} $code", fontWeight = FontWeight.SemiBold) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = ObsidianPalette.AccentTint,
                                 selectedLabelColor = ObsidianPalette.Accent,

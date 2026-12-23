@@ -495,7 +495,11 @@
     </plurals>
     <!-- Fiche carte : lot 1 -->
     <string name="see_japanese_version">Voir la version japonaise</string>
+    <string name="see_korean_version">Voir la version coréenne</string>
+    <string name="see_traditional_chinese_version">Voir la version en chinois traditionnel</string>
+    <string name="see_simplified_chinese_version">Voir la version en chinois simplifié</string>
     <string name="see_french_version">Voir la version française</string>
+    <string name="see_card_in">Voir la carte en %1$s</string>
     <string name="buy_on_cardmarket">Acheter sur Cardmarket</string>
     <string name="ebay_sold_listings">eBay vendus</string>
     <string name="source_tcgplayer_us">TCGplayer, États-Unis</string>

@@ -783,9 +783,10 @@ internal fun BinderGridScreen(
 
                 pendingQuickAddSlot?.let { slot ->
                     QuickAddCardDialog(
+                        cardId = slot.cardId,
                         cardName = slot.name,
                         cardNumber = slot.number,
-                        defaultLanguage = defaultAddLanguage(context, current.set.id),
+                        defaultLanguage = defaultAddLanguage(context, slot.cardId),
                         marketPriceEurCents = slot.marketPriceEurCents,
                         onDismiss = { pendingQuickAddSlot = null },
                         onConfirm = { lang, cond, qty, paidCents ->
@@ -924,6 +925,7 @@ internal fun BinderGridScreen(
 
                 pendingMasterSlot?.let { slot ->
                     QuickAddCardDialog(
+                        cardId = slot.cardId,
                         cardName = slot.name,
                         cardNumber = slot.number,
                         defaultLanguage = defaultAddLanguage(context, slot.cardId),
@@ -1061,19 +1063,7 @@ internal fun BinderGridScreen(
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CARD_LANGUAGES.forEach { lang ->
-                            val active = newBinderLang == lang
-                            Surface(
-                                onClick = { newBinderLang = lang },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
-                            ) {
-                                Text(lang, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 11.sp, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
-                            }
-                        }
-                    }
+                    LanguageChoices(CARD_LANGUAGES, newBinderLang) { newBinderLang = it }
                 }
             },
             confirmButton = {

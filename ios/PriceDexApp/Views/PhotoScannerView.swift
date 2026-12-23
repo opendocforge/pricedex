@@ -30,7 +30,7 @@ struct IdentifiedScan {
     /// Langue de la carte photographiée : celle que révèle le texte imprimé, sinon celle d'habitude.
     /// Choisir une autre carte dans la liste ne change pas la photo : la langue lue reste valable.
     func language(forCardId cardId: String) -> String {
-        if cardId.hasPrefix("pkmn-jp-") { return "JP" }
+        if let only = singleLanguage(cardId) { return only }
         return candidates.first { $0.cardId == cardId }?.language
             ?? candidates.compactMap(\.language).first { $0 != "JP" }
             ?? defaultAddLanguage(forCardId: cardId)
@@ -212,7 +212,7 @@ enum PhotoScanAnalysis {
             if let best {
                 roi = try? engine.estimateGradingRoi(
                     catalogId: best.cardId,
-                    language: best.cardId.hasPrefix("pkmn-jp-") ? "JP" : "FR",
+                    language: singleLanguage(best.cardId) ?? "FR",
                     company: "PSA",
                     probGrade10: report.estimatedGrade10Prob
                 )
@@ -1141,7 +1141,7 @@ struct ScanResultPanel: View {
 
     private var languageMenu: some View {
         Menu {
-            ForEach(cardLanguages, id: \.self) { code in
+            ForEach(copyLanguages(chosen.id, chosen: language), id: \.self) { code in
                 Button("\(languageFlag(code)) \(code)") {
                     language = code
                 }

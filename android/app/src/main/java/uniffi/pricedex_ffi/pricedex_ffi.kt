@@ -3948,7 +3948,16 @@ data class FfiCardDetail (
      * Sans cote, pourquoi : `pocket` (carte du jeu mobile, qui ne se vend pas) ou `unknown`. `None`
      * quand la carte a une cote.
      */
-    var `noPriceReason`: kotlin.String?
+    var `noPriceReason`: kotlin.String?, 
+    /**
+     * La carte dans chaque langue dont on a l'image. Vide pour une fiche d'une seule langue.
+     */
+    var `printed`: List<FfiPrintedCard>, 
+    /**
+     * La langue à montrer d'abord : celle des exemplaires possédés s'ils sont tous dans la même, sinon
+     * celle de l'image de la fiche.
+     */
+    var `shownLanguage`: kotlin.String?
 ) {
     
     companion object
@@ -3974,6 +3983,8 @@ public object FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer<FfiCardDetai
             FfiConverterOptionalString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceTypeFfiPrintedCard.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -3991,7 +4002,9 @@ public object FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer<FfiCardDetai
             FfiConverterOptionalString.allocationSize(value.`priceSource`) +
             FfiConverterOptionalString.allocationSize(value.`priceRecordedAtIso`) +
             FfiConverterString.allocationSize(value.`defaultFinish`) +
-            FfiConverterOptionalString.allocationSize(value.`noPriceReason`)
+            FfiConverterOptionalString.allocationSize(value.`noPriceReason`) +
+            FfiConverterSequenceTypeFfiPrintedCard.allocationSize(value.`printed`) +
+            FfiConverterOptionalString.allocationSize(value.`shownLanguage`)
     )
 
     override fun write(value: FfiCardDetail, buf: ByteBuffer) {
@@ -4009,6 +4022,8 @@ public object FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer<FfiCardDetai
             FfiConverterOptionalString.write(value.`priceRecordedAtIso`, buf)
             FfiConverterString.write(value.`defaultFinish`, buf)
             FfiConverterOptionalString.write(value.`noPriceReason`, buf)
+            FfiConverterSequenceTypeFfiPrintedCard.write(value.`printed`, buf)
+            FfiConverterOptionalString.write(value.`shownLanguage`, buf)
     }
 }
 
@@ -5182,7 +5197,11 @@ data class FfiPortfolioEntry (
     /**
      * Reverse, 1re édition… : valeur de cette version, dont la variation n'est pas connue.
      */
-    var `otherVersion`: kotlin.Boolean = false
+    var `otherVersion`: kotlin.Boolean = false, 
+    /**
+     * Image de la carte dans la langue de cet exemplaire ; `None` : celle de sa fiche.
+     */
+    var `imageUrl`: kotlin.String? = null
 ) {
     
     companion object
@@ -5206,6 +5225,7 @@ public object FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer<FfiPortf
             FfiConverterLong.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -5221,7 +5241,8 @@ public object FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer<FfiPortf
             FfiConverterUByte.allocationSize(value.`liquidityScore`) +
             FfiConverterLong.allocationSize(value.`addedAtUnix`) +
             FfiConverterOptionalString.allocationSize(value.`gradedLabel`) +
-            FfiConverterBoolean.allocationSize(value.`otherVersion`)
+            FfiConverterBoolean.allocationSize(value.`otherVersion`) +
+            FfiConverterOptionalString.allocationSize(value.`imageUrl`)
     )
 
     override fun write(value: FfiPortfolioEntry, buf: ByteBuffer) {
@@ -5237,6 +5258,7 @@ public object FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer<FfiPortf
             FfiConverterLong.write(value.`addedAtUnix`, buf)
             FfiConverterOptionalString.write(value.`gradedLabel`, buf)
             FfiConverterBoolean.write(value.`otherVersion`, buf)
+            FfiConverterOptionalString.write(value.`imageUrl`, buf)
     }
 }
 
@@ -5586,6 +5608,51 @@ public object FfiConverterTypeFfiPricePoint: FfiConverterRustBuffer<FfiPricePoin
             FfiConverterString.write(value.`currency`, buf)
             FfiConverterString.write(value.`source`, buf)
             FfiConverterUInt.write(value.`sales30d`, buf)
+    }
+}
+
+
+
+/**
+ * Une carte dans une des langues qui partagent sa fiche.
+ */
+data class FfiPrintedCard (
+    /**
+     * Code de la langue (« DE »).
+     */
+    var `language`: kotlin.String, 
+    /**
+     * Nom écrit sur la carte.
+     */
+    var `name`: kotlin.String, 
+    var `imageUrl`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiPrintedCard: FfiConverterRustBuffer<FfiPrintedCard> {
+    override fun read(buf: ByteBuffer): FfiPrintedCard {
+        return FfiPrintedCard(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiPrintedCard) = (
+            FfiConverterString.allocationSize(value.`language`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`imageUrl`)
+    )
+
+    override fun write(value: FfiPrintedCard, buf: ByteBuffer) {
+            FfiConverterString.write(value.`language`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`imageUrl`, buf)
     }
 }
 
@@ -7348,6 +7415,34 @@ public object FfiConverterSequenceTypeFfiPricePoint: FfiConverterRustBuffer<List
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiPricePoint.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiPrintedCard: FfiConverterRustBuffer<List<FfiPrintedCard>> {
+    override fun read(buf: ByteBuffer): List<FfiPrintedCard> {
+        val len = buf.getInt()
+        return List<FfiPrintedCard>(len) {
+            FfiConverterTypeFfiPrintedCard.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiPrintedCard>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiPrintedCard.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiPrintedCard>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiPrintedCard.write(it, buf)
         }
     }
 }

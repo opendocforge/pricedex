@@ -116,9 +116,12 @@ private fun Price(cents: Long?, style: TextStyle, smallest: TextUnit, modifier: 
     )
 }
 
+/** Le choix de la langue montrée, que chaque style place à sa façon. */
+internal typealias LanguageBar = @Composable (Modifier, Alignment.Horizontal) -> Unit
+
 /** Bourse : la carte à gauche, tout ce qui s'écrit à droite. */
 @Composable
-internal fun BourseHero(page: CardPage, onZoom: () -> Unit) {
+internal fun BourseHero(page: CardPage, languages: LanguageBar, onZoom: () -> Unit) {
     val card = page.detail.card
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp),
@@ -159,14 +162,15 @@ internal fun BourseHero(page: CardPage, onZoom: () -> Unit) {
             }
         }
     }
+    languages(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp), Alignment.Start)
 }
 
 /** Vitrine : la carte en grand, qui suit l'inclinaison du téléphone, et un prix d'affiche. */
 @Composable
-internal fun VitrineHero(page: CardPage, onZoom: () -> Unit) {
+internal fun VitrineHero(page: CardPage, languages: LanguageBar, onZoom: () -> Unit) {
     val card = page.detail.card
     Column(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), contentAlignment = Alignment.Center) {
             HoloTiltCardImage(
                 imageUrl = card.imageUrl,
                 contentDescription = card.name,
@@ -175,6 +179,7 @@ internal fun VitrineHero(page: CardPage, onZoom: () -> Unit) {
                 onClick = onZoom
             )
         }
+        languages(Modifier.padding(bottom = 8.dp), Alignment.CenterHorizontally)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -227,7 +232,7 @@ private fun PriceRangeBar(range: PriceRange, modifier: Modifier = Modifier) {
 
 /** Classeur : la carte sort de sa pochette ; en dessous, sa page et sa case. */
 @Composable
-internal fun ClasseurHero(page: CardPage, onZoom: () -> Unit) {
+internal fun ClasseurHero(page: CardPage, languages: LanguageBar, onZoom: () -> Unit) {
     val card = page.detail.card
     val sheet = ObsidianPalette.Surface
     // En sombre, la feuille et le fond se ressemblent : le bord de la pochette prend la teinte des filets.
@@ -264,7 +269,8 @@ internal fun ClasseurHero(page: CardPage, onZoom: () -> Unit) {
                 }
             )
         }
-        Column(Modifier.fillMaxWidth().background(sheet).padding(start = 20.dp, end = 20.dp, top = 18.dp)) {
+        Column(Modifier.fillMaxWidth().background(sheet).padding(start = 20.dp, end = 20.dp, top = 14.dp)) {
+            languages(Modifier.padding(bottom = 8.dp), Alignment.CenterHorizontally)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
                     CardName(card.name, 28.sp, FontWeight.Bold)

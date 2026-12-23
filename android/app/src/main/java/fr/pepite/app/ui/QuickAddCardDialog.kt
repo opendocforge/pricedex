@@ -23,6 +23,7 @@ import fr.pepite.app.ui.theme.ObsidianPalette
  */
 @Composable
 fun QuickAddCardDialog(
+    cardId: String,
     cardName: String,
     cardNumber: String,
     defaultLanguage: String = "FR",
@@ -108,22 +109,7 @@ fun QuickAddCardDialog(
                 }
 
                 Text(stringResource(R.string.language), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CARD_LANGUAGES.forEach { code ->
-                        val active = language == code
-                        Surface(
-                            onClick = { language = code },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
-                            border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
-                        ) {
-                            Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                Text(code, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
-                            }
-                        }
-                    }
-                }
+                LanguageChoices(copyLanguages(cardId, defaultLanguage), language) { language = it }
 
                 Text(stringResource(R.string.condition), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {

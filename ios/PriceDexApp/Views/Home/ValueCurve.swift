@@ -110,14 +110,12 @@ struct OwnedArtwork: View {
         Obsidian.surfaceElevated
             .aspectRatio(63.0 / 88.0, contentMode: .fit)
             .overlay {
-                if let s = item.imageUrl, let url = URL(string: s) {
+                if item.isCard {
+                    CardImage(item.imageUrl) { name }.id(item.imageUrl)
+                } else if let s = item.imageUrl, let url = URL(string: s) {
                     AsyncImage(url: url) { phase in
                         if case .success(let image) = phase {
-                            if item.isCard {
-                                image.resizable().scaledToFill()
-                            } else {
-                                image.resizable().scaledToFit().padding(4)
-                            }
+                            image.resizable().scaledToFit().padding(4)
                         } else {
                             name
                         }

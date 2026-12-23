@@ -341,7 +341,7 @@ internal fun CameraPermissionPrompt(onRequestPermission: () -> Unit, modifier: M
  * carte dans la liste ne change pas la photo : la langue lue reste valable.
  */
 internal fun scannedLanguage(cardId: String, candidates: List<FfiScanCandidate>, usual: String): String {
-    if (cardId.startsWith("pkmn-jp-")) return "JP"
+    singleLanguage(cardId)?.let { return it }
     val own = candidates.firstOrNull { it.cardId == cardId }?.language
     return own ?: candidates.firstNotNullOfOrNull { c -> c.language?.takeIf { it != "JP" } } ?: usual
 }
@@ -560,9 +560,9 @@ internal fun ScanResultPanel(
                     Modifier.clip(RoundedCornerShape(50)).clickable(onClickLabel = stringResource(R.string.language_free)) { languageMenu = true }
                 )
                 DropdownMenu(languageMenu, onDismissRequest = { languageMenu = false }, containerColor = ObsidianPalette.Surface) {
-                    CARD_LANGUAGES.forEach { code ->
+                    copyLanguages(chosen.id, language).forEach { code ->
                         DropdownMenuItem(
-                            text = { Text(code, color = ObsidianPalette.TextPrimary) },
+                            text = { Text("${languageFlag(code)} $code", color = ObsidianPalette.TextPrimary) },
                             onClick = {
                                 chosenLanguage = code
                                 languageMenu = false

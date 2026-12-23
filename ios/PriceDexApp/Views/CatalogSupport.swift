@@ -58,11 +58,10 @@ func saveCardGoals(_ goals: Set<CardGoal>) {
     UserDefaults.standard.set(raw, forKey: PrefKeys.cardGoals)
 }
 
-/// Langue proposée à l'ajout d'une carte : JP pour une extension japonaise, sinon celle
+/// Langue proposée à l'ajout d'une carte : celle d'une extension qui n'en a qu'une, sinon celle
 /// choisie à la prise en main (FR par défaut).
 func defaultAddLanguage(forCardId cardId: String) -> String {
-    if cardId.hasPrefix("pkmn-jp-") { return "JP" }
-    return UserDefaults.standard.string(forKey: PrefKeys.cardLanguage) ?? "FR"
+    singleLanguage(cardId) ?? UserDefaults.standard.string(forKey: PrefKeys.cardLanguage) ?? "FR"
 }
 
 /// Exécute un calcul lourd (analyse d'image, regroupement) hors du fil principal.
@@ -129,25 +128,6 @@ private let monthYearFormatter: DateFormatter = {
 func formatReleaseMonth(_ isoDate: String?) -> String? {
     guard let iso = isoDate, iso.count >= 10, let date = isoDayParser.date(from: String(iso.prefix(10))) else { return nil }
     return monthYearFormatter.string(from: date)
-}
-
-/// Drapeau de la langue d'impression dont la cote est affichée.
-func priceFlag(_ cardId: String) -> String { cardId.hasPrefix("pkmn-jp-") ? "🇯🇵" : "🇫🇷" }
-
-/// Langues proposées pour une carte ou un scellé, dans l'ordre des choix.
-let cardLanguages = ["FR", "EN", "JP", "DE", "IT", "ES"]
-
-/// Drapeau d'une langue de carte ou de produit.
-func languageFlag(_ code: String) -> String {
-    switch code.uppercased() {
-    case "JP", "JA": "🇯🇵"
-    case "EN": "🇬🇧"
-    case "FR": "🇫🇷"
-    case "DE": "🇩🇪"
-    case "IT": "🇮🇹"
-    case "ES": "🇪🇸"
-    default: code.uppercased()
-    }
 }
 
 /// Nombre avec séparateur de milliers (« 57 742 »), dans la langue de l'app.
@@ -290,6 +270,36 @@ struct SetLogoView: View {
     }
 }
 
+/// Image d'une carte. Absente dans sa langue, elle est cherchée en anglais, puis en français.
+struct CardImage<Missing: View>: View {
+    private let candidates: [URL]
+    private let missing: Missing
+    @State private var tried = 0
+
+    init(_ address: String?, @ViewBuilder missing: () -> Missing) {
+        candidates = cardImageCandidates(address)
+        self.missing = missing()
+    }
+
+    var body: some View {
+        if tried < candidates.count {
+            AsyncImage(url: candidates[tried]) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().scaledToFill()
+                case .failure(let error):
+                    // Sans réseau, une autre langue n'y changerait rien : seule une image absente passe à la suivante.
+                    missing.onAppear { if !(error is URLError) { tried += 1 } }
+                default:
+                    missing
+                }
+            }
+        } else {
+            missing
+        }
+    }
+}
+
 /// Vignette de carte au format 63×88 qui remplit la largeur disponible.
 struct CardArtwork: View {
     let url: String?
@@ -301,25 +311,14 @@ struct CardArtwork: View {
         Obsidian.surfaceElevated
             .aspectRatio(63.0 / 88.0, contentMode: .fit)
             .overlay {
-                if let s = url, let u = URL(string: s) {
-                    AsyncImage(url: u) { phase in
-                        if case .success(let img) = phase {
-                            img.resizable().scaledToFill()
-                        } else {
-                            Text(name)
-                                .font(.app(.caption2))
-                                .foregroundStyle(Obsidian.textMuted)
-                                .multilineTextAlignment(.center)
-                                .padding(4)
-                        }
-                    }
-                } else {
+                CardImage(url) {
                     Text(name)
                         .font(.app(.caption2))
                         .foregroundStyle(Obsidian.textMuted)
                         .multilineTextAlignment(.center)
                         .padding(4)
                 }
+                .id(url)
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
             .opacity(dimmed ? 0.42 : 1)
@@ -342,7 +341,7 @@ func sealedCategoryLabel(_ code: String) -> String {
 }
 
 func sealedGameCode(_ sealedId: String) -> String {
-    if sealedId.hasPrefix("pkmn-jp-sealed-") { return "pokemon_jp" }
+    if singleLanguage(sealedId) == "JP" { return "pokemon_jp" }
     if sealedId.hasPrefix("op-sealed-") || sealedId.hasPrefix("sealed-op") { return "one_piece" }
     if sealedId.hasPrefix("lorcana-sealed-") || sealedId.hasPrefix("sealed-lorcana") { return "lorcana" }
     return "pokemon"

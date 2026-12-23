@@ -135,6 +135,9 @@ pub struct FfiPortfolioEntry {
     /// Reverse, 1re édition… : valeur de cette version, dont la variation n'est pas connue.
     #[uniffi(default = false)]
     pub other_version: bool,
+    /// Image de la carte dans la langue de cet exemplaire ; `None` : celle de sa fiche.
+    #[uniffi(default = None)]
+    pub image_url: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -445,6 +448,21 @@ pub struct FfiCardDetail {
     /// Sans cote, pourquoi : `pocket` (carte du jeu mobile, qui ne se vend pas) ou `unknown`. `None`
     /// quand la carte a une cote.
     pub no_price_reason: Option<String>,
+    /// La carte dans chaque langue dont on a l'image. Vide pour une fiche d'une seule langue.
+    pub printed: Vec<FfiPrintedCard>,
+    /// La langue à montrer d'abord : celle des exemplaires possédés s'ils sont tous dans la même, sinon
+    /// celle de l'image de la fiche.
+    pub shown_language: Option<String>,
+}
+
+/// Une carte dans une des langues qui partagent sa fiche.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiPrintedCard {
+    /// Code de la langue (« DE »).
+    pub language: String,
+    /// Nom écrit sur la carte.
+    pub name: String,
+    pub image_url: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

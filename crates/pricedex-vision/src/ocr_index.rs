@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use pricedex_domain::{foreign_names, Card, CardLanguage, FOREIGN_LANGUAGES};
+use pricedex_domain::{foreign_names, single_language, Card, CardLanguage, FOREIGN_LANGUAGES};
 
 use crate::printed_language::LanguageCues;
 use crate::{fold_ascii_lower, ScanCandidate, VisualIndex};
@@ -198,6 +198,11 @@ impl ScanIndex {
         };
 
         for card in cards {
+            // Ni empreinte ni texte lisible ici pour une carte coréenne ou chinoise : c'est sa jumelle
+            // japonaise, de même illustration, qui est reconnue.
+            if single_language(&card.set_id).is_some_and(|l| l != CardLanguage::Jp) {
+                continue;
+            }
             let (num_norm, num_left, num_right) = canonicalize_card_number(&card.number);
             if is_double(card, &num_norm) {
                 continue;
@@ -1215,7 +1220,7 @@ fn build_printed_set_codes(set_id: &str, db_code: Option<&str>) -> Vec<String> {
     let mut push = |c: &str| {
         let up = c.trim().to_ascii_uppercase();
         if up.len() >= 2
-            && !matches!(up.as_str(), "FR" | "EN" | "JP" | "DE" | "ES" | "IT" | "PV" | "HP" | "EX" | "GX")
+            && !matches!(up.as_str(), "FR" | "EN" | "JP" | "DE" | "ES" | "IT" | "PT" | "PV" | "HP" | "EX" | "GX")
             && !codes.contains(&up)
         {
             codes.push(up);

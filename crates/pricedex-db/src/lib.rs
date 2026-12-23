@@ -139,49 +139,19 @@ impl PriceDexDb {
         self.list_sets_filtered(game.as_ref().map(TcgGame::as_str))
     }
 
-    /// Lists sets filtered by game code: `"pokemon"` (International FR/EN only), `"pokemon_jp"`
-    /// (Japanese Pokémon sets only), `"one_piece"`, `"lorcana"`, or `None` (all sets, Intl first).
+    /// Extensions d'un jeu ou d'une langue (voir [`filter_condition`]), les plus récentes d'abord ; `None` : toutes,
+    /// les occidentales en tête.
     pub fn list_sets_filtered(&self, filter: Option<&str>) -> Result<Vec<CardSet>, DbError> {
         let conn = self.lock()?;
-        let mut results = Vec::new();
-        let sql = match filter {
-            Some("pokemon") => {
-                "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date \
-                 FROM card_sets \
-                 WHERE game = 'pokemon' AND id NOT LIKE 'pkmn-jp-%' \
-                 ORDER BY COALESCE(release_date, '') DESC, name_fr ASC"
-            }
-            Some("pokemon_jp") => {
-                "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date \
-                 FROM card_sets \
-                 WHERE game = 'pokemon' AND id LIKE 'pkmn-jp-%' \
-                 ORDER BY COALESCE(release_date, '') DESC, name_fr ASC"
-            }
-            Some("one_piece") => {
-                "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date \
-                 FROM card_sets \
-                 WHERE game = 'one_piece' \
-                 ORDER BY COALESCE(release_date, '') DESC, name_fr ASC"
-            }
-            Some("lorcana") => {
-                "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date \
-                 FROM card_sets \
-                 WHERE game = 'lorcana' \
-                 ORDER BY COALESCE(release_date, '') DESC, name_fr ASC"
-            }
-            _ => {
-                "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date \
-                 FROM card_sets \
-                 ORDER BY CASE WHEN id LIKE 'pkmn-jp-%' THEN 1 ELSE 0 END, \
-                          COALESCE(release_date, '') DESC, name_fr ASC"
-            }
-        };
-        let mut stmt = conn.prepare(sql)?;
+        let sql = format!(
+            "SELECT id, game, code, name_fr, name_en, series, total_cards, release_date FROM card_sets \
+             WHERE {} ORDER BY {}, COALESCE(release_date, '') DESC, name_fr ASC",
+            filter_condition(filter, "game", "id"),
+            language_rank("id")
+        );
+        let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map([], row_to_set)?;
-        for row in rows {
-            results.push(row?);
-        }
-        Ok(results)
+        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
     }
 
     pub fn upsert_card(&self, card: &Card) -> Result<(), DbError> {
@@ -325,8 +295,8 @@ impl PriceDexDb {
         self.search_cards_filtered(query, game.as_ref().map(TcgGame::as_str), limit)
     }
 
-    /// Extended offline search supporting `"pokemon"` (Intl FR/EN only), `"pokemon_jp"`
-    /// (Japanese Pokémon only), `"one_piece"`, `"lorcana"`, or `None` (all games, Intl first).
+    /// Recherche dans un jeu ou une langue (voir [`filter_condition`]) ; `None` : partout, les cartes occidentales
+    /// en tête.
     pub fn search_cards_filtered(
         &self,
         query: &str,
@@ -336,13 +306,8 @@ impl PriceDexDb {
         let conn = self.lock()?;
         let trimmed = query.trim();
         let limit_i64 = limit.max(1) as i64;
-        let filter_clause = match filter {
-            Some("pokemon") => "c.game = 'pokemon' AND c.set_id NOT LIKE 'pkmn-jp-%'",
-            Some("pokemon_jp") => "c.game = 'pokemon' AND c.set_id LIKE 'pkmn-jp-%'",
-            Some("one_piece") => "c.game = 'one_piece'",
-            Some("lorcana") => "c.game = 'lorcana'",
-            _ => "1=1",
-        };
+        let filter_clause = filter_condition(filter, "c.game", "c.set_id");
+        let rank = language_rank("c.set_id");
 
         if trimmed.is_empty() {
             let sql = format!(
@@ -359,7 +324,7 @@ impl PriceDexDb {
                 WHERE {filter_clause}
                 ORDER BY
                     CASE WHEN c.image_url IS NOT NULL AND c.image_url != '' THEN 0 ELSE 1 END,
-                    CASE WHEN c.set_id LIKE 'pkmn-jp-%' THEN 1 ELSE 0 END,
+                    {rank},
                     COALESCE(pq.best_eur, 0) DESC,
                     c.set_id DESC,
                     CAST(c.number AS INTEGER),
@@ -395,7 +360,7 @@ impl PriceDexDb {
                   AND ({filter_clause})
                 ORDER BY
                     CASE WHEN c.image_url IS NOT NULL AND c.image_url != '' THEN 0 ELSE 1 END,
-                    CASE WHEN c.set_id LIKE 'pkmn-jp-%' THEN 1 ELSE 0 END,
+                    {rank},
                     bm25(cards_fts)
                 LIMIT ?2
                 "#
@@ -427,7 +392,7 @@ impl PriceDexDb {
               )
             ORDER BY
                 CASE WHEN c.image_url IS NOT NULL AND c.image_url != '' THEN 0 ELSE 1 END,
-                CASE WHEN c.set_id LIKE 'pkmn-jp-%' THEN 1 ELSE 0 END,
+                {rank},
                 c.set_id DESC,
                 CAST(c.number AS INTEGER)
             LIMIT ?2
@@ -1396,8 +1361,29 @@ fn write_collection_entry(conn: &Connection, entry: &CollectionEntry) -> Result<
     Ok(())
 }
 
-/// Recherche plein texte où chaque mot peut aussi désigner une carte par son nom allemand, italien ou
-/// espagnol : « glurak 4 » cherche « glurak » ou « Charizard », et « 4 ». `None` : aucun mot reconnu.
+/// Condition SQL d'un filtre : un jeu (`one_piece`, `lorcana`), les cartes Pokémon communes aux langues
+/// occidentales (`pokemon`) ou celles d'une seule langue (`pokemon_jp`, `pokemon_kr`, `pokemon_tw`, `pokemon_cn`).
+fn filter_condition(filter: Option<&str>, game: &str, set_id: &str) -> String {
+    match filter {
+        Some("pokemon") => format!("{game} = 'pokemon' AND {} = 0", language_rank(set_id)),
+        Some(code @ ("pokemon_jp" | "pokemon_kr" | "pokemon_tw" | "pokemon_cn")) => {
+            format!("{set_id} LIKE 'pkmn-{}-%'", &code["pokemon_".len()..])
+        }
+        Some(code @ ("one_piece" | "lorcana")) => format!("{game} = '{code}'"),
+        _ => "1 = 1".into(),
+    }
+}
+
+/// Rang SQL d'une extension dans les listes : occidentales, japonaises, puis coréennes et chinoises.
+pub(crate) fn language_rank(set_id: &str) -> String {
+    format!(
+        "CASE substr({set_id}, 1, 8) WHEN 'pkmn-jp-' THEN 1 WHEN 'pkmn-kr-' THEN 2 WHEN 'pkmn-tw-' THEN 3 \
+         WHEN 'pkmn-cn-' THEN 4 ELSE 0 END"
+    )
+}
+
+/// Recherche plein texte où chaque mot peut aussi désigner une carte par son nom allemand, italien, espagnol
+/// ou portugais : « glurak 4 » cherche « glurak » ou « Charizard », et « 4 ». `None` : aucun mot reconnu.
 fn foreign_name_query(query: &str) -> Option<String> {
     /// Un mot courant (« energia ») désigne beaucoup de cartes : au-delà, la requête coûterait trop.
     const MOST: usize = 200;

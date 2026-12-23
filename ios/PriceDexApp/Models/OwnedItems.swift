@@ -54,7 +54,7 @@ func ownedItems(
             number: card?.number ?? "",
             setId: card?.setId,
             subtitle: parts.compactMap { $0 }.joined(separator: ", "),
-            imageUrl: card?.imageUrl ?? box.flatMap { sealedImageUrl($0.id) },
+            imageUrl: entry.imageUrl ?? card?.imageUrl ?? box.flatMap { sealedImageUrl($0.id) },
             change: changes[priceChangeKey(entry.itemKind, entry.catalogId)]
         )
     }

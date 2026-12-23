@@ -483,7 +483,11 @@
     </plurals>
     <!-- Fiche carte : lot 1 -->
     <string name="see_japanese_version">See the Japanese version</string>
+    <string name="see_korean_version">See the Korean version</string>
+    <string name="see_traditional_chinese_version">See the traditional Chinese version</string>
+    <string name="see_simplified_chinese_version">See the simplified Chinese version</string>
     <string name="see_french_version">See the French version</string>
+    <string name="see_card_in">See the card in %1$s</string>
     <string name="buy_on_cardmarket">Buy on Cardmarket</string>
     <string name="ebay_sold_listings">eBay sold</string>
     <string name="source_tcgplayer_us">TCGplayer, United States</string>

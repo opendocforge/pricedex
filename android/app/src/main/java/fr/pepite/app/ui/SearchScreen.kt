@@ -88,7 +88,7 @@ internal fun ObsidianSearchScreen(
             }
         val ordered = if (activeCategory == null && terms.isEmpty()) {
             base.sortedWith(
-                compareBy<FfiSealedProduct> { if (it.id.startsWith("pkmn-jp-sealed-")) 1 else 0 }
+                compareBy<FfiSealedProduct> { if (singleLanguage(it.id) != null) 1 else 0 }
                     .thenBy { if (it.category == "case") 1 else 0 }
             )
         } else {
@@ -530,22 +530,7 @@ internal fun ObsidianSearchScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(stringResource(R.string.sealed_language), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CARD_LANGUAGES.forEach { code ->
-                            val active = sealedLang == code
-                            Surface(
-                                onClick = { sealedLang = code },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
-                            ) {
-                                Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                                    Text(code, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
-                                }
-                            }
-                        }
-                    }
+                    LanguageChoices(copyLanguages(prod.id, prod.language), sealedLang) { sealedLang = it }
 
                     Text(stringResource(R.string.quantity), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -667,7 +652,7 @@ private fun SearchCardRow(
                 Text(
                     text = listOfNotNull(
                         numberTag(card.number),
-                        "JP".takeIf { card.setId.startsWith("pkmn-jp-") },
+                        singleLanguage(card.setId),
                         card.rarity.takeIf { it.isNotEmpty() }
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
@@ -740,7 +725,7 @@ private fun SearchSealedRow(
                 Text(
                     text = buildString {
                         append(sealedCategoryLabel(context, product.category))
-                        if (product.id.startsWith("pkmn-jp-sealed-")) append(" · JP")
+                        singleLanguage(product.id)?.let { append(" · $it") }
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = ObsidianPalette.TextMuted,
@@ -864,16 +849,3 @@ internal fun groupSealedBySet(
     return if (others.isEmpty()) groups else groups + SealedGroup("other", otherLabel, null, others)
 }
 
-/** Langues proposées pour une carte ou un scellé, dans l'ordre des choix. */
-internal val CARD_LANGUAGES = listOf("FR", "EN", "JP", "DE", "IT", "ES")
-
-/** Drapeau d'une langue de carte ou de produit. */
-internal fun languageFlag(code: String): String = when (code.uppercase()) {
-    "JP", "JA" -> "🇯🇵"
-    "EN" -> "🇬🇧"
-    "FR" -> "🇫🇷"
-    "DE" -> "🇩🇪"
-    "IT" -> "🇮🇹"
-    "ES" -> "🇪🇸"
-    else -> code.uppercase()
-}

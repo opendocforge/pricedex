@@ -105,6 +105,8 @@ private fun CardDetailContent(
     var showAddDialog by remember { mutableStateOf(false) }
     var showFullscreenCard by remember { mutableStateOf(false) }
     var copyToSell by remember { mutableStateOf<FfiOwnedCopy?>(null) }
+    /** Langue touchée dans la fiche ; `null` tant que l'app choisit. */
+    var chosenLanguage by remember(cardId) { mutableStateOf<String?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
 
     suspend fun activeAlerts(): List<FfiPriceAlert> = onEngine {
@@ -169,7 +171,11 @@ private fun CardDetailContent(
         if (loadFailed) LaunchedEffect(Unit) { onDismiss() }
         return
     }
-    val card = current.card
+    // La carte telle qu'elle est imprimée dans la langue montrée.
+    val shownLanguage = chosenLanguage ?: current.shownLanguage
+    val printed = current.printed.firstOrNull { it.language == shownLanguage }
+    val card = if (printed == null) current.card else current.card.copy(name = printed.name, imageUrl = printed.imageUrl)
+    val addLanguage = chosenLanguage ?: defaultAddLanguage(context, card.setId)
     val style = ObsidianPalette.style
 
     // Vitrine : la fiche, et l'app derrière elle, prennent la couleur de la carte.
@@ -185,7 +191,7 @@ private fun CardDetailContent(
     }
 
     val page = CardPage(
-        detail = current,
+        detail = current.copy(card = card),
         setName = sets.firstOrNull { it.id == card.setId }?.name,
         recent = recentChange(chart),
         range = priceRange(chart, card.marketPriceEurCents, current.floorEurCents),
@@ -211,19 +217,21 @@ private fun CardDetailContent(
                 onBack = onDismiss,
                 onAlert = { onCreateAlert(cardId) },
                 onToggleWish = {
-                    val language = defaultAddLanguage(context, card.setId)
                     change(context.getString(R.string.err_wishlist_unchanged)) {
-                        engine.toggleWishlist(cardId, language, page.priceCents)
+                        engine.toggleWishlist(cardId, addLanguage, page.priceCents)
                         null
                     }
                 }
             )
             Column(Modifier.weight(1f).verticalScroll(scrollState)) {
                 val onZoom = { showFullscreenCard = true }
+                val languages = @Composable { modifier: Modifier, alignment: Alignment.Horizontal ->
+                    PrintedLanguages(current.printed, shownLanguage, modifier, alignment) { chosenLanguage = it }
+                }
                 when (style) {
-                    AppStyle.BOURSE -> BourseHero(page, onZoom)
-                    AppStyle.VITRINE -> VitrineHero(page, onZoom)
-                    AppStyle.CLASSEUR -> ClasseurHero(page, onZoom)
+                    AppStyle.BOURSE -> BourseHero(page, languages, onZoom)
+                    AppStyle.VITRINE -> VitrineHero(page, languages, onZoom)
+                    AppStyle.CLASSEUR -> ClasseurHero(page, languages, onZoom)
                 }
                 Column(
                     Modifier
@@ -343,6 +351,7 @@ private fun CardDetailContent(
     if (showAddDialog) {
         AddCopyDialog(
             detail = current,
+            initialLanguage = addLanguage,
             binders = binders,
             onAdd = { request ->
                 showAddDialog = false

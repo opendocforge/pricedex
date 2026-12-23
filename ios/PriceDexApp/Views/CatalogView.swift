@@ -48,7 +48,7 @@ struct CatalogView: View {
         guard category == nil && terms.isEmpty else { return base }
         // Sans filtre : produits japonais et cases en fin de liste.
         func rank(_ p: FfiSealedProduct) -> Int {
-            (p.id.hasPrefix("pkmn-jp-sealed-") ? 2 : 0) + (p.category == "case" ? 1 : 0)
+            (singleLanguage(p.id) != nil ? 2 : 0) + (p.category == "case" ? 1 : 0)
         }
         return base.enumerated()
             .sorted { rank($0.element) != rank($1.element) ? rank($0.element) < rank($1.element) : $0.offset < $1.offset }
@@ -100,7 +100,7 @@ struct CatalogView: View {
             isPresented: Binding(get: { pendingSealed != nil }, set: { if !$0 { pendingSealed = nil } }),
             titleVisibility: .visible
         ) {
-            ForEach(cardLanguages, id: \.self) { lang in
+            ForEach(pendingSealed.map { copyLanguages($0.id, chosen: $0.language) } ?? [], id: \.self) { lang in
                 Button("Ajouter en \(languageFlag(lang)) \(lang)") {
                     if let product = pendingSealed { addSealed(product, language: lang) }
                 }

@@ -1,5 +1,7 @@
+mod card_images;
 mod foreign_names;
 
+pub use card_images::{card_image_in, PRINTED_LANGUAGES};
 pub use foreign_names::{all_foreign_names, foreign_names, FOREIGN_LANGUAGES};
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -62,8 +64,13 @@ pub enum CardLanguage {
     De,
     Es,
     It,
+    /// Portugais du Brésil.
+    Pt,
     Kr,
+    /// Chinois simplifié (Chine continentale).
     Zh,
+    /// Chinois traditionnel (Taïwan, Hong Kong).
+    Tw,
 }
 
 impl CardLanguage {
@@ -75,8 +82,10 @@ impl CardLanguage {
             Self::De => "DE",
             Self::Es => "ES",
             Self::It => "IT",
+            Self::Pt => "PT",
             Self::Kr => "KR",
             Self::Zh => "ZH",
+            Self::Tw => "TW",
         }
     }
 
@@ -88,11 +97,25 @@ impl CardLanguage {
             "DE" => Some(Self::De),
             "ES" => Some(Self::Es),
             "IT" => Some(Self::It),
+            "PT" => Some(Self::Pt),
             "KR" | "KO" => Some(Self::Kr),
             "ZH" | "CN" => Some(Self::Zh),
+            "TW" => Some(Self::Tw),
             _ => None,
         }
     }
+}
+
+/// Langue d'une fiche (carte, extension ou scellé) qui n'existe que dans une langue, d'après son identifiant.
+/// `None` : une seule fiche pour toutes les langues occidentales, la langue est celle de l'exemplaire.
+pub fn single_language(id: &str) -> Option<CardLanguage> {
+    const PREFIXES: [(&str, CardLanguage); 4] = [
+        ("pkmn-jp-", CardLanguage::Jp),
+        ("pkmn-kr-", CardLanguage::Kr),
+        ("pkmn-tw-", CardLanguage::Tw),
+        ("pkmn-cn-", CardLanguage::Zh),
+    ];
+    PREFIXES.iter().find(|(prefix, _)| id.starts_with(prefix)).map(|(_, language)| *language)
 }
 
 /// Version d'une carte. L'ordre est celui de l'affichage.

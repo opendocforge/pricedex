@@ -72,8 +72,9 @@ struct AddCopySheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     choices("Langue") {
-                        ForEach(cardLanguages, id: \.self) { code in
-                            FilterChip(label: code, active: language == code) { language = code }
+                        ForEach(copyLanguages(detail.card.setId, chosen: language), id: \.self) { code in
+                            FilterChip(label: "\(languageFlag(code)) \(code)", active: language == code) { language = code }
+                                .accessibilityLabel(Text(verbatim: languageName(code, in: AppLanguage.locale)))
                         }
                     }
                     choices("État") {

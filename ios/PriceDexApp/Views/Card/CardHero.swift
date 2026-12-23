@@ -35,6 +35,35 @@ private struct HeroCard: View {
     }
 }
 
+/// Les langues dans lesquelles on peut voir la carte : toucher un drapeau change l'image et le nom.
+struct PrintedLanguages: View {
+    let printed: [FfiPrintedCard]
+    let shown: String?
+    let onShow: (String) -> Void
+
+    var body: some View {
+        if printed.count > 1 {
+            HStack(spacing: 2) {
+                ForEach(printed, id: \.language) { card in
+                    let active = card.language == shown
+                    Button { onShow(card.language) } label: {
+                        Text(verbatim: languageFlag(card.language))
+                            .font(.system(size: 22))
+                            .frame(width: 42, height: 42)
+                            .background(active ? Obsidian.surfaceElevated : .clear, in: Circle())
+                            .overlay(Circle().strokeBorder(active ? Obsidian.textPrimary : .clear, lineWidth: 2))
+                            .frame(width: 48, height: 48)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Voir la carte en \(languageName(card.language, in: AppLanguage.locale))"))
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+        }
+    }
+}
+
 private func daysText(_ amount: String, _ days: Int) -> String {
     days > 1 ? tr("\(amount) en \(days) jours") : tr("\(amount) en \(days) jour")
 }
@@ -42,9 +71,19 @@ private func daysText(_ amount: String, _ days: Int) -> String {
 /// Bourse : la carte à gauche, tout ce qui s'écrit à droite.
 struct BourseHero: View {
     let page: CardPage
+    let languages: PrintedLanguages
     let onZoom: () -> Void
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            facts
+            languages.padding(.leading, -6)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+    }
+
+    private var facts: some View {
         HStack(alignment: .bottom, spacing: 20) {
             HeroCard(card: page.card, width: 152, cornerRadius: 8, onZoom: onZoom)
             VStack(alignment: .leading, spacing: 0) {
@@ -67,14 +106,13 @@ struct BourseHero: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
     }
 }
 
 /// Vitrine : la carte en grand, qui suit l'inclinaison du téléphone, et un prix d'affiche.
 struct VitrineHero: View {
     let page: CardPage
+    let languages: PrintedLanguages
     let onZoom: () -> Void
 
     /// Un prix long est réduit pour laisser la place au nom.
@@ -91,7 +129,8 @@ struct VitrineHero: View {
             .accessibilityHint("Voir la carte en grand")
             .containerRelativeFrame(.horizontal) { width, _ in min(width * 0.79, 320) }
             .padding(.top, 8)
-            .padding(.bottom, 24)
+            .padding(.bottom, 16)
+            languages.padding(.bottom, 8)
             HStack(alignment: .bottom, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: page.card.name)
@@ -147,6 +186,7 @@ private struct PriceRangeBar: View {
 /// Classeur : la carte sort de sa pochette ; en dessous, sa page et sa case.
 struct ClasseurHero: View {
     let page: CardPage
+    let languages: PrintedLanguages
     let onZoom: () -> Void
 
     var body: some View {
@@ -182,6 +222,7 @@ struct ClasseurHero: View {
 
     private var facts: some View {
         VStack(alignment: .leading, spacing: 14) {
+            languages.frame(maxWidth: .infinity).padding(.bottom, -6)
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: page.card.name)
@@ -209,7 +250,7 @@ struct ClasseurHero: View {
             if let place = page.place { PlaceStrip(place: place, setName: page.setName ?? "") }
         }
         .padding(.horizontal, 20)
-        .padding(.top, 18)
+        .padding(.top, 14)
         .background(Obsidian.surface)
     }
 }

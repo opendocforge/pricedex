@@ -18,6 +18,8 @@ struct CardDetailSheetView: View {
     @State private var showAdd = false
     @State private var showFullscreen = false
     @State private var copyToSell: CopyRef?
+    /// Langue touchée dans la fiche ; `nil` tant que l'app choisit.
+    @State private var chosenLanguage: String?
     /// Dernière action faite ou refusée, affichée quelques secondes au-dessus de la barre du bas.
     @State private var feedback: String?
 
@@ -32,6 +34,19 @@ struct CardDetailSheetView: View {
         let style: AppStyle
     }
 
+    /// Langue dans laquelle la carte est montrée.
+    private var shownLanguage: String? { chosenLanguage ?? detail?.shownLanguage }
+
+    /// La fiche, avec le nom et l'image de la carte dans la langue montrée.
+    private var shown: FfiCardDetail? {
+        guard var shown = detail else { return nil }
+        if let printed = shown.printed.first(where: { $0.language == shownLanguage }) {
+            shown.card.name = printed.name
+            shown.card.imageUrl = printed.imageUrl
+        }
+        return shown
+    }
+
     init(cardId: String) {
         self.cardId = cardId
         self._currentId = State(initialValue: cardId)
@@ -41,7 +56,7 @@ struct CardDetailSheetView: View {
         let style = Appearance.shared.style
         NavigationStack {
             ScrollView {
-                if let d = detail { content(d, style: style) }
+                if let d = shown { content(d, style: style) }
             }
             .background(Obsidian.background)
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -60,7 +75,7 @@ struct CardDetailSheetView: View {
             .onAppear { if detail == nil { load(currentId) } }
         }
         .sheet(isPresented: $showAdd) {
-            if let d = detail { AddCopySheet(detail: d, binders: binders, onAdd: add) }
+            if let d = detail { AddCopySheet(detail: d, binders: binders, language: chosenLanguage, onAdd: add) }
         }
         .sheet(item: $copyToSell) { ref in
             // La valeur de cet exemplaire (état ou note), à défaut la cote de la carte.
@@ -70,11 +85,11 @@ struct CardDetailSheetView: View {
             }
         }
         .fullScreenCover(isPresented: $showFullscreen) {
-            if let d = detail { FullscreenCard(card: d.card) }
+            if let d = shown { FullscreenCard(card: d.card) }
         }
         // Vitrine : la fiche, et l'app derrière elle, prennent la couleur de la carte.
-        .task(id: LoadKey(subject: detail?.card.imageUrl, cardId: currentId, style: style)) {
-            guard style == .vitrine, let tone = await CardTones.shared.load(detail?.card.imageUrl), !Task.isCancelled else { return }
+        .task(id: LoadKey(subject: shown?.card.imageUrl, cardId: currentId, style: style)) {
+            guard style == .vitrine, let tone = await CardTones.shared.load(shown?.card.imageUrl), !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.35)) { Appearance.shared.showOpenCardTone(tone) }
         }
         // Classeur : la page et la case de la carte dans son extension.
@@ -108,11 +123,12 @@ struct CardDetailSheetView: View {
     private func content(_ d: FfiCardDetail, style: AppStyle) -> some View {
         let page = page(d)
         let zoom = { showFullscreen = true }
+        let languages = PrintedLanguages(printed: d.printed, shown: shownLanguage) { chosenLanguage = $0 }
         VStack(spacing: 0) {
             switch style {
-            case .bourse: BourseHero(page: page, onZoom: zoom)
-            case .vitrine: VitrineHero(page: page, onZoom: zoom)
-            case .classeur: ClasseurHero(page: page, onZoom: zoom)
+            case .bourse: BourseHero(page: page, languages: languages, onZoom: zoom)
+            case .vitrine: VitrineHero(page: page, languages: languages, onZoom: zoom)
+            case .classeur: ClasseurHero(page: page, languages: languages, onZoom: zoom)
             }
             VStack(alignment: .leading, spacing: 16) {
                 if page.priceCents == nil {
@@ -174,7 +190,7 @@ struct CardDetailSheetView: View {
     private func wishButton(_ d: FfiCardDetail) -> some View {
         Button {
             let price = (d.card.marketPriceEurCents ?? 0) > 0 ? d.card.marketPriceEurCents : nil
-            let language = defaultAddLanguage(forCardId: d.card.setId)
+            let language = chosenLanguage ?? defaultAddLanguage(forCardId: d.card.setId)
             _ = try? store.engine.toggleWishlist(cardId: currentId, language: language, targetPriceCents: price)
             reloadDetail()
             store.refreshPortfolio()
@@ -187,8 +203,8 @@ struct CardDetailSheetView: View {
 
     /// « Voir la version japonaise » : même illustration, autre impression.
     private func otherVersionRow(_ other: FfiCard) -> some View {
-        let japanese = other.setId.hasPrefix("pkmn-jp-")
-        let setCode = japanese ? String(other.setId.dropFirst("pkmn-jp-".count)) : String(other.setId.dropFirst("pkmn-".count)).uppercased()
+        let language = singleLanguage(other.setId)
+        let setCode = other.setId.split(separator: "-", maxSplits: language == nil ? 1 : 2).last.map(String.init) ?? other.setId
         let setName = store.sets.first(where: { $0.id == other.setId })?.name ?? setCode
         let sub = [setName, other.number, other.marketPriceEurCents.map { formatEuro($0) }]
             .compactMap { $0 }
@@ -200,7 +216,7 @@ struct CardDetailSheetView: View {
             HStack(spacing: 12) {
                 CardThumb(url: other.imageUrl, width: 34)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(japanese ? "Voir la version japonaise" : "Voir la version française")
+                    Text(Self.otherVersionTitle(language))
                         .font(.app(.subheadline, .semibold))
                         .foregroundStyle(Obsidian.textPrimary)
                     Text(sub).font(.app(.caption)).foregroundStyle(Obsidian.textMuted).lineLimit(1)
@@ -215,6 +231,16 @@ struct CardDetailSheetView: View {
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
+    }
+
+    private static func otherVersionTitle(_ language: String?) -> LocalizedStringKey {
+        switch language {
+        case "JP": "Voir la version japonaise"
+        case "KR": "Voir la version coréenne"
+        case "TW": "Voir la version en chinois traditionnel"
+        case "ZH": "Voir la version en chinois simplifié"
+        default: "Voir la version française"
+        }
     }
 
     // MARK: - Cote
@@ -459,6 +485,7 @@ struct CardDetailSheetView: View {
     private func load(_ id: String) {
         guard let loaded = try? store.engine.getCardDetail(cardId: id) else { return }
         currentId = id
+        chosenLanguage = nil
         detail = loaded
         versions = (try? store.engine.listCardVersions(cardId: id)) ?? []
         cardAlerts = activeAlerts(for: id)

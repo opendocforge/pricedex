@@ -301,7 +301,7 @@ struct BinderGridView: View {
         let details = [
             cardsCountLabel(Int(set.totalCards)),
             formatReleaseMonth(set.releaseDate),
-            set.id.hasPrefix("pkmn-jp-") ? "🇯🇵" : nil,
+            singleLanguage(set.id).map(languageFlag),
         ]
         .compactMap { $0 }
         .joined(separator: ", ")
