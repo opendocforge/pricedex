@@ -696,7 +696,7 @@
     <string name="style_bourse">Bourse</string>
     <string name="style_bourse_pitch">Sobre et précis. La valeur et la courbe d\'abord.</string>
     <string name="style_vitrine">Vitrine</string>
-    <string name="style_vitrine_pitch">Une carte en grand. L\'app prend ses couleurs.</string>
+    <string name="style_vitrine_pitch">Une carte en grand, qui donne ses couleurs à l\'app. Tes classeurs sur l\'étagère.</string>
     <string name="style_classeur">Classeur</string>
     <string name="style_classeur_pitch">Tes pages et tes cases vides, comme en vrai.</string>
     <string name="app_style_title">Style de l\'app</string>

@@ -114,8 +114,8 @@ internal fun BinderGridScreen(
 ) {
     // Onglet choisi ; sans choix, tes objets, ou les extensions tant que la collection est vide.
     var chosenView by rememberSaveable { mutableStateOf(if (catalogQuery.isNotBlank()) HubView.SETS else null) }
-    val hubView = (chosenView ?: if (owned.items.isEmpty()) HubView.SETS else HubView.CARDS)
-        .let { view -> if (hubTabs(ObsidianPalette.style).any { it.first == view }) view else HubView.CARDS }
+    val tabs = hubTabs(ObsidianPalette.style).map { it.first }
+    val hubView = (chosenView ?: HubView.SETS.takeIf { owned.items.isEmpty() })?.takeIf { it in tabs } ?: tabs.first()
     val searchField = remember { FocusRequester() }
     var searchAsked by remember { mutableStateOf(false) }
     fun askSearch() {
@@ -298,7 +298,7 @@ internal fun BinderGridScreen(
             is CollectionDest.Hub -> {
                 HubHeader(owned.items.sumOf { it.entry.quantity.toInt() }, onSearch = ::askSearch)
                 HubTabBar(hubView) { chosenView = it }
-                if (hubView == HubView.CARDS || hubView == HubView.SEALED) {
+                if (hubView == HubView.SHELF || hubView == HubView.CARDS || hubView == HubView.SEALED) {
                     OwnedView(
                         owned = owned,
                         view = hubView,

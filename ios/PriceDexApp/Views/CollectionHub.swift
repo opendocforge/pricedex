@@ -3,21 +3,22 @@ import SwiftUI
 // Haut de l'onglet Collection : ce que l'on possède, présenté selon le style choisi.
 
 enum HubView: Hashable {
-    case cards, sets, sealed, lists
+    case shelf, cards, sets, sealed, lists
 
-    /// Onglets d'un style : seule la Bourse sépare les scellés, les deux autres les montrent avec le reste.
+    /// Onglets d'un style, le premier ouvert d'office. Seule la Bourse sépare les scellés, les deux
+    /// autres les montrent avec le reste.
     static func tabs(_ style: AppStyle) -> [HubView] {
-        style == .bourse ? [.cards, .sets, .sealed, .lists] : [.cards, .sets, .lists]
+        switch style {
+        case .bourse: [.cards, .sets, .sealed, .lists]
+        case .vitrine: [.shelf, .cards, .sets, .lists]
+        case .classeur: [.shelf, .sets, .lists]
+        }
     }
 
     func label(_ style: AppStyle) -> String {
         switch self {
-        case .cards:
-            switch style {
-            case .bourse: tr("Cartes")
-            case .vitrine: tr("Mes objets")
-            case .classeur: tr("Étagère")
-            }
+        case .shelf: tr("Étagère")
+        case .cards: style == .vitrine ? tr("Mes objets") : tr("Cartes")
         case .sets: tr("Extensions")
         case .sealed: tr("Scellés")
         case .lists: tr("Listes")
@@ -56,7 +57,7 @@ struct HubTabBar: View {
     }
 }
 
-/// Les objets possédés, dans la mise en page du style.
+/// Les objets possédés : sur l'étagère, ou dans la mise en page du style.
 struct OwnedView: View {
     @EnvironmentObject var store: PriceDexStore
     @AppStorage(HomeSort.storageKey) private var sort = HomeSort.valueDesc
@@ -70,10 +71,12 @@ struct OwnedView: View {
             if items.isEmpty {
                 EmptyCollection().padding(20)
             } else {
-                switch Appearance.shared.style {
-                case .bourse: OwnedList(items: items.filter { $0.isCard == (view != .sealed) }, onOpen: onOpen, toRemove: $toRemove)
-                case .vitrine: ShowcaseWall(items: items, onOpen: onOpen, toRemove: $toRemove)
-                case .classeur: Shelf(items: items, onOpen: onOpen)
+                if view == .shelf {
+                    Shelf(items: items, onOpen: onOpen)
+                } else if Appearance.shared.style == .vitrine {
+                    ShowcaseWall(items: items, onOpen: onOpen, toRemove: $toRemove)
+                } else {
+                    OwnedList(items: items.filter { $0.isCard == (view != .sealed) }, onOpen: onOpen, toRemove: $toRemove)
                 }
             }
         }
@@ -292,7 +295,7 @@ private struct WallCard: View {
     }
 }
 
-// MARK: - Classeur : une étagère
+// MARK: - Vitrine et Classeur : une étagère
 
 private struct Shelf: View {
     @EnvironmentObject var store: PriceDexStore
@@ -444,7 +447,8 @@ private struct ChosenBinder: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: binder.set.name).font(.app(.title2, .bold))
+                    Text(verbatim: binder.set.name)
+                        .font(Appearance.shared.style == .vitrine ? .display(size: 30) : .app(.title2, .bold))
                     Text("\(binder.owned) cartes sur \(binder.total)").font(.app(.body))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -13,7 +13,8 @@ enum AppStyle: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    init(key: String?) { self = key.flatMap(AppStyle.init(rawValue:)) ?? .bourse }
+    /// Vitrine tant que rien n'est choisi.
+    init(key: String?) { self = key.flatMap(AppStyle.init(rawValue:)) ?? .vitrine }
 
     var name: String {
         switch self {
@@ -26,7 +27,7 @@ enum AppStyle: String, CaseIterable, Identifiable {
     var pitch: String {
         switch self {
         case .bourse: tr("Sobre et précis. La valeur et la courbe d'abord.")
-        case .vitrine: tr("Une carte en grand. L'app prend ses couleurs.")
+        case .vitrine: tr("Une carte en grand, qui donne ses couleurs à l'app. Tes classeurs sur l'étagère.")
         case .classeur: tr("Tes pages et tes cases vides, comme en vrai.")
         }
     }

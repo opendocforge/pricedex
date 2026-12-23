@@ -67,9 +67,9 @@ internal class OwnedCollection(
     fun money(cents: Long): String = formatMoney(cents, currency, privacy)
 }
 
-internal enum class HubView { CARDS, SETS, SEALED, LISTS }
+internal enum class HubView { SHELF, CARDS, SETS, SEALED, LISTS }
 
-/** Onglets du haut : seule la Bourse sépare les scellés, les deux autres styles les montrent avec le reste. */
+/** Onglets du haut, le premier ouvert d'office. Seule la Bourse sépare les scellés, les deux autres styles les montrent avec le reste. */
 internal fun hubTabs(style: AppStyle): List<Pair<HubView, Int>> = when (style) {
     AppStyle.BOURSE -> listOf(
         HubView.CARDS to R.string.hub_cards,
@@ -77,8 +77,13 @@ internal fun hubTabs(style: AppStyle): List<Pair<HubView, Int>> = when (style) {
         HubView.SEALED to R.string.hub_sealed,
         HubView.LISTS to R.string.hub_lists
     )
-    AppStyle.VITRINE -> listOf(HubView.CARDS to R.string.hub_objects, HubView.SETS to R.string.hub_sets, HubView.LISTS to R.string.hub_lists)
-    AppStyle.CLASSEUR -> listOf(HubView.CARDS to R.string.hub_shelf, HubView.SETS to R.string.hub_sets, HubView.LISTS to R.string.hub_lists)
+    AppStyle.VITRINE -> listOf(
+        HubView.SHELF to R.string.hub_shelf,
+        HubView.CARDS to R.string.hub_objects,
+        HubView.SETS to R.string.hub_sets,
+        HubView.LISTS to R.string.hub_lists
+    )
+    AppStyle.CLASSEUR -> listOf(HubView.SHELF to R.string.hub_shelf, HubView.SETS to R.string.hub_sets, HubView.LISTS to R.string.hub_lists)
 }
 
 @Composable
@@ -143,7 +148,7 @@ internal fun HubTabBar(selected: HubView, onSelect: (HubView) -> Unit) {
     }
 }
 
-/** Les objets possédés, dans la mise en page du style. */
+/** Les objets possédés : sur l'étagère, ou dans la mise en page du style. */
 @Composable
 internal fun OwnedView(
     owned: OwnedCollection,
@@ -158,10 +163,10 @@ internal fun OwnedView(
     val onRemove = { item: OwnedItem -> toRemove = item }
     when {
         owned.items.isEmpty() -> Box(modifier.padding(20.dp)) { EmptyCollection(onSearch, onImport) }
-        ObsidianPalette.style == AppStyle.BOURSE ->
-            OwnedList(owned, owned.items.filter { it.isCard == (view != HubView.SEALED) }, onRemove, modifier)
+        view == HubView.SHELF -> Shelf(owned, onOpenBinder, onOpenLoose, modifier)
         ObsidianPalette.style == AppStyle.VITRINE -> ShowcaseWall(owned, onRemove, modifier)
-        else -> Shelf(owned, onOpenBinder, onOpenLoose, modifier)
+        else ->
+            OwnedList(owned, owned.items.filter { it.isCard == (view != HubView.SEALED) }, onRemove, modifier)
     }
     toRemove?.let { RemoveItemDialog(it, onConfirm = { owned.onRemove(it) }, onDismiss = { toRemove = null }) }
 }
@@ -387,7 +392,7 @@ private fun WallCard(item: OwnedItem, owned: OwnedCollection, onRemove: (OwnedIt
     }
 }
 
-// ---------- Classeur : une étagère ----------
+// ---------- Vitrine et Classeur : une étagère ----------
 
 @Composable
 private fun Shelf(owned: OwnedCollection, onOpenBinder: (SetBinder) -> Unit, onOpenLoose: (Boolean) -> Unit, modifier: Modifier) {
@@ -506,7 +511,10 @@ private fun ChosenBinder(binder: SetBinder, owned: OwnedCollection, onOpen: (Set
             Column(Modifier.weight(1f)) {
                 Text(
                     binder.set.name,
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold),
+                    style = when (ObsidianPalette.style) {
+                        AppStyle.VITRINE -> TextStyle(fontFamily = VitrineDisplayFont, fontWeight = FontWeight.ExtraBold, fontSize = 30.sp, lineHeight = 32.sp)
+                        else -> MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+                    },
                     color = ObsidianPalette.TextPrimary
                 )
                 Text(

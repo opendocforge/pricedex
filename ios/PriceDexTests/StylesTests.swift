@@ -54,8 +54,8 @@ final class AppStyleTests: XCTestCase {
     }
 
     func testUnknownOrMissingChoiceFallsBackToBourse() {
-        XCTAssertEqual(AppStyle(key: nil), .bourse)
-        XCTAssertEqual(AppStyle(key: "autre"), .bourse)
+        XCTAssertEqual(AppStyle(key: nil), .vitrine)
+        XCTAssertEqual(AppStyle(key: "autre"), .vitrine)
         for style in AppStyle.allCases { XCTAssertEqual(AppStyle(key: style.rawValue), style) }
     }
 }

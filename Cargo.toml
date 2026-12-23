@@ -13,7 +13,7 @@ members = [
 
 [workspace.package]
 # Same number as the Android versionName, so that the server health check and the apps agree.
-version = "0.14.1"
+version = "0.15.1"
 edition = "2021"
 license = "MIT"
 

@@ -11,7 +11,7 @@ options:
   developmentLanguage: fr
 settings:
   base:
-    MARKETING_VERSION: "0.14.1" # garder égal à la version du workspace Cargo
+    MARKETING_VERSION: "0.15.1" # garder égal à la version du workspace Cargo
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.9"
     # Équipe Apple Developer : à renseigner (ou dans Xcode > Signing & Capabilities).
