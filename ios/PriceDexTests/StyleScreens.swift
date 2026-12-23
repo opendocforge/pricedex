@@ -66,6 +66,13 @@ final class StyleScreens: XCTestCase {
             widget(PriceMoversCard(movers: []), width: 338)
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.gray))
         try await draw("\(folder)/ecran-especes.png", screen(NavigationStack { SpeciesIndexView() }))
+        let accuracy = FfiPriceAccuracy(medianPercent: 23, compared: 4_526, fromDay: "2026-12-23", toDay: "2026-12-24", levels: [
+            FfiLevelAccuracy(level: 3, label: "Cote fiable", medianPercent: 13, compared: 1_460),
+            FfiLevelAccuracy(level: 2, label: "Cote correcte", medianPercent: 22, compared: 1_758),
+            FfiLevelAccuracy(level: 1, label: "Cote fragile", medianPercent: 58, compared: 1_308),
+        ])
+        try await draw("\(folder)/ecran-precision.png",
+                       screen(ScrollView { PriceAccuracyContent(accuracy: accuracy).padding(16) }.background(Obsidian.background)))
 
         let photo = UIGraphicsImageRenderer(size: CGSize(width: 63, height: 88)).image { context in
             UIColor.lightGray.setFill()

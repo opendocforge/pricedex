@@ -3,7 +3,7 @@ import SwiftUI
 // Le niveau de confiance d'une cote, à côté du prix. Même dessin que `PriceConfidence.kt` sur Android.
 
 /// Trois barres qui montent, pleines selon le niveau. Sans couleur : lisible sur tous les fonds et par tous.
-private struct ConfidenceBars: View {
+struct ConfidenceBars: View {
     let level: Int
     let color: Color
     let size: CGFloat

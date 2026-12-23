@@ -1,3 +1,4 @@
+pub mod accuracy;
 pub mod catalog_update;
 pub mod collection_import;
 pub mod csv_io;

@@ -167,6 +167,11 @@ impl PriceDexEngine {
         self.db.price_feed_generated_at().ok().flatten()
     }
 
+    /// Ce que valent nos cotes face aux ventes suivantes ; `None` tant que le flux ne l'a pas mesuré.
+    pub fn price_accuracy(&self) -> Option<FfiPriceAccuracy> {
+        self.measured_accuracy()
+    }
+
     /// Every card present in the collection with its current market price, so that lists of
     /// owned items do not need one `get_card_detail` call per row.
     pub fn list_owned_cards(&self) -> Result<Vec<FfiCard>, FfiError> {
@@ -2692,6 +2697,7 @@ mod tests {
                 generated_at: now,
                 source: "test".into(),
                 language: None,
+            accuracy: None,
                 entries: vec![PriceFeedEntry {
                     catalog_id: "pkmn-base1-4".into(),
                     cm_trend: Some(30_000),

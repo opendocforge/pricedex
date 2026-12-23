@@ -17,8 +17,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use clap::Parser;
+use pricedex_db::accuracy::{AccuracyFile, PriceAccuracy};
 use pricedex_db::feed::{
     outlier_correction, usd_to_eur_cents, PriceFeed, PriceFeedEntry, PRICE_FEED_VERSION,
 };
@@ -72,6 +73,9 @@ struct Cli {
     /// Fichier des tendances du marché
     #[arg(long)]
     trends_out: Option<PathBuf>,
+    /// Comparaisons des derniers jours entre cotes et ventes : relues, complétées et réécrites.
+    #[arg(long)]
+    accuracy_file: Option<PathBuf>,
     /// Dossier des fichiers Cardmarket : lus s'ils y sont, sinon téléchargés et gardés
     #[arg(long)]
     cardmarket_dir: Option<PathBuf>,
@@ -175,6 +179,21 @@ fn set_cardmarket_prices(e: &mut PriceFeedEntry, cm: &CmPriceEntry) {
         let witnesses = [cents(cm.avg7_holo), cents(cm.avg30_holo)];
         cents(cm.trend).is_some() && outlier_correction(*rev, &witnesses).is_none()
     });
+}
+
+/// Reprend dans le guide du jour les prix des cartes : TCGdex, qui les relie à leur fiche, recopie ce guide
+/// avec parfois un jour de retard. Rend le nombre de cartes dont un prix a changé.
+fn refresh_card_prices(entries: &mut [PriceFeedEntry], guide: &CmPriceGuide) -> usize {
+    let prices: HashMap<i64, &CmPriceEntry> =
+        guide.price_guides.iter().filter(|p| was_sold(p)).map(|p| (p.id_product, p)).collect();
+    let mut changed = 0;
+    for e in entries {
+        let Some(price) = e.cm_product_id.and_then(|p| prices.get(&p)) else { continue };
+        let before = e.clone();
+        set_cardmarket_prices(e, price);
+        changed += usize::from(*e != before);
+    }
+    changed
 }
 
 fn to_entry(catalog_id: String, pricing: Pricing) -> Option<PriceFeedEntry> {
@@ -883,6 +902,26 @@ fn sealed_family(category: SealedCategory) -> TrendFamily {
     }
 }
 
+/// Compare le flux de la veille aux ventes du jour. Un fichier illisible repart de zéro : la mesure ne doit
+/// jamais empêcher les prix de sortir.
+fn measure_accuracy<'a>(
+    path: &Path,
+    previous: Option<&PriceFeed>,
+    cards: impl Iterator<Item = &'a PriceFeedEntry>,
+    at: DateTime<Utc>,
+) -> Result<Option<PriceAccuracy>, Box<dyn std::error::Error>> {
+    let mut file: AccuracyFile =
+        std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let compared = previous.map_or(0, |feed| file.record(&feed.entries, feed.generated_at, cards, at));
+    let summary = file.summary();
+    match &summary {
+        Some(s) => eprintln!("✓ {compared} cotes comparées aux ventes ; écart médian depuis le {} : {} %", s.from, s.all.median),
+        None => eprintln!("✓ {compared} cotes comparées aux ventes, trop peu pour un écart médian"),
+    }
+    write_json(path, &file)?;
+    Ok(summary)
+}
+
 fn update_history(
     dir: &Path,
     entries: &[PriceFeedEntry],
@@ -1109,6 +1148,11 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
     eprintln!("✓ TCGplayer : {} produits cotés", market.prices.len());
     let cardmarket = match cardmarket {
         Ok((guide, singles, nonsingles)) => {
+            // Les cartes d'un flux déjà fait ont leurs corrections : les relire les effacerait.
+            if cli.cards_from.is_none() {
+                let n = refresh_card_prices(&mut card_entries, &guide);
+                eprintln!("✓ {n} cartes remises au prix du jour de Cardmarket");
+            }
             match &singles {
                 Ok(singles) => {
                     let by_id: HashMap<&str, &Card> = cards.iter().map(|c| (c.id.as_str(), c)).collect();
@@ -1234,12 +1278,19 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
         .filter(|e| e.reference_eur_cents().is_some() || e.tp_market_usd.is_some())
         .count();
 
+    let previous: Option<PriceFeed> = cli
+        .previous_feed
+        .as_ref()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    let accuracy = match &cli.accuracy_file {
+        Some(path) => {
+            let in_catalog = |e: &&PriceFeedEntry| card_sets.contains_key(&e.catalog_id);
+            measure_accuracy(path, previous.as_ref(), entries.iter().filter(in_catalog), generated_at)?
+        }
+        None => None,
+    };
     if let Some(dir) = &cli.history_dir {
-        let previous: Option<PriceFeed> = cli
-            .previous_feed
-            .as_ref()
-            .and_then(|p| std::fs::read(p).ok())
-            .and_then(|b| serde_json::from_slice(&b).ok());
         let files =
             update_history(dir, &entries, &card_sets, &sealed_ids, previous.as_ref(), today)?;
         eprintln!("✓ historique : {} fichiers", files.len());
@@ -1259,6 +1310,7 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
         generated_at,
         source: "tcgdex+cardmarket+tcgplayer".into(),
         language: None,
+        accuracy,
         entries,
     };
     write_json(&cli.out, &feed)?;
@@ -1275,4 +1327,30 @@ fn write_json<T: serde::Serialize>(
     }
     std::fs::write(path, serde_json::to_vec(value)?)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_card_takes_the_price_of_the_day_in_the_guide() {
+        let linked = |product: i64| PriceFeedEntry {
+            catalog_id: format!("c{product}"),
+            cm_product_id: Some(product),
+            cm_trend: Some(1_000),
+            tp_market_usd: Some(1_200),
+            ..Default::default()
+        };
+        let guide: CmPriceGuide = serde_json::from_value(serde_json::json!({ "priceGuides": [
+            { "idProduct": 1, "low": 9.5, "trend": 12.34, "avg1": 11.0 },
+            { "idProduct": 2, "low": 3.0 },
+        ]}))
+        .unwrap();
+        let mut entries = [linked(1), linked(2), linked(3)];
+        assert_eq!(refresh_card_prices(&mut entries, &guide), 1);
+        assert_eq!((entries[0].cm_trend, entries[0].cm_avg1, entries[0].tp_market_usd), (Some(1_234), Some(1_100), Some(1_200)));
+        // Sans vente dans le guide, ou absente du guide : la cote connue reste.
+        assert_eq!(entries[1..], [linked(2), linked(3)]);
+    }
 }

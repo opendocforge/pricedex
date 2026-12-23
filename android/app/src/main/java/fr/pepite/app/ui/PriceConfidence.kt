@@ -35,7 +35,7 @@ import uniffi.pricedex_ffi.FfiPriceConfidence
 
 /** Trois barres qui montent, pleines selon le niveau. Sans couleur : lisible sur tous les fonds et par tous. */
 @Composable
-private fun Bars(level: Int, color: Color, size: Dp, modifier: Modifier = Modifier) {
+internal fun ConfidenceBars(level: Int, color: Color, size: Dp, modifier: Modifier = Modifier) {
     Canvas(modifier.size(size)) {
         val gap = this.size.width * 0.14f
         val width = (this.size.width - 2 * gap) / 3
@@ -55,7 +55,7 @@ private fun Bars(level: Int, color: Color, size: Dp, modifier: Modifier = Modifi
 @Composable
 internal fun ConfidenceMark(confidence: FfiPriceConfidence?, color: Color = ObsidianPalette.TextSecondary, size: Dp = 11.dp) {
     if (confidence == null) return
-    Bars(confidence.level.toInt(), color, size, Modifier.semantics { contentDescription = confidence.label })
+    ConfidenceBars(confidence.level.toInt(), color, size, Modifier.semantics { contentDescription = confidence.label })
 }
 
 /** Sous un prix en grand : les barres et le libellé ; un appui dit pourquoi. */
@@ -76,7 +76,7 @@ internal fun ConfidenceLine(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Bars(confidence.level.toInt(), color, 13.dp)
+        ConfidenceBars(confidence.level.toInt(), color, 13.dp)
         Text(confidence.label, style = style, color = color, maxLines = 1)
     }
     if (explained) {

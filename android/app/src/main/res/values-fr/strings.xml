@@ -913,4 +913,14 @@
     <string name="widget_set_empty">Ajoute une carte, ou épingle une extension depuis sa page.</string>
     <string name="widget_movers_title">Hausses et baisses, 30 jours</string>
     <string name="widget_movers_empty">Aucune de tes cartes n\'a encore bougé de prix.</string>
+    <string name="accuracy_title">Précision des prix</string>
+    <string name="accuracy_subtitle">À %1$d %% près, une fois sur deux</string>
+    <string name="accuracy_sentence">Une fois sur deux, les ventes suivantes sont à moins de %1$d %% de notre cote.</string>
+    <string name="accuracy_by_level">Selon la confiance affichée</string>
+    <string name="accuracy_method">Chaque jour, on compare la cote de la veille à la moyenne des ventes que Cardmarket publie ensuite, pour toutes les cartes à 2 € et plus qui se sont vendues.</string>
+    <string name="accuracy_limits">Cardmarket mélange les états et les langues dans ses moyennes : une carte abîmée, vendue moins cher, compte ici comme un écart. Pour une carte en bon état, il est sans doute plus petit. Les produits scellés ne sont pas mesurés : leurs ventes ne sont pas publiées.</string>
+    <string name="accuracy_method_title">Comment on mesure</string>
+    <string name="accuracy_limits_title">Ce que ce chiffre ne dit pas</string>
+    <string name="accuracy_one_day">%1$s comparaisons, le %2$s</string>
+    <string name="accuracy_days">%1$s comparaisons, du %2$s au %3$s</string>
 </resources>

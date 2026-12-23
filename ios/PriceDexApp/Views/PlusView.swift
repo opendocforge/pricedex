@@ -10,6 +10,7 @@ struct PlusView: View {
     @State private var query = ""
     @State private var stats: FfiCatalogStats?
     @State private var activeAlerts = 0
+    @State private var accuracy: FfiPriceAccuracy?
     @State private var csvFile: URL?
     @State private var csvError: String?
 
@@ -47,7 +48,7 @@ struct PlusView: View {
         } ?? tr("hors-ligne")
         let cards = Int(stats?.totalCards ?? 0)
         let sets = Int(stats?.totalSets ?? 0)
-        return [
+        let all: [Entry?] = [
             // En tête : sinon personne ne le trouve.
             Entry(id: "appearance", section: .style, title: "Apparence", subtitle: "",
                   keywords: "apparence style thème sombre clair dark light mode bourse vitrine classeur", symbol: "circle.lefthalf.filled", kind: .appearance),
@@ -75,6 +76,11 @@ struct PlusView: View {
                   subtitle: tr("Dernière mise à jour : \(date), \(formatCount(cards)) cartes, \(sets) extensions"),
                   keywords: "cotes prix actualiser mise à jour refresh", symbol: "arrow.clockwise",
                   kind: .action({ Task { await store.syncPricesFromNetwork() } })),
+            accuracy.map {
+                Entry(id: "accuracy", section: .market, title: "Précision des prix",
+                      subtitle: tr("À \(formatPercent($0.medianPercent)) près, une fois sur deux"),
+                      keywords: "précision fiabilité confiance écart cotes accuracy reliable", symbol: "checkmark.seal", kind: .route(.accuracy))
+            },
             Entry(id: "currency", section: .market, title: "Devise d'affichage", subtitle: store.selectedCurrency,
                   keywords: "devise currency euro dollar yen", symbol: "eurosign", kind: .currency),
             Entry(id: "cloud", section: .account,
@@ -93,6 +99,7 @@ struct PlusView: View {
                   keywords: "tuto tutoriel aide prise en main onboarding", symbol: "graduationcap",
                   kind: .action({ nav.showOnboarding = true })),
         ]
+        return all.compactMap { $0 }
     }
 
     private static func normalize(_ text: String) -> String {
@@ -177,6 +184,7 @@ struct PlusView: View {
             .navigationDestination(for: AppRoute.self) { RouteDestination(route: $0) }
             .onAppear {
                 stats = try? store.engine.getCatalogStats()
+                accuracy = store.engine.priceAccuracy()
                 activeAlerts = ((try? store.engine.listPriceAlerts()) ?? []).filter { !$0.triggered }.count
                 consumeJump()
             }

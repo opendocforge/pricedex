@@ -2,8 +2,9 @@ name: prix-quotidiens
 
 # Serveur de prix 100 % gratuit : GitHub Actions (illimité sur dépôt public) génère chaque jour
 # prices.json (cotes Cardmarket et TCGplayer des cartes et des scellés), complète l'historique
-# quotidien des cotes et calcule les tendances du marché, puis publie le tout sur la branche
-# `price-feed`, servie par raw.githubusercontent.com à l'app et au serveur.
+# quotidien des cotes, calcule les tendances du marché, compare les cotes de la veille aux ventes
+# (accuracy.json), puis publie le tout sur la branche `price-feed`, servie par
+# raw.githubusercontent.com à l'app et au serveur.
 #
 # Cardmarket ne publie que les prix du jour : l'historique (dossier history/) est repris de la
 # veille et complété chaque jour. La branche est republiée en un seul commit, sans historique git.
@@ -45,10 +46,12 @@ jobs:
             git show FETCH_HEAD:status.json > /tmp/prev-status.json 2>/dev/null || true
             git show FETCH_HEAD:prices.json > /tmp/prev-prices.json 2>/dev/null || true
             git show FETCH_HEAD:catalog-update.json > /tmp/prev-catalog.json 2>/dev/null || true
+            git show FETCH_HEAD:accuracy.json > /tmp/prev-accuracy.json 2>/dev/null || true
             for dir in history us languages; do
               git archive FETCH_HEAD "$dir" 2>/dev/null | tar -x -C feed || echo "pas encore de $dir/"
             done
           fi
+          if [ -s /tmp/prev-accuracy.json ]; then cp /tmp/prev-accuracy.json feed/accuracy.json; fi
           if [ -d feed/us ]; then cp -r feed/us /tmp/prev-us; fi
           if [ -d feed/languages ]; then mv feed/languages /tmp/prev-languages; fi
           ls feed
@@ -90,7 +93,7 @@ jobs:
             --catalog /tmp/catalog.db --out feed/prices.json --concurrency 16 \
             --tcgcsv-dir /tmp/tcgcsv --cardmarket-dir /tmp/cardmarket \
             --history-dir feed/history --trends-out feed/trends.json \
-            --previous-feed /tmp/prev-prices.json
+            --previous-feed /tmp/prev-prices.json --accuracy-file feed/accuracy.json
           jq '{generated_at, source, cards: (.entries | length), estimated: ([.entries[] | select(.e)] | length)}' \
             feed/prices.json | tee feed/status.json
 
@@ -177,7 +180,7 @@ jobs:
           git init -q -b price-feed
           git config user.name "pricedex-bot"
           git config user.email "pricedex-bot@users.noreply.github.com"
-          git add prices.json status.json trends.json history
+          git add prices.json status.json trends.json accuracy.json history
           for f in catalog.json catalog-update.json; do if [ -s "$f" ]; then git add "$f"; fi; done
           for d in us languages; do if [ -d "$d" ]; then git add "$d"; fi; done
           git commit -q -m "prix du $(date -u +%Y-%m-%d)"

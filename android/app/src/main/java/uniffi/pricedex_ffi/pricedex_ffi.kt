@@ -880,6 +880,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -1032,6 +1034,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_parse_slab_qr(`ptr`: Pointer,`rawQr`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_parse_trends(`ptr`: Pointer,`json`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_price_accuracy(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_price_feed_updated_at(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1309,6 +1313,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_parse_trends(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_price_accuracy(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_price_feed_updated_at(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_price_history_path(
@@ -1554,6 +1560,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_parse_trends() != 8699.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_price_accuracy() != 14857.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_price_feed_updated_at() != 53045.toShort()) {
@@ -2266,6 +2275,11 @@ public interface PriceDexEngineInterface {
      * Tendances du marché (`trends.json` publié chaque jour), avec nom et image de chaque produit.
      */
     fun `parseTrends`(`json`: kotlin.String): List<FfiTrendGroup>
+    
+    /**
+     * Ce que valent nos cotes face aux ventes suivantes ; `None` tant que le flux ne l'a pas mesuré.
+     */
+    fun `priceAccuracy`(): FfiPriceAccuracy?
     
     /**
      * Date (RFC 3339) du dernier flux de prix appliqué, pour afficher « Prix du … ».
@@ -3366,6 +3380,21 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_parse_trends(
         it, FfiConverterString.lower(`json`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Ce que valent nos cotes face aux ventes suivantes ; `None` tant que le flux ne l'a pas mesuré.
+     */override fun `priceAccuracy`(): FfiPriceAccuracy? {
+            return FfiConverterOptionalTypeFfiPriceAccuracy.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_price_accuracy(
+        it, _status)
 }
     }
     )
@@ -5014,6 +5043,46 @@ public object FfiConverterTypeFfiLanguagePack: FfiConverterRustBuffer<FfiLanguag
 
 
 
+data class FfiLevelAccuracy (
+    var `level`: kotlin.UByte, 
+    var `label`: kotlin.String, 
+    var `medianPercent`: kotlin.UInt, 
+    var `compared`: kotlin.UInt
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiLevelAccuracy: FfiConverterRustBuffer<FfiLevelAccuracy> {
+    override fun read(buf: ByteBuffer): FfiLevelAccuracy {
+        return FfiLevelAccuracy(
+            FfiConverterUByte.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiLevelAccuracy) = (
+            FfiConverterUByte.allocationSize(value.`level`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterUInt.allocationSize(value.`medianPercent`) +
+            FfiConverterUInt.allocationSize(value.`compared`)
+    )
+
+    override fun write(value: FfiLevelAccuracy, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`level`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterUInt.write(value.`medianPercent`, buf)
+            FfiConverterUInt.write(value.`compared`, buf)
+    }
+}
+
+
+
 /**
  * Photo analysée : carte localisée, redressée et prête pour l'OCR et l'identification.
  */
@@ -5578,6 +5647,62 @@ public object FfiConverterTypeFfiPortfolioSummary: FfiConverterRustBuffer<FfiPor
             FfiConverterLong.write(value.`sealedValueCents`, buf)
             FfiConverterUByte.write(value.`averageLiquidityScore`, buf)
             FfiConverterSequenceTypeFfiPortfolioEntry.write(value.`entries`, buf)
+    }
+}
+
+
+
+/**
+ * Écart mesuré entre nos cotes et les ventes suivantes, sur les derniers jours.
+ */
+data class FfiPriceAccuracy (
+    /**
+     * Une fois sur deux, les ventes suivantes sont à moins de ce pourcentage de la cote.
+     */
+    var `medianPercent`: kotlin.UInt, 
+    var `compared`: kotlin.UInt, 
+    /**
+     * Premier et dernier jour mesurés (AAAA-MM-JJ).
+     */
+    var `fromDay`: kotlin.String, 
+    var `toDay`: kotlin.String, 
+    /**
+     * Du plus fiable au plus fragile.
+     */
+    var `levels`: List<FfiLevelAccuracy>
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiPriceAccuracy: FfiConverterRustBuffer<FfiPriceAccuracy> {
+    override fun read(buf: ByteBuffer): FfiPriceAccuracy {
+        return FfiPriceAccuracy(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeFfiLevelAccuracy.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiPriceAccuracy) = (
+            FfiConverterUInt.allocationSize(value.`medianPercent`) +
+            FfiConverterUInt.allocationSize(value.`compared`) +
+            FfiConverterString.allocationSize(value.`fromDay`) +
+            FfiConverterString.allocationSize(value.`toDay`) +
+            FfiConverterSequenceTypeFfiLevelAccuracy.allocationSize(value.`levels`)
+    )
+
+    override fun write(value: FfiPriceAccuracy, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`medianPercent`, buf)
+            FfiConverterUInt.write(value.`compared`, buf)
+            FfiConverterString.write(value.`fromDay`, buf)
+            FfiConverterString.write(value.`toDay`, buf)
+            FfiConverterSequenceTypeFfiLevelAccuracy.write(value.`levels`, buf)
     }
 }
 
@@ -7061,6 +7186,38 @@ public object FfiConverterOptionalTypeFfiParsedSlab: FfiConverterRustBuffer<FfiP
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeFfiPriceAccuracy: FfiConverterRustBuffer<FfiPriceAccuracy?> {
+    override fun read(buf: ByteBuffer): FfiPriceAccuracy? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiPriceAccuracy.read(buf)
+    }
+
+    override fun allocationSize(value: FfiPriceAccuracy?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiPriceAccuracy.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiPriceAccuracy?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiPriceAccuracy.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeFfiPriceConfidence: FfiConverterRustBuffer<FfiPriceConfidence?> {
     override fun read(buf: ByteBuffer): FfiPriceConfidence? {
         if (buf.get().toInt() == 0) {
@@ -7595,6 +7752,34 @@ public object FfiConverterSequenceTypeFfiLanguagePack: FfiConverterRustBuffer<Li
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiLanguagePack.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiLevelAccuracy: FfiConverterRustBuffer<List<FfiLevelAccuracy>> {
+    override fun read(buf: ByteBuffer): List<FfiLevelAccuracy> {
+        val len = buf.getInt()
+        return List<FfiLevelAccuracy>(len) {
+            FfiConverterTypeFfiLevelAccuracy.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiLevelAccuracy>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiLevelAccuracy.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiLevelAccuracy>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiLevelAccuracy.write(it, buf)
         }
     }
 }

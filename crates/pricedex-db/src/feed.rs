@@ -11,6 +11,7 @@ use pricedex_domain::{CardFinish, CardLanguage, Currency, ItemKind, KnownPrices,
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 
+use crate::accuracy::PriceAccuracy;
 use crate::{DbError, PriceDexDb};
 
 pub const PRICE_FEED_VERSION: u32 = 1;
@@ -27,8 +28,14 @@ pub struct PriceFeed {
     /// Langue dont ce sont les cotes, pour un fichier à part (`prices-cn.json`). Absente du flux principal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// Écart mesuré entre les cotes et les ventes des derniers jours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accuracy: Option<PriceAccuracy>,
     pub entries: Vec<PriceFeedEntry>,
 }
+
+/// Dernier écart mesuré, en JSON.
+const ACCURACY_KEY: &str = "price_accuracy";
 
 /// Date du flux dont viennent les niveaux de confiance : une app qui les découvre les lit dans le flux du
 /// jour, déjà appliqué.
@@ -231,6 +238,14 @@ fn store_confidence(tx: &Transaction, feed: &PriceFeed) -> Result<(), DbError> {
     Ok(())
 }
 
+/// Garde l'écart mesuré ; un flux qui n'en a pas laisse le précédent, qui porte ses dates.
+fn store_accuracy(tx: &Transaction, feed: &PriceFeed) -> Result<(), DbError> {
+    if let Some(json) = feed.accuracy.as_ref().and_then(|a| serde_json::to_string(a).ok()) {
+        tx.execute("INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)", params![ACCURACY_KEY, json])?;
+    }
+    Ok(())
+}
+
 /// Résultat de l'application d'un flux.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FeedApplyStats {
@@ -251,9 +266,8 @@ impl PriceDexDb {
 
     fn meta(&self, key: &str) -> Result<Option<String>, DbError> {
         let conn = self.lock()?;
-        conn.query_row("SELECT value FROM schema_meta WHERE key = ?1", params![key], |r| r.get(0))
-            .optional()
-            .map_err(DbError::from)
+        let mut stmt = conn.prepare_cached("SELECT value FROM schema_meta WHERE key = ?1")?;
+        stmt.query_row(params![key], |r| r.get(0)).optional().map_err(DbError::from)
     }
 
     /// À quel point la cote d'une carte ou d'un scellé colle aux ventes, d'après le dernier flux.
@@ -262,6 +276,11 @@ impl PriceDexDb {
         let mut stmt = conn.prepare_cached("SELECT confidence FROM market_refs WHERE catalog_id = ?1")?;
         let code: Option<Option<String>> = stmt.query_row(params![catalog_id], |r| r.get(0)).optional()?;
         Ok(code.flatten().and_then(|c| PriceConfidence::from_str_code(&c)))
+    }
+
+    /// Écart mesuré entre les cotes et les ventes, d'après le dernier flux qui le donne.
+    pub fn price_accuracy(&self) -> Result<Option<PriceAccuracy>, DbError> {
+        Ok(self.meta(ACCURACY_KEY)?.and_then(|json| serde_json::from_str(&json).ok()))
     }
 
     fn has_unquoted_new_cards(&self) -> Result<bool, DbError> {
@@ -288,10 +307,13 @@ impl PriceDexDb {
                 .unwrap_or(prev == stamp);
             only_new_cards = language.is_none() && prev == stamp && self.has_unquoted_new_cards()?;
             if is_stale && !only_new_cards {
-                if prev == stamp && self.meta(&confidence_key(language))?.as_deref() != Some(stamp.as_str()) {
+                let confidence_known = self.meta(&confidence_key(language))?.as_deref() == Some(stamp.as_str());
+                let accuracy_known = feed.accuracy.is_none() || self.price_accuracy()? == feed.accuracy;
+                if prev == stamp && !(confidence_known && accuracy_known) {
                     let mut conn = self.lock()?;
                     let tx = conn.transaction()?;
                     store_confidence(&tx, feed)?;
+                    store_accuracy(&tx, feed)?;
                     tx.commit()?;
                 }
                 return Ok(FeedApplyStats {
@@ -508,6 +530,7 @@ impl PriceDexDb {
         }
 
         store_confidence(&tx, feed)?;
+        store_accuracy(&tx, feed)?;
         tx.execute(
             "INSERT INTO schema_meta(key, value) VALUES (?1, ?2) \
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -558,6 +581,7 @@ mod tests {
             generated_at: Utc::now(),
             source: "test".into(),
             language: None,
+            accuracy: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: id.clone(),
                 cm_low: Some(19800),
@@ -627,7 +651,7 @@ mod tests {
                 })
                 .collect();
             let generated_at = Utc::now() - Duration::days(days);
-            let feed = PriceFeed { version: 1, generated_at, source: "test".into(), language: None, entries };
+            let feed = PriceFeed { version: 1, generated_at, source: "test".into(), language: None, accuracy: None, entries };
             db.apply_price_feed(&feed).unwrap();
         };
         let count = |id: &str| db.price_history(ItemKind::Card, id, CardLanguage::Fr, None).unwrap().len();
@@ -661,7 +685,7 @@ mod tests {
         let mut entries = vec![entry.clone()];
         entry.catalog_id = "pkmn-me09-1".into();
         entries.push(entry);
-        let feed = PriceFeed { version: 1, generated_at: Utc::now(), source: "test".into(), language: None, entries };
+        let feed = PriceFeed { version: 1, generated_at: Utc::now(), source: "test".into(), language: None, accuracy: None, entries };
         assert_eq!(db.apply_price_feed(&feed).unwrap().cards_updated, 1);
 
         let update: crate::catalog_update::CatalogUpdate = serde_json::from_str(
@@ -746,6 +770,7 @@ mod tests {
             generated_at: Utc::now(),
             source: "test".into(),
             language: None,
+            accuracy: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: card.id.clone(),
                 cm_trend: Some(2),
@@ -773,6 +798,7 @@ mod tests {
             generated_at: at,
             source: "test".into(),
             language: None,
+            accuracy: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: card.id.clone(),
                 cm_trend: Some(19),
@@ -826,7 +852,7 @@ mod tests {
                 ..Default::default()
             };
             let generated_at = Utc::now() - Duration::days(days);
-            let feed = PriceFeed { version: 1, generated_at, source: "test".into(), language: None, entries: vec![entry] };
+            let feed = PriceFeed { version: 1, generated_at, source: "test".into(), language: None, accuracy: None, entries: vec![entry] };
             db.apply_price_feed(&feed).unwrap();
         };
         let quote = |finish| {
@@ -863,7 +889,7 @@ mod tests {
                 ..Default::default()
             };
             let generated_at = Utc::now() - Duration::days(days);
-            db.apply_price_feed(&PriceFeed { version: 1, generated_at, source: "test".into(), language: None, entries: vec![entry] })
+            db.apply_price_feed(&PriceFeed { version: 1, generated_at, source: "test".into(), language: None, accuracy: None, entries: vec![entry] })
                 .unwrap();
             db.finish_quotes(ItemKind::Card, id, CardLanguage::Fr).unwrap().len()
         };
@@ -895,6 +921,7 @@ mod tests {
                 generated_at: Utc::now() - Duration::days(days),
                 source: "test".into(),
                 language: None,
+            accuracy: None,
                 entries: vec![entry],
             };
             // Le champ passe par le JSON publié, et n'y est pas quand il est vide.
@@ -934,6 +961,7 @@ mod tests {
             generated_at: Utc::now(),
             source: "test".into(),
             language: None,
+            accuracy: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: "pkmn-sealed-209437".into(),
                 cm_trend: Some(878_000),

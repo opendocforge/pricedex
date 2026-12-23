@@ -1,9 +1,11 @@
-//! Niveau de confiance d'une cote : ce que l'app affiche à côté du prix, et pourquoi.
+//! Niveau de confiance d'une cote : ce que l'app affiche à côté du prix, et pourquoi. Et ce que valent nos cotes
+//! face aux ventes suivantes, mesuré chaque jour par le flux.
 
 use chrono::{DateTime, Duration, Utc};
+use pricedex_db::accuracy::PriceAccuracy;
 use pricedex_domain::PriceConfidence;
 
-use crate::{FfiPriceConfidence, PriceDexEngine};
+use crate::{FfiLevelAccuracy, FfiPriceAccuracy, FfiPriceConfidence, PriceDexEngine};
 
 /// Au-delà, l'app signale déjà un prix ancien.
 const STALE_DAYS: i64 = 7;
@@ -19,37 +21,71 @@ impl PriceDexEngine {
         let known = self.db.price_confidence(catalog_id).ok().flatten()?;
         let stale = Utc::now() - recorded_at > Duration::days(STALE_DAYS);
         let shown = if stale && known == PriceConfidence::Confirmed { PriceConfidence::Old } else { known };
-        Some(shown_confidence(shown, self.english()))
+        // Seuls ces deux-là citent un écart.
+        let measured = match shown {
+            PriceConfidence::Confirmed | PriceConfidence::Plausible => self.db.price_accuracy().ok().flatten(),
+            _ => None,
+        };
+        Some(shown_confidence(shown, measured.as_ref(), self.english()))
+    }
+
+    pub(crate) fn measured_accuracy(&self) -> Option<FfiPriceAccuracy> {
+        let measured = self.db.price_accuracy().ok().flatten()?;
+        Some(FfiPriceAccuracy {
+            median_percent: measured.all.median,
+            compared: measured.all.n,
+            from_day: measured.from.to_string(),
+            to_day: measured.to.to_string(),
+            levels: measured
+                .levels
+                .iter()
+                .rev()
+                .map(|(level, gap)| FfiLevelAccuracy {
+                    level: *level,
+                    label: level_label(*level, self.english()).into(),
+                    median_percent: gap.median,
+                    compared: gap.n,
+                })
+                .collect(),
+        })
     }
 }
 
-/// Les écarts cités sont ceux que mesure `pricedex-accuracy` (voir [`PriceConfidence`]).
-fn shown_confidence(confidence: PriceConfidence, english: bool) -> FfiPriceConfidence {
-    use PriceConfidence as C;
-    let level = confidence.level();
-    let label = match (level, english) {
+fn level_label(level: u8, english: bool) -> &'static str {
+    match (level, english) {
         (3, false) => "Cote fiable",
         (2, false) => "Cote correcte",
         (_, false) => "Cote fragile",
         (3, true) => "Reliable price",
         (2, true) => "Fairly reliable price",
         (_, true) => "Uncertain price",
-    };
+    }
+}
+
+/// L'écart cité est celui des derniers jours ; sans mesure, celui qui a servi à fixer les seuils (voir
+/// [`PriceConfidence`]).
+fn shown_confidence(confidence: PriceConfidence, measured: Option<&PriceAccuracy>, english: bool) -> FfiPriceConfidence {
+    use PriceConfidence as C;
+    let level = confidence.level();
+    let percent = measured
+        .and_then(|m| m.levels.get(&level))
+        .map_or(if level == 3 { 13 } else { 25 }, |gap| gap.median);
     let explanation = match (confidence, english) {
         (C::Confirmed, false) => {
             "Les annonces, les ventes des 30 derniers jours et le marché américain s'accordent. Une fois sur deux, \
-             les ventes suivantes sont à moins de 13 % d'une cote comme celle-ci."
+             les ventes suivantes sont à moins de {percent} % d'une cote comme celle-ci."
         }
         (C::Confirmed, true) => {
             "Listings, the last 30 days of sales and the US market agree. Half the time, the next sales land \
-             within 13% of a price like this one."
+             within {percent}% of a price like this one."
         }
         (C::Plausible, false) => {
-            "Les prix connus s'accordent à peu près. Une fois sur deux, les ventes suivantes sont à moins de 25 % \
-             d'une cote comme celle-ci."
+            "Les prix connus s'accordent à peu près. Une fois sur deux, les ventes suivantes sont à moins de \
+             {percent} % d'une cote comme celle-ci."
         }
         (C::Plausible, true) => {
-            "The known prices roughly agree. Half the time, the next sales land within 25% of a price like this one."
+            "The known prices roughly agree. Half the time, the next sales land within {percent}% of a price like \
+             this one."
         }
         (C::OffersOnly, false) => {
             "Cardmarket ne publie pas les ventes de ce produit : la cote suit les annonces, sans vente pour la \
@@ -92,7 +128,11 @@ fn shown_confidence(confidence: PriceConfidence, english: bool) -> FfiPriceConfi
         (C::AskingPrice, false) => "Pas de vente connue : c'est l'annonce la moins chère.",
         (C::AskingPrice, true) => "No known sale: this is the cheapest listing.",
     };
-    FfiPriceConfidence { level, label: label.into(), explanation: explanation.into() }
+    FfiPriceConfidence {
+        level,
+        label: level_label(level, english).into(),
+        explanation: explanation.replace("{percent}", &percent.to_string()),
+    }
 }
 
 #[cfg(test)]
@@ -120,5 +160,33 @@ mod tests {
         assert_eq!(apply(0, 100).label, "Cote fragile");
         engine.set_language("en".into());
         assert_eq!(engine.get_card_detail(id.clone()).unwrap().card.price_confidence.unwrap().label, "Uncertain price");
+    }
+
+    #[test]
+    fn the_measure_of_the_feed_reaches_the_app() {
+        let engine = PriceDexEngine::new(":memory:".into()).unwrap();
+        let id = engine.db.list_all_cards(1).unwrap()[0].id.clone();
+        let apply = |hours: i64, accuracy: serde_json::Value| {
+            let feed = serde_json::json!({
+                "version": 1, "generated_at": Utc::now() - Duration::hours(hours), "source": "test", "accuracy": accuracy,
+                "entries": [{"i": id, "l": 2000, "t": 3000, "a7": 3100, "a30": 2900, "u": 3300, "p": 7}],
+            });
+            engine.apply_price_feed_json(feed.to_string()).unwrap();
+        };
+        apply(2, serde_json::Value::Null);
+        assert!(engine.price_accuracy().is_none());
+        assert!(engine.get_card_detail(id.clone()).unwrap().card.price_confidence.unwrap().explanation.contains("13 %"));
+        apply(1, serde_json::json!({
+            "from": "2026-12-01", "to": "2026-12-24", "all": {"n": 9000, "median": 23},
+            "levels": {"1": {"n": 3000, "median": 58}, "2": {"n": 3000, "median": 22}, "3": {"n": 3000, "median": 11}},
+        }));
+        let measured = engine.price_accuracy().unwrap();
+        assert_eq!((measured.median_percent, measured.compared, measured.to_day.as_str()), (23, 9000, "2026-12-24"));
+        let levels: Vec<_> = measured.levels.iter().map(|l| (l.label.as_str(), l.median_percent)).collect();
+        assert_eq!(levels, [("Cote fiable", 11), ("Cote correcte", 22), ("Cote fragile", 58)]);
+        assert!(engine.get_card_detail(id.clone()).unwrap().card.price_confidence.unwrap().explanation.contains("11 %"));
+        // Un flux sans mesure garde la dernière.
+        apply(0, serde_json::Value::Null);
+        assert_eq!(engine.price_accuracy().unwrap().median_percent, 23);
     }
 }

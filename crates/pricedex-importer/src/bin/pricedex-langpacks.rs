@@ -112,6 +112,7 @@ async fn chinese_pack(dir: Option<&Path>, cards: &[Card]) -> Result<(LanguagePac
         generated_at: Utc::now(),
         source: "cardmarket".into(),
         language: Some(CardLanguage::Zh.as_str().to_string()),
+        accuracy: None,
         entries: result.quotes,
     };
     Ok((result.pack, feed))
