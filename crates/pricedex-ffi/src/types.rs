@@ -64,6 +64,27 @@ pub struct FfiPriceConfidence {
     pub explanation: String,
 }
 
+/// Écart mesuré entre nos cotes et les ventes suivantes, sur les derniers jours.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiPriceAccuracy {
+    /// Une fois sur deux, les ventes suivantes sont à moins de ce pourcentage de la cote.
+    pub median_percent: u32,
+    pub compared: u32,
+    /// Premier et dernier jour mesurés (AAAA-MM-JJ).
+    pub from_day: String,
+    pub to_day: String,
+    /// Du plus fiable au plus fragile.
+    pub levels: Vec<FfiLevelAccuracy>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiLevelAccuracy {
+    pub level: u8,
+    pub label: String,
+    pub median_percent: u32,
+    pub compared: u32,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiBinderSlot {
     pub card_id: String,

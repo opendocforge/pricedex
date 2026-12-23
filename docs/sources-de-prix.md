@@ -4,8 +4,8 @@ Le flux quotidien (`.github/workflows/prices.yml`, binaire `pricedex-pricefeed`)
 
 | Source | Ce qu'elle apporte | Conditions |
 |---|---|---|
-| TCGdex | catalogue FR / EN / JP, cotes Cardmarket et TCGplayer des cartes, `idProduct` Cardmarket | API ouverte |
-| Guide des prix Cardmarket (fichiers publics) | cotes des scellés et des cartes que TCGdex ne cote pas, historique | fichiers publiés par Cardmarket |
+| TCGdex | catalogue FR / EN / JP, prix TCGplayer des cartes, `idProduct` Cardmarket | API ouverte |
+| Guide des prix Cardmarket (fichiers publics) | cotes du jour des cartes et des scellés, historique | fichiers publiés par Cardmarket |
 | Listes de produits Cardmarket (fichiers publics) | scellés que TCGplayer n'a pas, versions Poké Ball, Master Ball et Prize Pack, cartes en chinois simplifié et leurs cotes | fichiers publiés par Cardmarket |
 | tcgcsv.com | prix TCGplayer des scellés et des cartes absents de Cardmarket | miroir public des prix TCGplayer : une copie par jour, requêtes espacées, jamais depuis l'app |
 
@@ -77,6 +77,29 @@ les guides Cardmarket des jours suivants. Mesure du 19 au 23 décembre 2026, sur
 | fragile | 2 646 | 54 % |
 
 À refaire sur une période plus longue quand le flux aura plus d'historique, et avant de changer un seuil.
+
+## Précision des prix
+
+Chaque jour, le flux compare les cotes de la veille aux ventes que Cardmarket a publiées depuis
+(`crates/pricedex-db/src/accuracy.rs`). Seules comptent les cartes à 2 € et plus restées sur la même fiche, dont
+la moyenne des ventes du jour a changé. `accuracy.json`, sur la branche `price-feed`, garde trente jours de
+comparaisons : pour chaque niveau de confiance, le nombre de cotes à moins de 1 %, 2 %… des ventes. Le résumé
+(champ `accuracy` de `prices.json`) est ce que montre l'app dans Plus, « Précision des prix ».
+
+- L'écart médian est arrondi au pour cent supérieur : « à moins de 23 % » reste vrai.
+- Il majore celui d'une carte en bon état : les moyennes de Cardmarket mélangent états et langues. Un chiffre
+  propre aux cartes françaises demande une source qui sépare les langues.
+- Les scellés n'y sont pas : Cardmarket ne publie pas leurs ventes.
+
+Essayé le 23 décembre 2026 : prendre la moyenne sur 7 ou 30 jours, ou la médiane des trois, à la place de la
+tendance ne gagne qu'un à deux points. La cote reste donc la tendance Cardmarket.
+
+## Prix du jour
+
+TCGdex dit à quelle fiche Cardmarket correspond une carte, mais recopie ses prix avec parfois un jour de retard :
+le 23 décembre 2026, neuf cartes sur dix dont le prix avait bougé affichaient encore celui du 22. Les prix
+viennent donc du guide du jour que Cardmarket publie ; ceux de TCGdex ne servent que pour une fiche sans vente
+dans ce guide.
 
 ## Historique depuis février 2024 (marché américain)
 

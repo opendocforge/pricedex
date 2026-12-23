@@ -801,6 +801,11 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func parseTrends(json: String) throws  -> [FfiTrendGroup]
     
     /**
+     * Ce que valent nos cotes face aux ventes suivantes ; `None` tant que le flux ne l'a pas mesuré.
+     */
+    func priceAccuracy()  -> FfiPriceAccuracy?
+    
+    /**
      * Date (RFC 3339) du dernier flux de prix appliqué, pour afficher « Prix du … ».
      */
     func priceFeedUpdatedAt()  -> String?
@@ -1587,6 +1592,16 @@ open func parseTrends(json: String)throws  -> [FfiTrendGroup] {
     return try  FfiConverterSequenceTypeFfiTrendGroup.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_parse_trends(self.uniffiClonePointer(),
         FfiConverterString.lower(json),$0
+    )
+})
+}
+    
+    /**
+     * Ce que valent nos cotes face aux ventes suivantes ; `None` tant que le flux ne l'a pas mesuré.
+     */
+open func priceAccuracy() -> FfiPriceAccuracy? {
+    return try!  FfiConverterOptionTypeFfiPriceAccuracy.lift(try! rustCall() {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_price_accuracy(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -4523,6 +4538,88 @@ public func FfiConverterTypeFfiLanguagePack_lower(_ value: FfiLanguagePack) -> R
 }
 
 
+public struct FfiLevelAccuracy {
+    public var level: UInt8
+    public var label: String
+    public var medianPercent: UInt32
+    public var compared: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(level: UInt8, label: String, medianPercent: UInt32, compared: UInt32) {
+        self.level = level
+        self.label = label
+        self.medianPercent = medianPercent
+        self.compared = compared
+    }
+}
+
+
+
+extension FfiLevelAccuracy: Equatable, Hashable {
+    public static func ==(lhs: FfiLevelAccuracy, rhs: FfiLevelAccuracy) -> Bool {
+        if lhs.level != rhs.level {
+            return false
+        }
+        if lhs.label != rhs.label {
+            return false
+        }
+        if lhs.medianPercent != rhs.medianPercent {
+            return false
+        }
+        if lhs.compared != rhs.compared {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(level)
+        hasher.combine(label)
+        hasher.combine(medianPercent)
+        hasher.combine(compared)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiLevelAccuracy: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiLevelAccuracy {
+        return
+            try FfiLevelAccuracy(
+                level: FfiConverterUInt8.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                medianPercent: FfiConverterUInt32.read(from: &buf), 
+                compared: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiLevelAccuracy, into buf: inout [UInt8]) {
+        FfiConverterUInt8.write(value.level, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterUInt32.write(value.medianPercent, into: &buf)
+        FfiConverterUInt32.write(value.compared, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiLevelAccuracy_lift(_ buf: RustBuffer) throws -> FfiLevelAccuracy {
+    return try FfiConverterTypeFfiLevelAccuracy.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiLevelAccuracy_lower(_ value: FfiLevelAccuracy) -> RustBuffer {
+    return FfiConverterTypeFfiLevelAccuracy.lower(value)
+}
+
+
 /**
  * Photo analysée : carte localisée, redressée et prête pour l'OCR et l'identification.
  */
@@ -5672,6 +5769,117 @@ public func FfiConverterTypeFfiPortfolioSummary_lift(_ buf: RustBuffer) throws -
 #endif
 public func FfiConverterTypeFfiPortfolioSummary_lower(_ value: FfiPortfolioSummary) -> RustBuffer {
     return FfiConverterTypeFfiPortfolioSummary.lower(value)
+}
+
+
+/**
+ * Écart mesuré entre nos cotes et les ventes suivantes, sur les derniers jours.
+ */
+public struct FfiPriceAccuracy {
+    /**
+     * Une fois sur deux, les ventes suivantes sont à moins de ce pourcentage de la cote.
+     */
+    public var medianPercent: UInt32
+    public var compared: UInt32
+    /**
+     * Premier et dernier jour mesurés (AAAA-MM-JJ).
+     */
+    public var fromDay: String
+    public var toDay: String
+    /**
+     * Du plus fiable au plus fragile.
+     */
+    public var levels: [FfiLevelAccuracy]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Une fois sur deux, les ventes suivantes sont à moins de ce pourcentage de la cote.
+         */medianPercent: UInt32, compared: UInt32, 
+        /**
+         * Premier et dernier jour mesurés (AAAA-MM-JJ).
+         */fromDay: String, toDay: String, 
+        /**
+         * Du plus fiable au plus fragile.
+         */levels: [FfiLevelAccuracy]) {
+        self.medianPercent = medianPercent
+        self.compared = compared
+        self.fromDay = fromDay
+        self.toDay = toDay
+        self.levels = levels
+    }
+}
+
+
+
+extension FfiPriceAccuracy: Equatable, Hashable {
+    public static func ==(lhs: FfiPriceAccuracy, rhs: FfiPriceAccuracy) -> Bool {
+        if lhs.medianPercent != rhs.medianPercent {
+            return false
+        }
+        if lhs.compared != rhs.compared {
+            return false
+        }
+        if lhs.fromDay != rhs.fromDay {
+            return false
+        }
+        if lhs.toDay != rhs.toDay {
+            return false
+        }
+        if lhs.levels != rhs.levels {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(medianPercent)
+        hasher.combine(compared)
+        hasher.combine(fromDay)
+        hasher.combine(toDay)
+        hasher.combine(levels)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiPriceAccuracy: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiPriceAccuracy {
+        return
+            try FfiPriceAccuracy(
+                medianPercent: FfiConverterUInt32.read(from: &buf), 
+                compared: FfiConverterUInt32.read(from: &buf), 
+                fromDay: FfiConverterString.read(from: &buf), 
+                toDay: FfiConverterString.read(from: &buf), 
+                levels: FfiConverterSequenceTypeFfiLevelAccuracy.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiPriceAccuracy, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.medianPercent, into: &buf)
+        FfiConverterUInt32.write(value.compared, into: &buf)
+        FfiConverterString.write(value.fromDay, into: &buf)
+        FfiConverterString.write(value.toDay, into: &buf)
+        FfiConverterSequenceTypeFfiLevelAccuracy.write(value.levels, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPriceAccuracy_lift(_ buf: RustBuffer) throws -> FfiPriceAccuracy {
+    return try FfiConverterTypeFfiPriceAccuracy.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPriceAccuracy_lower(_ value: FfiPriceAccuracy) -> RustBuffer {
+    return FfiConverterTypeFfiPriceAccuracy.lower(value)
 }
 
 
@@ -8132,6 +8340,30 @@ fileprivate struct FfiConverterOptionTypeFfiParsedSlab: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeFfiPriceAccuracy: FfiConverterRustBuffer {
+    typealias SwiftType = FfiPriceAccuracy?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFfiPriceAccuracy.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFfiPriceAccuracy.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeFfiPriceConfidence: FfiConverterRustBuffer {
     typealias SwiftType = FfiPriceConfidence?
 
@@ -8596,6 +8828,31 @@ fileprivate struct FfiConverterSequenceTypeFfiLanguagePack: FfiConverterRustBuff
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeFfiLanguagePack.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiLevelAccuracy: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiLevelAccuracy]
+
+    public static func write(_ value: [FfiLevelAccuracy], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiLevelAccuracy.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiLevelAccuracy] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiLevelAccuracy]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiLevelAccuracy.read(from: &buf))
         }
         return seq
     }
@@ -9319,6 +9576,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_parse_trends() != 8699) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_price_accuracy() != 14857) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_price_feed_updated_at() != 53045) {

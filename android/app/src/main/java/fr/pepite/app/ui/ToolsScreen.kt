@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.*
@@ -49,6 +50,7 @@ import fr.pepite.app.ui.theme.HairlineCard
 import fr.pepite.app.ui.theme.ObsidianPalette
 import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiCatalogStats
+import uniffi.pricedex_ffi.FfiPriceAccuracy
 import uniffi.pricedex_ffi.FfiTradeBalance
 import uniffi.pricedex_ffi.FfiTradeItem
 import uniffi.pricedex_ffi.FfiTradeRecord
@@ -117,9 +119,11 @@ fun ToolsAndSettingsScreen(
     val themeContext = LocalContext.current
     var revealStyle by remember { mutableStateOf(loadRevealStyle(themeContext)) }
     var showRevealPreview by remember { mutableStateOf(false) }
+    var showAccuracy by remember { mutableStateOf(false) }
+    val accuracy by produceState<FfiPriceAccuracy?>(null, priceFeedDate) { value = onEngine { engine.priceAccuracy() } }
 
     // Le menu est une liste d'entrées : la recherche filtre sur le titre, le sous-titre et des mots-clés.
-    val entries = listOf(
+    val entries = listOfNotNull(
         // Le style de l'app et sa luminosité, en tête : sinon personne ne les trouve.
         ToolEntry(ToolSection.STYLE, stringResource(R.string.appearance), "", "apparence style thème sombre clair bourse vitrine classeur dark light mode theme binder", null) {
             AppearancePicker()
@@ -148,6 +152,16 @@ fun ToolsAndSettingsScreen(
             ObsidianPalette.TextPrimary,
             onClick = onSyncPrices
         ),
+        accuracy?.let {
+            ToolEntry(
+                ToolSection.MARKET,
+                stringResource(R.string.accuracy_title),
+                stringResource(R.string.accuracy_subtitle, it.medianPercent.toInt()),
+                "précision fiabilité confiance écart cotes accuracy reliable",
+                Icons.Rounded.Verified,
+                onClick = { showAccuracy = true }
+            )
+        },
         ToolEntry(ToolSection.MARKET, stringResource(R.string.display_currency), selectedCurrency, "devise currency euro dollar yen", null) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.display_currency), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary)
@@ -365,6 +379,8 @@ fun ToolsAndSettingsScreen(
             )
         }
     }
+
+    accuracy?.takeIf { showAccuracy }?.let { PriceAccuracySheet(it, onDismiss = { showAccuracy = false }) }
 
     if (showRevealPreview) {
         RevealPreviewDialog(

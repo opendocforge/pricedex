@@ -12,6 +12,7 @@ enum AppRoute: Hashable {
     case duplicates
     case alerts
     case trade
+    case accuracy
 }
 
 /// Carte à montrer dans une feuille (`.sheet(item:)`).
@@ -88,6 +89,7 @@ struct RouteDestination: View {
         case .duplicates: DuplicatesView()
         case .alerts: PriceAlertsView()
         case .trade: TradeRoomView()
+        case .accuracy: PriceAccuracyView()
         }
     }
 }

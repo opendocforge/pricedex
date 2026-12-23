@@ -883,4 +883,14 @@
     <string name="widget_set_empty">Add a card, or pin a set from its page.</string>
     <string name="widget_movers_title">Price moves, 30 days</string>
     <string name="widget_movers_empty">None of your cards has changed price yet.</string>
+    <string name="accuracy_title">Price accuracy</string>
+    <string name="accuracy_subtitle">Within %1$d%%, half the time</string>
+    <string name="accuracy_sentence">Half the time, the next sales land within %1$d%% of our price.</string>
+    <string name="accuracy_by_level">By confidence level</string>
+    <string name="accuracy_method">Every day, we compare the previous day\'s price with the average sale Cardmarket publishes next, for every card worth €2 or more that sold.</string>
+    <string name="accuracy_limits">Cardmarket averages mix conditions and languages: a damaged card that sold for less counts as a gap here. For a card in good condition, it is probably smaller. Sealed products aren\'t measured, because their sales aren\'t published.</string>
+    <string name="accuracy_method_title">How we measure</string>
+    <string name="accuracy_limits_title">What this figure leaves out</string>
+    <string name="accuracy_one_day">%1$s comparisons, on %2$s</string>
+    <string name="accuracy_days">%1$s comparisons, from %2$s to %3$s</string>
 </resources>

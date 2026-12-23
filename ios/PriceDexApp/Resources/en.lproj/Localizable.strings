@@ -575,3 +575,13 @@
 "Ajoute une carte, ou épingle une extension depuis sa page." = "Add a card, or pin a set from its page.";
 "Hausses et baisses, 30 jours" = "Price moves, 30 days";
 "Aucune de tes cartes n'a encore bougé de prix." = "None of your cards has changed price yet.";
+"Précision des prix" = "Price accuracy";
+"À %@ près, une fois sur deux" = "Within %@, half the time";
+"Une fois sur deux, les ventes suivantes sont à moins de %@ de notre cote." = "Half the time, the next sales land within %@ of our price.";
+"Selon la confiance affichée" = "By confidence level";
+"Comment on mesure" = "How we measure";
+"Chaque jour, on compare la cote de la veille à la moyenne des ventes que Cardmarket publie ensuite, pour toutes les cartes à 2 € et plus qui se sont vendues." = "Every day, we compare the previous day's price with the average sale Cardmarket publishes next, for every card worth €2 or more that sold.";
+"Ce que ce chiffre ne dit pas" = "What this figure leaves out";
+"Cardmarket mélange les états et les langues dans ses moyennes : une carte abîmée, vendue moins cher, compte ici comme un écart. Pour une carte en bon état, il est sans doute plus petit. Les produits scellés ne sont pas mesurés : leurs ventes ne sont pas publiées." = "Cardmarket averages mix conditions and languages: a damaged card that sold for less counts as a gap here. For a card in good condition, it is probably smaller. Sealed products aren't measured, because their sales aren't published.";
+"%@ comparaisons, le %@" = "%1$@ comparisons, on %2$@";
+"%@ comparaisons, du %@ au %@" = "%1$@ comparisons, from %2$@ to %3$@";
