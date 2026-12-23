@@ -95,6 +95,16 @@ class StylesContentTest {
         assertEquals("Évolutions", shortSetName("Évolutions à Paldea"))
         assertEquals("Destinées", shortSetName("Destinées de Paldea"))
         assertEquals("151", shortSetName("151"))
+        assertEquals("McDonald's 2021", shortSetName("Collection McDonald's 2021", max = 16))
+        assertEquals("Chaos Ascendant", shortSetName("Chaos Ascendant", max = 16))
+        assertEquals("Tempête", shortSetName("Tempête Argentée"))
+    }
+
+    @Test
+    fun cardsWithoutNumber() {
+        assertEquals("#4/102", numberTag("4/102"))
+        assertNull(numberTag(""))
+        assertEquals("Énergie Feu", nameWithNumber("Énergie Feu", ""))
     }
 
     // --- Courbe de l'accueil

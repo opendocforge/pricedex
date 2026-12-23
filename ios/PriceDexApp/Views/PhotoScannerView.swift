@@ -221,7 +221,7 @@ enum PhotoScanAnalysis {
                 report: report,
                 roi: roi,
                 cardId: best?.cardId,
-                cardLabel: best.map { "\($0.name) #\($0.number)" }
+                cardLabel: best.map { [$0.name, numberTag($0.number)].compactMap { $0 }.joined(separator: " ") }
             )
             return .success(PhotoScanAnalysisResult(
                 photo: upright.image,
@@ -1158,7 +1158,7 @@ struct ScanResultPanel: View {
             let name = store.sets.first(where: { $0.id == setId })?.name
             parts.append(name ?? setId.replacingOccurrences(of: "pkmn-", with: "").uppercased())
         }
-        parts.append("#\(card?.number ?? chosen.number)")
+        if let number = numberTag(card?.number ?? chosen.number) { parts.append(number) }
         if let rarity = card?.rarity, !rarity.isEmpty {
             parts.append(rarity)
         }
@@ -1377,11 +1377,11 @@ private struct ScanAlternativesList: View {
 
     private func candidateSubtitle(_ candidate: FfiScanCandidate) -> String {
         let percent = Int(candidate.confidence * 100).formatted(.percent.locale(AppLanguage.locale))
-        return [candidate.setName, "#\(candidate.number)", percent].filter { !$0.isEmpty }.joined(separator: ", ")
+        return [candidate.setName, numberTag(candidate.number) ?? "", percent].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private func resultSubtitle(_ card: FfiCard) -> String {
-        var parts = [setName(card.setId), "#\(card.number)"]
+        var parts = [setName(card.setId), numberTag(card.number)].compactMap { $0 }
         if let cents = card.marketPriceEurCents {
             parts.append(formatEuro(cents))
         }

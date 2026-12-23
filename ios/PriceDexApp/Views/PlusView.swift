@@ -560,7 +560,7 @@ private struct TradeCardPicker: View {
                                 .frame(width: 38)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(card.name).font(.app(.subheadline, .semibold)).foregroundStyle(Obsidian.textPrimary)
-                                Text("#\(card.number)").font(.app(.caption)).foregroundStyle(Obsidian.textMuted)
+                                Text(verbatim: numberTag(card.number) ?? "").font(.app(.caption)).foregroundStyle(Obsidian.textMuted)
                             }
                             Spacer()
                             Text(card.marketPriceEurCents.map { formatEuro($0) } ?? tr("Sans cote"))

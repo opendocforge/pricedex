@@ -710,7 +710,7 @@ final class PriceDexStore: ObservableObject {
             sessionId: trade.sessionId,
             side: side,
             catalogId: card.id,
-            displayName: "\(card.name) (\(card.number))",
+            displayName: nameWithNumber(card.name, card.number),
             unitValueCents: value,
             quantity: 1
         ) {

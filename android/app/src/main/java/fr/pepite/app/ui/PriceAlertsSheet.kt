@@ -174,7 +174,7 @@ fun PriceAlertsSheet(
                                     modifier = Modifier.padding(10.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("${card.name} (${card.number})", fontSize = 13.sp, color = ObsidianPalette.TextPrimary)
+                                    Text(nameWithNumber(card.name, card.number), fontSize = 13.sp, color = ObsidianPalette.TextPrimary)
                                     card.marketPriceEurCents?.let {
                                         Text(formatCents(it), fontSize = 12.sp, color = ObsidianPalette.Gain)
                                     }
@@ -189,7 +189,7 @@ fun PriceAlertsSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("${c.name} · #${c.number}", fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary)
+                                Text(listOfNotNull(c.name, numberTag(c.number)).joinToString(" · "), fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary)
                                 c.marketPriceEurCents?.let {
                                     Text(stringResource(R.string.current_price, formatCents(it)), fontSize = 12.sp, color = ObsidianPalette.Gain)
                                 }

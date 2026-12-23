@@ -634,10 +634,12 @@ async fn render_public_share_html(
                 )
             })
             .unwrap_or_else(|| r#"<div class="ph">TCG</div>"#.into());
+        // Énergies et anciennes cartes japonaises : pas de numéro.
+        let number = Some(item.number.trim()).filter(|n| !n.is_empty()).map(|n| format!("#{} · ", html_escape(n)));
         cards_html.push_str(&format!(
-            r#"<div class="card">{img}<div class="meta"><div class="name">{}</div><div class="sub">#{} · {} · {} · ×{}</div><div class="price">{}</div></div></div>"#,
+            r#"<div class="card">{img}<div class="meta"><div class="name">{}</div><div class="sub">{}{} · {} · ×{}</div><div class="price">{}</div></div></div>"#,
             html_escape(&item.name),
-            html_escape(&item.number),
+            number.unwrap_or_default(),
             html_escape(&item.language),
             html_escape(&item.condition),
             item.quantity,

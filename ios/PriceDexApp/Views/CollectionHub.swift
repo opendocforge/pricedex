@@ -340,14 +340,14 @@ private struct Shelf: View {
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .bottom, spacing: Self.gap) {
                 ForEach(Array(binders.enumerated()), id: \.element.id) { index, binder in
-                    Spine(binder: binder, active: binder.id == chosen.id, index: index, width: min(max(even, 56), 76)) {
+                    Spine(binder: binder, active: binder.id == chosen.id, index: index, width: min(max(even, 68), 80)) {
                         withAnimation(.easeOut(duration: 0.18)) { chosenId = binder.id }
                     }
                 }
             }
             .padding(.horizontal, 20)
         }
-        .frame(height: 262, alignment: .bottom)
+        .frame(height: 306, alignment: .bottom)
         .padding(.top, 14)
     }
 
@@ -380,26 +380,29 @@ private struct Spine: View {
     let width: CGFloat
     let onSelect: () -> Void
 
-    private static let heights: [CGFloat] = [248, 232, 240, 222, 236]
+    private static let heights: [CGFloat] = [290, 274, 282, 266, 278]
 
     var body: some View {
         // Les classeurs des grosses extensions sont plus épais.
         let thickness = min(max(0.86 + CGFloat(binder.total) / 900, 0.86), 1.2)
-        let height = active ? 258 : Self.heights[index % Self.heights.count]
+        let height = active ? 302 : Self.heights[index % Self.heights.count]
+        // Entre le logo et le pourcentage.
+        let nameLength = height - 110
         Button(action: onSelect) {
             ZStack(alignment: .bottom) {
                 Color(hex: binder.color.pale)
                 Color(hex: binder.color.fill).frame(height: height * min(max(binder.progress, 0.02), 1))
                 VStack(spacing: 0) {
-                    Text(verbatim: shortSetName(binder.set.name, max: 14))
+                    SpineLogo(set: binder.set)
+                    Text(verbatim: shortSetName(binder.set.name, max: 15))
                         .font(.app(size: 18, .bold))
                         .lineLimit(1)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(paper, in: RoundedRectangle(cornerRadius: 5))
-                        .frame(width: height - 70)
+                        .frame(width: nameLength)
                         .rotationEffect(.degrees(90))
-                        .frame(width: 32, height: height - 70)
+                        .frame(width: 32, height: nameLength)
                         .frame(maxHeight: .infinity)
                     Text(verbatim: "\(binder.percent) %")
                         .font(.app(size: 15, .bold)).monospacedDigit()
@@ -419,6 +422,38 @@ private struct Spine: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text("\(binder.set.name), complété à \(binder.percent.formatted(.percent.locale(AppLanguage.locale)))"))
         .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+/// Logo de l'extension, droit, en haut de la tranche. Rien sans logo ou sans réseau : le nom suffit.
+private struct SpineLogo: View {
+    @State private var url: String?
+    private static let height: CGFloat = 46
+
+    init(set: FfiCardSet) {
+        self._url = State(initialValue: set.logoUrl)
+    }
+
+    var body: some View {
+        if let address = url, let u = URL(string: address) {
+            AsyncImage(url: u) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().scaledToFit()
+                        .padding(3)
+                        .background(paper, in: RoundedRectangle(cornerRadius: 5))
+                case .failure:
+                    Color.clear.onAppear {
+                        url = address.contains("/fr/") ? address.replacingOccurrences(of: "/fr/", with: "/en/") : nil
+                    }
+                default:
+                    Color.clear
+                }
+            }
+            .frame(height: Self.height, alignment: .top)
+            .padding(.horizontal, 4)
+            .padding(.top, 8)
+        }
     }
 }
 

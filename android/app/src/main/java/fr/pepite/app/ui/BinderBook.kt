@@ -119,11 +119,23 @@ internal data class MissingCards(val cards: Int, val cents: Long, val unpriced: 
 
 private val NameBreaks = listOf(" à ", " de ", " du ", " des ", " et ", " of ", " and ", " & ", " : ", ": ", " – ", " - ", " (")
 
-/** « Évolutions à Paldea » → « Évolutions » : le nom qui tient sur un dos ou un intercalaire. */
+/**
+ * « Évolutions à Paldea » → « Évolutions », « Collection McDonald's 2021 » → « McDonald's 2021 » : le
+ * nom qui tient sur un dos ou un intercalaire.
+ */
 internal fun shortSetName(name: String, max: Int = 11): String {
-    val cut = NameBreaks.map { name.indexOf(it) }.filter { it >= 4 }.minOrNull()
-    val head = if (cut != null) name.substring(0, cut) else name
+    val own = name.removePrefix("Collection ")
+    if (own.length <= max) return own
+    val cut = NameBreaks.map { own.indexOf(it) }.filter { it >= 4 }.minOrNull()
+    val head = if (cut != null) own.substring(0, cut) else own
     if (head.length <= max) return head
-    val word = head.substringBefore(' ')
-    return if (word.length >= 4) word else head
+    // Autant de mots entiers que possible.
+    val words = head.substring(0, max + 1).substringBeforeLast(' ', "")
+    return if (words.length >= 4) words else head
 }
+
+/** « #4/102 », ou null pour les cartes sans numéro (énergies, anciennes cartes japonaises). */
+internal fun numberTag(number: String): String? = number.takeIf { it.isNotBlank() }?.let { "#$it" }
+
+/** « Smogo (4/102) », ou le nom seul. */
+internal fun nameWithNumber(name: String, number: String): String = if (number.isBlank()) name else "$name ($number)"

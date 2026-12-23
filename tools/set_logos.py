@@ -116,6 +116,8 @@ JP_NAME_EQUIVALENTS = {
     "Rulers of the Heavens": "ex3", "Magma VS Aqua": "ex4", "Undone Seal": "ex5", "Flight of Legends": "ex6",
     "Clash of the Blue Sky": "ex8", "Rocket Gang Strikes Back": "ex7", "Holon Research Tower": "ex11",
     "Holon Phantom": "ex13", "Miracle Crystal": "ex14", "TCG Classic": "clc",
+    "Space-Time Creation": "dp1", "Secret of the Lakes": "dp2", "Shining Darkness": "dp3", "Dawn Dash": "dp4",
+    "Moonlit Pursuit": "dp4", "Temple of Anger": "dp6", "Cry from the Mysterious": "dp6",
 }
 # Époques dont la première extension ne porte pas le nom de l'époque (« neo genesis »,
 # « Expédition », « EX Rubis & Saphir », « Jungle ») : logo Pokémon TCG générique.
@@ -150,8 +152,11 @@ SERIES_ERAS = {
 }
 
 
-# Produits dont la date du catalogue est fausse (cartes distributeur de 1998-1999 datées de 2026).
-NAME_ERAS = {"Vending Machine": "base"}
+# Produits sans date, ou dont la date du catalogue est fausse (cartes distributeur de 1998-1999
+# datées de 2026). « base » : logo Pokémon TCG générique.
+NAME_ERAS = {"Vending Machine": "base", "XY Era": "xy", "LEGEND Era": "hgss", "Jumbo Cards": "base",
+             "Mega Evolution Era": "me", "Scarlet & Violet Era": "sv", "Sword & Shield Era": "swsh",
+             "Sun & Moon Era": "sm", "Unnumbered Energies": "base"}
 
 
 def era_of(date, jp, series=None, name=None):
@@ -160,6 +165,8 @@ def era_of(date, jp, series=None, name=None):
             return era
     if series in SERIES_ERAS:
         return SERIES_ERAS[series]
+    if jp and not date:
+        return "base"
     for end, era in ERAS_JP if jp else ERAS_INTL:
         if (date or "9999") < end:
             return era
@@ -299,7 +306,8 @@ def main():
                     break
             stripped = re.sub(r"^[A-Za-z0-9+\-]+:\s", "", name_en or "")
             if not found:
-                h = by_name(scr_ja, stripped, date)
+                # Sans date, « Champion Road » serait pris pour l'extension de 2018 du même nom.
+                h = by_name(scr_ja, stripped, date) if date else None
                 if h:
                     found = ("own", h["logo"])
             if not found:

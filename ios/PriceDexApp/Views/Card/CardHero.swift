@@ -54,7 +54,7 @@ struct BourseHero: View {
                     .lineLimit(3)
                     .minimumScaleFactor(0.8)
                     .accessibilityAddTraits(.isHeader)
-                Text(verbatim: [page.setName, page.numberLine, page.rarity].compactMap { $0 }.joined(separator: "\n"))
+                Text(verbatim: [page.setName, page.numberLine, page.rarity].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n"))
                     .font(.app(.subheadline))
                     .foregroundStyle(Obsidian.textSecondary)
                     .padding(.top, 6)
@@ -100,7 +100,7 @@ struct VitrineHero: View {
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
-                    Text(verbatim: [page.setName, page.numberLine, page.rarity].compactMap { $0 }.joined(separator: "\n"))
+                    Text(verbatim: [page.setName, page.numberLine, page.rarity].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n"))
                         .font(.app(.subheadline))
                         .foregroundStyle(Obsidian.textSecondary)
                 }
@@ -189,7 +189,7 @@ struct ClasseurHero: View {
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
-                    Text(verbatim: [page.rarity, page.numberLine].compactMap { $0 }.joined(separator: "\n")).font(.app(.body))
+                    Text(verbatim: [page.rarity, page.numberLine].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")).font(.app(.body))
                 }
                 .foregroundStyle(Obsidian.textPrimary)
                 .frame(maxWidth: .infinity, alignment: .leading)

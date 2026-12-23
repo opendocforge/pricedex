@@ -248,7 +248,11 @@ private struct Pocket: View {
         let number = slot.number.split(separator: "/").first.map(String.init) ?? slot.number
         let price = slot.marketPriceEurCents.flatMap { $0 > 0 ? formatEuro($0) : nil } ?? "—"
         return VStack(spacing: 3) {
-            Text(verbatim: number).font(.app(size: number.count > 5 ? 15 : 21, .bold))
+            // Sans numéro (énergies, anciennes japonaises), le nom désigne la case.
+            Text(verbatim: number.isEmpty ? slot.name : number)
+                .font(.app(size: number.isEmpty ? 13 : number.count > 5 ? 15 : 21, .bold))
+                .multilineTextAlignment(.center)
+                .lineLimit(number.isEmpty ? 3 : 1)
             Text(verbatim: price).font(.app(size: 14)).monospacedDigit()
             Text(wished ? "Souhaitée" : " ").font(.app(size: 13, .bold)).foregroundStyle(Obsidian.danger)
         }
@@ -265,7 +269,7 @@ private struct Pocket: View {
         .onTapGesture { onToggleWish(slot) }
         .onLongPressGesture { onOpen(slot.cardId) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Case vide : \(slot.name), numéro \(number)"))
+        .accessibilityLabel(number.isEmpty ? Text("Case vide : \(slot.name)") : Text("Case vide : \(slot.name), numéro \(number)"))
         .accessibilityValue(wished ? Text("Souhaitée") : Text(verbatim: price))
         .accessibilityHint(wished ? "Ne plus souhaiter la carte" : "Souhaiter la carte")
         .accessibilityAddTraits(.isButton)
