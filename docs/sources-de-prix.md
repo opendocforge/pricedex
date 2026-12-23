@@ -6,7 +6,6 @@ Le flux quotidien (`.github/workflows/prices.yml`, binaire `pricedex-pricefeed`)
 |---|---|---|
 | TCGdex | catalogue FR / EN / JP, cotes Cardmarket et TCGplayer des cartes, `idProduct` Cardmarket | API ouverte |
 | Guide des prix Cardmarket (fichiers publics) | cotes des scellés et des cartes que TCGdex ne cote pas, historique | fichiers publiés par Cardmarket |
-| pokemontcg.io | identifiants qui ouvrent la fiche exacte d'une carte sur Cardmarket | API gratuite, limitée en débit |
 | tcgcsv.com | prix TCGplayer des scellés et des cartes absents de Cardmarket | miroir public des prix TCGplayer : une copie par jour, requêtes espacées, jamais depuis l'app |
 
 ## Cotes aberrantes et cartes mal rattachées
@@ -60,13 +59,16 @@ Sans vente connue, TCGplayer ne donne que des annonces. Une annonce seule n'est 
 boosters à 188 888,88 $) ; s'il y en a plusieurs, la moins chère sert de prix, et seulement si Cardmarket ne
 cote pas le produit. La valeur figée du catalogue n'est plus reprise au-delà de 1 000 €.
 
-## Extensions sans lien Cardmarket exact
+## Lien vers la fiche Cardmarket
 
-Sur 242 extensions non japonaises, 15 viennent du jeu mobile Pokémon Pocket (cartes numériques, sans
-fiche Cardmarket) : elles sont exclues du décompte. Deux liens que les règles automatiques ne trouvaient
-pas sont posés à la main (`PTCG_MANUAL_SETS` dans `market_sources.rs`). Les autres (kits du dresseur,
-McDonald's 2013 / 2018 / 2019 / 2023 / 2024, Battle Academy, promos de ligue…) n'existent pas sur
-pokemontcg.io : l'app propose alors « Chercher sur Cardmarket ».
+L'adresse de chaque carte est gardée dans `crates/pricedex-importer/data/cardmarket_links.tsv` et part dans le
+flux (champ `c`) ; l'app l'ouvre directement. `scripts/cardmarket-links.py` l'a relevée en suivant les
+redirections de pokemontcg.io, dont le service ferme le 1er mars 2027.
+
+Une adresse n'est gardée que si elle finit par le numéro de la carte, ou si elle n'est que son nom et que ce
+nom est unique dans l'extension. Sans adresse (kits du dresseur, promos de
+ligue, extensions récentes, japonaises…), l'app propose « Chercher sur Cardmarket ». Le lien par numéro de
+produit (`?idProduct=…`) est bloqué par Cardmarket : ne pas s'en servir.
 
 ## Cartes que TCGdex ne cote pas (japonaises, anciennes extensions, promos)
 

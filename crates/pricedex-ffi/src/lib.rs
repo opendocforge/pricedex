@@ -1452,7 +1452,7 @@ impl PriceDexEngine {
         FfiMarketLinks {
             cardmarket_url: cm.url,
             // Une carte sans fiche exacte s'ouvre sur une recherche par son nom.
-            cardmarket_exact: cm.exact && (kind == ItemKind::Sealed || refs.ptcg_id.is_some()),
+            cardmarket_exact: cm.exact && (kind == ItemKind::Sealed || refs.cardmarket_path.is_some()),
             tcgplayer_url: tcgplayer_id.map(tcgplayer_link),
         }
     }
@@ -2727,7 +2727,7 @@ mod tests {
                     cm_low: Some(25_000),
                     cm_avg30: Some(28_000),
                     tp_market_usd: Some(54_000),
-                    ptcg_id: Some("base1-4".into()),
+                    cm_path: Some("Base-Set/Charizard-V2-BS4".into()),
                     tcgplayer_id: Some(42_382),
                     ..Default::default()
                 }],
@@ -2801,7 +2801,7 @@ mod tests {
         assert!(links.cardmarket_exact);
         assert_eq!(
             links.cardmarket_url,
-            "https://prices.pokemontcg.io/cardmarket/base1-4"
+            "https://www.cardmarket.com/fr/Pokemon/Products/Singles/Base-Set/Charizard-V2-BS4"
         );
         assert_eq!(
             links.tcgplayer_url.as_deref(),

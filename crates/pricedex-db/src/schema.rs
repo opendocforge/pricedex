@@ -135,7 +135,8 @@ CREATE TABLE IF NOT EXISTS finish_quotes (
 -- vers Cardmarket et TCGplayer.
 CREATE TABLE IF NOT EXISTS market_refs (
     catalog_id TEXT PRIMARY KEY,
-    ptcg_id TEXT,
+    -- Fin de l'adresse de la carte sur Cardmarket (« Vivid-Voltage/Pikachu-VMAX-VIV44 »).
+    cm_path TEXT,
     cm_product_id INTEGER,
     cm_name TEXT,
     -- Autres versions imprimées de la carte (« reverse_holo,first_edition ») ; NULL si inconnues.

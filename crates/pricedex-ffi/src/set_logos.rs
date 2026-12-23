@@ -1,7 +1,7 @@
 //! Logo de chaque extension, d'après la table générée par `tools/set_logos.py`.
 //!
 //! La table ne contient que des adresses : les images restent chez leurs hébergeurs (TCGdex,
-//! Scrydex, pokemontcg.io, Limitless). Une extension sans logo à elle reçoit celui de son
+//! Scrydex, Limitless). Une extension sans logo à elle reçoit celui de son
 //! extension mère, le logo « PROMO » ou celui de son époque (voir le script).
 
 use std::collections::HashMap;

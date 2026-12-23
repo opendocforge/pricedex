@@ -456,8 +456,8 @@ pub fn compute_trends(
 /// Identifiants d'un produit chez les places de marché, venus du flux de prix.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MarketRefs {
-    /// Identifiant pokemontcg.io : sa redirection ouvre la fiche exacte sur Cardmarket.
-    pub ptcg_id: Option<String>,
+    /// Fin de l'adresse de la carte sur Cardmarket : « Vivid-Voltage/Pikachu-VMAX-VIV44 ».
+    pub cardmarket_path: Option<String>,
     pub cardmarket_product_id: Option<i64>,
     /// Nom exact du produit sur Cardmarket (en anglais, comme sur le site).
     pub cardmarket_name: Option<String>,
@@ -502,9 +502,14 @@ fn cardmarket_game_segment(game: TcgGame) -> &'static str {
 /// Lien Cardmarket : la fiche exacte quand on la connaît, sinon une recherche sur le nom anglais
 /// exact (Cardmarket nomme ses produits en anglais : un nom français ne trouve rien).
 pub fn cardmarket_link(game: TcgGame, refs: &MarketRefs, name_en: &str) -> MarketLink {
-    if let Some(id) = refs.ptcg_id.as_deref().filter(|s| !s.is_empty()) {
+    if let Some(path) = refs.cardmarket_path.as_deref().filter(|p| !p.is_empty()) {
+        let path: Vec<String> = path.split('/').map(url_encode).collect();
         return MarketLink {
-            url: format!("https://prices.pokemontcg.io/cardmarket/{}", url_encode(id)),
+            url: format!(
+                "https://www.cardmarket.com/fr/{}/Products/Singles/{}",
+                cardmarket_game_segment(game),
+                path.join("/")
+            ),
             exact: true,
         };
     }
@@ -541,12 +546,12 @@ impl PriceDexDb {
         let conn = self.lock()?;
         let refs = conn
             .query_row(
-                "SELECT ptcg_id, cm_product_id, cm_name, tcgplayer_id, versions FROM market_refs \
+                "SELECT cm_path, cm_product_id, cm_name, tcgplayer_id, versions FROM market_refs \
                  WHERE catalog_id = ?1",
                 params![catalog_id],
                 |r| {
                     Ok(MarketRefs {
-                        ptcg_id: r.get(0)?,
+                        cardmarket_path: r.get(0)?,
                         cardmarket_product_id: r.get::<_, Option<i64>>(1)?.filter(|id| *id > 0),
                         cardmarket_name: r.get(2)?,
                         tcgplayer_product_id: r.get(3)?,
@@ -754,14 +759,14 @@ mod tests {
         let exact = cardmarket_link(
             TcgGame::Pokemon,
             &MarketRefs {
-                ptcg_id: Some("base1-4".into()),
+                cardmarket_path: Some("Base-Set/Charizard-V2-BS4".into()),
                 ..Default::default()
             },
             "Charizard",
         );
         assert_eq!(
             exact.url,
-            "https://prices.pokemontcg.io/cardmarket/base1-4"
+            "https://www.cardmarket.com/fr/Pokemon/Products/Singles/Base-Set/Charizard-V2-BS4"
         );
         assert!(exact.exact);
 

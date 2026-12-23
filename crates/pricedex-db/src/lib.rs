@@ -79,6 +79,8 @@ impl PriceDexDb {
         );
         // Migration idempotente v0.14.0 : versions imprimées d'une carte.
         let _ = conn.execute("ALTER TABLE market_refs ADD COLUMN versions TEXT", []);
+        // Migration idempotente v0.14.1 : adresse d'une carte sur Cardmarket.
+        let _ = conn.execute("ALTER TABLE market_refs ADD COLUMN cm_path TEXT", []);
         conn.execute(
             "INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('schema_version', '1')",
             [],

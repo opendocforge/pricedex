@@ -9,8 +9,8 @@ const PAUSE: Duration = Duration::from_millis(100);
 
 pub async fn get_json<T: DeserializeOwned>(client: &reqwest::Client, url: &str) -> Result<T, String> {
     let mut last = String::new();
-    // pokemontcg.io répond souvent 500 ou 502 au hasard puis 200 à la requête suivante :
-    // cinq essais espacés valent mieux qu'une extension perdue jusqu'au lendemain.
+    // Ces serveurs répondent parfois 500 ou 502 puis 200 à la requête suivante : cinq essais
+    // espacés valent mieux qu'une source perdue jusqu'au lendemain.
     for attempt in 0..5u64 {
         match client.get(url).send().await {
             Ok(resp) if resp.status().is_success() => {
