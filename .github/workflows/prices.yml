@@ -69,7 +69,8 @@ jobs:
           if [ -n "$REBUILD" ]; then previous=(); fi
           cargo run --release -p pricedex-importer --bin pricedex-catalogupdate -- \
             --catalog /tmp/catalog.db "${previous[@]}" --previous-feed /tmp/prev-prices.json \
-            --tcgcsv-dir /tmp/tcgcsv --out feed/catalog-update.json --revision-out feed/catalog.json
+            --tcgcsv-dir /tmp/tcgcsv --cardmarket-dir /tmp/cardmarket \
+            --out feed/catalog-update.json --revision-out feed/catalog.json
 
       - name: Garder le catalogue de la veille
         # « failure », ou « cancelled » quand le temps est écoulé.
@@ -85,7 +86,8 @@ jobs:
       - name: Générer prix, historique et tendances
         run: |
           cargo run --release -p pricedex-importer --bin pricedex-pricefeed -- \
-            --catalog /tmp/catalog.db --out feed/prices.json --concurrency 16 --tcgcsv-dir /tmp/tcgcsv \
+            --catalog /tmp/catalog.db --out feed/prices.json --concurrency 16 \
+            --tcgcsv-dir /tmp/tcgcsv --cardmarket-dir /tmp/cardmarket \
             --history-dir feed/history --trends-out feed/trends.json \
             --previous-feed /tmp/prev-prices.json
           jq '{generated_at, source, cards: (.entries | length), estimated: ([.entries[] | select(.e)] | length)}' \

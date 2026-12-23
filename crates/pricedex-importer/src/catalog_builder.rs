@@ -5,11 +5,13 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use chrono::NaiveDate;
 use pricedex_db::catalog_update::{CardUpdate, CatalogUpdate, SealedUpdate, SetUpdate};
-use pricedex_domain::{Card, CardFinish, CardSet, SealedCategory};
+use pricedex_domain::{Card, CardFinish, CardSet, SealedCategory, SealedProduct};
 
 use crate::card_match::comparable_name;
-use crate::market_sources::{is_digital_only_set, TcgcsvGroup};
+use crate::cardmarket_sealed::{cardmarket_id, SealedMatches};
+use crate::market_sources::{is_digital_only_set, SealedRef, TcgcsvGroup};
 use crate::tcgplayer_cards::{catalog_product_id, group_for_set, product_for_card, short_number, TcgProduct};
 
 mod loose_cards;
@@ -230,20 +232,158 @@ pub fn sealed_category(name: &str) -> Option<SealedCategory> {
     if n.contains("booster bundle") {
         return Some(SealedCategory::BoosterBundle);
     }
-    if n.contains("booster box") || (word("display") && !word("tin")) {
+    // Un display de decks ou de coffrets n'est pas un display de boosters.
+    let of_boosters =
+        !["tin", "tins", "deck", "decks", "collection", "battle", "blister"].iter().any(|w| word(w));
+    if n.contains("booster box") || word("display") && of_boosters {
         return Some(SealedCategory::BoosterBox);
     }
     if word("tin") || word("tins") {
         return Some(SealedCategory::Tin);
     }
-    if word("blister") || word("pack") {
+    if ["blister", "blisters", "pack", "packs"].iter().any(|w| word(w)) {
         return Some(SealedCategory::Blister);
     }
-    ["box", "deck", "collection", "set", "kit", "chest", "binder", "calendar", "bundle", "portfolio"]
+    ["box", "deck", "decks", "collection", "set", "kit", "chest", "binder", "calendar", "bundle", "portfolio"]
         .iter()
         .any(|w| word(w))
         .then_some(SealedCategory::CollectionBox)
 }
+
+/// Vocabulaire français des scellés, celui du catalogue livré ; les tournures longues d'abord.
+const SEALED_FRENCH: [(&str, &str); 50] = [
+    ("Pokémon Center Elite Trainer Box", "ETB Pokémon Center"),
+    ("Pokemon Center Elite Trainer Box", "ETB Pokémon Center"),
+    ("Elite Trainer Box", "Coffret Dresseur d'Élite (ETB)"),
+    ("24 Sleeved Booster Case", "Carton de 24 Boosters sous Blister"),
+    ("Booster Box (18 Boosters)", "Demi-Display 18 Boosters"),
+    ("Half Booster Box", "Demi-Display 18 Boosters"),
+    ("Enhanced Booster Box", "Display 36 Boosters (Enhanced)"),
+    ("Booster Box", "Display Boosters"),
+    ("Booster Bundle", "Bundle 6 Boosters"),
+    ("Sleeved Booster Pack", "Booster sous Blister"),
+    ("Sleeved Booster", "Booster sous Blister"),
+    ("Booster Packs", "Boosters"),
+    ("Booster Pack", "Booster"),
+    ("Premium Checklane Blister", "Blister Premium Checklane"),
+    ("Single Pack Blister", "Blister 1 Booster"),
+    ("1-Pack Blister", "Blister 1 Booster"),
+    ("2-Pack Blister", "Duopack 2 Boosters"),
+    ("2 Pack Blister", "Duopack 2 Boosters"),
+    ("3-Pack Blister", "Tripack 3 Boosters"),
+    ("3 Pack Blister", "Tripack 3 Boosters"),
+    ("Build & Battle Stadium", "Stade Stratégies et Combats"),
+    ("Build & Battle Box", "Boîtier Stratégies et Combats"),
+    ("Ultra-Premium Collection", "Coffret Ultra-Premium (UPC)"),
+    ("Super-Premium Collection", "Coffret Super-Premium (SPC)"),
+    ("Super Premium Collection", "Coffret Super-Premium (SPC)"),
+    ("Tech Sticker Collection", "Coffret Stickers"),
+    ("Premium Collection", "Coffret Premium"),
+    ("Special Collection", "Coffret Spécial"),
+    ("Figure Collection", "Coffret Figurine"),
+    ("Poster Collection", "Coffret Poster"),
+    ("Binder Collection", "Coffret Classeur"),
+    ("Pin Collection", "Coffret Pin's"),
+    ("Collection Box", "Coffret Collection"),
+    ("Battle Decks", "Decks Combat"),
+    ("Battle Deck", "Deck Combat"),
+    ("Starter Decks", "Decks de Démarrage"),
+    ("Starter Deck", "Deck de Démarrage"),
+    ("Start Decks", "Decks de Démarrage"),
+    ("Start Deck", "Deck de Démarrage"),
+    ("First Partner Pack", "Pack Premier Partenaire"),
+    ("(EU Version)", "(version UE)"),
+    ("(US Version)", "(version US)"),
+    ("EU Version", "version UE"),
+    ("US Version", "version US"),
+    (" Cards)", " cartes)"),
+    ("Mini Tin", "Mini-Tin"),
+    ("Collector's Chest", "Valisette Collector"),
+    ("Collector Chest", "Valisette Collector"),
+    ("Holiday Calendar", "Calendrier des Fêtes"),
+    ("Poke Ball", "Poké Ball"),
+];
+
+/// Extensions dont le nom est aussi celui d'un Pokémon ou d'un type.
+const AMBIGUOUS_SETS: [&str; 3] = ["Deoxys", "Dragon", "Emerald"];
+/// Ce qui suit le nom d'une extension dans celui d'un produit.
+const AFTER_SET_NAME: [&str; 9] =
+    [":", " Booster", " Display", " Demi-Display", " Bundle", " ETB", " Tripack", " Duopack", " Theme Deck"];
+
+/// Extensions occidentales qui ont un nom français, la plus longue d'abord (« Crown Zenith » avant
+/// « Zenith »).
+fn translated_sets(sets: &BTreeMap<String, CardSet>) -> Vec<&CardSet> {
+    let mut sets: Vec<&CardSet> = sets
+        .values()
+        .filter(|s| s.name_fr != s.name_en && s.name_en.len() > 4 && !s.id.starts_with("pkmn-jp-"))
+        .collect();
+    sets.sort_by_key(|s| (std::cmp::Reverse(s.name_en.len()), s.name_en.as_str(), s.id.as_str()));
+    sets
+}
+
+/// Le nom d'une extension vient de finir : la suite est-elle celle d'un produit ?
+fn introduces_product(after: &str) -> bool {
+    AFTER_SET_NAME.iter().any(|w| after.starts_with(w))
+}
+
+/// Nom français d'un scellé : le vocabulaire, puis les extensions citées (`sets`, noms longs d'abord).
+fn sealed_french_name(name_en: &str, own_set: Option<&str>, sets: &[&CardSet]) -> String {
+    let mut name = SEALED_FRENCH.iter().fold(name_en.to_string(), |n, (en, fr)| n.replace(en, fr));
+    let mut found: Vec<&str> = Vec::new();
+    for set in sets {
+        let en = set.name_en.as_str();
+        // Un repère à la place du nom trouvé, pour ne pas traduire deux fois.
+        let Some(mark) = char::from_u32(0xE000 + found.len() as u32) else { break };
+        let mut out = String::new();
+        let mut rest = name.as_str();
+        while let Some(at) = rest.find(en) {
+            let (before, after) = (&rest[..at], &rest[at + en.len()..]);
+            let whole = !before.ends_with(char::is_alphanumeric) && !after.starts_with(char::is_alphanumeric);
+            let first = out.is_empty() && before.is_empty() || before.ends_with("EX ");
+            let sure = !AMBIGUOUS_SETS.contains(&en) || own_set == Some(set.id.as_str());
+            if whole && (sure || first && introduces_product(after)) {
+                // « EX Ruby & Sapphire » : le nom français dit déjà « EX ».
+                let first = set.name_fr.split(' ').next().unwrap_or_default();
+                out.push_str(before.strip_suffix(' ').and_then(|b| b.strip_suffix(first)).unwrap_or(before));
+                out.push(mark);
+            } else {
+                out.push_str(&rest[..at + en.len()]);
+            }
+            rest = after;
+        }
+        out.push_str(rest);
+        if out.contains(mark) {
+            found.push(&set.name_fr);
+        }
+        name = out;
+    }
+    for (i, fr) in found.iter().enumerate() {
+        name = name.replace(char::from_u32(0xE000 + i as u32).unwrap_or_default(), fr);
+    }
+    name
+}
+
+/// Nom français d'un scellé du catalogue livré, sans ses fautes : « Battle Decks » y est devenu « Deck
+/// Combats », « Dragonite » « EX Dragonite ».
+fn repaired_french_name(name_fr: &str, name_en: &str, sets: &[&CardSet]) -> String {
+    let mut name = name_fr
+        .replace("Deck Combats", "Decks Combat")
+        .replace("Deck de Démarrages", "Decks de Démarrage");
+    for set in sets.iter().filter(|s| AMBIGUOUS_SETS.contains(&s.name_en.as_str())) {
+        name = name.replace(&format!("EX {}", set.name_fr), &set.name_fr);
+        let named = name_en.match_indices(set.name_en.as_str()).any(|(at, en)| {
+            (at == 0 || name_en[..at].ends_with("EX ")) && introduces_product(&name_en[at + en.len()..])
+        });
+        if !named {
+            name = name.replace(&set.name_fr, &set.name_en);
+        }
+    }
+    name
+}
+
+/// Une fiche Cardmarket attend un mois avant d'entrer au catalogue : TCGplayer ajoute le plus souvent
+/// le même produit entre-temps, avec son code-barres.
+const CARDMARKET_DELAY_DAYS: i64 = 30;
 
 /// Carte, image fautive, bon produit TCGplayer.
 pub fn wrong_images() -> impl Iterator<Item = [&'static str; 3]> {
@@ -285,6 +425,8 @@ pub struct Builder {
     merged_sets: BTreeMap<String, String>,
     merged_cards: BTreeMap<String, String>,
     moved_sealed: BTreeMap<String, String>,
+    /// Scellés de la base livrée avec l'app : leur nom français y est déjà.
+    shipped_sealed: HashSet<String>,
     translator: Translator,
 }
 
@@ -307,12 +449,14 @@ impl Builder {
             merged_sets: previous.merged_sets,
             merged_cards: previous.merged_cards,
             moved_sealed: previous.moved_sealed,
+            shipped_sealed: HashSet::new(),
             translator,
         }
     }
 
     /// Fichier à publier. La révision ne dépend que du contenu.
-    pub fn finish(self) -> CatalogUpdate {
+    pub fn finish(mut self) -> CatalogUpdate {
+        self.name_new_sealed();
         let mut rarities: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (id, rarity) in self.rarities {
             rarities.entry(rarity).or_default().push(id);
@@ -877,14 +1021,6 @@ impl Builder {
             .filter_map(|id| id.strip_prefix(prefix)?.parse::<i64>().ok())
             .max()
             .unwrap_or(i64::MAX);
-        // Nom français de l'extension citée : la plus longue d'abord (« Crown Zenith » avant « Zenith »).
-        let mut names: Vec<(&str, &str)> = self
-            .sets
-            .values()
-            .filter(|s| s.name_fr != s.name_en && s.name_en.len() > 4 && !s.id.starts_with("pkmn-jp-"))
-            .map(|s| (s.name_en.as_str(), s.name_fr.as_str()))
-            .collect();
-        names.sort_by_key(|(en, _)| std::cmp::Reverse(en.len()));
         for p in groups.iter().flat_map(|g| &g.products) {
             let Some(category) = (p.product_id > latest && p.number().is_none() && !p.is_card())
                 .then(|| sealed_category(&p.name))
@@ -893,21 +1029,109 @@ impl Builder {
                 continue;
             };
             let id = format!("{prefix}{}", p.product_id);
-            let name_fr = names
-                .iter()
-                .find(|(en, _)| p.name.contains(en))
-                .map_or_else(|| p.name.clone(), |(en, fr)| p.name.replacen(en, fr, 1));
-            let label = |n: String| if language == "JP" { format!("{n} (JP)") } else { n };
+            let name = if language == "JP" { format!("{} (JP)", p.name) } else { p.name.clone() };
             self.new_sealed.insert(
                 id.clone(),
                 SealedUpdate {
                     id,
                     set_id: None,
-                    name_fr: label(name_fr),
-                    name_en: label(p.name.clone()),
+                    name_fr: name.clone(),
+                    name_en: name,
                     category: category.as_str().to_string(),
                     ean_barcode: p.field("UPC").map(|u| format!("{u:0>13}")),
                     language: language.to_string(),
+                },
+            );
+        }
+    }
+
+    /// Nom français des nouveaux scellés, refait chaque jour : une extension reçoit parfois le sien après
+    /// la sortie de ses produits.
+    fn name_new_sealed(&mut self) {
+        let sets = translated_sets(&self.sets);
+        for s in self.new_sealed.values_mut().filter(|s| !self.shipped_sealed.contains(&s.id)) {
+            s.name_fr = sealed_french_name(&s.name_en, s.set_id.as_deref(), &sets);
+        }
+    }
+
+    /// Corrige les scellés de la base livrée : « Destined Rivals Booster » y est rangé parmi les « Tins ».
+    pub fn correct_sealed(&mut self, shipped: &[SealedProduct]) {
+        self.shipped_sealed = shipped.iter().map(|s| s.id.clone()).collect();
+        let sets = translated_sets(&self.sets);
+        for s in shipped.iter().filter(|s| s.id.starts_with("pkmn-") && !self.moved_sealed.contains_key(&s.id)) {
+            let category = match s.category {
+                SealedCategory::Tin | SealedCategory::Blister | SealedCategory::BoosterBox => {
+                    sealed_category(&s.name_en).unwrap_or(SealedCategory::CollectionBox)
+                }
+                right => right,
+            };
+            let name_fr = repaired_french_name(&s.name_fr, &s.name_en, &sets);
+            if category == s.category && name_fr == s.name_fr {
+                self.new_sealed.remove(&s.id);
+                continue;
+            }
+            self.new_sealed.insert(
+                s.id.clone(),
+                SealedUpdate {
+                    id: s.id.clone(),
+                    set_id: s.set_id.clone(),
+                    name_fr,
+                    name_en: s.name_en.clone(),
+                    category: category.as_str().to_string(),
+                    ean_barcode: None,
+                    language: s.language.as_str().to_string(),
+                },
+            );
+        }
+    }
+
+    /// Scellés du catalogue tel qu'il sera publié. `known` : ceux de la base.
+    pub fn sealed_refs(&self, known: &[SealedProduct]) -> Vec<SealedRef> {
+        let refs = known.iter().filter(|s| self.sealed.contains(&s.id) && !self.new_sealed.contains_key(&s.id)).map(|s| {
+            SealedRef { id: s.id.clone(), name_en: s.name_en.clone(), category: s.category.as_str().to_string() }
+        });
+        let new = self.new_sealed.values().map(|s| SealedRef {
+            id: s.id.clone(),
+            name_en: s.name_en.clone(),
+            category: s.category.clone(),
+        });
+        refs.chain(new).collect()
+    }
+
+    /// Ajoute les scellés que seul Cardmarket connaît. Quand TCGplayer finit par avoir le même, sa fiche
+    /// (image, code-barres) prend la suite et la collection suit.
+    pub fn add_cardmarket_sealed(&mut self, found: &SealedMatches, today: NaiveDate) {
+        let from_cardmarket: HashMap<i64, String> = self
+            .sealed
+            .iter()
+            .chain(self.new_sealed.keys())
+            .filter_map(|id| Some((cardmarket_id(id)?, id.clone())))
+            .collect();
+        for (id, product) in found.links.iter().filter(|(id, _)| cardmarket_id(id).is_none()) {
+            let Some(double) = from_cardmarket.get(product) else { continue };
+            self.sealed.remove(double);
+            self.new_sealed.remove(double);
+            self.moved_sealed.insert(double.clone(), id.clone());
+        }
+        for m in &found.missing {
+            let id = m.catalog_id();
+            let recent = m.added.is_some_and(|d| (today - d).num_days() < CARDMARKET_DELAY_DAYS);
+            // Une fiche déjà ajoutée est refaite : son extension est parfois reconnue plus tard.
+            let known = self.new_sealed.contains_key(&id);
+            if !known && (recent || self.sealed.contains(&id) || self.moved_sealed.contains_key(&id)) {
+                continue;
+            }
+            let name = if m.japanese { format!("{} (JP)", m.name.replace(" JP ", " ")) } else { m.name.clone() };
+            self.new_sealed.insert(
+                id.clone(),
+                SealedUpdate {
+                    id,
+                    set_id: m.set_id.clone().filter(|s| self.sets.contains_key(s)),
+                    name_fr: name.clone(),
+                    name_en: name,
+                    category: m.category.as_str().to_string(),
+                    ean_barcode: None,
+                    language: if m.japanese { "JP" } else { "FR" }.to_string(),
                 },
             );
         }
@@ -917,6 +1141,7 @@ impl Builder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cardmarket_sealed::MissingSealed;
     use crate::tcgplayer_cards::TcgField;
     use pricedex_domain::TcgGame;
 
@@ -1099,7 +1324,113 @@ mod tests {
         assert_eq!((update.sets[0].id.as_str(), update.sets[0].code.as_str()), ("pkmn-jp-tcg800", "M8"));
         assert_eq!(update.sets[0].release_date.as_deref(), Some("2027-01-15"));
         assert_eq!(update.sealed.len(), 1);
-        assert_eq!((update.sealed[0].category.as_str(), update.sealed[0].name_fr.as_str()), ("booster_box", "M8 Booster Box (JP)"));
+        assert_eq!((update.sealed[0].category.as_str(), update.sealed[0].name_fr.as_str()), ("booster_box", "M8 Display Boosters (JP)"));
+    }
+
+    fn sealed(id: &str, fr: &str, en: &str, category: SealedCategory) -> SealedProduct {
+        SealedProduct {
+            id: id.into(),
+            game: TcgGame::Pokemon,
+            set_id: None,
+            name_fr: fr.into(),
+            name_en: en.into(),
+            category,
+            ean_barcode: None,
+            language: pricedex_domain::CardLanguage::Fr,
+            msrp_eur_cents: None,
+        }
+    }
+
+    fn named_set(id: &str, en: &str, fr: &str) -> CardSet {
+        CardSet { name_fr: fr.into(), ..set(id, en, "2025-05-30") }
+    }
+
+    #[test]
+    fn sealed_products_get_a_french_name() {
+        let sets = [
+            named_set("pkmn-sv10", "Destined Rivals", "Rivalités Destinées"),
+            named_set("pkmn-ex8", "Deoxys", "EX Deoxys"),
+            named_set("pkmn-ex1", "Ruby & Sapphire", "EX Rubis & Saphir"),
+            named_set("pkmn-dp2", "Mysterious Treasures", "Trésors Mystérieux"),
+        ];
+        let sets: Vec<&CardSet> = sets.iter().collect();
+        for (en, own, fr) in [
+            ("Destined Rivals Booster Box", None, "Rivalités Destinées Display Boosters"),
+            ("Destined Rivals: Togekiss 3-Pack Blister", None, "Rivalités Destinées: Togekiss Tripack 3 Boosters"),
+            ("EX Ruby & Sapphire Booster", None, "EX Rubis & Saphir Booster"),
+            // Le Pokémon garde son nom, l'extension prend le sien.
+            ("Deoxys Booster", Some("pkmn-ex8"), "EX Deoxys Booster"),
+            ("V Battle Deck: Zeraora vs. Deoxys", None, "V Deck Combat: Zeraora vs. Deoxys"),
+            ("Destined Rivals & Mysterious Treasures Bundle", None, "Rivalités Destinées & Trésors Mystérieux Bundle"),
+        ] {
+            assert_eq!(sealed_french_name(en, own, &sets), fr);
+        }
+        for (fr, en, right) in [
+            ("League Deck Combats [Set of 2]", "League Battle Decks [Set of 2]", "League Decks Combat [Set of 2]"),
+            ("Team Plasma Tin [EX Deoxys EX]", "Team Plasma Tin [Deoxys EX]", "Team Plasma Tin [Deoxys EX]"),
+            ("EX EX Deoxys Booster", "EX Deoxys Booster Pack", "EX Deoxys Booster"),
+            ("Rivalités Destinées Booster", "Destined Rivals Booster Pack", "Rivalités Destinées Booster"),
+        ] {
+            assert_eq!(repaired_french_name(fr, en, &sets), right);
+        }
+    }
+
+    #[test]
+    fn cardmarket_fills_in_what_tcgplayer_does_not_sell() {
+        let today = |day: u32| NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
+        let missing = |product: i64, name: &str, added: Option<NaiveDate>| MissingSealed {
+            product,
+            name: name.into(),
+            category: SealedCategory::Tin,
+            set_id: Some("pkmn-sv10".into()),
+            japanese: false,
+            added,
+        };
+        let shipped = [
+            sealed("pkmn-sealed-1", "Rivalités Destinées Booster", "Destined Rivals Booster Pack", SealedCategory::Tin),
+            sealed("pkmn-sealed-2", "Oddish Tin", "Oddish Tin", SealedCategory::Tin),
+        ];
+        let sets = || vec![named_set("pkmn-sv10", "Destined Rivals", "Rivalités Destinées")];
+        let ids = |list: &[SealedProduct]| list.iter().map(|s| s.id.clone()).collect::<HashSet<_>>();
+
+        let mut b = Builder::new(sets(), Vec::new(), ids(&shipped), CatalogUpdate::default());
+        b.correct_sealed(&shipped);
+        let found = SealedMatches {
+            missing: vec![
+                missing(500, "Destined Rivals: Mystery Tin", Some(today(1) - chrono::Days::new(60))),
+                missing(501, "Destined Rivals: Tout Neuf Tin", Some(today(1))),
+            ],
+            ..Default::default()
+        };
+        b.add_cardmarket_sealed(&found, today(20));
+        let first = b.finish();
+        let rows: Vec<(&str, &str, &str)> =
+            first.sealed.iter().map(|s| (s.id.as_str(), s.name_fr.as_str(), s.category.as_str())).collect();
+        assert_eq!(
+            rows,
+            [
+                ("pkmn-sealed-1", "Rivalités Destinées Booster", "blister"),
+                ("pkmn-sealed-cm500", "Rivalités Destinées: Mystery Tin", "tin"),
+            ],
+            "la fiche récente attend, le temps que TCGplayer ait la sienne",
+        );
+
+        // Le lendemain, le même contenu donne la même révision.
+        let mut known = shipped.to_vec();
+        known.push(sealed("pkmn-sealed-cm500", "Rivalités Destinées: Mystery Tin", "Destined Rivals: Mystery Tin", SealedCategory::Tin));
+        let mut b = Builder::new(sets(), Vec::new(), ids(&known), first.clone());
+        b.correct_sealed(&shipped);
+        b.add_cardmarket_sealed(&found, today(21));
+        assert_eq!(b.finish().revision, first.revision);
+
+        // TCGplayer finit par vendre le même produit : une seule fiche, la collection suit.
+        let mut b = Builder::new(sets(), Vec::new(), ids(&known), first);
+        b.correct_sealed(&shipped);
+        let same = SealedMatches { links: BTreeMap::from([("pkmn-sealed-2".into(), 500)]), ..Default::default() };
+        b.add_cardmarket_sealed(&same, today(22));
+        let update = b.finish();
+        assert_eq!(update.sealed.len(), 1);
+        assert_eq!(update.moved_sealed, BTreeMap::from([("pkmn-sealed-cm500".into(), "pkmn-sealed-2".into())]));
     }
 
     #[test]
@@ -1131,6 +1462,9 @@ mod tests {
             ("Pitch Black Booster Bundle", Some(BoosterBundle)),
             ("Vivid Voltage Premium Checklane Blister [Luxray Line]", Some(Blister)),
             ("Wonderful Waters Mini Tin Display", Some(Tin)),
+            ("Destined Rivals Sleeved Booster Pack", Some(Blister)),
+            ("League Battle Deck Display [Mega Greninja ex]", Some(CollectionBox)),
+            ("V Battle Decks [Set of 2]", Some(CollectionBox)),
             ("30th Celebration Ultra-Premium Collection Set [Day & Night]", Some(CollectionBox)),
             ("Paradise Resort (World Championships 2026)", None),
             ("Code Card - White Flare Booster Pack", None),

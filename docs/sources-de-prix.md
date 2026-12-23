@@ -61,10 +61,21 @@ cote pas le produit. La valeur figée du catalogue n'est plus reprise au-delà d
 
 ## Scellés reliés à Cardmarket
 
-`match_sealed_to_cardmarket` (`market_sources.rs`) relie un scellé à son produit Cardmarket par son nom. Un mot
-de trop chez Cardmarket peut désigner un autre produit : « 30th Celebration » n'est pas « Celebrations »,
-« Costco » est une édition à part, et un carton « 24 Sleeved Booster » en contient 24 quand celui de
-TCGplayer en contient 144. Dans le doute, le scellé garde son prix américain.
+`match_sealed` (`cardmarket_sealed.rs`) relie un scellé à son produit Cardmarket. Les deux marchés ne nomment
+pas les produits pareil (« Destined Rivals: Togekiss Premium Checklane Blister », « Destined Rivals Single Pack
+Blister [Togekiss] ») : on compare à part le contenant, le nombre de boosters et le sujet, entre produits de
+la même extension. Ce sont les cartes déjà reliées qui disent quelle extension se cache derrière un numéro.
+
+- Un mot de trop peut désigner un autre produit : « 30th Celebration » n'est pas « Celebrations », « Costco »
+  est une édition à part, un carton « 24 Sleeved Booster » en contient 24 quand celui de TCGplayer en
+  contient 144. Dans le doute, le scellé garde son prix américain.
+- Une extension n'a qu'un display et qu'un booster ordinaires de chaque côté : c'est le même produit, quelle
+  que soit la traduction du nom japonais.
+- Une cote ne compte que si un autre prix la confirme, à un facteur 3 près. Un display ancien se vend une fois
+  par an, et sa tendance peut valoir 0,02 € : la moyenne des ventes la remplace, marquée « estimation », et
+  sinon le scellé n'a pas de cote.
+
+Les produits que seul Cardmarket vend entrent au catalogue : voir `docs/catalogue.md`.
 
 ## Lien vers la fiche Cardmarket
 
@@ -83,7 +94,7 @@ TCGdex ne donne aucune cote pour les cartes japonaises et pour une partie des ca
 anglaises. Le générateur du flux les rattache lui-même, chaque jour, à leur fiche Cardmarket :
 
 1. **Extension** : `crates/pricedex-importer/data/cardmarket_expansions.tsv` associe chaque extension du
-   catalogue à une extension Cardmarket (`idExpansion`). Le fichier est relu à la main ; un scellé du même
+   catalogue à une extension Cardmarket (`idExpansion`), ou à plusieurs. Le fichier est relu à la main ; un scellé du même
    `idExpansion` donne le nom de l'extension. Une extension absente du fichier est rattachée d'office si une
    seule extension Cardmarket lui ressemble nettement ; le journal du flux dit alors « à relire ».
 2. **Carte** : même nom (en anglais, celui de TCGplayer quand le catalogue n'a que le nom japonais) et même
@@ -94,7 +105,8 @@ anglaises. Le générateur du flux les rattache lui-même, chaque jour, à leur 
 4. **À défaut**, le prix de marché américain (ventes TCGplayer, copie publique tcgcsv.com), converti en euros
    et affiché comme tel (« TCGplayer, États-Unis »).
 
-Les cartes sans numéro (extensions japonaises de 2006-2008, `docs/catalogue.md`) se rattachent par leur nom seul.
+Les cartes sans numéro (extensions japonaises de 2006-2008, `docs/catalogue.md`) se rattachent par leur nom
+seul. Plusieurs cartes du même nom restent sans lien, sauf si leur nom dit leur place dans le deck.
 
 Relevé du 22 décembre 2026 : 29 388 cartes de plus cotées sur Cardmarket, 4 812 au prix américain. Il reste
 environ 1 600 cartes sans aucun prix, hors cartes numériques Pokémon Pocket.

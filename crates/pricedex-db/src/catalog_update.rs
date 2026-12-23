@@ -36,7 +36,8 @@ pub struct CatalogUpdate {
     /// Cartes en double : identifiant retiré → identifiant gardé.
     #[serde(default)]
     pub merged_cards: BTreeMap<String, String>,
-    /// Cartes à l'unité rangées à tort parmi les scellés : identifiant retiré → carte.
+    /// Scellés retirés : ceux qui étaient des cartes à l'unité, et ceux que Cardmarket seul avait avant
+    /// TCGplayer. Identifiant retiré → carte ou scellé qui le remplace.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub moved_sealed: BTreeMap<String, String>,
 }
@@ -144,12 +145,12 @@ pub(crate) fn follow_merged_cards(conn: &Connection) -> Result<usize, DbError> {
             [],
         )?;
     }
-    // Un scellé devenu carte change aussi de nature.
+    // Un scellé devenu carte change aussi de nature ; un scellé remplacé par un autre, non.
     for table in ["collection_entries", "price_alerts", "sold_entries"] {
         conn.execute(
             &format!(
                 "UPDATE {table} SET item_kind = 'card' WHERE item_kind = 'sealed' \
-                 AND catalog_id IN (SELECT new_id FROM catalog_aliases)"
+                 AND catalog_id IN (SELECT a.new_id FROM catalog_aliases a JOIN cards c ON c.id = a.new_id)"
             ),
             [],
         )?;
@@ -324,7 +325,7 @@ impl PriceDexDb {
                 "INSERT INTO sealed_products (id, game, set_id, name_fr, name_en, category, ean_barcode, language) \
                  VALUES (?1, 'pokemon', (SELECT id FROM card_sets WHERE id = ?2), ?3, ?4, ?5, ?6, ?7) \
                  ON CONFLICT(id) DO UPDATE SET name_fr = excluded.name_fr, name_en = excluded.name_en, \
-                 category = excluded.category, set_id = COALESCE(excluded.set_id, set_id), \
+                 category = excluded.category, language = excluded.language, set_id = COALESCE(excluded.set_id, set_id), \
                  ean_barcode = COALESCE(excluded.ean_barcode, ean_barcode)",
             )?;
             for s in &update.sealed {
@@ -337,9 +338,15 @@ impl PriceDexDb {
             let mut alias = tx.prepare("INSERT OR REPLACE INTO catalog_aliases (old_id, new_id) VALUES (?1, ?2)")?;
             // Un double n'est retiré que si la fiche gardée existe bien : jamais de carte perdue.
             let mut kept_card = tx.prepare("SELECT 1 FROM cards WHERE id = ?1")?;
+            let mut kept_sealed = tx.prepare("SELECT 1 FROM sealed_products WHERE id = ?1")?;
             let mut kept_set = tx.prepare("SELECT 1 FROM card_sets WHERE id = ?1")?;
-            for (old, new) in update.merged_cards.iter().chain(&update.moved_sealed) {
+            for (old, new) in &update.merged_cards {
                 if old != new && kept_card.exists(params![new])? {
+                    alias.execute(params![old, new])?;
+                }
+            }
+            for (old, new) in &update.moved_sealed {
+                if old != new && (kept_card.exists(params![new])? || kept_sealed.exists(params![new])?) {
                     alias.execute(params![old, new])?;
                 }
             }
@@ -596,6 +603,42 @@ mod tests {
             assert_eq!((entry.catalog_id.as_str(), entry.item_kind), ("jp-M9-1", ItemKind::Card));
             assert!(db.list_sealed_products().unwrap().iter().all(|s| s.id != "jp-sealed-7"));
         }
+    }
+
+    #[test]
+    fn a_sealed_replaced_by_its_twin_stays_a_sealed() {
+        let db = catalog();
+        let add = |id: &str, name: &str| SealedUpdate {
+            id: id.into(),
+            set_id: None,
+            name_fr: name.into(),
+            name_en: name.into(),
+            category: "tin".into(),
+            ean_barcode: None,
+            language: "FR".into(),
+        };
+        let first = CatalogUpdate { sealed: vec![add("sealed-cm5", "Oddish Tin")], ..update() };
+        db.apply_catalog_update(&first).unwrap();
+        db.upsert_collection_entry(&CollectionEntry { item_kind: ItemKind::Sealed, ..owned("e1", "sealed-cm5") }).unwrap();
+
+        // Le lendemain : la vraie fiche est arrivée, et une langue mal devinée est corrigée.
+        let japanese = SealedUpdate { language: "JP".into(), ..add("sealed-77", "Oddish Tin") };
+        let next = CatalogUpdate {
+            revision: "r2".into(),
+            sealed: vec![japanese],
+            moved_sealed: BTreeMap::from([("sealed-cm5".into(), "sealed-77".into())]),
+            ..update()
+        };
+        db.apply_catalog_update(&next).unwrap();
+        let entry = db.list_collection_entries(None).unwrap().remove(0);
+        assert_eq!((entry.catalog_id.as_str(), entry.item_kind), ("sealed-77", ItemKind::Sealed));
+        let sealed = db.list_sealed_products().unwrap();
+        assert!(sealed.iter().all(|s| s.id != "sealed-cm5"));
+
+        let french = CatalogUpdate { revision: "r3".into(), sealed: vec![add("sealed-77", "Oddish Tin")], ..update() };
+        db.apply_catalog_update(&french).unwrap();
+        let kept = db.list_sealed_products().unwrap().into_iter().find(|s| s.id == "sealed-77").unwrap();
+        assert_eq!(kept.language, CardLanguage::Fr);
     }
 
     #[test]

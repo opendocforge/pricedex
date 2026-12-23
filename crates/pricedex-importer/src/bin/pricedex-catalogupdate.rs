@@ -8,18 +8,23 @@
 //! Les images ne servent qu'à calculer l'empreinte lue par le scanner ; aucune n'est gardée.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{NaiveDate, Utc};
 use clap::Parser;
 use pricedex_db::catalog_update::{to_hex, CatalogUpdate};
-use pricedex_db::feed::PriceFeed;
+use pricedex_db::feed::{PriceFeed, PriceFeedEntry};
 use pricedex_db::PriceDexDb;
+use pricedex_domain::SealedProduct;
+use pricedex_importer::cardmarket_sealed::{match_sealed, quoted_products, LinkedCard, Markets};
 use pricedex_importer::catalog_builder::{wrong_images, Builder, Group};
 use pricedex_importer::download::load_or_fetch;
-use pricedex_importer::market_sources::{TcgcsvGroup, TcgcsvList, TCGCSV_API};
+use pricedex_importer::market_sources::{
+    CmPriceGuide, CmProductList, TcgcsvGroup, TcgcsvList, CARDMARKET_NONSINGLES_URL, CARDMARKET_PRICE_GUIDE_URL,
+    CARDMARKET_SINGLES_URL, TCGCSV_API,
+};
 use pricedex_importer::tcgplayer_cards::{short_number, TcgProduct, POKEMON, POKEMON_JAPAN};
 use pricedex_importer::{merge_tcgdex_set, TcgDexCardDetail, TcgDexClient, TcgDexSetDetail};
 use pricedex_vision::{compute_dhash_from_flat_bytes, stored_signature, VisualIndex};
@@ -47,6 +52,9 @@ struct Cli {
     /// Dossier des fichiers tcgcsv.com : lus s'ils y sont, sinon téléchargés et gardés
     #[arg(long)]
     tcgcsv_dir: Option<PathBuf>,
+    /// Dossier des fichiers Cardmarket : lus s'ils y sont, sinon téléchargés et gardés
+    #[arg(long)]
+    cardmarket_dir: Option<PathBuf>,
     #[arg(long)]
     skip_tcgdex: bool,
     /// Images résumées au plus en une fois (0 : aucune)
@@ -169,6 +177,48 @@ async fn read_japanese_names(builder: &mut Builder, client: &TcgDexClient) {
     }
 }
 
+/// Scellés que Cardmarket vend et que TCGplayer n'a pas. `links` : fiches Cardmarket et TCGplayer des
+/// cartes, d'après le flux de la veille.
+async fn read_cardmarket_sealed(
+    builder: &mut Builder,
+    client: &reqwest::Client,
+    dir: Option<&Path>,
+    known: &[SealedProduct],
+    groups: &[&Group],
+    links: &[PriceFeedEntry],
+) -> Result<(), String> {
+    let guide: CmPriceGuide = load_or_fetch(client, dir, "price_guide_6.json", CARDMARKET_PRICE_GUIDE_URL).await?;
+    let sealed: CmProductList =
+        load_or_fetch(client, dir, "products_nonsingles_6.json", CARDMARKET_NONSINGLES_URL).await?;
+    let singles: CmProductList = load_or_fetch(client, dir, "products_singles_6.json", CARDMARKET_SINGLES_URL).await?;
+    let refs = builder.sealed_refs(known);
+    let cards = links.iter().filter_map(|e| {
+        Some(LinkedCard {
+            set_id: builder.cards.get(&e.catalog_id)?.set_id.as_str(),
+            cardmarket: e.cm_product_id?,
+            tcgplayer: e.tcgplayer_id,
+        })
+    });
+    let found = match_sealed(&Markets {
+        sealed: &refs,
+        products: &sealed.products,
+        singles: &singles.products,
+        cards: cards.collect(),
+        set_names: builder.sets.values().map(|s| (s.id.as_str(), s.name_en.as_str())).collect(),
+        group_of: groups.iter().flat_map(|g| g.products.iter().map(|p| (p.product_id, g.info.group_id))).collect(),
+        group_names: groups.iter().map(|g| (g.info.group_id, g.info.name.as_str())).collect(),
+        quoted: quoted_products(&guide),
+    });
+    eprintln!(
+        "Cardmarket : {} scellés reliés, {} douteux, {} propres à Cardmarket",
+        found.links.len(),
+        found.unsure,
+        found.missing.len()
+    );
+    builder.add_cardmarket_sealed(&found, Utc::now().date_naive());
+    Ok(())
+}
+
 /// Résume l'image de chaque carte que le scanner ne connaît pas encore.
 async fn read_images(builder: &mut Builder, max: usize) {
     let index = VisualIndex::embedded();
@@ -215,25 +265,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         None => CatalogUpdate::default(),
     };
+    let shipped = db.list_sealed_products()?;
     if !previous.revision.is_empty() {
         db.apply_catalog_update(&previous)?;
     }
-    let mut products: HashMap<String, i64> = cli
+    let links: Vec<PriceFeedEntry> = cli
         .previous_feed
         .as_ref()
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|text| serde_json::from_str::<PriceFeed>(&text).ok())
-        .map(|feed| feed.entries.into_iter().filter_map(|e| Some((e.catalog_id, e.tcgplayer_id?))).collect())
+        .map(|feed| feed.entries)
         .unwrap_or_default();
+    let mut products: HashMap<String, i64> =
+        links.iter().filter_map(|e| Some((e.catalog_id.clone(), e.tcgplayer_id?))).collect();
     // Reliées à leur fiche par une image fautive.
     for [id, ..] in wrong_images() {
         products.remove(id);
     }
-    let before = (previous.sets.len(), previous.cards.len(), previous.merged_cards.len());
+    // Un scellé peut quitter la liste pour rejoindre une carte ou la fiche TCGplayer du même produit.
+    let count = |u: &CatalogUpdate| {
+        [u.sets.len(), u.cards.len(), u.merged_cards.len(), u.sealed.len() + u.moved_sealed.len()]
+    };
+    let before = count(&previous);
+    let known = db.list_sealed_products()?;
     let mut builder = Builder::new(
         db.list_sets(None)?,
         db.list_all_cards(500_000)?,
-        db.list_sealed_products()?.into_iter().map(|s| s.id).collect(),
+        known.iter().map(|s| s.id.clone()).collect(),
         previous,
     );
     builder.fix_images();
@@ -255,14 +313,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         builder.read_tcgplayer(&japan, &world, &products);
     }
+    builder.correct_sealed(&shipped);
+    let groups: Vec<&Group> = japan.iter().chain(&world).collect();
+    // Cardmarket en panne : les nouveaux scellés attendront demain.
+    if let Err(e) =
+        read_cardmarket_sealed(&mut builder, &http, cli.cardmarket_dir.as_deref(), &known, &groups, &links).await
+    {
+        eprintln!("⚠ Cardmarket : {e}");
+    }
     if cli.max_images > 0 {
         read_images(&mut builder, cli.max_images).await;
     }
 
     let update = builder.finish();
     // Une mise à jour est cumulative : elle ne peut que grandir. Sinon, une source a déraillé.
-    let after = (update.sets.len(), update.cards.len(), update.merged_cards.len());
-    if after.0 * 10 < before.0 * 9 || after.1 * 10 < before.1 * 9 || after.2 * 10 < before.2 * 9 {
+    let after = count(&update);
+    if after.iter().zip(&before).any(|(now, then)| now * 10 < then * 9) {
         return Err(format!("mise à jour plus petite que la veille : {before:?} → {after:?}").into());
     }
     let stats = db.apply_catalog_update(&update)?;
@@ -276,11 +342,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     eprintln!(
         "Catalogue {} : {} extensions et {} cartes changées, {} raretés, {} scellés, {} doublons retirés ({stats:?})",
         update.revision,
-        after.0,
-        after.1,
+        after[0],
+        after[1],
         update.rarities.values().map(Vec::len).sum::<usize>(),
         update.sealed.len(),
-        after.2,
+        after[2],
     );
     Ok(())
 }
