@@ -45,6 +45,7 @@ struct ConfidenceLine: View {
             Button { explained = true } label: {
                 HStack(spacing: 6) {
                     ConfidenceBars(level: Int(confidence.level), color: Obsidian.textPrimary, size: 13)
+                        .accessibilityHidden(true)
                     Text(verbatim: confidence.label)
                         .font(.app(.subheadline))
                         .foregroundStyle(Obsidian.textPrimary)
@@ -54,9 +55,6 @@ struct ConfidenceLine: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityLabel(Text(verbatim: confidence.label))
             .accessibilityHint("Savoir pourquoi")
             .alert(Text(verbatim: confidence.label), isPresented: $explained) {
                 Button("Fermer", role: .cancel) {}
