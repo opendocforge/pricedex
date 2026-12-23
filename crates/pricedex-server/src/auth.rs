@@ -104,11 +104,8 @@ impl RateLimiter {
     pub fn record(&self, key: &str) {
         let now = Instant::now();
         let mut hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
-        // Ménage des fenêtres expirées pour que la table ne grossisse pas sans fin.
-        if hits.len() > 10_000 {
-            let window = self.window;
-            hits.retain(|_, (start, _)| now.duration_since(*start) < window);
-        }
+        // Les fenêtres expirées sont oubliées aussitôt : une adresse n'est pas gardée plus longtemps.
+        hits.retain(|_, (start, _)| now.duration_since(*start) < self.window);
         let slot = hits.entry(key.to_string()).or_insert((now, 0));
         if now.duration_since(slot.0) >= self.window {
             *slot = (now, 0);
@@ -131,6 +128,8 @@ pub struct AuthLimits {
     pub attempts_per_ip: RateLimiter,
     /// E-mails envoyés à une même adresse : 3 par heure.
     pub mails_per_account: RateLimiter,
+    /// Signalements de prix par adresse : 20 par heure.
+    pub reports_per_ip: RateLimiter,
 }
 
 impl Default for AuthLimits {
@@ -140,6 +139,7 @@ impl Default for AuthLimits {
             failures_per_account: RateLimiter::new(10, window),
             attempts_per_ip: RateLimiter::new(60, window),
             mails_per_account: RateLimiter::new(3, Duration::from_secs(60 * 60)),
+            reports_per_ip: RateLimiter::new(20, Duration::from_secs(60 * 60)),
         }
     }
 }

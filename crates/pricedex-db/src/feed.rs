@@ -7,8 +7,8 @@
 use std::collections::{BTreeMap, HashSet};
 
 use chrono::{DateTime, Duration, Utc};
-use pricedex_domain::{CardFinish, CardLanguage, Currency, ItemKind, PriceSource};
-use rusqlite::{params, OptionalExtension};
+use pricedex_domain::{CardFinish, CardLanguage, Currency, ItemKind, KnownPrices, PriceConfidence, PriceSource};
+use rusqlite::{params, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 
 use crate::{DbError, PriceDexDb};
@@ -28,6 +28,12 @@ pub struct PriceFeed {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
     pub entries: Vec<PriceFeedEntry>,
+}
+
+/// Date du flux dont viennent les niveaux de confiance : une app qui les découvre les lit dans le flux du
+/// jour, déjà appliqué.
+fn confidence_key(language: Option<&str>) -> String {
+    format!("{}_confidence", stamp_key(language))
 }
 
 /// Où est gardée la date du dernier flux appliqué : celui d'une langue ajoutée a la sienne.
@@ -156,6 +162,27 @@ impl PriceFeedEntry {
             .map(|c| (c, false))
     }
 
+    /// À quel point la cote de [`Self::reference`], ou à défaut le prix américain, colle aux ventes.
+    pub fn confidence(&self) -> Option<PriceConfidence> {
+        let us = self.tp_market_usd.filter(|c| *c > 0).map(usd_to_eur_cents);
+        let Some((cents, estimated)) = self.reference() else {
+            return PriceConfidence::UsMarket.of_other(us?);
+        };
+        if estimated {
+            return PriceConfidence::Estimated.of_other(cents);
+        }
+        if self.cm_trend.is_none() && self.cm_avg7.is_none() && self.cm_avg1.is_none() {
+            return PriceConfidence::AskingPrice.of_other(cents);
+        }
+        PriceConfidence::of_trend(&KnownPrices {
+            trend: cents,
+            low: self.cm_low,
+            avg7: self.cm_avg7,
+            avg30: self.cm_avg30,
+            us,
+        })
+    }
+
     /// Retire les prix fictifs (« 9 999,99 € ») qu'aucun autre prix du même produit ne confirme : mieux
     /// vaut « sans prix » qu'un coffret à dix mille euros. Renvoie `true` si un prix a été retiré.
     pub fn drop_placeholders(&mut self) -> bool {
@@ -190,6 +217,20 @@ impl PriceFeedEntry {
     }
 }
 
+/// Range le niveau de confiance de chaque cote du flux.
+fn store_confidence(tx: &Transaction, feed: &PriceFeed) -> Result<(), DbError> {
+    let mut update =
+        tx.prepare("UPDATE market_refs SET confidence = ?2 WHERE catalog_id = ?1 AND confidence IS NOT ?2")?;
+    for e in &feed.entries {
+        update.execute(params![e.catalog_id, e.confidence().map(PriceConfidence::as_str)])?;
+    }
+    tx.execute(
+        "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+        params![confidence_key(feed.language.as_deref()), feed.generated_at.to_rfc3339()],
+    )?;
+    Ok(())
+}
+
 /// Résultat de l'application d'un flux.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FeedApplyStats {
@@ -205,10 +246,22 @@ impl PriceDexDb {
     }
 
     fn applied_feed(&self, language: Option<&str>) -> Result<Option<String>, DbError> {
+        self.meta(&stamp_key(language))
+    }
+
+    fn meta(&self, key: &str) -> Result<Option<String>, DbError> {
         let conn = self.lock()?;
-        conn.query_row("SELECT value FROM schema_meta WHERE key = ?1", params![stamp_key(language)], |r| r.get(0))
+        conn.query_row("SELECT value FROM schema_meta WHERE key = ?1", params![key], |r| r.get(0))
             .optional()
             .map_err(DbError::from)
+    }
+
+    /// À quel point la cote d'une carte ou d'un scellé colle aux ventes, d'après le dernier flux.
+    pub fn price_confidence(&self, catalog_id: &str) -> Result<Option<PriceConfidence>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare_cached("SELECT confidence FROM market_refs WHERE catalog_id = ?1")?;
+        let code: Option<Option<String>> = stmt.query_row(params![catalog_id], |r| r.get(0)).optional()?;
+        Ok(code.flatten().and_then(|c| PriceConfidence::from_str_code(&c)))
     }
 
     fn has_unquoted_new_cards(&self) -> Result<bool, DbError> {
@@ -235,6 +288,12 @@ impl PriceDexDb {
                 .unwrap_or(prev == stamp);
             only_new_cards = language.is_none() && prev == stamp && self.has_unquoted_new_cards()?;
             if is_stale && !only_new_cards {
+                if prev == stamp && self.meta(&confidence_key(language))?.as_deref() != Some(stamp.as_str()) {
+                    let mut conn = self.lock()?;
+                    let tx = conn.transaction()?;
+                    store_confidence(&tx, feed)?;
+                    tx.commit()?;
+                }
                 return Ok(FeedApplyStats {
                     skipped_already_applied: true,
                     ..Default::default()
@@ -448,6 +507,7 @@ impl PriceDexDb {
             }
         }
 
+        store_confidence(&tx, feed)?;
         tx.execute(
             "INSERT INTO schema_meta(key, value) VALUES (?1, ?2) \
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -518,6 +578,23 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(latest.price_cents, 31449);
+
+        // Une app mise à jour découvre les niveaux de confiance dans le flux du jour, déjà appliqué.
+        let product = PriceFeed {
+            generated_at: feed.generated_at + Duration::seconds(1),
+            entries: vec![PriceFeedEntry { cm_product_id: Some(7), ..feed.entries[0].clone() }],
+            ..feed
+        };
+        db.apply_price_feed(&product).unwrap();
+        assert_eq!(db.price_confidence(&id).unwrap(), Some(PriceConfidence::Confirmed));
+        let forget = "UPDATE market_refs SET confidence = NULL; \
+                      DELETE FROM schema_meta WHERE key = 'price_feed_generated_at_confidence'";
+        db.lock().unwrap().execute_batch(forget).unwrap();
+        let quotes = || db.price_history(ItemKind::Card, &id, CardLanguage::Fr, None).unwrap().len();
+        let before = quotes();
+        assert!(db.apply_price_feed(&product).unwrap().skipped_already_applied);
+        assert_eq!(db.price_confidence(&id).unwrap(), Some(PriceConfidence::Confirmed));
+        assert_eq!(quotes(), before);
 
         let again = db.apply_price_feed_json(&json).unwrap();
         assert!(again.skipped_already_applied);

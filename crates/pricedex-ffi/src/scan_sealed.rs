@@ -8,6 +8,8 @@ use pricedex_vision::{
     locate_product, normalize_barcode, parse_slab_qr_or_cert, read_slab_label, SealedIndex, SealedName, VisualIndex,
 };
 
+use chrono::Utc;
+
 use crate::{FfiError, FfiParsedSlab, FfiSealedCandidate, FfiSealedProduct, FfiSlabLabel, PriceDexEngine};
 
 #[uniffi::export]
@@ -64,6 +66,7 @@ impl PriceDexEngine {
     pub(crate) fn shown_sealed(&self, p: SealedProduct, quoted: Option<i64>) -> FfiSealedProduct {
         let catalog_value = p.catalog_value_cents();
         FfiSealedProduct {
+            price_confidence: quoted.and_then(|_| self.price_confidence(&p.id, Some(Utc::now()))),
             id: p.id,
             name: self.shown(p.name_fr, &p.name_en),
             name_en: p.name_en,

@@ -3,6 +3,7 @@ mod accounts;
 mod auth;
 mod connectors;
 mod mailer;
+mod price_reports;
 mod sync;
 
 use std::net::SocketAddr;
@@ -107,6 +108,7 @@ pub fn build_router(state: AppState) -> Router {
             get(export_account).delete(delete_account),
         )
         .merge(account_pages::routes())
+        .merge(price_reports::routes())
         .route("/api/v1/sync/collection", post(sync_collection))
         .route("/api/v1/share", post(create_public_share))
         .route("/api/v1/share/{share_id}", get(get_public_share_json))

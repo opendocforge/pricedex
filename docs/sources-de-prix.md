@@ -57,6 +57,27 @@ dont deux tirages portent le même nom gardent leur prix américain.
 
 Les règles sont dans `crates/pricedex-importer/src/versions.rs` et `cardmarket_versions.rs`.
 
+## Niveau de confiance
+
+Chaque cote d'au moins 0,50 € porte un niveau, montré par trois barres à côté du prix. Il vient des prix que le
+flux publie déjà (`crates/pricedex-domain/src/price_confidence.rs`) :
+
+- fiable : la tendance et les ventes des 7 et 30 derniers jours tiennent dans 25 %, l'annonce la moins chère
+  n'est pas plus de 2,5 fois sous la cote, et le marché américain est du même ordre ;
+- correcte : les prix s'accordent à 50 % près, ou seules les annonces sont connues ;
+- fragile : ventes ou annonces contradictoires, cote reconstituée, prix américain converti ou simple annonce.
+
+`pricedex-accuracy` mesure ce que vaut ce niveau : il compare la cote d'un jour aux ventes apparues ensuite dans
+les guides Cardmarket des jours suivants. Mesure du 19 au 23 décembre 2026, sur 7 636 cartes d'au moins 2 € :
+
+| Niveau | Cartes | Écart médian avec les ventes suivantes |
+| --- | --- | --- |
+| fiable | 2 086 | 12 % |
+| correcte | 2 904 | 22 % |
+| fragile | 2 646 | 54 % |
+
+À refaire sur une période plus longue quand le flux aura plus d'historique, et avant de changer un seuil.
+
 ## Historique depuis février 2024 (marché américain)
 
 Cardmarket ne publie que les prix du jour : la courbe européenne commence le jour où le flux l'a relevée

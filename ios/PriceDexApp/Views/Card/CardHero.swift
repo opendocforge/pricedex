@@ -98,6 +98,7 @@ struct BourseHero: View {
                     .foregroundStyle(Obsidian.textSecondary)
                     .padding(.top, 6)
                 PriceText(cents: page.priceCents, font: .app(size: 34, .semibold)).tracking(-1.2).padding(.top, 12)
+                ConfidenceLine(confidence: page.card.priceConfidence)
                 if let recent = page.recent {
                     Text(verbatim: daysText(formatGain(recent.cents), recent.days))
                         .font(.app(.subheadline, .medium)).monospacedDigit()
@@ -146,6 +147,9 @@ struct VitrineHero: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 PriceText(cents: page.priceCents, font: .display(size: priceSize)).fixedSize()
             }
+            ConfidenceLine(confidence: page.card.priceConfidence)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.top, 6)
             if let range = page.range { PriceRangeBar(range: range).padding(.top, 22) }
         }
         .padding(.horizontal, 20)
@@ -236,6 +240,7 @@ struct ClasseurHero: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .trailing, spacing: 0) {
                     PriceText(cents: page.priceCents, font: .app(size: 28, .bold))
+                    ConfidenceLine(confidence: page.card.priceConfidence)
                     if let recent = page.recent {
                         Text(verbatim: daysText(formatPercent(recent.percent), recent.days))
                             .font(.app(.body, .semibold)).monospacedDigit()

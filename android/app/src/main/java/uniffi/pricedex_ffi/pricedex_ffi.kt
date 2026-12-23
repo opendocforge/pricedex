@@ -3978,7 +3978,11 @@ data class FfiCard (
     var `pokedexNumber`: kotlin.UInt?, 
     var `imageUrl`: kotlin.String?, 
     var `marketPriceEurCents`: kotlin.Long?, 
-    var `sales30d`: kotlin.UInt
+    var `sales30d`: kotlin.UInt, 
+    /**
+     * `None` sans cote, ou pour une carte à quelques centimes.
+     */
+    var `priceConfidence`: FfiPriceConfidence? = null
 ) {
     
     companion object
@@ -4003,6 +4007,7 @@ public object FfiConverterTypeFfiCard: FfiConverterRustBuffer<FfiCard> {
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterOptionalTypeFfiPriceConfidence.read(buf),
         )
     }
 
@@ -4019,7 +4024,8 @@ public object FfiConverterTypeFfiCard: FfiConverterRustBuffer<FfiCard> {
             FfiConverterOptionalUInt.allocationSize(value.`pokedexNumber`) +
             FfiConverterOptionalString.allocationSize(value.`imageUrl`) +
             FfiConverterOptionalLong.allocationSize(value.`marketPriceEurCents`) +
-            FfiConverterUInt.allocationSize(value.`sales30d`)
+            FfiConverterUInt.allocationSize(value.`sales30d`) +
+            FfiConverterOptionalTypeFfiPriceConfidence.allocationSize(value.`priceConfidence`)
     )
 
     override fun write(value: FfiCard, buf: ByteBuffer) {
@@ -4036,6 +4042,7 @@ public object FfiConverterTypeFfiCard: FfiConverterRustBuffer<FfiCard> {
             FfiConverterOptionalString.write(value.`imageUrl`, buf)
             FfiConverterOptionalLong.write(value.`marketPriceEurCents`, buf)
             FfiConverterUInt.write(value.`sales30d`, buf)
+            FfiConverterOptionalTypeFfiPriceConfidence.write(value.`priceConfidence`, buf)
     }
 }
 
@@ -5766,6 +5773,54 @@ public object FfiConverterTypeFfiPriceChart: FfiConverterRustBuffer<FfiPriceChar
 
 
 
+/**
+ * À quel point une cote colle aux ventes.
+ */
+data class FfiPriceConfidence (
+    /**
+     * 3 : fiable, 2 : correcte, 1 : fragile.
+     */
+    var `level`: kotlin.UByte, 
+    /**
+     * « Cote fiable », dans la langue de l'app.
+     */
+    var `label`: kotlin.String, 
+    /**
+     * Pourquoi, et l'écart habituel avec les ventes.
+     */
+    var `explanation`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiPriceConfidence: FfiConverterRustBuffer<FfiPriceConfidence> {
+    override fun read(buf: ByteBuffer): FfiPriceConfidence {
+        return FfiPriceConfidence(
+            FfiConverterUByte.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiPriceConfidence) = (
+            FfiConverterUByte.allocationSize(value.`level`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`explanation`)
+    )
+
+    override fun write(value: FfiPriceConfidence, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`level`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterString.write(value.`explanation`, buf)
+    }
+}
+
+
+
 data class FfiPricePoint (
     var `recordedAtIso`: kotlin.String, 
     var `priceCents`: kotlin.Long, 
@@ -5971,7 +6026,8 @@ data class FfiSealedProduct (
      * `true` quand aucune cote n'existe pour ce produit : `market_price_eur_cents` est alors
      * la valeur relevée à l'import du catalogue, pas un prix de marché à jour.
      */
-    var `marketPriceIsEstimate`: kotlin.Boolean
+    var `marketPriceIsEstimate`: kotlin.Boolean, 
+    var `priceConfidence`: FfiPriceConfidence? = null
 ) {
     
     companion object
@@ -5991,6 +6047,7 @@ public object FfiConverterTypeFfiSealedProduct: FfiConverterRustBuffer<FfiSealed
             FfiConverterString.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeFfiPriceConfidence.read(buf),
         )
     }
 
@@ -6002,7 +6059,8 @@ public object FfiConverterTypeFfiSealedProduct: FfiConverterRustBuffer<FfiSealed
             FfiConverterOptionalString.allocationSize(value.`eanBarcode`) +
             FfiConverterString.allocationSize(value.`language`) +
             FfiConverterOptionalLong.allocationSize(value.`marketPriceEurCents`) +
-            FfiConverterBoolean.allocationSize(value.`marketPriceIsEstimate`)
+            FfiConverterBoolean.allocationSize(value.`marketPriceIsEstimate`) +
+            FfiConverterOptionalTypeFfiPriceConfidence.allocationSize(value.`priceConfidence`)
     )
 
     override fun write(value: FfiSealedProduct, buf: ByteBuffer) {
@@ -6014,6 +6072,7 @@ public object FfiConverterTypeFfiSealedProduct: FfiConverterRustBuffer<FfiSealed
             FfiConverterString.write(value.`language`, buf)
             FfiConverterOptionalLong.write(value.`marketPriceEurCents`, buf)
             FfiConverterBoolean.write(value.`marketPriceIsEstimate`, buf)
+            FfiConverterOptionalTypeFfiPriceConfidence.write(value.`priceConfidence`, buf)
     }
 }
 
@@ -6992,6 +7051,38 @@ public object FfiConverterOptionalTypeFfiParsedSlab: FfiConverterRustBuffer<FfiP
         } else {
             buf.put(1)
             FfiConverterTypeFfiParsedSlab.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeFfiPriceConfidence: FfiConverterRustBuffer<FfiPriceConfidence?> {
+    override fun read(buf: ByteBuffer): FfiPriceConfidence? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiPriceConfidence.read(buf)
+    }
+
+    override fun allocationSize(value: FfiPriceConfidence?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiPriceConfidence.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiPriceConfidence?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiPriceConfidence.write(value, buf)
         }
     }
 }

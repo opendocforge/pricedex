@@ -31,7 +31,8 @@ services:
         sync: false
       - key: EMAIL_FROM
         sync: false
-      # Jeton exigé par POST /api/v1/sync/prices/refresh (en-tête Authorization: Bearer).
+      # Jeton exigé par POST /api/v1/sync/prices/refresh (en-tête Authorization: Bearer) et par la page
+      # /admin/price-reports (prix signalés).
       # Absent = rafraîchissement manuel désactivé (le worker interne tourne toujours toutes les 6 h).
       - key: PRICEDEX_ADMIN_TOKEN
         generateValue: true

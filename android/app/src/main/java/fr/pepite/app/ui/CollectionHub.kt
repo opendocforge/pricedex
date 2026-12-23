@@ -251,14 +251,17 @@ private fun OwnedRow(item: OwnedItem, owned: OwnedCollection, onRemove: (OwnedIt
         Column(Modifier.widthIn(min = 76.dp), horizontalAlignment = Alignment.End) {
             val figures = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
             val priced = item.entry.totalMarketValueCents > 0L || owned.privacy
-            Text(
-                if (priced) owned.money(item.entry.totalMarketValueCents) else stringResource(R.string.no_quote_short),
-                style = figures,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (priced) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
-                maxLines = 1
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (priced && !owned.privacy) ConfidenceMark(item.confidence)
+                Text(
+                    if (priced) owned.money(item.entry.totalMarketValueCents) else stringResource(R.string.no_quote_short),
+                    style = figures,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (priced) ObsidianPalette.TextPrimary else ObsidianPalette.TextMuted,
+                    maxLines = 1
+                )
+            }
             delta?.let { Text(formatPercent(it), style = figures, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = gainColor(it), maxLines = 1) }
         }
     }
@@ -382,19 +385,25 @@ private fun WallCard(item: OwnedItem, owned: OwnedCollection, onRemove: (OwnedIt
             modifier = Modifier.fillMaxSize()
         )
         if (!owned.privacy && item.entry.totalMarketValueCents > 0L) {
-            Text(
-                formatGalleryPrice(item.entry.totalMarketValueCents, owned.currency),
-                fontSize = if (big) 20.sp else 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = ObsidianPalette.OnAccent,
-                maxLines = 1,
-                modifier = Modifier
+            Row(
+                Modifier
                     .align(Alignment.BottomStart)
                     .padding(6.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(ObsidianPalette.Accent)
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            )
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    formatGalleryPrice(item.entry.totalMarketValueCents, owned.currency),
+                    fontSize = if (big) 20.sp else 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ObsidianPalette.OnAccent,
+                    maxLines = 1
+                )
+                ConfidenceMark(item.confidence, ObsidianPalette.OnAccent, if (big) 14.dp else 10.dp)
+            }
         }
     }
 }

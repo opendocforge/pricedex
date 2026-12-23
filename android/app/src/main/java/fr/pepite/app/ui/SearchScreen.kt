@@ -654,12 +654,15 @@ private fun SearchCardRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 card.marketPriceEurCents?.let {
-                    Text(
-                        text = "${priceFlag(card.id)} ${formatCents(it)}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = ObsidianPalette.Gain,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${priceFlag(card.id)} ${formatCents(it)}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = ObsidianPalette.Gain,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        ConfidenceMark(card.priceConfidence)
+                    }
                 }
             }
             Surface(
@@ -727,13 +730,16 @@ private fun SearchSealedRow(
                 val priceCents = product.marketPriceEurCents
                 if (priceCents != null) {
                     // Sans cote : valeur relevée à l'import du catalogue, signalée comme estimation.
-                    Text(
-                        text = languageFlag(product.language) + " " +
-                            if (product.marketPriceIsEstimate) stringResource(R.string.estimated_price, formatCents(priceCents)) else formatCents(priceCents),
-                        color = if (product.marketPriceIsEstimate) ObsidianPalette.TextSecondary else ObsidianPalette.Gain,
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = languageFlag(product.language) + " " +
+                                if (product.marketPriceIsEstimate) stringResource(R.string.estimated_price, formatCents(priceCents)) else formatCents(priceCents),
+                            color = if (product.marketPriceIsEstimate) ObsidianPalette.TextSecondary else ObsidianPalette.Gain,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        ConfidenceMark(product.priceConfidence)
+                    }
                 } else {
                     Text(
                         text = stringResource(R.string.price_unavailable),

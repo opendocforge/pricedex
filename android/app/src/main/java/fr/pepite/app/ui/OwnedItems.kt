@@ -18,6 +18,7 @@ import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiCardSet
 import uniffi.pricedex_ffi.FfiPortfolioEntry
 import uniffi.pricedex_ffi.FfiPriceChange
+import uniffi.pricedex_ffi.FfiPriceConfidence
 import uniffi.pricedex_ffi.FfiSealedProduct
 import uniffi.pricedex_ffi.cardTone
 
@@ -34,7 +35,8 @@ internal data class OwnedItem(
     /** Extension d'une carte (avec sa note), ou type de scellé. */
     val subtitle: String,
     val imageUrl: String?,
-    val change: FfiPriceChange?
+    val change: FfiPriceChange?,
+    private val quoteConfidence: FfiPriceConfidence? = null
 ) {
     val isCard: Boolean get() = entry.itemKind == "card"
     val isGraded: Boolean get() = entry.gradedLabel != null
@@ -42,6 +44,9 @@ internal data class OwnedItem(
 
     /** Celle de la carte brute ne dit rien d'une carte gradée, ni d'une reverse ou d'une 1re édition. */
     private val ownChange: FfiPriceChange? get() = change?.takeIf { !isGraded && !entry.otherVersion }
+
+    /** Fiabilité de la cote ; inconnue pour une carte gradée ou une autre version. */
+    val confidence: FfiPriceConfidence? get() = quoteConfidence?.takeIf { !isGraded && !entry.otherVersion }
 
     /** Variation relevée. */
     val deltaPercent: Float? get() = ownChange?.deltaPercent
@@ -73,7 +78,8 @@ internal fun ownedItems(
                 box?.let { sealedCategoryLabel(context, it.category) }
             ).joinToString(", "),
             imageUrl = entry.imageUrl ?: card?.imageUrl ?: box?.let { sealedImageUrl(it.id) },
-            change = changes[priceChangeKey(entry.itemKind, entry.catalogId)]
+            change = changes[priceChangeKey(entry.itemKind, entry.catalogId)],
+            quoteConfidence = card?.priceConfidence ?: box?.priceConfidence
         )
     }
 }

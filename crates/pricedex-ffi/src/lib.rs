@@ -29,6 +29,7 @@ uniffi::setup_scaffolding!();
 
 mod collection_import;
 mod language_packs;
+mod price_confidence;
 mod scan_sealed;
 mod set_logos;
 mod types;
@@ -1247,6 +1248,7 @@ impl PriceDexEngine {
             .or_else(|| printed.iter().find(|p| Some(&p.image_url) == image_url.as_ref()).map(|p| p.language.clone()));
 
         let sales_30d = fr_history.last().map(|q| q.sales_30d).unwrap_or(0);
+        let price_confidence = self.price_confidence(&card.id, reference_quote.map(|q| q.recorded_at));
         Ok(FfiCardDetail {
             card: FfiCard {
                 id: card.id,
@@ -1262,6 +1264,7 @@ impl PriceDexEngine {
                 image_url,
                 market_price_eur_cents: reference_eur,
                 sales_30d,
+                price_confidence,
             },
             in_wishlist,
             floor_eur_cents: floor_eur,
@@ -2078,11 +2081,12 @@ impl PriceDexEngine {
             .db
             .latest_card_quote(&c.id, c.default_finish)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        let (price_eur, sales_30d) = match quote {
+        let (price_eur, sales_30d) = match &quote {
             Some(q) => (Some(self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur)), q.sales_30d),
             None => (None, 0),
         };
         Ok(FfiCard {
+            price_confidence: self.price_confidence(&c.id, quote.map(|q| q.recorded_at)),
             image_url: self.image_shown(&c.id, c.image_url),
             id: c.id,
             game: c.game.as_str().to_string(),

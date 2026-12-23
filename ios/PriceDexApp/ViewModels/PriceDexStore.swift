@@ -3,7 +3,7 @@ import SwiftUI
 import WidgetKit
 
 /// User-Agent des appels réseau : suit MARKETING_VERSION (ios/project.yml).
-private let pricedexUserAgent =
+let pricedexUserAgent =
     "Pepite-iOS/\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")"
 
 /// Le moteur Rust protège lui-même sa base (verrou interne) : on peut l'appeler hors du fil principal.

@@ -106,6 +106,7 @@ struct SealedResultPanel: View {
                 .monospacedDigit()
                 .foregroundStyle(Obsidian.textPrimary)
                 .padding(.top, 6)
+            ConfidenceLine(confidence: product.priceConfidence)
             if candidate.confidence < sureScanConfidence {
                 Text("À vérifier : ce produit ressemble à d'autres.")
                     .font(.app(.footnote, .semibold))

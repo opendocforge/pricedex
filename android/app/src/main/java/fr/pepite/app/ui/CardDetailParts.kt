@@ -7,7 +7,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,7 +36,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import fr.pepite.app.BuildConfig
 import fr.pepite.app.ui.theme.HairlineCard
 import fr.pepite.app.ui.theme.ObsidianPalette
 import uniffi.pricedex_ffi.FfiCard
@@ -361,20 +359,4 @@ internal fun CollapsibleSection(title: String, initiallyExpanded: Boolean, conte
         }
         if (expanded) content()
     }
-}
-
-/** Ticket GitHub prérempli pour signaler une cote erronée. */
-internal fun priceIssueUrl(context: Context, detail: FfiCardDetail, shownCents: Long): String {
-    val card = detail.card
-    val title = context.getString(R.string.price_issue_title, card.name, card.number).trim(' ', '#')
-    val body = context.getString(
-        R.string.price_issue_body,
-        card.name,
-        card.id,
-        formatEuroCents(shownCents),
-        detail.priceSource ?: "-",
-        detail.priceRecordedAtIso ?: "-",
-        BuildConfig.VERSION_NAME
-    )
-    return "https://github.com/opendocforge/pricedex/issues/new?title=${Uri.encode(title)}&body=${Uri.encode(body)}"
 }

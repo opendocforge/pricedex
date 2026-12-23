@@ -129,6 +129,7 @@ struct CatalogView: View {
                                 Text("\(priceFlag(card.id)) \(formatEuro(price))")
                                     .font(.app(.subheadline, .semibold)).monospacedDigit()
                                     .foregroundStyle(Obsidian.textPrimary)
+                                ConfidenceMark(confidence: card.priceConfidence)
                                 Text("Cardmarket")
                                     .font(.app(.caption2)).foregroundStyle(Obsidian.textMuted)
                             }
@@ -247,9 +248,12 @@ struct CatalogView: View {
                     .foregroundStyle(Obsidian.textMuted)
                     .lineLimit(1)
                 if let price = product.marketPriceEurCents {
-                    Text(product.marketPriceIsEstimate ? "≈ \(formatEuro(price))" : formatEuro(price))
-                        .font(.app(.subheadline, .semibold)).monospacedDigit()
-                        .foregroundStyle(product.marketPriceIsEstimate ? Obsidian.textSecondary : Obsidian.textPrimary)
+                    HStack(spacing: 6) {
+                        Text(product.marketPriceIsEstimate ? "≈ \(formatEuro(price))" : formatEuro(price))
+                            .font(.app(.subheadline, .semibold)).monospacedDigit()
+                            .foregroundStyle(product.marketPriceIsEstimate ? Obsidian.textSecondary : Obsidian.textPrimary)
+                        ConfidenceMark(confidence: product.priceConfidence)
+                    }
                 }
             }
             Spacer()

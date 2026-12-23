@@ -2425,13 +2425,20 @@ public struct FfiCard {
     public var imageUrl: String?
     public var marketPriceEurCents: Int64?
     public var sales30d: UInt32
+    /**
+     * `None` sans cote, ou pour une carte à quelques centimes.
+     */
+    public var priceConfidence: FfiPriceConfidence?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(id: String, game: String, setId: String, number: String, 
         /**
          * Nom à afficher, dans la langue de l'app (voir `PriceDexEngine::set_language`).
-         */name: String, nameEn: String, nameJp: String?, rarity: String, illustrator: String?, pokedexNumber: UInt32?, imageUrl: String?, marketPriceEurCents: Int64?, sales30d: UInt32) {
+         */name: String, nameEn: String, nameJp: String?, rarity: String, illustrator: String?, pokedexNumber: UInt32?, imageUrl: String?, marketPriceEurCents: Int64?, sales30d: UInt32, 
+        /**
+         * `None` sans cote, ou pour une carte à quelques centimes.
+         */priceConfidence: FfiPriceConfidence? = nil) {
         self.id = id
         self.game = game
         self.setId = setId
@@ -2445,6 +2452,7 @@ public struct FfiCard {
         self.imageUrl = imageUrl
         self.marketPriceEurCents = marketPriceEurCents
         self.sales30d = sales30d
+        self.priceConfidence = priceConfidence
     }
 }
 
@@ -2491,6 +2499,9 @@ extension FfiCard: Equatable, Hashable {
         if lhs.sales30d != rhs.sales30d {
             return false
         }
+        if lhs.priceConfidence != rhs.priceConfidence {
+            return false
+        }
         return true
     }
 
@@ -2508,6 +2519,7 @@ extension FfiCard: Equatable, Hashable {
         hasher.combine(imageUrl)
         hasher.combine(marketPriceEurCents)
         hasher.combine(sales30d)
+        hasher.combine(priceConfidence)
     }
 }
 
@@ -2531,7 +2543,8 @@ public struct FfiConverterTypeFfiCard: FfiConverterRustBuffer {
                 pokedexNumber: FfiConverterOptionUInt32.read(from: &buf), 
                 imageUrl: FfiConverterOptionString.read(from: &buf), 
                 marketPriceEurCents: FfiConverterOptionInt64.read(from: &buf), 
-                sales30d: FfiConverterUInt32.read(from: &buf)
+                sales30d: FfiConverterUInt32.read(from: &buf), 
+                priceConfidence: FfiConverterOptionTypeFfiPriceConfidence.read(from: &buf)
         )
     }
 
@@ -2549,6 +2562,7 @@ public struct FfiConverterTypeFfiCard: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.imageUrl, into: &buf)
         FfiConverterOptionInt64.write(value.marketPriceEurCents, into: &buf)
         FfiConverterUInt32.write(value.sales30d, into: &buf)
+        FfiConverterOptionTypeFfiPriceConfidence.write(value.priceConfidence, into: &buf)
     }
 }
 
@@ -6041,6 +6055,101 @@ public func FfiConverterTypeFfiPriceChart_lower(_ value: FfiPriceChart) -> RustB
 }
 
 
+/**
+ * À quel point une cote colle aux ventes.
+ */
+public struct FfiPriceConfidence {
+    /**
+     * 3 : fiable, 2 : correcte, 1 : fragile.
+     */
+    public var level: UInt8
+    /**
+     * « Cote fiable », dans la langue de l'app.
+     */
+    public var label: String
+    /**
+     * Pourquoi, et l'écart habituel avec les ventes.
+     */
+    public var explanation: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 3 : fiable, 2 : correcte, 1 : fragile.
+         */level: UInt8, 
+        /**
+         * « Cote fiable », dans la langue de l'app.
+         */label: String, 
+        /**
+         * Pourquoi, et l'écart habituel avec les ventes.
+         */explanation: String) {
+        self.level = level
+        self.label = label
+        self.explanation = explanation
+    }
+}
+
+
+
+extension FfiPriceConfidence: Equatable, Hashable {
+    public static func ==(lhs: FfiPriceConfidence, rhs: FfiPriceConfidence) -> Bool {
+        if lhs.level != rhs.level {
+            return false
+        }
+        if lhs.label != rhs.label {
+            return false
+        }
+        if lhs.explanation != rhs.explanation {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(level)
+        hasher.combine(label)
+        hasher.combine(explanation)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiPriceConfidence: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiPriceConfidence {
+        return
+            try FfiPriceConfidence(
+                level: FfiConverterUInt8.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                explanation: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiPriceConfidence, into buf: inout [UInt8]) {
+        FfiConverterUInt8.write(value.level, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.explanation, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPriceConfidence_lift(_ buf: RustBuffer) throws -> FfiPriceConfidence {
+    return try FfiConverterTypeFfiPriceConfidence.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPriceConfidence_lower(_ value: FfiPriceConfidence) -> RustBuffer {
+    return FfiConverterTypeFfiPriceConfidence.lower(value)
+}
+
+
 public struct FfiPricePoint {
     public var recordedAtIso: String
     public var priceCents: Int64
@@ -6439,6 +6548,7 @@ public struct FfiSealedProduct {
      * la valeur relevée à l'import du catalogue, pas un prix de marché à jour.
      */
     public var marketPriceIsEstimate: Bool
+    public var priceConfidence: FfiPriceConfidence?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -6449,7 +6559,7 @@ public struct FfiSealedProduct {
         /**
          * `true` quand aucune cote n'existe pour ce produit : `market_price_eur_cents` est alors
          * la valeur relevée à l'import du catalogue, pas un prix de marché à jour.
-         */marketPriceIsEstimate: Bool) {
+         */marketPriceIsEstimate: Bool, priceConfidence: FfiPriceConfidence? = nil) {
         self.id = id
         self.name = name
         self.nameEn = nameEn
@@ -6458,6 +6568,7 @@ public struct FfiSealedProduct {
         self.language = language
         self.marketPriceEurCents = marketPriceEurCents
         self.marketPriceIsEstimate = marketPriceIsEstimate
+        self.priceConfidence = priceConfidence
     }
 }
 
@@ -6489,6 +6600,9 @@ extension FfiSealedProduct: Equatable, Hashable {
         if lhs.marketPriceIsEstimate != rhs.marketPriceIsEstimate {
             return false
         }
+        if lhs.priceConfidence != rhs.priceConfidence {
+            return false
+        }
         return true
     }
 
@@ -6501,6 +6615,7 @@ extension FfiSealedProduct: Equatable, Hashable {
         hasher.combine(language)
         hasher.combine(marketPriceEurCents)
         hasher.combine(marketPriceIsEstimate)
+        hasher.combine(priceConfidence)
     }
 }
 
@@ -6519,7 +6634,8 @@ public struct FfiConverterTypeFfiSealedProduct: FfiConverterRustBuffer {
                 eanBarcode: FfiConverterOptionString.read(from: &buf), 
                 language: FfiConverterString.read(from: &buf), 
                 marketPriceEurCents: FfiConverterOptionInt64.read(from: &buf), 
-                marketPriceIsEstimate: FfiConverterBool.read(from: &buf)
+                marketPriceIsEstimate: FfiConverterBool.read(from: &buf), 
+                priceConfidence: FfiConverterOptionTypeFfiPriceConfidence.read(from: &buf)
         )
     }
 
@@ -6532,6 +6648,7 @@ public struct FfiConverterTypeFfiSealedProduct: FfiConverterRustBuffer {
         FfiConverterString.write(value.language, into: &buf)
         FfiConverterOptionInt64.write(value.marketPriceEurCents, into: &buf)
         FfiConverterBool.write(value.marketPriceIsEstimate, into: &buf)
+        FfiConverterOptionTypeFfiPriceConfidence.write(value.priceConfidence, into: &buf)
     }
 }
 
@@ -8007,6 +8124,30 @@ fileprivate struct FfiConverterOptionTypeFfiParsedSlab: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeFfiParsedSlab.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeFfiPriceConfidence: FfiConverterRustBuffer {
+    typealias SwiftType = FfiPriceConfidence?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFfiPriceConfidence.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFfiPriceConfidence.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
