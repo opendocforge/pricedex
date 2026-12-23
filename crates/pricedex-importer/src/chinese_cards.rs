@@ -262,7 +262,6 @@ mod tests {
             category_name: category.into(),
             id_expansion: expansion,
             date_added: Some("2025-05-15 10:00:00".into()),
-            ..Default::default()
         }
     }
 

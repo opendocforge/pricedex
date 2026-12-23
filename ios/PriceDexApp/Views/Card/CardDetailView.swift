@@ -132,7 +132,7 @@ struct CardDetailSheetView: View {
             }
             VStack(alignment: .leading, spacing: 16) {
                 if page.priceCents == nil {
-                    Text(verbatim: Self.priceProvenance(source: nil, recordedAtIso: nil, noPriceReason: d.noPriceReason).text)
+                    Text(verbatim: Self.noPriceText(d))
                         .font(.app(.subheadline))
                         .foregroundStyle(Obsidian.textSecondary)
                 }
@@ -147,8 +147,12 @@ struct CardDetailSheetView: View {
                 )
                 if style == .bourse { copies(d) }
                 priceSources(d)
-                // Même illustration dans l'autre langue (FR ↔ JP).
-                if let other = versions.first { otherVersionRow(other) }
+                // Même illustration dans les autres langues : une ligne chacune, la plus ressemblante.
+                if !versions.isEmpty {
+                    VStack(spacing: 8) {
+                        ForEach(oneByLanguage(versions), id: \.id) { otherVersionRow($0) }
+                    }
+                }
                 if let threshold = alertThresholdCents { quickAlertCard(d, threshold: threshold) }
                 marketLinks(d)
                 priceTables(d)
@@ -528,6 +532,13 @@ struct CardDetailSheetView: View {
         return components?.url
     }
 
+    /// Pourquoi la carte n'a pas de cote, avec celle de la version japonaise comme repère quand elle existe.
+    static func noPriceText(_ d: FfiCardDetail) -> String {
+        let reason = priceProvenance(source: nil, recordedAtIso: nil, noPriceReason: d.noPriceReason).text
+        guard let reference = d.japaneseReference?.marketPriceEurCents else { return reason }
+        return reason + ". " + tr("La version japonaise vaut \(formatEuro(reference)) : c'est un repère, il ne compte pas dans ton total.")
+    }
+
     /// « Cardmarket, tendance, relevé le 12/12/2026 » ; signale un prix de plus de 7 jours.
     static func priceProvenance(source: String?, recordedAtIso: String?, noPriceReason: String? = nil) -> (text: String, stale: Bool) {
         let label: String
@@ -541,6 +552,7 @@ struct CardDetailSheetView: View {
         case .none:
             switch noPriceReason {
             case "pocket": return (tr("Carte du jeu mobile Pocket : elle ne se vend pas, donc pas de cote"), false)
+            case "language": return (tr("Pas encore de cote pour les cartes de cette langue"), false)
             default: return (tr("Aucune cote relevée pour cette carte"), false)
             }
         case .some(let other): label = other

@@ -74,6 +74,42 @@ planches japonaises… Ils entrent au catalogue avec le numéro de leur fiche (`
 - La catégorie des scellés du catalogue livré est relue d'après leur nom (« Booster Pack » était rangé parmi
   les « Tins »), et les noms français fautifs sont réparés.
 
+## Cartes coréennes et chinoises
+
+Elles ne sont pas dans le catalogue livré : l'utilisateur les ajoute, langue par langue, depuis Collection
+(« Autres langues »). Le même travail quotidien publie dans `languages/`, sur la branche `price-feed` :
+
+- `packs.json` : le sommaire, avec la révision de chaque langue et son nombre de cartes ;
+- `pack-kr.json`, `pack-tw.json`, `pack-cn.json` : extensions, cartes et scellés de la langue ;
+- `prices-cn.json` : cotes en euros des cartes en chinois simplifié ;
+- `LICENSE-PTCG-database.txt` : la licence du catalogue libre, qui doit accompagner ses données.
+
+À chaque synchronisation, l'app met à jour les langues installées dont la révision a changé. Elle installe
+aussi une langue que la collection contient déjà (sauvegarde restaurée, autre appareil). Retirer une langue
+garde les cartes de la collection, des souhaits et des alertes.
+
+| Langue | Source | Cote |
+|---|---|---|
+| Coréen, chinois traditionnel | [PTCG-database](https://github.com/type-null/PTCG-database) (licence MIT) | aucune ; celle de la carte japonaise de même dessin sert de repère et ne compte pas dans le total |
+| Chinois simplifié | listes publiques de Cardmarket | Cardmarket ; ni numéro ni image |
+
+Code : `crates/pricedex-importer/src/asian_cards.rs` et `chinese_cards.rs`, programme `pricedex-langpacks`,
+format `crates/pricedex-db/src/language_packs.rs`. Une source en panne, ou qui rend 10 % de cartes en moins,
+laisse le fichier de la veille en place.
+
+Le nom français vient de l'espèce ou de la carte japonaise. Quand une extension ou un Dresseur n'a pas de nom,
+le journal du travail le signale ; il s'ajoute à la main dans `crates/pricedex-importer/data/` :
+
+- `asian_sets.tsv` : noms des extensions coréennes et taïwanaises ;
+- `asian_trainers.tsv` : noms des Dresseurs, Objets et Énergies ;
+- `chinese_sets.tsv` : extensions en chinois simplifié que Cardmarket ne nomme pas.
+
+```bash
+scripts/fetch-open-cards.sh /tmp/open-cards
+cargo run --release -p pricedex-importer --bin pricedex-langpacks -- \
+  --catalog /tmp/catalog.db --source /tmp/open-cards --cardmarket-dir /tmp/cardmarket --out /tmp/languages
+```
+
 ## Essayer sur sa machine
 
 ```bash

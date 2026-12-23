@@ -9,7 +9,7 @@ use pricedex_db::{
     multitcg::seed_multitcg_catalog, seed::seed_pokemon_starter_catalog, PriceDexDb,
 };
 use pricedex_domain::{
-    card_image_in, foreign_names, AlertDirection, Binder, BinderMode, Card, CardCondition, CardFinish, CardLanguage,
+    card_image_in, foreign_names, single_language, AlertDirection, Binder, BinderMode, Card, CardCondition, CardFinish, CardLanguage,
     CollectionEntry, Currency, GradedInfo, GradingCompany, ItemKind, PriceAlert, PriceQuote,
     PriceSource, TcgGame, PRINTED_LANGUAGES,
 };
@@ -28,6 +28,7 @@ use uuid::Uuid;
 uniffi::setup_scaffolding!();
 
 mod collection_import;
+mod language_packs;
 mod scan_sealed;
 mod set_logos;
 mod types;
@@ -200,8 +201,8 @@ impl PriceDexEngine {
         cards.into_iter().map(|c| self.card_with_price(c)).collect()
     }
 
-    /// La même illustration dans l'autre langue (version japonaise d'une carte française, et
-    /// inversement), de la plus ressemblante à la moins ressemblante. Vide si rien de sûr.
+    /// La même illustration dans une autre langue : version japonaise d'une carte française et
+    /// inversement, puis coréenne et chinoises si l'utilisateur les a ajoutées. Vide si rien de sûr.
     pub fn list_card_versions(&self, card_id: String) -> Result<Vec<FfiCard>, FfiError> {
         let card = self
             .db
@@ -210,13 +211,10 @@ impl PriceDexEngine {
             .ok_or_else(|| FfiError::InvalidArgument {
                 msg: format!("carte introuvable : {card_id}"),
             })?;
-        let candidates = self
-            .db
-            .cards_sharing_name_or_dex(&card)
-            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        versions::other_language_versions(&card, candidates, 3)
+        self.versions_of(&card)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?
             .into_iter()
-            .map(|(c, _)| self.card_with_price(c))
+            .map(|c| self.card_with_price(c))
             .collect()
     }
 
@@ -1210,7 +1208,20 @@ impl PriceDexEngine {
                 .get_set(&card.set_id)
                 .map_err(|e| FfiError::Database { msg: e.to_string() })?;
             let pocket = set.is_some_and(|s| s.series.contains("Pocket"));
-            Some(if pocket { "pocket" } else { "unknown" })
+            // Aucune de nos sources ne cote ces deux langues.
+            let own_language = matches!(single_language(&card.id), Some(CardLanguage::Kr | CardLanguage::Tw));
+            Some(if pocket { "pocket" } else if own_language { "language" } else { "unknown" })
+        };
+        // Un repère, jamais compté dans les totaux.
+        let japanese_reference = match no_price_reason {
+            Some("language") => self
+                .db
+                .japanese_twin(&card.id)
+                .and_then(|id| id.map_or(Ok(None), |id| self.db.get_card_by_id(&id)))
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?
+                .map(|twin| self.card_with_price(twin))
+                .transpose()?,
+            _ => None,
         };
 
         let image_url = self.image_shown(&card.id, card.image_url);
@@ -1264,6 +1275,7 @@ impl PriceDexEngine {
             no_price_reason: no_price_reason.map(str::to_string),
             printed,
             shown_language,
+            japanese_reference,
         })
     }
 
@@ -2090,10 +2102,15 @@ impl PriceDexEngine {
             .db
             .sample_image_url_by_set()
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let twins = self
+            .db
+            .japanese_set_twins()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         Ok(sets
             .into_iter()
             .map(|s| FfiCardSet {
                 logo_url: set_logos::logo_for(&s.id)
+                    .or_else(|| set_logos::asian_logo(&s.id, twins.get(&s.id), &s.series))
                     .map(str::to_string)
                     .or_else(|| samples.get(&s.id).and_then(|url| set_logo_url(url, &s.id))),
                 release_date: s.release_date.map(|d| d.to_string()),

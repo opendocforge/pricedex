@@ -19,6 +19,35 @@ func copyLanguages(_ id: String, chosen: String) -> [String] {
     return codes.contains(chosen) ? codes : codes + [chosen]
 }
 
+/// Rang d'une extension dans les listes : occidentales, japonaises, puis coréennes et chinoises.
+func languageRank(_ setId: String) -> Int {
+    singleLanguages.firstIndex { setId.hasPrefix($0.0) }.map { $0 + 1 } ?? 0
+}
+
+/// Parmi les autres versions d'une carte, une par langue d'Asie. Une carte occidentale garde « JP » dans ses
+/// propres choix : seules les cartes d'une seule langue passent d'une fiche à l'autre pour le japonais.
+func asianTwins(_ id: String, versions: [FfiCard]) -> [FfiCard] {
+    oneByLanguage(versions.filter { version in
+        guard let language = singleLanguage(version.id) else { return false }
+        return language != "JP" || singleLanguage(id) != nil
+    })
+}
+
+/// La première version de chaque langue.
+func oneByLanguage(_ versions: [FfiCard]) -> [FfiCard] {
+    var seen: Set<String> = []
+    return versions.filter { seen.insert(singleLanguage($0.id) ?? "").inserted }
+}
+
+/// Filtres du catalogue, code et libellé. Les langues ajoutées à la demande n'ont le leur qu'une fois là.
+func catalogFilters(_ sets: [FfiCardSet]) -> [(code: String?, label: String)] {
+    let added = Set(sets.compactMap { singleLanguage($0.id) })
+    let asia = [("KR", "pokemon_kr", "Pokémon KR"), ("TW", "pokemon_tw", "Pokémon TW"), ("ZH", "pokemon_cn", "Pokémon CN")]
+    return [(nil, "Tous"), ("pokemon", "Pokémon"), ("pokemon_jp", "Pokémon JP")]
+        + asia.filter { added.contains($0.0) }.map { ($0.1, $0.2) }
+        + [("one_piece", "One Piece"), ("lorcana", "Lorcana")]
+}
+
 /// Drapeau d'une langue de carte ou de produit.
 func languageFlag(_ code: String) -> String {
     switch code.uppercased() {

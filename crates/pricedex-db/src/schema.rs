@@ -158,6 +158,12 @@ CREATE TABLE IF NOT EXISTS card_twins (
 
 CREATE INDEX IF NOT EXISTS idx_card_twins ON card_twins(twin_id);
 
+-- Extension coréenne ou taïwanaise -> extension japonaise dont elle reprend au moins la moitié des cartes.
+CREATE TABLE IF NOT EXISTS set_twins (
+    set_id TEXT PRIMARY KEY,
+    twin_id TEXT NOT NULL
+);
+
 -- Empreintes visuelles des cartes arrivées avec une mise à jour, pour le scanner.
 CREATE TABLE IF NOT EXISTS card_vectors (
     card_id TEXT PRIMARY KEY,

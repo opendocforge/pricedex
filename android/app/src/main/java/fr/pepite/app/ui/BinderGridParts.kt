@@ -578,7 +578,7 @@ internal fun SetListRow(set: FfiCardSet, ownedInSet: Int, onClick: () -> Unit) {
                         )
                         val details = listOfNotNull(
                             pluralStringResource(R.plurals.set_card_count, set.totalCards.toInt(), set.totalCards.toInt()),
-                            formatReleaseMonth(set.releaseDate),
+                            releaseLabel(set),
                             singleLanguage(set.id)?.let(::languageFlag)
                         ).joinToString(" · ")
                         Text(

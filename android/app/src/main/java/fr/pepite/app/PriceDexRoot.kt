@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import fr.pepite.app.ui.defaultAddLanguage
 import fr.pepite.app.ui.isOnboardingDone
 import fr.pepite.app.ui.cardGoals
+import fr.pepite.app.ui.LanguageOffer
 import fr.pepite.app.ui.OnboardingExit
 import fr.pepite.app.ui.OnboardingScreen
 import fr.pepite.app.ui.AnalyticsCsvSheet
@@ -401,6 +402,7 @@ fun PriceDexRoot(
                     focusSearch = searchRequested,
                     onSearchFocused = { searchRequested = false },
                     onImport = { showImportSheet = true },
+                    languages = LanguageOffer(vm.languagePacks, vm.busyLanguage, vm::addLanguage, vm::removeLanguage),
                     sets = vm.sets,
                     ownedBySet = vm.ownedBySet,
                     refreshTrigger = historyRevision,

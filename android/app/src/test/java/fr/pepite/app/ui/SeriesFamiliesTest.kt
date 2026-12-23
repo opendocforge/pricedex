@@ -30,6 +30,32 @@ class SeriesFamiliesTest {
     }
 
     @Test
+    fun koreanAndChineseSetsHaveTheirOwnSectionsBeforeTheOtherGames() {
+        val groups = groupSetsByFamily(
+            listOf(
+                set("op-op01", "One Piece", "2022-12-02"),
+                set("pkmn-cn-6001", "Chine · Écarlate & Violet (CSV)", "2025-01-16"),
+                set("pkmn-tw-SV1S", "Taïwan · Écarlate & Violet (SV)", null),
+                set("pkmn-kr-SV1S", "Corée · Écarlate & Violet (SV)", "2023-01-01"),
+            ),
+            "Autres"
+        )
+        assertEquals(
+            listOf(FamilySection.KOREA, FamilySection.TAIWAN, FamilySection.CHINA, FamilySection.OTHER),
+            groups.map { it.family.section }
+        )
+        assertEquals("Écarlate & Violet (SV)", groups.first().family.name)
+    }
+
+    @Test
+    fun onlyKnownReleaseDatesAreShown() {
+        // L'année seule pour la Corée ; pour la Chine, la date n'est que celle de la liste Cardmarket.
+        assertEquals("2023", releaseLabel(set("pkmn-kr-SV1S", "Corée · SV", "2023-01-01")))
+        assertNull(releaseLabel(set("pkmn-cn-6001", "Chine · CSV", "2025-01-16")))
+        assertNull(familyYears(listOf(set("pkmn-cn-6001", "Chine · CSV", "2025-01-16"))))
+    }
+
+    @Test
     fun otherGamesGoToTheOtherSection() {
         assertEquals(SeriesFamily("One Piece", FamilySection.OTHER), seriesFamily("One Piece", "op-op01", "Autres"))
         assertEquals(SeriesFamily("Autres", FamilySection.OTHER), seriesFamily(" ", "lorcana-1", "Autres"))

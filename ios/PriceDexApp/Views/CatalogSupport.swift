@@ -130,6 +130,16 @@ func formatReleaseMonth(_ isoDate: String?) -> String? {
     return monthYearFormatter.string(from: date)
 }
 
+/// Date de sortie à montrer. Des extensions coréennes, on ne connaît que l'année ; des chinoises, seulement
+/// l'arrivée dans la liste Cardmarket, qui ne sert qu'à les ranger.
+func releaseLabel(_ set: FfiCardSet) -> String? {
+    switch singleLanguage(set.id) {
+    case "KR": set.releaseDate.map { String($0.prefix(4)) }
+    case "ZH": nil
+    default: formatReleaseMonth(set.releaseDate)
+    }
+}
+
 /// Nombre avec séparateur de milliers (« 57 742 »), dans la langue de l'app.
 func formatCount<N: BinaryInteger>(_ value: N) -> String {
     Int(value).formatted(.number.locale(AppLanguage.locale))
@@ -342,6 +352,7 @@ func sealedCategoryLabel(_ code: String) -> String {
 
 func sealedGameCode(_ sealedId: String) -> String {
     if singleLanguage(sealedId) == "JP" { return "pokemon_jp" }
+    if singleLanguage(sealedId) == "ZH" { return "pokemon_cn" }
     if sealedId.hasPrefix("op-sealed-") || sealedId.hasPrefix("sealed-op") { return "one_piece" }
     if sealedId.hasPrefix("lorcana-sealed-") || sealedId.hasPrefix("sealed-lorcana") { return "lorcana" }
     return "pokemon"
@@ -431,7 +442,7 @@ func groupSealedBySet(_ products: [FfiSealedProduct], sets: [FfiCardSet], otherL
         .sorted { (setById[$0]?.releaseDate ?? "") > (setById[$1]?.releaseDate ?? "") }
         .compactMap { id -> SealedGroup? in
             guard let set = setById[id], let list = bySet[id] else { return nil }
-            return SealedGroup(id: id, title: set.name, subtitle: formatReleaseMonth(set.releaseDate), products: list)
+            return SealedGroup(id: id, title: set.name, subtitle: releaseLabel(set), products: list)
         }
     if !others.isEmpty {
         groups.append(SealedGroup(id: "other", title: otherLabel, subtitle: nil, products: others))

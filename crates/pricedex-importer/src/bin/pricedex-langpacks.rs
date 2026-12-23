@@ -180,5 +180,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("aucune langue à publier".into());
     }
     write_json(&cli.out.join("packs.json"), &index)?;
+    // La licence MIT du catalogue libre demande que sa mention accompagne les données.
+    std::fs::write(cli.out.join("LICENSE-PTCG-database.txt"), include_str!("../../data/LICENSE-PTCG-database.txt"))?;
     Ok(())
 }

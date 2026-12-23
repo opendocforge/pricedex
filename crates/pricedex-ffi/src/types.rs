@@ -445,14 +445,34 @@ pub struct FfiCardDetail {
     pub price_recorded_at_iso: Option<String>,
     /// Finition du catalogue (`normal`, `holo`, `alt_art`…), proposée par défaut à l'ajout.
     pub default_finish: String,
-    /// Sans cote, pourquoi : `pocket` (carte du jeu mobile, qui ne se vend pas) ou `unknown`. `None`
-    /// quand la carte a une cote.
+    /// Sans cote, pourquoi : `pocket` (carte du jeu mobile, qui ne se vend pas), `language` (carte
+    /// coréenne ou taïwanaise, que nos sources ne cotent pas) ou `unknown`. `None` quand la carte a une cote.
     pub no_price_reason: Option<String>,
     /// La carte dans chaque langue dont on a l'image. Vide pour une fiche d'une seule langue.
     pub printed: Vec<FfiPrintedCard>,
     /// La langue à montrer d'abord : celle des exemplaires possédés s'ils sont tous dans la même, sinon
     /// celle de l'image de la fiche.
     pub shown_language: Option<String>,
+    /// Pour une carte `language` : la japonaise de même dessin, dont la cote sert de repère.
+    #[uniffi(default = None)]
+    pub japanese_reference: Option<FfiCard>,
+}
+
+/// Une langue dont les cartes s'ajoutent à la demande.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiLanguagePack {
+    /// `KR`, `TW` ou `ZH`.
+    pub language: String,
+    /// Fichiers à télécharger, à côté du sommaire. `prices` : cotes propres à cette langue.
+    pub file: String,
+    pub prices: Option<String>,
+    pub sets: u32,
+    pub cards: u32,
+    pub sealed: u32,
+    pub installed: bool,
+    /// À télécharger sans attendre : une nouvelle version est parue, ou la collection contient des cartes de
+    /// cette langue que l'app ne connaît pas (sauvegarde restaurée, autre appareil).
+    pub outdated: bool,
 }
 
 /// Une carte dans une des langues qui partagent sa fiche.

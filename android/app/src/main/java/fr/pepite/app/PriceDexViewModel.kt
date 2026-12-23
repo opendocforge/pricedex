@@ -26,6 +26,7 @@ import uniffi.pricedex_ffi.FfiAddSealedRequest
 import uniffi.pricedex_ffi.FfiCard
 import uniffi.pricedex_ffi.FfiCardSet
 import uniffi.pricedex_ffi.FfiCatalogStats
+import uniffi.pricedex_ffi.FfiLanguagePack
 import uniffi.pricedex_ffi.FfiPortfolioAnalytics
 import uniffi.pricedex_ffi.FfiPortfolioSummary
 import uniffi.pricedex_ffi.FfiPriceAlert
@@ -106,6 +107,12 @@ class PriceDexViewModel(
     var isInstallingCatalog by mutableStateOf(EngineHolder.needsBundledData(application))
         private set
     var error by mutableStateOf<UserError?>(null)
+        private set
+    /** Langues dont les cartes s'ajoutent à la demande ; vide hors ligne. */
+    var languagePacks by mutableStateOf<List<FfiLanguagePack>>(emptyList())
+        private set
+    /** Langue en cours d'ajout ou de retrait. */
+    var busyLanguage by mutableStateOf<String?>(null)
         private set
 
     private var searchJob: Job? = null
@@ -222,12 +229,43 @@ class PriceDexViewModel(
             syncErrorMsg = null
             try {
                 val newCatalog = PriceFeedClient.syncCatalog(engine)
+                val newLanguages = PriceFeedClient.syncLanguages(engine)
+                languagePacks = PriceFeedClient.languagePacks(engine)
                 val res = PriceFeedClient.syncFromNetwork(engine)
                 priceFeedUpdatedAt = res.updatedAt
                 syncErrorMsg = res.error
-                if (newCatalog || res.updatedCards > 0) reload()
+                if (newCatalog || newLanguages || res.updatedCards > 0) reload()
             } finally {
                 isSyncingPrices = false
+            }
+        }
+    }
+
+    /** Ajoute les cartes d'une langue au catalogue. */
+    fun addLanguage(pack: FfiLanguagePack) = changeLanguages(pack, R.string.err_language_add) {
+        PriceFeedClient.installLanguage(engine, pack)
+    }
+
+    /** Retire les cartes d'une langue ; celles de la collection restent. */
+    fun removeLanguage(pack: FfiLanguagePack) = changeLanguages(pack, R.string.err_language_remove) {
+        io { engine.removeLanguagePack(pack.language) }
+        // Son filtre disparaît avec elle.
+        if (selectedCatalogGame?.startsWith("pokemon_") == true) selectCatalogGame(null)
+    }
+
+    private fun changeLanguages(pack: FfiLanguagePack, @StringRes failure: Int, change: suspend () -> Unit) {
+        if (busyLanguage != null) return
+        busyLanguage = pack.language
+        viewModelScope.launch {
+            try {
+                change()
+                languagePacks = PriceFeedClient.languagePacks(engine)
+                reload()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                error = UserError(text(failure), retry = { changeLanguages(pack, failure, change) })
+            } finally {
+                busyLanguage = null
             }
         }
     }

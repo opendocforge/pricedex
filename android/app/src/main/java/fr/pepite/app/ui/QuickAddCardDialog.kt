@@ -56,7 +56,7 @@ fun QuickAddCardDialog(
                 val price = marketPriceEurCents?.takeIf { it > 0L }
                     ?.let { stringResource(R.string.market_price_inline, formatCents(it)) }
                 Text(
-                    text = listOfNotNull("#$cardNumber", price).joinToString(" · "),
+                    text = listOfNotNull(numberTag(cardNumber), price).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = ObsidianPalette.TextMuted
                 )

@@ -15,14 +15,6 @@ struct CatalogView: View {
     @State private var selectedSealed: SealedRef?
     @State private var feedback: String?
 
-    private let games: [(code: String?, label: String)] = [
-        (nil, "Tous"),
-        ("pokemon", "Pokémon"),
-        ("pokemon_jp", "Pokémon JP"),
-        ("one_piece", "One Piece"),
-        ("lorcana", "Lorcana"),
-    ]
-
     private let sealedCategories: [(code: String?, label: String)] = [
         (nil, "Tout"),
         ("booster_box", "Displays"),
@@ -71,7 +63,7 @@ struct CatalogView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    ForEach(games, id: \.label) { game in
+                    ForEach(catalogFilters(store.sets), id: \.label) { game in
                         FilterChip(label: game.label, active: store.selectedGame == game.code, filled: true) {
                             store.setGame(game.code)
                         }

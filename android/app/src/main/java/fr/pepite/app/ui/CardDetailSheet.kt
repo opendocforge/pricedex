@@ -243,7 +243,7 @@ private fun CardDetailContent(
                     val side = Modifier.padding(horizontal = 20.dp)
                     if (page.priceCents == null) {
                         Text(
-                            stringResource(noPriceText(current.noPriceReason)),
+                            noPriceMessage(current),
                             style = MaterialTheme.typography.bodyMedium,
                             color = ObsidianPalette.TextSecondary,
                             modifier = side
@@ -278,9 +278,12 @@ private fun CardDetailContent(
 
                     PriceSources(current, onReport = { openExternalUrl(priceIssueUrl(context, current, page.priceCents ?: 0L)) }, modifier = side)
 
-                    // Même illustration dans l'autre langue (FR ↔ JP)
-                    versions.firstOrNull()?.let { other ->
-                        Box(side) { OtherVersionRow(other) { onOpenCard(other.id) } }
+                    // Même illustration dans les autres langues : une ligne chacune, la plus ressemblante.
+                    val otherLanguages = versions.distinctBy { singleLanguage(it.id) }
+                    if (otherLanguages.isNotEmpty()) {
+                        Column(side, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            otherLanguages.forEach { other -> OtherVersionRow(other) { onOpenCard(other.id) } }
+                        }
                     }
 
                     // Alerte en un geste, préremplie un peu sous la cote

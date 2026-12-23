@@ -308,7 +308,11 @@ fn series(language: CardLanguage, code: &str, full_name: &str) -> String {
 /// Année et rang de sortie d'une extension coréenne, d'après les identifiants de ses cartes. Le jour n'est pas
 /// connu : seuls l'année et l'ordre sont justes.
 fn korean_date(cards: &[&OpenCard]) -> Option<NaiveDate> {
-    let release = |id: &str| Some((id.get(2..6)?.parse().ok()?, id.get(6..9)?.parse::<u32>().ok()?));
+    let release = |id: &str| {
+        // « PR0000… » : carte promo dont l'année n'est pas donnée.
+        let year = id.get(2..6)?.parse().ok().filter(|year| *year > 1995)?;
+        Some((year, id.get(6..9)?.parse::<u32>().ok()?))
+    };
     let (year, rank) = cards.iter().filter_map(|c| release(&c.ko_id)).min()?;
     NaiveDate::from_yo_opt(year, rank.clamp(1, 365))
 }

@@ -444,8 +444,8 @@
         <item quantity="other">✓ %d cards added!</item>
     </plurals>
     <plurals name="set_card_count">
-        <item quantity="one">%d card</item>
-        <item quantity="other">%d cards</item>
+        <item quantity="one">%,d card</item>
+        <item quantity="other">%,d cards</item>
     </plurals>
 
     <!-- Scanner photo -->
@@ -578,6 +578,20 @@
     <string name="family_section_main">Main series</string>
     <string name="family_section_special">Specials</string>
     <string name="family_section_japan">Japan</string>
+    <string name="family_section_korea">Korea</string>
+    <string name="family_section_taiwan">Taiwan</string>
+    <string name="family_section_china">China</string>
+    <string name="other_languages">Other languages</string>
+    <string name="language_pack_kr">Korean cards</string>
+    <string name="language_pack_tw">Cards from Taiwan (Traditional Chinese)</string>
+    <string name="language_pack_zh">Cards from China (Simplified Chinese)</string>
+    <string name="language_pack_prices">Cardmarket prices, no pictures</string>
+    <string name="language_pack_no_prices">No price yet: the Japanese price is shown as a guide</string>
+    <string name="language_pack_add">Add: %s</string>
+    <string name="language_pack_remove">Remove: %s</string>
+    <string name="language_pack_source">Korean and Taiwanese cards: open catalogue PTCG-database, MIT License, © 2025 Weihang Ren.</string>
+    <string name="err_language_add">These cards could not be downloaded. Check your connection, then try again.</string>
+    <string name="err_language_remove">These cards could not be removed.</string>
     <string name="family_section_other">Other games</string>
     <plurals name="family_owned_cards">
         <item quantity="one">%d card</item>
@@ -673,6 +687,8 @@
     <string name="source_cardmarket_estimate">Cardmarket, estimate</string>
     <string name="price_estimate_note">An unusual sale skews today\'s trend: this price is the median of the other known prices.</string>
     <string name="no_price_pocket">Card from the Pocket mobile game: it is not sold, so it has no price</string>
+    <string name="no_price_language">No price yet for cards in this language</string>
+    <string name="no_price_japanese_reference">The Japanese version is worth %s: it is a guide and does not count in your total.</string>
     <string name="estimate_value">Estimate (%1$s)</string>
     <string name="market_price_inline">Market %1$s</string>
     <string name="sold_for">Sold %1$s</string>

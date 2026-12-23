@@ -174,7 +174,16 @@ internal fun priceProvenance(
 /** Pourquoi une carte n'a pas de cote (voir `no_price_reason` côté moteur). */
 internal fun noPriceText(reason: String?): Int = when (reason) {
     "pocket" -> R.string.no_price_pocket
+    "language" -> R.string.no_price_language
     else -> R.string.no_price_recorded
+}
+
+/** La même explication, avec la cote de la version japonaise comme repère quand elle existe. */
+@Composable
+internal fun noPriceMessage(detail: FfiCardDetail): String {
+    val reason = stringResource(noPriceText(detail.noPriceReason))
+    val reference = detail.japaneseReference?.marketPriceEurCents ?: return reason
+    return reason + ". " + stringResource(R.string.no_price_japanese_reference, formatEuroCents(reference))
 }
 
 /** Rang de rareté, d'après les libellés FR/EN/JP du catalogue. */

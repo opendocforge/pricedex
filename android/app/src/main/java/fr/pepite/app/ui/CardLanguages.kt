@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.sp
 import fr.pepite.app.R
 import fr.pepite.app.ui.theme.ObsidianPalette
 import java.util.Locale
+import uniffi.pricedex_ffi.FfiCard
+import uniffi.pricedex_ffi.FfiCardSet
 import uniffi.pricedex_ffi.FfiPrintedCard
 
 // Les langues d'une carte : lesquelles proposer, leur drapeau, leur nom.
@@ -44,6 +46,31 @@ internal fun singleLanguage(id: String): String? = SINGLE_LANGUAGES.firstOrNull 
 /** Langues à proposer pour un exemplaire de [id], avec celle déjà choisie. */
 internal fun copyLanguages(id: String, chosen: String): List<String> =
     (singleLanguage(id)?.let { listOf(it) } ?: CARD_LANGUAGES).let { if (chosen in it) it else it + chosen }
+
+/**
+ * Parmi les autres versions d'une carte, une par langue d'Asie. Une carte occidentale garde « JP » dans ses
+ * propres choix : seules les cartes d'une seule langue passent d'une fiche à l'autre pour le japonais.
+ */
+internal fun asianTwins(id: String, versions: List<FfiCard>): List<FfiCard> = versions
+    .filter { version ->
+        val language = singleLanguage(version.id)
+        language != null && (language != "JP" || singleLanguage(id) != null)
+    }
+    .distinctBy { singleLanguage(it.id) }
+
+/** Filtres du catalogue, code et libellé. Les langues ajoutées à la demande n'ont le leur qu'une fois là. */
+internal fun catalogFilters(sets: List<FfiCardSet>): List<Pair<String, String>> {
+    fun added(prefix: String) = sets.any { it.id.startsWith(prefix) }
+    return listOfNotNull(
+        "pokemon" to "Pokémon",
+        "pokemon_jp" to "Pokémon JP",
+        ("pokemon_kr" to "Pokémon KR").takeIf { added("pkmn-kr-") },
+        ("pokemon_tw" to "Pokémon TW").takeIf { added("pkmn-tw-") },
+        ("pokemon_cn" to "Pokémon CN").takeIf { added("pkmn-cn-") },
+        "one_piece" to "One Piece",
+        "lorcana" to "Lorcana"
+    )
+}
 
 /** Drapeau d'une langue de carte ou de produit. */
 internal fun languageFlag(code: String): String = when (code.uppercase()) {

@@ -79,11 +79,11 @@ final class Appearance {
 enum BarAppearance {
     /// Avant le premier affichage : réglages par défaut des barres à venir.
     static func install() {
-        let (tab, nav) = make()
+        let (tab, nav, top) = make()
         UITabBar.appearance().standardAppearance = tab
         UITabBar.appearance().scrollEdgeAppearance = tab
         UINavigationBar.appearance().standardAppearance = nav
-        UINavigationBar.appearance().scrollEdgeAppearance = nav
+        UINavigationBar.appearance().scrollEdgeAppearance = top
         UINavigationBar.appearance().compactAppearance = nav
     }
 
@@ -91,26 +91,29 @@ enum BarAppearance {
     /// les réglages par défaut, il faut les mettre à jour une à une.
     static func refresh() {
         install()
-        let (tab, nav) = make()
+        let bars = make()
         for scene in UIApplication.shared.connectedScenes {
-            for window in (scene as? UIWindowScene)?.windows ?? [] { apply(tab, nav, to: window) }
+            for window in (scene as? UIWindowScene)?.windows ?? [] { apply(bars, to: window) }
         }
     }
 
-    private static func apply(_ tab: UITabBarAppearance, _ nav: UINavigationBarAppearance, to view: UIView) {
+    /// `top` : la barre des titres quand la page est en haut, avec son grand titre.
+    private typealias Bars = (tab: UITabBarAppearance, nav: UINavigationBarAppearance, top: UINavigationBarAppearance)
+
+    private static func apply(_ bars: Bars, to view: UIView) {
         if let bar = view as? UITabBar {
-            bar.standardAppearance = tab
-            bar.scrollEdgeAppearance = tab
+            bar.standardAppearance = bars.tab
+            bar.scrollEdgeAppearance = bars.tab
         } else if let bar = view as? UINavigationBar {
-            bar.standardAppearance = nav
-            bar.scrollEdgeAppearance = nav
-            bar.compactAppearance = nav
+            bar.standardAppearance = bars.nav
+            bar.scrollEdgeAppearance = bars.top
+            bar.compactAppearance = bars.nav
         } else {
-            view.subviews.forEach { apply(tab, nav, to: $0) }
+            view.subviews.forEach { apply(bars, to: $0) }
         }
     }
 
-    private static func make() -> (UITabBarAppearance, UINavigationBarAppearance) {
+    private static func make() -> Bars {
         let c = Appearance.shared.colors
         let style = Appearance.shared.style
         func font(_ size: CGFloat, _ weight: Font.Weight) -> UIFont {
@@ -132,6 +135,12 @@ enum BarAppearance {
         nav.shadowColor = .clear
         nav.titleTextAttributes = [.foregroundColor: UIColor(hex: c.textPrimary), .font: font(17, .semibold)]
         nav.largeTitleTextAttributes = [.foregroundColor: UIColor(hex: c.textPrimary), .font: font(32, .bold)]
-        return (tab, nav)
+        // Depuis iOS 26, un fond coloré passe devant le grand titre et le cache : en haut de page, la barre est
+        // transparente, sur le fond de l'écran qui a la même couleur.
+        let top = UINavigationBarAppearance()
+        top.configureWithTransparentBackground()
+        top.titleTextAttributes = nav.titleTextAttributes
+        top.largeTitleTextAttributes = nav.largeTitleTextAttributes
+        return (tab, nav, top)
     }
 }

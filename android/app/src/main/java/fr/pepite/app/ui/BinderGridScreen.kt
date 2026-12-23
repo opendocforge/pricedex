@@ -107,6 +107,7 @@ internal fun BinderGridScreen(
     focusSearch: Boolean = false,
     onSearchFocused: () -> Unit = {},
     onImport: () -> Unit = {},
+    languages: LanguageOffer = LanguageOffer(),
     /** Recherche du catalogue (cartes et scellés), fusionnée dans Collection. */
     catalogQuery: String = "",
     onCatalogQueryChange: (String) -> Unit = {},
@@ -212,6 +213,10 @@ internal fun BinderGridScreen(
         runCatching { loadDestination(dest) }
     }
 
+    LaunchedEffect(sets) {
+        // La langue filtrée vient d'être retirée : la liste complète revient.
+        if (selectedGame != null && catalogFilters(sets).none { it.first == selectedGame }) selectedGame = null
+    }
     var setsForGame by remember(sets) { mutableStateOf(sets) }
     LaunchedEffect(sets, selectedGame) {
         val game = selectedGame
@@ -389,13 +394,7 @@ internal fun BinderGridScreen(
                     } else {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(
-                            listOf<Pair<String?, String>>(
-                                null to allGamesLabel,
-                                "pokemon" to "Pokémon",
-                                "pokemon_jp" to "Pokémon JP",
-                                "one_piece" to "One Piece",
-                                "lorcana" to "Lorcana"
-                            )
+                            listOf<Pair<String?, String>>(null to allGamesLabel) + catalogFilters(sets)
                         ) { (code, label) ->
                             val active = selectedGame == code
                             Surface(
@@ -449,19 +448,13 @@ internal fun BinderGridScreen(
                                 }
                             }
                         } else {
-                            familyGroups.groupBy { it.family.section }.forEach { (section, groups) ->
-                                item(key = "section_${section.name}") {
-                                    Text(
-                                        text = stringResource(section.titleRes),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = ObsidianPalette.TextPrimary,
-                                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-                                    )
-                                }
-                                items(groups, key = { "family_${it.family.section.name}_${it.family.name}" }) { group ->
-                                    FamilyRow(group, ownedBySet) { dest = CollectionDest.Family(group.family) }
-                                }
+                            val (otherGames, pokemon) = familyGroups.groupBy { it.family.section }.toList().partition { it.first == FamilySection.OTHER }
+                            val openFamily = { family: SeriesFamily -> dest = CollectionDest.Family(family) }
+                            pokemon.forEach { (section, groups) -> familySection(section, groups, ownedBySet, openFamily) }
+                            if (languages.packs.isNotEmpty() && selectedGame?.startsWith("pokemon") != false) {
+                                item(key = "languages") { LanguagePacks(languages) }
                             }
+                            otherGames.forEach { (section, groups) -> familySection(section, groups, ownedBySet, openFamily) }
                         }
                     }
                     }
@@ -635,7 +628,7 @@ internal fun BinderGridScreen(
                             text = listOfNotNull(
                                 pluralStringResource(R.plurals.series_set_count, familySets.size, familySets.size),
                                 familyYears(familySets),
-                                if (current.family.section == FamilySection.JAPAN) stringResource(R.string.family_section_japan) else null
+                                current.family.section.takeIf { it.country != null }?.let { stringResource(it.titleRes) }
                             ).joinToString(" · "),
                             style = MaterialTheme.typography.labelSmall,
                             color = ObsidianPalette.TextMuted

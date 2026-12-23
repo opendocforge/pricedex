@@ -54,6 +54,11 @@ final class PriceDexStore: ObservableObject {
     @Published var tradeItems: [FfiTradeItem] = []
     /// Vrai pendant l'installation du catalogue embarqué (premier lancement, nouveau catalogue).
     @Published var isInstallingCatalog: Bool = false
+    /// Langues dont les cartes s'ajoutent à la demande ; vide tant que le sommaire n'est pas lu.
+    @Published private(set) var languagePacks: [FfiLanguagePack] = []
+    /// Langue en cours d'ajout ou de retrait.
+    @Published private(set) var busyLanguage: String?
+    @Published private(set) var languageError: String?
     /// Échec de l'installation du catalogue, affiché avec « Réessayer ».
     @Published var catalogError: String?
 
@@ -420,7 +425,9 @@ final class PriceDexStore: ObservableObject {
         isSyncingPrices = true
         defer { isSyncingPrices = false }
         // Le catalogue d'abord : les nouvelles cartes sont cotées tout de suite.
-        let newCatalog = await syncCatalogFromNetwork()
+        let updatedCatalog = await syncCatalogFromNetwork()
+        let updatedLanguages = await syncLanguages()
+        let newCatalog = updatedCatalog || updatedLanguages
         guard let body = await Self.download(Self.defaultPriceFeedURL) else {
             priceSyncFailed = true
             if newCatalog { showNewCatalog() }
@@ -456,6 +463,85 @@ final class PriceDexStore: ObservableObject {
         return await Task.detached(priority: .userInitiated) {
             (try? box.engine.applyCatalogUpdateJson(json: update)) != nil
         }.value
+    }
+
+    // MARK: - Cartes coréennes et chinoises
+
+    /// Langues ajoutées par l'utilisateur : nouvelles cartes et cotes du jour. Une langue présente dans sa
+    /// collection sans être installée (sauvegarde restaurée) l'est ici. Vrai si quelque chose a changé.
+    private func syncLanguages() async -> Bool {
+        await readLanguagePacks()
+        var changed = false
+        for pack in languagePacks {
+            if pack.outdated {
+                if await install(pack) { changed = true }
+            } else if pack.installed, await applyPrices(of: pack) {
+                changed = true
+            }
+        }
+        if changed { await readLanguagePacks() }
+        return changed
+    }
+
+    /// Ce que le sommaire propose ; la liste d'avant reste affichée hors ligne.
+    private func readLanguagePacks() async {
+        guard let index = await Self.download(Self.languageFile("packs.json")),
+              let packs = try? engine.languagePacks(indexJson: index) else { return }
+        languagePacks = packs
+    }
+
+    private func install(_ pack: FfiLanguagePack) async -> Bool {
+        guard let cards = await Self.download(Self.languageFile(pack.file), timeout: 30) else { return false }
+        let box = EngineBox(engine: engine)
+        let added = await Task.detached(priority: .userInitiated) {
+            (try? box.engine.applyLanguagePackJson(json: cards)) != nil
+        }.value
+        if added { _ = await applyPrices(of: pack) }
+        return added
+    }
+
+    private func applyPrices(of pack: FfiLanguagePack) async -> Bool {
+        guard let file = pack.prices, let prices = await Self.download(Self.languageFile(file), timeout: 30) else { return false }
+        let box = EngineBox(engine: engine)
+        return await Task.detached(priority: .userInitiated) {
+            ((try? box.engine.applyPriceFeedJson(json: prices)) ?? 0) > 0
+        }.value
+    }
+
+    private static func languageFile(_ name: String) -> URL {
+        URL(string: PriceFeedClient.baseURL)!.appendingPathComponent("languages").appendingPathComponent(name)
+    }
+
+    /// Ajoute les cartes d'une langue au catalogue.
+    func addLanguage(_ pack: FfiLanguagePack) async {
+        await changeLanguages(pack, failure: tr("Ces cartes n'ont pas pu être téléchargées. Vérifie ta connexion, puis réessaie.")) {
+            await self.install(pack)
+        }
+    }
+
+    /// Retire les cartes d'une langue ; celles de la collection restent.
+    func removeLanguage(_ pack: FfiLanguagePack) async {
+        let box = EngineBox(engine: engine)
+        await changeLanguages(pack, failure: tr("Ces cartes n'ont pas pu être retirées.")) {
+            await Task.detached(priority: .userInitiated) {
+                (try? box.engine.removeLanguagePack(language: pack.language)) != nil
+            }.value
+        }
+    }
+
+    private func changeLanguages(_ pack: FfiLanguagePack, failure: String, change: () async -> Bool) async {
+        guard busyLanguage == nil else { return }
+        busyLanguage = pack.language
+        defer { busyLanguage = nil }
+        languageError = nil
+        guard await change() else {
+            languageError = failure
+            return
+        }
+        await readLanguagePacks()
+        let all = (try? engine.listSets()) ?? sets
+        if !catalogFilters(all).contains(where: { $0.code == selectedGame }) { selectedGame = nil }
+        showNewCatalog()
     }
 
     private func showNewCatalog() {

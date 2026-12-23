@@ -369,8 +369,12 @@ internal fun ScanResultPanel(
     var addError by remember(chosen.id) { mutableStateOf<String?>(null) }
     var slab by remember(outcome) { mutableStateOf(outcome.slab?.toChoice()) }
 
+    // La même carte dans les langues d'Asie, qui ont chacune leur fiche : choisir la langue change de carte.
+    var twins by remember(chosen.id) { mutableStateOf<List<FfiCard>>(emptyList()) }
+
     LaunchedEffect(chosen.id) {
         detail = onEngine { runCatching { engine.getCardDetail(chosen.id) }.getOrNull() }
+        twins = onEngine { runCatching { asianTwins(chosen.id, engine.listCardVersions(chosen.id)) }.getOrDefault(emptyList()) }
     }
     LaunchedEffect(Unit) {
         setNames = onEngine { runCatching { engine.listSets().associate { it.id to it.name } }.getOrDefault(emptyMap()) }
@@ -530,7 +534,7 @@ internal fun ScanResultPanel(
             modifier = Modifier.fillMaxWidth()
         )
         Text(
-            text = listOfNotNull(card?.setId?.let { setNames[it] ?: it.removePrefix("pkmn-").uppercase() }, "#${card?.number ?: chosen.number}", card?.rarity?.takeIf { it.isNotBlank() })
+            text = listOfNotNull(card?.setId?.let { setNames[it] ?: it.removePrefix("pkmn-").uppercase() }, numberTag(card?.number ?: chosen.number), card?.rarity?.takeIf { it.isNotBlank() })
                 .joinToString(" · "),
             style = MaterialTheme.typography.bodyMedium,
             color = ObsidianPalette.TextSecondary,
@@ -565,6 +569,16 @@ internal fun ScanResultPanel(
                             text = { Text("${languageFlag(code)} $code", color = ObsidianPalette.TextPrimary) },
                             onClick = {
                                 chosenLanguage = code
+                                languageMenu = false
+                            }
+                        )
+                    }
+                    twins.forEach { twin ->
+                        val code = singleLanguage(twin.id).orEmpty()
+                        DropdownMenuItem(
+                            text = { Text("${languageFlag(code)} $code", color = ObsidianPalette.TextPrimary) },
+                            onClick = {
+                                chosen = ChosenCard(twin.id, twin.name, twin.number, chosen.confidence)
                                 languageMenu = false
                             }
                         )

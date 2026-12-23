@@ -19,6 +19,31 @@ final class CardLanguagesTests: XCTestCase {
         XCTAssertEqual(copyLanguages("pkmn-sv03.5-199", chosen: "KR"), cardLanguages + ["KR"])
     }
 
+    func testAsianTwinsAreOfferedOncePerLanguage() {
+        func card(_ id: String) -> FfiCard {
+            FfiCard(
+                id: id, game: "pokemon", setId: id, number: "6", name: "Dracaufeu", nameEn: "Charizard", nameJp: nil,
+                rarity: "Rare", illustrator: nil, pokedexNumber: 6, imageUrl: nil, marketPriceEurCents: nil, sales30d: 0
+            )
+        }
+        let versions = ["pkmn-jp-SV2a-201", "pkmn-jp-SV2a-6", "pkmn-kr-SV2a-201", "pkmn-tw-SV2a-201"].map(card)
+        XCTAssertEqual(asianTwins("pkmn-sv03.5-199", versions: versions).map(\.id), ["pkmn-kr-SV2a-201", "pkmn-tw-SV2a-201"])
+        XCTAssertEqual(asianTwins("pkmn-cn-6595-1", versions: versions).map(\.id), ["pkmn-jp-SV2a-201", "pkmn-kr-SV2a-201", "pkmn-tw-SV2a-201"])
+        XCTAssertEqual(oneByLanguage(versions).map(\.id), ["pkmn-jp-SV2a-201", "pkmn-kr-SV2a-201", "pkmn-tw-SV2a-201"])
+    }
+
+    func testALanguageFilterAppearsOnceItsCardsAreAdded() {
+        func codes(_ ids: String...) -> [String?] {
+            catalogFilters(ids.map {
+                FfiCardSet(id: $0, game: "pokemon", code: $0, name: $0, nameEn: $0, series: "", totalCards: 1, releaseDate: nil, logoUrl: nil)
+            }).map(\.code)
+        }
+        XCTAssertEqual(codes("pkmn-sv01"), [nil, "pokemon", "pokemon_jp", "one_piece", "lorcana"])
+        XCTAssertEqual(codes("pkmn-kr-SV1S", "pkmn-cn-6001"), [nil, "pokemon", "pokemon_jp", "pokemon_kr", "pokemon_cn", "one_piece", "lorcana"])
+        XCTAssertEqual(["pkmn-cn-6001", "pkmn-kr-SV1S", "pkmn-sv01", "pkmn-jp-SV2a"].sorted { languageRank($0) < languageRank($1) },
+                       ["pkmn-sv01", "pkmn-jp-SV2a", "pkmn-kr-SV1S", "pkmn-cn-6001"])
+    }
+
     func testEveryLanguageHasAFlagAndAName() {
         let french = Locale(identifier: "fr_FR")
         for code in cardLanguages + ["KR", "TW", "ZH"] {

@@ -195,13 +195,7 @@ internal fun ObsidianSearchScreen(
         // Filtres par jeu (actifs pour Tout, Cartes ET Scellés)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(
-                listOf<Pair<String?, String>>(
-                    null to context.getString(R.string.filter_all_games),
-                    "pokemon" to "Pokémon",
-                    "pokemon_jp" to "Pokémon JP",
-                    "one_piece" to "One Piece",
-                    "lorcana" to "Lorcana"
-                )
+                listOf<Pair<String?, String>>(null to context.getString(R.string.filter_all_games)) + catalogFilters(sets)
             ) { (code, label) ->
                 val active = selectedGame == code
                 Surface(
@@ -417,11 +411,10 @@ internal fun ObsidianSearchScreen(
                     }
                     // Par famille (XY, McDonald's…) puis par extension : les familles sont repliées,
                     // un tap les ouvre ; pendant une recherche, tout est ouvert.
-                    val japanLabel = stringResource(R.string.family_section_japan)
-                    val familyOfSet = remember(sets, otherLabel, japanLabel) {
+                    val familyOfSet = remember(sets, otherLabel, context) {
                         sets.associate { set ->
                             val family = seriesFamily(set.series, set.id, otherLabel)
-                            set.id to if (family.section == FamilySection.JAPAN) "${family.name} · $japanLabel" else family.name
+                            set.id to if (family.section.country != null) "${family.name} · ${context.getString(family.section.titleRes)}" else family.name
                         }
                     }
                     val byFamily = remember(groups, familyOfSet) { groups.orEmpty().groupBy { familyOfSet[it.key] ?: otherLabel } }
@@ -763,7 +756,8 @@ private fun SearchSealedRow(
 
 
 private fun sealedGameCode(sealedId: String): String = when {
-    sealedId.startsWith("pkmn-jp-sealed-") -> "pokemon_jp"
+    sealedId.startsWith("pkmn-jp-") -> "pokemon_jp"
+    sealedId.startsWith("pkmn-cn-") -> "pokemon_cn"
     sealedId.startsWith("op-sealed-") || sealedId.startsWith("sealed-op") -> "one_piece"
     sealedId.startsWith("lorcana-sealed-") || sealedId.startsWith("sealed-lorcana") -> "lorcana"
     else -> "pokemon"
@@ -844,7 +838,7 @@ internal fun groupSealedBySet(
         .sortedByDescending { setById[it.key]?.releaseDate.orEmpty() }
         .map { (id, list) ->
             val set = setById.getValue(id)
-            SealedGroup(id, set.name, formatReleaseMonth(set.releaseDate), list)
+            SealedGroup(id, set.name, releaseLabel(set), list)
         }
     return if (others.isEmpty()) groups else groups + SealedGroup("other", otherLabel, null, others)
 }

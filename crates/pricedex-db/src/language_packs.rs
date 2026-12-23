@@ -4,6 +4,8 @@
 //! recherches de ceux qui n'en ont pas : l'utilisateur ajoute la langue qu'il collectionne. Celle dont sa
 //! collection a besoin (sauvegarde restaurée, autre appareil) revient d'elle-même.
 
+use std::collections::HashMap;
+
 use pricedex_domain::{language_prefix, CardLanguage};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -63,6 +65,22 @@ fn like(language: CardLanguage) -> Result<String, DbError> {
         .filter(|_| PACK_LANGUAGES.contains(&language))
         .map(|prefix| format!("{prefix}%"))
         .ok_or_else(|| DbError::CorruptData(format!("pas de cartes à part pour la langue {}", language.as_str())))
+}
+
+/// Relie chaque extension à la japonaise dont elle reprend au moins la moitié des cartes : l'app lui emprunte son logo.
+fn link_sets(conn: &Connection, like: &str) -> Result<(), DbError> {
+    conn.execute("DELETE FROM set_twins WHERE set_id LIKE ?1", params![like])?;
+    conn.execute(
+        "INSERT INTO set_twins (set_id, twin_id) \
+         SELECT set_id, twin_set FROM ( \
+             SELECT c.set_id, j.set_id AS twin_set, COUNT(*) AS shared, \
+                    ROW_NUMBER() OVER (PARTITION BY c.set_id ORDER BY COUNT(*) DESC, j.set_id) AS place \
+             FROM card_twins t JOIN cards c ON c.id = t.card_id JOIN cards j ON j.id = t.twin_id \
+             WHERE t.card_id LIKE ?1 GROUP BY c.set_id, j.set_id) AS best \
+         WHERE place = 1 AND shared * 2 >= (SELECT COUNT(*) FROM cards WHERE cards.set_id = best.set_id)",
+        params![like],
+    )?;
+    Ok(())
 }
 
 /// Retire les fiches d'une langue que l'utilisateur ne suit pas, et que `kept` ne garde pas non plus.
@@ -150,6 +168,7 @@ impl PriceDexDb {
             }
         }
         drop_unfollowed(&tx, &like, Some(pack))?;
+        link_sets(&tx, &like)?;
         rebuild_search(&tx)?;
         tx.execute(
             "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
@@ -208,6 +227,14 @@ impl PriceDexDb {
         )
         .optional()
         .map_err(DbError::from)
+    }
+
+    /// Extension japonaise d'origine de chaque extension coréenne ou taïwanaise installée, quand il y en a une.
+    pub fn japanese_set_twins(&self) -> Result<HashMap<String, String>, DbError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare("SELECT set_id, twin_id FROM set_twins")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<Result<_, _>>().map_err(DbError::from)
     }
 
     /// Cartes coréennes et chinoises de même dessin que cette carte japonaise.
@@ -297,6 +324,7 @@ mod tests {
         assert_eq!(db.language_pack_revision(CardLanguage::Kr).unwrap().as_deref(), Some("r1"));
         assert_eq!(db.japanese_twin("pkmn-kr-SV7-001").unwrap().as_deref(), Some("pkmn-jp-SV7-001"));
         assert_eq!(db.asian_twins("pkmn-jp-SV7-001").unwrap(), ["pkmn-kr-SV7-001"]);
+        assert_eq!(db.japanese_set_twins().unwrap(), HashMap::from([("pkmn-kr-SV7".into(), "pkmn-jp-SV7".into())]));
         let found = db.search_cards("coxyclaque", 10).unwrap();
         assert_eq!(found.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["pkmn-kr-SV7-002"]);
     }

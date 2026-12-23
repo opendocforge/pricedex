@@ -23,13 +23,7 @@ struct BinderGridView: View {
     @State private var alertCount = 0
     @State private var speciesCounts = ""
 
-    private let games: [(code: String?, label: String)] = [
-        (nil, "Tous"),
-        ("pokemon", "Pokémon"),
-        ("pokemon_jp", "Pokémon JP"),
-        ("one_piece", "One Piece"),
-        ("lorcana", "Lorcana"),
-    ]
+    @State private var showLanguages = false
 
     /// Ligne de la liste des extensions : en-tête de série ou extension.
     private enum SetListItem: Identifiable {
@@ -55,18 +49,17 @@ struct BinderGridView: View {
     }
 
     /// Séries de la plus récente à la plus ancienne (date médiane de leurs extensions, pour qu'une
-    /// série de promos étalée sur vingt ans ne passe pas devant l'époque en cours) ; japonaises ensuite.
+    /// série de promos étalée sur vingt ans ne passe pas devant l'époque en cours) ; celles d'Asie ensuite.
     private func groupedSets(_ sets: [FfiCardSet]) -> [(name: String, sets: [FfiCardSet])] {
         func median(_ list: [FfiCardSet]) -> String {
             let dates = list.compactMap(\.releaseDate).sorted()
             return dates.isEmpty ? "" : dates[dates.count / 2]
         }
-        func japaneseOnly(_ list: [FfiCardSet]) -> Bool { list.allSatisfy { $0.id.hasPrefix("pkmn-jp-") } }
         return Dictionary(grouping: sets) { $0.series.isEmpty ? "Autres extensions" : $0.series }
             .map { (name: $0.key, sets: $0.value) }
             .sorted { a, b in
-                let ja = japaneseOnly(a.sets), jb = japaneseOnly(b.sets)
-                if ja != jb { return !ja }
+                let ra = languageRank(a.sets[0].id), rb = languageRank(b.sets[0].id)
+                if ra != rb { return ra < rb }
                 let ma = median(a.sets), mb = median(b.sets)
                 return ma != mb ? ma > mb : a.name < b.name
             }
@@ -127,6 +120,11 @@ struct BinderGridView: View {
             .onChange(of: setSearch) { _, query in store.search(query) }
             .onChange(of: nav.focusSearch) { _, _ in consumeSearchFocus() }
             .onChange(of: store.portfolio.totalItems) { _, _ in refreshCounts() }
+            .sheet(isPresented: $showLanguages) { LanguagePacksView().environmentObject(store) }
+            .onChange(of: store.sets.count) {
+                // La langue filtrée vient d'être retirée : la liste complète revient.
+                if !catalogFilters(store.sets).contains(where: { $0.code == selectedGame }) { selectedGame = nil }
+            }
             .onChange(of: selectedGame) { _, game in
                 gameSets = game.map { (try? store.engine.listSetsByGame(game: $0)) ?? store.sets }
             }
@@ -225,8 +223,11 @@ struct BinderGridView: View {
     private func setList(groups: [(name: String, sets: [FfiCardSet])], items: [SetListItem], proxy: ScrollViewProxy) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(games, id: \.label) { game in
+                ForEach(catalogFilters(store.sets), id: \.label) { game in
                     FilterChip(label: game.label, active: selectedGame == game.code) { selectedGame = game.code }
+                }
+                if !store.languagePacks.isEmpty {
+                    FilterChip(label: "Autres langues", active: false) { showLanguages = true }
                 }
             }
         }
@@ -300,7 +301,7 @@ struct BinderGridView: View {
         let pct = min(Double(owned) / Double(total), 1)
         let details = [
             cardsCountLabel(Int(set.totalCards)),
-            formatReleaseMonth(set.releaseDate),
+            releaseLabel(set),
             singleLanguage(set.id).map(languageFlag),
         ]
         .compactMap { $0 }
@@ -467,7 +468,7 @@ struct SetDetailView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(info.series.isEmpty ? info.code : info.series)
                                 .font(.app(.caption)).foregroundStyle(Obsidian.textMuted).lineLimit(1)
-                            Text([cardsCountLabel(Int(info.totalCards)), formatReleaseMonth(info.releaseDate)]
+                            Text([cardsCountLabel(Int(info.totalCards)), releaseLabel(info)]
                                 .compactMap { $0 }.joined(separator: ", "))
                                 .font(.app(.caption)).foregroundStyle(Obsidian.textSecondary)
                         }

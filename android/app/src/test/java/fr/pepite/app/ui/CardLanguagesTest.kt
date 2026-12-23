@@ -3,6 +3,8 @@ package fr.pepite.app.ui
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import uniffi.pricedex_ffi.FfiCard
+import uniffi.pricedex_ffi.FfiCardSet
 
 class CardLanguagesTest {
     @Test
@@ -22,6 +24,26 @@ class CardLanguagesTest {
     fun `la langue déjà enregistrée reste au choix`() {
         assertEquals(listOf("JP", "KR"), copyLanguages("pkmn-jp-SV2a-6", "KR"))
         assertEquals(CARD_LANGUAGES + "KR", copyLanguages("pkmn-sv03.5-199", "KR"))
+    }
+
+    private fun card(id: String) =
+        FfiCard(id, "pokemon", id.substringBeforeLast('-'), "6", "Dracaufeu", "Charizard", null, "Rare", null, 6u, null, null, 0u)
+
+    @Test
+    fun `une carte propose ses jumelles d'Asie, une par langue`() {
+        val versions = listOf("pkmn-jp-SV2a-201", "pkmn-jp-SV2a-6", "pkmn-kr-SV2a-201", "pkmn-tw-SV2a-201").map(::card)
+        fun twins(id: String) = asianTwins(id, versions).map { it.id }
+        // La carte occidentale garde le japonais dans ses propres choix.
+        assertEquals(listOf("pkmn-kr-SV2a-201", "pkmn-tw-SV2a-201"), twins("pkmn-sv03.5-199"))
+        assertEquals(listOf("pkmn-jp-SV2a-201", "pkmn-kr-SV2a-201", "pkmn-tw-SV2a-201"), twins("pkmn-cn-6595-1"))
+    }
+
+    @Test
+    fun `le filtre d'une langue apparaît quand ses cartes sont ajoutées`() {
+        fun codes(vararg ids: String) =
+            catalogFilters(ids.map { FfiCardSet(it, "pokemon", it, it, it, "", 1u, null, null) }).map { it.first }
+        assertEquals(listOf("pokemon", "pokemon_jp", "one_piece", "lorcana"), codes("pkmn-sv01"))
+        assertEquals(listOf("pokemon", "pokemon_jp", "pokemon_kr", "pokemon_cn", "one_piece", "lorcana"), codes("pkmn-kr-SV1S", "pkmn-cn-6001"))
     }
 
     @Test

@@ -5,7 +5,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import uniffi.pricedex_ffi.FfiLanguagePack
 import uniffi.pricedex_ffi.PriceDexEngine
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -13,6 +15,7 @@ object PriceFeedClient {
     /** Branche publiée chaque jour par le workflow « prices » : cotes, historique, tendances. */
     const val FEED_BASE_URL = "https://raw.githubusercontent.com/opendocforge/pricedex/price-feed/"
     const val DEFAULT_FEED_URL = FEED_BASE_URL + "prices.json"
+    private const val LANGUAGES = "languages/"
 
     private data class CachedText(val fetchedAtMs: Long, val body: String)
     private val textCache = java.util.concurrent.ConcurrentHashMap<String, CachedText>()
@@ -62,6 +65,46 @@ object PriceFeedClient {
             Log.w("PriceFeedClient", "Catalogue non mis à jour", e)
             false
         }
+    }
+
+    /** Cartes coréennes et chinoises, à ajouter à la demande : ce qui est proposé et ce qui est déjà là. */
+    suspend fun languagePacks(engine: PriceDexEngine): List<FfiLanguagePack> = withContext(Dispatchers.IO) {
+        fetchFeedFile(LANGUAGES + "packs.json")
+            ?.let { index -> runCatching { engine.languagePacks(index) }.getOrNull() }
+            .orEmpty()
+    }
+
+    /** Télécharge et installe les cartes d'une langue, avec leurs cotes s'il y en a. */
+    suspend fun installLanguage(engine: PriceDexEngine, pack: FfiLanguagePack) = withContext(Dispatchers.IO) {
+        val cards = download(FEED_BASE_URL + LANGUAGES + pack.file, readTimeoutMs = 30_000)
+            ?: throw IOException("${pack.file} introuvable")
+        engine.applyLanguagePackJson(cards)
+        syncLanguagePrices(engine, pack)
+    }
+
+    /**
+     * Langues ajoutées par l'utilisateur : nouvelles cartes et cotes du jour. Une langue présente dans sa
+     * collection sans être installée (sauvegarde restaurée) l'est ici. Vrai si quelque chose a changé.
+     */
+    suspend fun syncLanguages(engine: PriceDexEngine): Boolean = withContext(Dispatchers.IO) {
+        languagePacks(engine).count { pack ->
+            try {
+                when {
+                    pack.outdated -> true.also { installLanguage(engine, pack) }
+                    pack.installed -> syncLanguagePrices(engine, pack)
+                    else -> false
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w("PriceFeedClient", "Cartes ${pack.language} non mises à jour", e)
+                false
+            }
+        } > 0
+    }
+
+    private fun syncLanguagePrices(engine: PriceDexEngine, pack: FfiLanguagePack): Boolean {
+        val prices = pack.prices?.let { download(FEED_BASE_URL + LANGUAGES + it, readTimeoutMs = 30_000) } ?: return false
+        return engine.applyPriceFeedJson(prices) > 0u
     }
 
     private fun download(url: String, readTimeoutMs: Int = 15_000): String? {

@@ -6,6 +6,7 @@ Le flux quotidien (`.github/workflows/prices.yml`, binaire `pricedex-pricefeed`)
 |---|---|---|
 | TCGdex | catalogue FR / EN / JP, cotes Cardmarket et TCGplayer des cartes, `idProduct` Cardmarket | API ouverte |
 | Guide des prix Cardmarket (fichiers publics) | cotes des scellés et des cartes que TCGdex ne cote pas, historique | fichiers publiés par Cardmarket |
+| Listes de produits Cardmarket (fichiers publics) | scellés que TCGplayer n'a pas, versions Poké Ball, Master Ball et Prize Pack, cartes en chinois simplifié et leurs cotes | fichiers publiés par Cardmarket |
 | tcgcsv.com | prix TCGplayer des scellés et des cartes absents de Cardmarket | miroir public des prix TCGplayer : une copie par jour, requêtes espacées, jamais depuis l'app |
 
 ## Cotes aberrantes et cartes mal rattachées
