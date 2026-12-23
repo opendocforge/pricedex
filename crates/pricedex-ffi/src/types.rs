@@ -48,6 +48,20 @@ pub struct FfiCard {
     pub image_url: Option<String>,
     pub market_price_eur_cents: Option<i64>,
     pub sales_30d: u32,
+    /// `None` sans cote, ou pour une carte à quelques centimes.
+    #[uniffi(default = None)]
+    pub price_confidence: Option<FfiPriceConfidence>,
+}
+
+/// À quel point une cote colle aux ventes.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiPriceConfidence {
+    /// 3 : fiable, 2 : correcte, 1 : fragile.
+    pub level: u8,
+    /// « Cote fiable », dans la langue de l'app.
+    pub label: String,
+    /// Pourquoi, et l'écart habituel avec les ventes.
+    pub explanation: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -77,6 +91,8 @@ pub struct FfiSealedProduct {
     /// `true` quand aucune cote n'existe pour ce produit : `market_price_eur_cents` est alors
     /// la valeur relevée à l'import du catalogue, pas un prix de marché à jour.
     pub market_price_is_estimate: bool,
+    #[uniffi(default = None)]
+    pub price_confidence: Option<FfiPriceConfidence>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

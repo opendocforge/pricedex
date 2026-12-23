@@ -2,6 +2,7 @@ package fr.pepite.app.ui
 
 import androidx.compose.ui.res.stringResource
 import fr.pepite.app.R
+import fr.pepite.app.ReportedPrice
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -292,6 +293,7 @@ fun SealedDetailSheet(
                                             color = ObsidianPalette.TextMuted
                                         )
                                     }
+                                    if (!isEstimate) ConfidenceLine(product.priceConfidence)
                                 }
                                 StatusPill(
                                     text = categoryLabel.substringBefore(" ("),
@@ -321,6 +323,12 @@ fun SealedDetailSheet(
                         SealedMarketLinkChip("Vinted", ObsidianPalette.Sky, Modifier.weight(1f)) {
                             openExternalUrl("https://www.vinted.fr/catalog?search_text=$encodedQuery")
                         }
+                    }
+
+                    if (marketCents > 0L) {
+                        PriceReportLink(
+                            ReportedPrice("sealed", product.id, product.name, marketCents, chartSource, recordedAtIso = null)
+                        )
                     }
 
                     // Détails produit scellé

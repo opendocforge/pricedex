@@ -33,12 +33,12 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import fr.pepite.app.PriceAlertWorker
 import fr.pepite.app.R
+import fr.pepite.app.ReportedPrice
 import fr.pepite.app.ui.theme.AppStyle
 import fr.pepite.app.ui.theme.DividerColor
 import fr.pepite.app.ui.theme.HairlineCard
@@ -276,7 +276,7 @@ private fun CardDetailContent(
                     )
                     if (style == AppStyle.BOURSE) copies()
 
-                    PriceSources(current, onReport = { openExternalUrl(priceIssueUrl(context, current, page.priceCents ?: 0L)) }, modifier = side)
+                    PriceSources(current, page.priceCents, side)
 
                     // Même illustration dans les autres langues : une ligne chacune, la plus ressemblante.
                     val otherLanguages = versions.distinctBy { singleLanguage(it.id) }
@@ -405,7 +405,7 @@ private fun CardTopBar(wished: Boolean, onBack: () -> Unit, onAlert: () -> Unit,
 
 /** D'où vient la cote : chaque source connue, sa date, et le lien pour signaler une erreur. */
 @Composable
-private fun PriceSources(detail: FfiCardDetail, onReport: () -> Unit, modifier: Modifier = Modifier) {
+private fun PriceSources(detail: FfiCardDetail, shownCents: Long?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val rows = buildList {
         detail.trendEurCents?.let {
@@ -424,14 +424,11 @@ private fun PriceSources(detail: FfiCardDetail, onReport: () -> Unit, modifier: 
             color = if (provenance.stale) ObsidianPalette.Danger else ObsidianPalette.TextMuted,
             modifier = Modifier.padding(top = 4.dp)
         )
-        if (detail.priceSource == "cardmarket_estimate") {
-            Text(stringResource(R.string.price_estimate_note), style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.TextMuted)
+        detail.card.priceConfidence?.let {
+            Text("${it.label}. ${it.explanation}", style = MaterialTheme.typography.bodySmall, color = ObsidianPalette.TextMuted)
         }
-        Text(
-            stringResource(R.string.report_price_error),
-            style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline),
-            color = ObsidianPalette.TextSecondary,
-            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onReport).padding(vertical = 10.dp)
+        PriceReportLink(
+            ReportedPrice("card", detail.card.id, detail.card.name, shownCents, detail.priceSource, detail.priceRecordedAtIso)
         )
     }
 }

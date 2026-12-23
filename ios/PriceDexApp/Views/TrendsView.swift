@@ -284,6 +284,7 @@ struct SealedDetailSheetView: View {
                                         .font(.app(size: 24, .bold))
                                         .monospacedDigit()
                                         .foregroundStyle(p.marketPriceIsEstimate ? Obsidian.textSecondary : Obsidian.gain)
+                                    ConfidenceLine(confidence: p.priceConfidence)
                                 }
                             }
                         }
@@ -295,6 +296,16 @@ struct SealedDetailSheetView: View {
                             MarketPriceChartView(itemKind: "sealed", catalogId: p.id)
                         }
                         MarketLinkButtons(itemKind: "sealed", catalogId: p.id)
+                        if let price = p.marketPriceEurCents, price > 0 {
+                            PriceReportLink(price: ReportedPrice(
+                                itemKind: "sealed",
+                                catalogId: p.id,
+                                name: p.name,
+                                shownCents: price,
+                                source: nil,
+                                recordedAtIso: nil
+                            ))
+                        }
                         Button {
                             add(p)
                         } label: {

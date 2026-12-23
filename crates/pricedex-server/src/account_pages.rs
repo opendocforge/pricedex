@@ -78,7 +78,7 @@ fn tr<'a>(lang: &str, fr: &'a str, en: &'a str) -> &'a str {
     }
 }
 
-fn page(status: StatusCode, lang: &str, title: &str, body: &str) -> Response {
+pub(crate) fn page(status: StatusCode, lang: &str, title: &str, body: &str) -> Response {
     let html = format!(
         r#"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><title>Pépite — {title}</title><link rel="icon" type="image/png" href="/favicon.ico"><style>{css}
 body{{line-height:1.6;padding:40px 20px}}
@@ -116,7 +116,7 @@ button.quiet{{background:var(--soft);color:var(--fg);border:1px solid var(--line
         .into_response()
 }
 
-fn error_box(message: Option<&str>) -> String {
+pub(crate) fn error_box(message: Option<&str>) -> String {
     message
         .map(|m| format!(r#"<p class="err" role="alert">{}</p>"#, html_escape(m)))
         .unwrap_or_default()
@@ -160,7 +160,7 @@ fn explain(lang: &str, error: &str) -> (StatusCode, &'static str) {
     }
 }
 
-fn throttled(lang: &str) -> &'static str {
+pub(crate) fn throttled(lang: &str) -> &'static str {
     if is_english(lang) {
         "Too many attempts. Try again in 15 minutes."
     } else {

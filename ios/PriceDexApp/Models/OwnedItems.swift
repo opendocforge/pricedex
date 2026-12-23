@@ -14,6 +14,7 @@ struct OwnedItem: Identifiable, Equatable {
     let subtitle: String
     let imageUrl: String?
     let change: FfiPriceChange?
+    var quoteConfidence: FfiPriceConfidence? = nil
 
     var id: String { entry.entryId }
     var isCard: Bool { entry.itemKind == "card" }
@@ -23,6 +24,9 @@ struct OwnedItem: Identifiable, Equatable {
 
     /// Celle de la carte brute ne dit rien d'une carte gradée, ni d'une reverse ou d'une 1re édition.
     private var ownChange: FfiPriceChange? { isGraded || entry.otherVersion ? nil : change }
+
+    /// Fiabilité de la cote ; inconnue pour une carte gradée ou une autre version.
+    var confidence: FfiPriceConfidence? { isGraded || entry.otherVersion ? nil : quoteConfidence }
 
     /// Variation relevée.
     var deltaPercent: Double? { ownChange?.deltaPercent.map(Double.init) }
@@ -55,7 +59,8 @@ func ownedItems(
             setId: card?.setId,
             subtitle: parts.compactMap { $0 }.joined(separator: ", "),
             imageUrl: entry.imageUrl ?? card?.imageUrl ?? box.flatMap { sealedImageUrl($0.id) },
-            change: changes[priceChangeKey(entry.itemKind, entry.catalogId)]
+            change: changes[priceChangeKey(entry.itemKind, entry.catalogId)],
+            quoteConfidence: card?.priceConfidence ?? box?.priceConfidence
         )
     }
 }

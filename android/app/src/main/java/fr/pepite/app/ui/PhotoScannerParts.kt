@@ -586,6 +586,9 @@ internal fun ScanResultPanel(
                 }
             }
         }
+        if (slab == null && (version == null || version.finish == detail?.defaultFinish)) {
+            ConfidenceLine(card?.priceConfidence, Modifier.align(Alignment.CenterHorizontally))
+        }
         if (gradedPrice?.isEstimate == true) {
             Text(
                 stringResource(R.string.scan_slab_estimate),

@@ -153,6 +153,7 @@ internal fun BourseHero(page: CardPage, languages: LanguageBar, onZoom: () -> Un
                 smallest = 20.sp,
                 modifier = Modifier.padding(top = 12.dp)
             )
+            ConfidenceLine(card.priceConfidence)
             page.recent?.let {
                 Text(
                     pluralStringResource(R.plurals.percent_over_days, it.days, formatGain(it.cents, "EUR"), it.days),
@@ -202,6 +203,7 @@ internal fun VitrineHero(page: CardPage, languages: LanguageBar, onZoom: () -> U
                 modifier = Modifier.widthIn(max = 200.dp)
             )
         }
+        ConfidenceLine(card.priceConfidence, Modifier.align(Alignment.End).padding(end = 20.dp, top = 6.dp))
         page.range?.let { PriceRangeBar(it, Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp)) }
     }
 }
@@ -287,6 +289,7 @@ internal fun ClasseurHero(page: CardPage, languages: LanguageBar, onZoom: () -> 
                         smallest = 18.sp,
                         align = TextAlign.End
                     )
+                    ConfidenceLine(card.priceConfidence)
                     page.recent?.let {
                         Text(
                             pluralStringResource(R.plurals.percent_over_days, it.days, formatPercent(it.percent), it.days),

@@ -1,6 +1,6 @@
 # Politique de confidentialité de Pépite
 
-Dernière mise à jour : 22 décembre 2026
+Dernière mise à jour : 23 décembre 2026
 
 Cette politique décrit les données que l'application Pépite (Android et iOS) et son serveur
 traitent, pourquoi, et comment les supprimer. Elle est aussi servie par le serveur à l'adresse
@@ -78,6 +78,16 @@ titre et le nom d'affichage que vous choisissez, et pour chaque objet : nom, num
 quantité, prix et image. Ce partage n'est pas rattaché à votre compte. Pour le faire retirer,
 écrivez à l'adresse de contact en indiquant le lien.
 
+## Signaler une erreur de prix
+
+Quand vous signalez un prix faux, l'application envoie au serveur Pépite : la carte ou le produit, le
+prix affiché, sa source et sa date, le motif choisi, le prix attendu et la remarque si vous les
+remplissez, et la version de l'application. Votre nom, votre compte et votre collection n'en font pas
+partie : évitez d'écrire des informations personnelles dans la remarque.
+
+Ces signalements servent à corriger les prix. Ils sont effacés une fois traités, et au plus tard au
+bout d'un an. Si le serveur ne répond pas, le signalement attend sur le téléphone et repart plus tard.
+
 ## Connexions à d'autres services
 
 - Les cotes sont téléchargées depuis GitHub (raw.githubusercontent.com).
@@ -98,8 +108,9 @@ aucune donnée de collection et n'est jamais envoyé sans votre action.
 ## Serveur et hébergement
 
 Le serveur est hébergé chez Render ; la base de données chez un hébergeur PostgreSQL. Les adresses
-IP des requêtes servent à limiter les tentatives de connexion : elles sont gardées en mémoire
-15 minutes au plus, puis oubliées. Les journaux techniques de l'hébergeur peuvent les contenir plus
+IP des requêtes servent à limiter les tentatives de connexion et les envois en masse : elles sont
+gardées en mémoire quelque temps (quinze minutes pour les connexions, une heure pour les signalements
+de prix), sans être enregistrées. Les journaux techniques de l'hébergeur peuvent les contenir plus
 longtemps, selon sa propre politique.
 
 ## Vos droits

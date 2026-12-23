@@ -24,6 +24,8 @@ struct PriceDexApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { PriceRefreshTask.schedule() }
+            // Les signalements de prix restés sur le téléphone (hors ligne, serveur en veille).
+            if phase == .active { Task { await PriceReports.shared.flush() } }
         }
         .backgroundTask(.appRefresh(PriceRefreshTask.identifier)) {
             PriceRefreshTask.schedule()

@@ -147,6 +147,17 @@
 "Se déconnecter" = "Sign out";
 "Sens" = "Direction";
 "Signaler une erreur de prix" = "Report a price error";
+"Merci ! Ton signalement part dès que tu as du réseau." = "Thank you! Your report is sent as soon as you're online.";
+"Qu'est-ce qui ne va pas ?" = "What's wrong?";
+"%@, affiché %@" = "%@, shown at %@";
+"Prix trop élevé" = "Price too high";
+"Prix trop bas" = "Price too low";
+"Prix d'un autre article" = "Another item's price";
+"Autre" = "Something else";
+"Prix attendu en € (facultatif)" = "Expected price in € (optional)";
+"Précision ou lien (facultatif)" = "Details or link (optional)";
+"Pépite reçoit l'article, ce prix et ce que tu écris ici. Ni ton nom, ni ton compte, ni ta collection." = "Pépite receives the item, this price and what you write here. Not your name, your account or your collection.";
+"Envoyer" = "Send";
 "Sombre" = "Dark";
 "Supprimer" = "Delete";
 "Supprimer l'alerte" = "Delete the alert";
@@ -252,7 +263,7 @@
 "Épingler à l'accueil" = "Pin to home";
 "Afficher en liste" = "Show as list";
 "Voir la version française" = "See the French version";
-"La tendance du jour est faussée par une vente atypique : cette cote est la médiane des autres prix connus." = "Today's trend is skewed by an unusual sale: this price is the median of the other known prices.";
+"Savoir pourquoi" = "See why";
 "eBay vendus" = "eBay sold";
 "Carte du jeu mobile Pocket : elle ne se vend pas, donc pas de cote" = "Card from the Pocket mobile game: it can't be sold, so it has no price";
 "Aucune cote relevée pour cette carte" = "No price recorded for this card";

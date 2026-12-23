@@ -5,7 +5,7 @@ private func priceText(_ cents: Int64?) -> String {
     return String(format: "%.2f", locale: AppLanguage.locale, Double(cents) / 100)
 }
 
-private struct PriceField: View {
+struct PriceField: View {
     let title: String
     @Binding var text: String
     var prompt = ""

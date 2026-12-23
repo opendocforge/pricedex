@@ -268,21 +268,19 @@ struct CardDetailSheetView: View {
                     .font(.app(.footnote))
                     .foregroundStyle(provenance.stale ? Obsidian.danger : Obsidian.textMuted)
                     .padding(.top, 4)
-                if estimated {
-                    Text("La tendance du jour est faussée par une vente atypique : cette cote est la médiane des autres prix connus.")
+                if let confidence = d.card.priceConfidence {
+                    Text(verbatim: "\(confidence.label). \(confidence.explanation)")
                         .font(.app(.footnote))
                         .foregroundStyle(Obsidian.textMuted)
                 }
-                Button {
-                    if let url = priceIssueURL(d, shownCents: d.card.marketPriceEurCents) { openURL(url) }
-                } label: {
-                    Text("Signaler une erreur de prix")
-                        .font(.app(.subheadline))
-                        .underline()
-                        .foregroundStyle(Obsidian.textSecondary)
-                        .frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
+                PriceReportLink(price: ReportedPrice(
+                    itemKind: "card",
+                    catalogId: d.card.id,
+                    name: d.card.name,
+                    shownCents: d.card.marketPriceEurCents,
+                    source: d.priceSource,
+                    recordedAtIso: d.priceRecordedAtIso
+                ))
             }
         }
     }
@@ -510,26 +508,6 @@ struct CardDetailSheetView: View {
 
     private func open(_ string: String) {
         if let url = URL(string: string) { openURL(url) }
-    }
-
-    /// Ticket GitHub prérempli pour signaler une cote erronée.
-    private func priceIssueURL(_ d: FfiCardDetail, shownCents: Int64?) -> URL? {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        let title = "Prix erroné : " + [d.card.name, numberTag(d.card.number)].compactMap { $0 }.joined(separator: " ")
-        let body = """
-        Carte : \(d.card.name)
-        Identifiant : \(d.card.id)
-        Prix affiché : \(shownCents.map { formatEuro($0) } ?? "—")
-        Source : \(d.priceSource ?? "-")
-        Relevé : \(d.priceRecordedAtIso ?? "-")
-        Application : iOS \(version)
-
-        Ce qui ne va pas (prix attendu, lien vers une vente récente…) :
-
-        """
-        var components = URLComponents(string: "https://github.com/opendocforge/pricedex/issues/new")
-        components?.queryItems = [URLQueryItem(name: "title", value: title), URLQueryItem(name: "body", value: body)]
-        return components?.url
     }
 
     /// Pourquoi la carte n'a pas de cote, avec celle de la version japonaise comme repère quand elle existe.

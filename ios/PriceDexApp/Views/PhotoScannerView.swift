@@ -1017,6 +1017,10 @@ struct ScanResultPanel: View {
                 languageMenu
             }
             .padding(.top, 10)
+            // La cote de la version vendue le plus souvent, la seule dont la fiabilité est connue.
+            if slab == nil, version == nil || version?.finish == detail?.defaultFinish {
+                ConfidenceLine(confidence: card?.priceConfidence)
+            }
             if gradedPrice?.isEstimate == true {
                 Text("Prix estimé d'après la carte non gradée")
                     .font(.app(.footnote))

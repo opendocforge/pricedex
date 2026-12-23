@@ -141,6 +141,8 @@ CREATE TABLE IF NOT EXISTS market_refs (
     cm_name TEXT,
     -- Autres versions imprimées de la carte (« reverse_holo,first_edition ») ; NULL si inconnues.
     versions TEXT,
+    -- À quel point la cote colle aux ventes (`PriceConfidence`) ; NULL si inconnu ou pour quelques centimes.
+    confidence TEXT,
     tcgplayer_id INTEGER
 );
 

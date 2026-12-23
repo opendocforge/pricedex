@@ -135,9 +135,12 @@ private struct OwnedRow: View {
                 TrendLine(values: item.trend, color: item.deltaPercent.map(gainColor) ?? Obsidian.textMuted).frame(width: 48, height: 26)
             }
             VStack(alignment: .trailing, spacing: 2) {
-                Text(verbatim: priced ? formatMoney(item.valueCents, currency: store.selectedCurrency, hidden: store.privacyMode) : tr("Sans cote"))
-                    .font(.app(.subheadline, .semibold))
-                    .foregroundStyle(priced ? Obsidian.textPrimary : Obsidian.textMuted)
+                HStack(spacing: 5) {
+                    if priced && !store.privacyMode { ConfidenceMark(confidence: item.confidence) }
+                    Text(verbatim: priced ? formatMoney(item.valueCents, currency: store.selectedCurrency, hidden: store.privacyMode) : tr("Sans cote"))
+                        .font(.app(.subheadline, .semibold))
+                        .foregroundStyle(priced ? Obsidian.textPrimary : Obsidian.textMuted)
+                }
                 if let delta = item.deltaPercent {
                     Text(verbatim: formatPercent(delta)).font(.app(.footnote, .medium)).foregroundStyle(gainColor(delta))
                 }
@@ -277,21 +280,25 @@ private struct WallCard: View {
 
     var body: some View {
         let priced = item.valueCents > 0 && !store.privacyMode
+        let spoken = [item.title, formatMoney(item.valueCents, currency: store.selectedCurrency), item.confidence?.label]
         OwnedArtwork(item: item, cornerRadius: big ? 12 : 7)
             .overlay(alignment: .bottomLeading) {
                 if priced {
-                    Text(verbatim: formatGalleryPrice(item.valueCents, currency: store.selectedCurrency))
-                        .font(.app(size: big ? 20 : 14, .bold)).monospacedDigit()
-                        .foregroundStyle(Obsidian.onAccent)
-                        .lineLimit(1)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .background(Obsidian.accent, in: RoundedRectangle(cornerRadius: 6))
-                        .padding(6)
+                    HStack(spacing: 5) {
+                        Text(verbatim: formatGalleryPrice(item.valueCents, currency: store.selectedCurrency))
+                            .font(.app(size: big ? 20 : 14, .bold)).monospacedDigit()
+                            .foregroundStyle(Obsidian.onAccent)
+                            .lineLimit(1)
+                        ConfidenceMark(confidence: item.confidence, color: Obsidian.onAccent, size: big ? 14 : 10)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Obsidian.accent, in: RoundedRectangle(cornerRadius: 6))
+                    .padding(6)
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: priced ? "\(item.title), \(formatMoney(item.valueCents, currency: store.selectedCurrency))" : item.title))
+            .accessibilityLabel(Text(verbatim: priced ? spoken.compactMap { $0 }.joined(separator: ", ") : item.title))
     }
 }
 
@@ -408,7 +415,7 @@ private struct Spine: View {
                         .font(.app(size: 15, .bold)).monospacedDigit()
                         .lineLimit(1)
                         .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
+                    .padding(.vertical, 2)
                         .background(paper, in: RoundedRectangle(cornerRadius: 5))
                         .fixedSize()
                         .padding(.bottom, 14)

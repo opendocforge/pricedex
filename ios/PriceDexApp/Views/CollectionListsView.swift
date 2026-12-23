@@ -190,6 +190,7 @@ struct CardListRow: View {
             }
             Spacer()
             if let price = card.marketPriceEurCents {
+                ConfidenceMark(confidence: card.priceConfidence)
                 Text("\(priceFlag(card.id)) \(formatCompactEuro(price))")
                     .font(.app(.subheadline, .semibold)).monospacedDigit()
                     .foregroundStyle(Obsidian.gain)

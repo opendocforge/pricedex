@@ -991,7 +991,10 @@ internal fun BinderGridScreen(
                                 Spacer(Modifier.height(4.dp))
                                 Text(item.card.name, fontSize = 11.sp, color = ObsidianPalette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 item.card.marketPriceEurCents?.let {
-                                    Text(formatCents(it), fontSize = 11.sp, color = ObsidianPalette.Gain)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(formatCents(it), fontSize = 11.sp, color = ObsidianPalette.Gain)
+                                        ConfidenceMark(item.card.priceConfidence, size = 10.dp)
+                                    }
                                 }
                             }
                         }

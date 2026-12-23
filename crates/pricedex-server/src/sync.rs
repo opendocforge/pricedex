@@ -8,6 +8,7 @@ use chrono::{DateTime, Utc};
 use pricedex_domain::SyncEntry;
 
 use crate::accounts::{self, MailToken};
+use crate::price_reports::{self, StoredReport};
 use crate::auth::{new_token, token_digest, MAX_PASSWORD_LEN, MIN_PASSWORD_LEN, TOKEN_TTL_DAYS};
 use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgPoolOptions;
@@ -45,6 +46,7 @@ pub struct MemorySyncStore {
     /// Empreinte d'un jeton envoyé par e-mail → (usage, e-mail, date d'émission).
     pub(crate) mail_tokens: Arc<Mutex<HashMap<String, MailToken>>>,
     shares_by_id: Arc<Mutex<HashMap<String, PublicShareRecord>>>,
+    pub(crate) price_reports: Arc<Mutex<HashMap<Uuid, StoredReport>>>,
 }
 
 impl Default for SyncStore {
@@ -251,6 +253,7 @@ impl SyncStore {
         .execute(pool)
         .await?;
 
+        price_reports::init_schema(pool).await?;
         accounts::init_schema(pool).await
     }
 

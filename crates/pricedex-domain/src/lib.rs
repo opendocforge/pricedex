@@ -1,8 +1,10 @@
 mod card_images;
 mod foreign_names;
+mod price_confidence;
 
 pub use card_images::{card_image_in, PRINTED_LANGUAGES};
 pub use foreign_names::{all_foreign_names, foreign_names, FOREIGN_LANGUAGES};
+pub use price_confidence::{KnownPrices, PriceConfidence};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
