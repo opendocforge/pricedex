@@ -67,6 +67,9 @@ pub struct PriceFeedEntry {
     /// sans vente connue). Vide : la carte n'existe qu'en une version. Absent : on ne sait pas.
     #[serde(rename = "x", default, skip_serializing_if = "Option::is_none")]
     pub versions: Option<BTreeMap<String, i64>>,
+    /// Cotes Cardmarket des versions qui ont leur propre fiche (code de finition → centimes d'euro).
+    #[serde(rename = "y", default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub version_quotes: BTreeMap<String, i64>,
     /// `true` : la tendance publiée par Cardmarket était aberrante, `t` contient la médiane des
     /// autres prix (voir [`PriceFeedEntry::correct_outliers`]).
     #[serde(rename = "e", default, skip_serializing_if = "std::ops::Not::not")]
@@ -391,48 +394,44 @@ impl PriceDexDb {
                     stats.quotes_inserted += 1;
                     touched = true;
                 }
-                if let Some(rev) = e.cm_reverse_trend.filter(|c| *c > 0) {
-                    if kind == card && finish != reverse {
-                        upsert_finish.execute(params![
-                            card,
-                            e.catalog_id,
-                            fr,
-                            reverse,
-                            trend_src,
-                            rev,
-                            eur,
-                            now.to_rfc3339()
-                        ])?;
-                        stats.quotes_inserted += 1;
-                        touched = true;
-                    }
-                }
-                if let Some(versions) = e.versions.as_ref().filter(|_| kind == card) {
-                    // Les codes d'une version plus récente du flux sont ignorés.
-                    let known: Vec<(&str, i64)> = versions
+                // Les codes d'une version plus récente du flux sont ignorés.
+                let known = |quotes: &BTreeMap<String, i64>| -> Vec<(&str, i64)> {
+                    quotes
                         .iter()
                         .filter_map(|(code, cents)| Some((CardFinish::from_str_code(code)?.as_str(), *cents)))
                         .filter(|(code, _)| *code != finish)
-                        .collect();
-                    let codes: Vec<&str> = known.iter().map(|(code, _)| *code).collect();
-                    versions_stmt.execute(params![e.catalog_id, codes.join(",")])?;
-                    forget_versions.execute(params![card, e.catalog_id, en])?;
-                    if !e.cm_reverse_trend.is_some_and(|c| c > 0) {
-                        forget_versions.execute(params![card, e.catalog_id, fr])?;
+                        .collect()
+                };
+                let mut version_quotes: Vec<(&str, &str, i64, &str, &str)> = Vec::new();
+                if kind == card {
+                    if let Some(versions) = &e.versions {
+                        let printed = known(versions);
+                        let codes: Vec<&str> = printed.iter().map(|(code, _)| *code).collect();
+                        versions_stmt.execute(params![e.catalog_id, codes.join(",")])?;
+                        for language in [en, fr] {
+                            forget_versions.execute(params![card, e.catalog_id, language])?;
+                        }
+                        version_quotes.extend(printed.into_iter().map(|(code, cents)| (en, code, cents, usd, tp_src)));
                     }
-                    for (code, cents) in known.into_iter().filter(|(_, cents)| *cents > 0) {
-                        upsert_finish.execute(params![
-                            card,
-                            e.catalog_id,
-                            en,
-                            code,
-                            tp_src,
-                            cents,
-                            usd,
-                            now.to_rfc3339()
-                        ])?;
-                        stats.quotes_inserted += 1;
+                    if let Some(rev) = e.cm_reverse_trend.filter(|_| finish != reverse) {
+                        version_quotes.push((fr, reverse, rev, eur, trend_src));
                     }
+                    let own = known(&e.version_quotes);
+                    version_quotes.extend(own.into_iter().map(|(code, cents)| (fr, code, cents, eur, trend_src)));
+                }
+                for (language, code, cents, currency, src) in version_quotes.into_iter().filter(|q| q.2 > 0) {
+                    upsert_finish.execute(params![
+                        card,
+                        e.catalog_id,
+                        language,
+                        code,
+                        src,
+                        cents,
+                        currency,
+                        now.to_rfc3339()
+                    ])?;
+                    stats.quotes_inserted += 1;
+                    touched |= language == fr;
                 }
                 if touched {
                     stats.cards_updated += 1;
@@ -782,6 +781,43 @@ mod tests {
         assert_eq!(apply(2, 1, None, Some(BTreeMap::new())), 0);
         assert_eq!(apply(1, 1, Some(600), None), 1);
         assert_eq!(apply(0, 2, None, None), 0);
+    }
+
+    /// Une version que Cardmarket vend sur sa propre fiche prend sa cote en euros ; le prix américain ne
+    /// sert qu'à défaut.
+    #[test]
+    fn a_version_prefers_its_own_cardmarket_quote() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        let id = "pkmn-base1-4";
+        let apply = |days: i64, euros: &[(&str, i64)]| {
+            let map = |list: &[(&str, i64)]| list.iter().map(|(c, v)| (c.to_string(), *v)).collect::<BTreeMap<_, _>>();
+            let entry = PriceFeedEntry {
+                catalog_id: id.into(),
+                cm_trend: Some(100),
+                versions: Some(map(&[("poke_ball", 250), ("master_ball", 4_500)])),
+                version_quotes: map(euros),
+                ..Default::default()
+            };
+            let feed = PriceFeed {
+                version: 1,
+                generated_at: Utc::now() - Duration::days(days),
+                source: "test".into(),
+                entries: vec![entry],
+            };
+            // Le champ passe par le JSON publié, et n'y est pas quand il est vide.
+            let json = serde_json::to_string(&feed).unwrap();
+            assert_eq!(json.contains("\"y\""), !euros.is_empty());
+            db.apply_price_feed_json(&json).unwrap();
+            [CardFinish::PokeBall, CardFinish::MasterBall].map(|finish| {
+                let q = db.latest_price_quote(ItemKind::Card, id, CardLanguage::Fr, finish, None).unwrap().unwrap();
+                (q.price_cents, q.currency)
+            })
+        };
+        let both = apply(1, &[("poke_ball", 120), ("master_ball", 3_300), ("3d", 9)]);
+        assert_eq!(both, [(120, Currency::Eur), (3_300, Currency::Eur)]);
+        // Cote disparue du flux : retour au prix américain, pas à la cote de la veille.
+        assert_eq!(apply(0, &[("poke_ball", 130)]), [(130, Currency::Eur), (4_500, Currency::Usd)]);
     }
 
     #[test]

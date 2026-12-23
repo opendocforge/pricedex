@@ -12,20 +12,27 @@ use crate::tcgplayer_cards::{card_market_cents, short_number, PricesByProduct, T
 pub const FIRST_EDITION_GROUPS: [(&str, u64); 1] = [("pkmn-base1", 1663)];
 
 /// Versions vendues comme une fiche à part : ce que TCGplayer écrit entre parenthèses après le nom.
-const PATTERNS: [(&str, CardFinish); 9] = [
-    ("Poke Ball Pattern", CardFinish::PokeBall),
+const PATTERNS: [(&str, CardFinish); 13] = [
     ("Poke Ball", CardFinish::PokeBall),
-    ("Master Ball Pattern", CardFinish::MasterBall),
-    ("Energy Symbol Pattern", CardFinish::EnergySymbol),
+    ("Master Ball", CardFinish::MasterBall),
+    ("Energy Symbol", CardFinish::EnergySymbol),
     ("Friend Ball", CardFinish::FriendBall),
     ("Love Ball", CardFinish::LoveBall),
     ("Quick Ball", CardFinish::QuickBall),
     ("Dusk Ball", CardFinish::DuskBall),
+    ("Team Rocket", CardFinish::TeamRocket),
     ("Reverse Holo", CardFinish::ReverseHolo),
+    // Reverse des extensions japonaises.
+    ("Mirror Holofoil", CardFinish::ReverseHolo),
+    ("Mirror Holo", CardFinish::ReverseHolo),
+    ("Mirror Foil", CardFinish::ReverseHolo),
+    ("Mirror", CardFinish::ReverseHolo),
 ];
 
-fn pattern_of(name: &str) -> Option<(&str, CardFinish)> {
+/// « Pikachu (Master Ball Pattern) » → « Pikachu » et sa version.
+pub fn pattern_of(name: &str) -> Option<(&str, CardFinish)> {
     let (base, note) = name.strip_suffix(')')?.rsplit_once(" (")?;
+    let note = note.strip_suffix(" Pattern").unwrap_or(note);
     PATTERNS.iter().find(|(text, _)| *text == note).map(|(_, finish)| (base, *finish))
 }
 

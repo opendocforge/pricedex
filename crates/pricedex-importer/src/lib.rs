@@ -1,5 +1,6 @@
 pub mod card_match;
 pub mod cardmarket_sealed;
+pub mod cardmarket_versions;
 pub mod catalog_builder;
 pub mod download;
 pub mod market_sources;

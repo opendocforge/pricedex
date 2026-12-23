@@ -2050,6 +2050,7 @@ fn finish_label(finish: CardFinish, english: bool) -> &'static str {
         CardFinish::LoveBall => "Love Ball",
         CardFinish::QuickBall => "Rapide Ball",
         CardFinish::DuskBall => "Sombre Ball",
+        CardFinish::TeamRocket => "Team Rocket",
         CardFinish::Holo => "Holo",
         CardFinish::FullArt => "Full Art",
         CardFinish::AltArt => "Illustration alt.",

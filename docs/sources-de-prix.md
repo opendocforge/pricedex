@@ -29,14 +29,32 @@ Les règles et leurs seuils sont dans `crates/pricedex-db/src/feed.rs` (`correct
 L'app ne propose que les versions réellement imprimées, chacune avec un prix relevé : aucun coefficient.
 
 - La cote principale est celle de la version du catalogue (`t`), la reverse vient de Cardmarket (`rt`).
-- Les autres versions viennent de TCGplayer : ses sous-types (« Reverse Holofoil », « 1st Edition »…) et
-  ses fiches séparées pour les motifs (« Poke Ball Pattern », « Master Ball Pattern »…). Le champ `x` du
-  flux donne, pour chaque version, son prix en centimes de dollar ; 0 = imprimée mais aucune vente connue,
-  `{}` = une seule version, champ absent = on ne sait pas.
-- L'app convertit ces prix en euros et les signale « É.-U. ».
-- Les cartes japonaises à motif sont des cartes à part dans le catalogue : elles ne sont pas répétées ici.
+- La liste des autres versions vient de TCGplayer : ses sous-types (« Reverse Holofoil », « 1st Edition »…) et
+  ses fiches séparées pour les motifs (« Poke Ball Pattern », « Master Ball Pattern », « Mirror Foil »…). Le
+  champ `x` du flux donne, pour chaque version, son prix américain en centimes de dollar ; 0 = imprimée mais
+  aucune vente connue, `{}` = une seule version, champ absent = on ne sait pas.
+- Le champ `y` donne la cote Cardmarket, en centimes d'euro, des versions qu'on sait y retrouver. L'app la
+  prend d'abord ; sinon elle convertit le prix américain et le signale « É.-U. ».
+- Une reverse japonaise que le catalogue range déjà comme une carte à part n'est pas répétée ici.
 
-Les règles sont dans `crates/pricedex-importer/src/versions.rs`.
+Sur Cardmarket, les reverses à motif d'une extension sont dans une seconde extension, sous le nom de la carte
+simple et sans dire quel motif porte chaque fiche (table `PATTERN_EXPANSIONS`, à compléter quand une nouvelle
+extension en a). Ce sont les prix qui les départagent :
+
+- Poké Ball ou Master Ball : la Master Ball est la plus chère des deux. Vérifié sur 606 cartes : l'écart médian
+  avec le marché américain est de 3 %.
+- Symbole Énergie ou Ball : les deux valent souvent presque la même chose, et prennent alors la même cote ; si
+  l'écart est net, l'ordre est celui des prix américains ; s'il ne se lit pas là-bas, la version garde son
+  prix américain.
+- « Battle Region » et « Incandescent Arcana » n'ont que des reverses Poké Ball : c'est la colonne « reverse »
+  de la fiche.
+
+Les cartes « Prize Pack » (réimpressions au logo « Play! Pokémon ») sont reliées à la fiche de leur série : la
+carte d'origine, retrouvée par son numéro et son nom, donne le nom exact de la fiche. Une carte présente dans
+plusieurs séries prend la première, rien n'indiquant sa série sur la carte. Les énergies de base et les cartes
+dont deux tirages portent le même nom gardent leur prix américain.
+
+Les règles sont dans `crates/pricedex-importer/src/versions.rs` et `cardmarket_versions.rs`.
 
 ## Historique depuis février 2024 (marché américain)
 

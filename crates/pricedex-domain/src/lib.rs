@@ -110,6 +110,7 @@ pub enum CardFinish {
     LoveBall,
     QuickBall,
     DuskBall,
+    TeamRocket,
     FirstEdition,
     FullArt,
     AltArt,
@@ -144,6 +145,7 @@ impl CardFinish {
             Self::LoveBall => "love_ball",
             Self::QuickBall => "quick_ball",
             Self::DuskBall => "dusk_ball",
+            Self::TeamRocket => "team_rocket",
         }
     }
 
@@ -164,6 +166,7 @@ impl CardFinish {
             "love_ball" => Some(Self::LoveBall),
             "quick_ball" => Some(Self::QuickBall),
             "dusk_ball" => Some(Self::DuskBall),
+            "team_rocket" => Some(Self::TeamRocket),
             _ => None,
         }
     }

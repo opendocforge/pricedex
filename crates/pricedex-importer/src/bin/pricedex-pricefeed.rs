@@ -35,6 +35,9 @@ use pricedex_importer::card_match::{
 use pricedex_importer::cardmarket_sealed::{
     confirm_sealed_price, match_sealed, quoted_products, sealed_quote, LinkedCard, Markets,
 };
+use pricedex_importer::cardmarket_versions::{
+    is_pattern, pattern_expansion, pattern_quotes, prize_products, prize_series, Original, PatternCard, Reprint,
+};
 use pricedex_importer::download::load_or_fetch;
 use pricedex_importer::market_sources::{
     cents, is_digital_only_set, resolve_card_products, CardRef, CmPriceEntry, CmPriceGuide, CmProduct,
@@ -520,9 +523,14 @@ fn add_versions(entries: &mut [PriceFeedEntry], cards: &[Card], market: &UsMarke
             versions.insert(CardFinish::FirstEdition, first);
         }
         several += usize::from(!versions.is_empty());
-        // Cardmarket a une colonne « reverse » pour toutes les cartes, même celles du Set de Base.
+        // Cardmarket a une colonne « reverse » pour toutes les cartes, même celles du Set de Base. Dans les
+        // extensions dont la seule reverse est à motif (« Battle Region »), c'est la cote de ce motif.
         if !versions.contains_key(&CardFinish::ReverseHolo) {
-            e.cm_reverse_trend = None;
+            let reverse = e.cm_reverse_trend.take().filter(|_| pattern_expansion(&card.set_id).is_none());
+            let mut patterns = versions.keys().filter(|f| is_pattern(**f));
+            if let (Some(cents), Some(only), None) = (reverse, patterns.next(), patterns.next()) {
+                e.version_quotes.insert(only.as_str().to_string(), cents);
+            }
         }
         e.versions = Some(versions.into_iter().map(|(f, cents)| (f.as_str().to_string(), cents)).collect());
         if e.tp_market_usd.is_none() {
@@ -531,6 +539,133 @@ fn add_versions(entries: &mut [PriceFeedEntry], cards: &[Card], market: &UsMarke
         }
     }
     several
+}
+
+/// Cote propre à chaque reverse à motif, prise dans l'extension où Cardmarket les range. Renvoie le nombre
+/// de cartes complétées.
+fn add_pattern_quotes(entries: &mut [PriceFeedEntry], cards: &[Card], files: &CardmarketFiles) -> usize {
+    let by_id: HashMap<&str, &Card> = cards.iter().map(|c| (c.id.as_str(), c)).collect();
+    let names: HashMap<i64, &str> = files.singles.iter().map(|p| (p.id_product, p.name.as_str())).collect();
+    let prices: HashMap<i64, &CmPriceEntry> = files.guide.price_guides.iter().map(|p| (p.id_product, p)).collect();
+    // Ces cartes n'existent qu'en reverse : une fiche qui se vend aussi « normale » est autre chose.
+    let quote = |product: i64| {
+        let price = prices.get(&product).filter(|p| cents(p.avg).is_none())?;
+        let e = PriceFeedEntry {
+            cm_low: cents(price.low_holo),
+            cm_trend: cents(price.trend_holo),
+            cm_avg1: cents(price.avg1_holo),
+            cm_avg7: cents(price.avg7_holo),
+            cm_avg30: cents(price.avg30_holo),
+            ..Default::default()
+        };
+        was_sold(price).then(|| e.reference_eur_cents())?
+    };
+    let mut found: HashMap<String, BTreeMap<CardFinish, i64>> = HashMap::new();
+    let mut by_set: BTreeMap<(&str, i64), Vec<PatternCard>> = BTreeMap::new();
+    for e in entries.iter() {
+        let Some(card) = by_id.get(e.catalog_id.as_str()) else { continue };
+        let Some(expansion) = pattern_expansion(&card.set_id) else { continue };
+        let (Some(versions), Some(name)) = (&e.versions, e.cm_product_id.and_then(|p| names.get(&p))) else { continue };
+        // Au Japon, la reverse ordinaire (« Mirror Foil ») est elle aussi une fiche à part.
+        let apart = |f: &CardFinish| {
+            is_pattern(*f) || (*f == CardFinish::ReverseHolo && card.set_id.starts_with("pkmn-jp-"))
+        };
+        let versions = versions
+            .iter()
+            .filter_map(|(code, cents)| Some((CardFinish::from_str_code(code)?, *cents)))
+            .filter(|(f, _)| apart(f))
+            .collect();
+        by_set.entry((&card.set_id, expansion)).or_default().push(PatternCard {
+            id: &e.catalog_id,
+            number: &card.number,
+            product_name: name,
+            versions,
+        });
+    }
+    for ((_, expansion), list) in by_set {
+        let products: Vec<&CmProduct> = files.singles.iter().filter(|p| p.id_expansion == expansion).collect();
+        let quotes = pattern_quotes(list, &products, quote);
+        found.extend(quotes.into_iter().map(|(id, q)| (id.to_string(), q)));
+    }
+    let mut completed = 0;
+    for e in entries.iter_mut() {
+        let Some(quotes) = found.remove(&e.catalog_id).filter(|q| !q.is_empty()) else { continue };
+        completed += 1;
+        for (finish, cents) in quotes {
+            if finish == CardFinish::ReverseHolo {
+                e.cm_reverse_trend = Some(cents);
+            } else {
+                e.version_quotes.insert(finish.as_str().to_string(), cents);
+            }
+        }
+    }
+    completed
+}
+
+/// Extension du catalogue qui réunit les séries « Prize Pack ».
+const PRIZE_PACK_SET: &str = "pkmn-prize-pack";
+
+/// Relie les cartes « Prize Pack » à la fiche de leur série. Renvoie leur nombre, et la fiche de la
+/// version holo de celles qui en ont une.
+fn link_prize_packs(
+    entries: &mut Vec<PriceFeedEntry>,
+    cards: &[Card],
+    sets: &[CardSet],
+    files: &CardmarketFiles,
+) -> (usize, HashMap<String, i64>) {
+    let names: HashMap<i64, &str> = files.singles.iter().map(|p| (p.id_product, p.name.as_str())).collect();
+    let product: HashMap<&str, i64> =
+        entries.iter().filter_map(|e| Some((e.catalog_id.as_str(), e.cm_product_id?))).collect();
+    let released: HashMap<&str, _> = sets.iter().map(|s| (s.id.as_str(), s.release_date)).collect();
+    let originals: Vec<Original> = cards
+        .iter()
+        .filter(|c| !c.id.starts_with("pkmn-jp-") && c.set_id != PRIZE_PACK_SET)
+        .filter_map(|c| {
+            Some(Original {
+                number: &c.number,
+                name: &c.name_en,
+                product_name: names.get(product.get(c.id.as_str())?)?,
+                released: released.get(c.set_id.as_str()).copied().flatten(),
+            })
+        })
+        .collect();
+    let reprints: Vec<Reprint> = cards
+        .iter()
+        .filter(|c| c.set_id == PRIZE_PACK_SET)
+        .map(|c| Reprint { id: &c.id, number: &c.number, name: &c.name_en })
+        .collect();
+    let links = prize_products(&reprints, &originals, &prize_series(&files.sealed, &files.singles));
+    let prices: HashMap<i64, &CmPriceEntry> = files.guide.price_guides.iter().map(|p| (p.id_product, p)).collect();
+    let at: HashMap<String, usize> = entries.iter().enumerate().map(|(i, e)| (e.catalog_id.clone(), i)).collect();
+    let mut holo = HashMap::new();
+    for (id, link) in &links {
+        let i = at.get(*id).copied().unwrap_or_else(|| {
+            entries.push(PriceFeedEntry { catalog_id: id.to_string(), ..Default::default() });
+            entries.len() - 1
+        });
+        entries[i].cm_product_id = Some(link.product);
+        if let Some(price) = prices.get(&link.product).filter(|p| was_sold(p)) {
+            set_cardmarket_prices(&mut entries[i], price);
+            entries[i].cm_reverse_trend = None;
+        }
+        holo.extend(link.holo.map(|h| (id.to_string(), h)));
+    }
+    (links.len(), holo)
+}
+
+/// Cote de la version « Cosmos Holo » des cartes Prize Pack que TCGplayer vend sur la même fiche.
+fn add_holo_quotes(entries: &mut [PriceFeedEntry], holo: &HashMap<String, i64>, files: &CardmarketFiles) {
+    let prices: HashMap<i64, &CmPriceEntry> = files.guide.price_guides.iter().map(|p| (p.id_product, p)).collect();
+    let code = CardFinish::Holo.as_str();
+    for e in entries.iter_mut().filter(|e| e.versions.as_ref().is_some_and(|v| v.contains_key(code))) {
+        let price = holo.get(&e.catalog_id).and_then(|p| prices.get(p)).filter(|p| was_sold(p));
+        let Some(price) = price else { continue };
+        let mut own = PriceFeedEntry::default();
+        set_cardmarket_prices(&mut own, price);
+        if let Some(cents) = own.reference_eur_cents() {
+            e.version_quotes.insert(code.to_string(), cents);
+        }
+    }
 }
 
 /// Prix américain des scellés : celui des ventes, sinon des annonces pour ceux qui ne sont pas dans
@@ -998,8 +1133,19 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
         }
     };
 
+    let prize_holo = cardmarket.as_ref().map_or_else(HashMap::new, |files| {
+        let (linked, holo) = link_prize_packs(&mut card_entries, &cards, &card_sets_list, files);
+        eprintln!("✓ {linked} cartes Prize Pack reliées à leur série");
+        holo
+    });
     let several = add_versions(&mut card_entries, &cards, &market);
     eprintln!("✓ {several} cartes imprimées en plusieurs versions");
+    if let Some(files) = &cardmarket {
+        let patterns = add_pattern_quotes(&mut card_entries, &cards, files);
+        add_holo_quotes(&mut card_entries, &prize_holo, files);
+        let quotes: usize = card_entries.iter().map(|e| e.version_quotes.len()).sum();
+        eprintln!("✓ {patterns} cartes à motif cotées à part, {quotes} versions cotées sur Cardmarket");
+    }
     let sealed_cm = cardmarket.as_ref().map_or_else(Vec::new, |files| {
         cardmarket_sealed(files, &sealed, &card_sets_list, &cards, &card_entries, &market)
     });
