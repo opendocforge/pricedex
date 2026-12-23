@@ -12,6 +12,8 @@ use crate::card_match::comparable_name;
 use crate::market_sources::{is_digital_only_set, TcgcsvGroup};
 use crate::tcgplayer_cards::{catalog_product_id, group_for_set, product_for_card, short_number, TcgProduct};
 
+mod loose_cards;
+
 /// Extensions japonaises reprises de TCGplayer (les autres viennent de TCGdex).
 const TCGPLAYER_JP: &str = "pkmn-jp-tcg";
 
@@ -46,6 +48,9 @@ const OWNERS: [(&str, &str); 11] = [
     ("karen's", " de Marion"),
     ("janine's", " de Jeannine"),
 ];
+
+/// Niveau écrit dans le nom français de quelques vieilles cartes.
+const LEVEL: &str = " Niv. ";
 
 /// Vrai pour un nom qu'un collectionneur français ou anglais peut lire.
 pub fn is_readable(name: &str) -> bool {
@@ -113,8 +118,9 @@ impl Translator {
             if let Some(dex) = c.pokedex_number {
                 *species.entry(key.clone()).or_default().entry(dex).or_default() += 1;
             }
-            // Une carte sans nom français porte son nom anglais : ce n'est pas une traduction.
-            if c.name_fr != c.name_en && !c.set_id.starts_with("pkmn-jp-") {
+            // Une carte sans nom français porte son nom anglais : ce n'est pas une traduction. « Pikachu
+            // Niv. 12 » n'est pas non plus le nom de tous les Pikachu.
+            if c.name_fr != c.name_en && !c.name_fr.contains(LEVEL) && !c.set_id.starts_with("pkmn-jp-") {
                 if c.pokedex_number.is_some() {
                     possible.push((key.clone(), c.name_fr.clone()));
                 }
@@ -278,6 +284,7 @@ pub struct Builder {
     rarities: BTreeMap<String, String>,
     merged_sets: BTreeMap<String, String>,
     merged_cards: BTreeMap<String, String>,
+    moved_sealed: BTreeMap<String, String>,
     translator: Translator,
 }
 
@@ -299,6 +306,7 @@ impl Builder {
                 .collect(),
             merged_sets: previous.merged_sets,
             merged_cards: previous.merged_cards,
+            moved_sealed: previous.moved_sealed,
             translator,
         }
     }
@@ -318,6 +326,7 @@ impl Builder {
             sealed: self.new_sealed.into_values().collect(),
             merged_sets: self.merged_sets,
             merged_cards: self.merged_cards,
+            moved_sealed: self.moved_sealed,
         };
         let content = serde_json::to_string(&update).expect("une mise à jour s'écrit toujours");
         let digest = content
@@ -486,7 +495,8 @@ impl Builder {
     pub fn without_signature(&self, known: impl Fn(&str) -> bool) -> Vec<(String, String)> {
         self.cards
             .values()
-            .filter(|c| !is_digital_only_set(&c.set_id) && !known(&c.id))
+            .filter(|c| !is_digital_only_set(&c.set_id) && !loose_cards::copies_other_artwork(&c.set_id))
+            .filter(|c| !known(&c.id))
             .filter(|c| self.changes.get(&c.id).is_none_or(|u| u.signature.is_none()))
             .filter_map(|c| Some((c.id.clone(), c.image_url.clone()?)))
             .collect()
@@ -583,9 +593,23 @@ impl Builder {
         for (id, rarity) in found {
             self.put_rarity(&id, rarity);
         }
+        self.drop_borrowed_levels();
+        self.add_loose_cards(japan, world, products);
         self.translate_the_rest();
         self.add_sealed(world, "pkmn-sealed-", "FR");
         self.add_sealed(japan, "pkmn-jp-sealed-", "JP");
+    }
+
+    /// Cartes japonaises traduites par le nom d'une vieille carte (« Pikachu Niv. 12 »).
+    fn drop_borrowed_levels(&mut self) {
+        let borrowed = |c: &&Card| {
+            c.set_id.starts_with("pkmn-jp-") && c.name_fr.contains(LEVEL) && !c.name_en.to_lowercase().contains("lv")
+        };
+        let cards: Vec<Card> = self.cards.values().filter(borrowed).cloned().collect();
+        for card in cards {
+            let name_fr = self.translator.french(&card.name_en);
+            self.put_card(Card { name_fr, ..card });
+        }
     }
 
     /// Cartes japonaises que TCGplayer ne nomme pas (énergies, promos…) : une autre carte porte souvent
@@ -624,7 +648,8 @@ impl Builder {
             }
         }
         for set in self.sets.values() {
-            if !set.id.starts_with("pkmn-jp-") || set.id.starts_with(TCGPLAYER_JP) {
+            let shared = loose_cards::copies_other_artwork(&set.id);
+            if shared || !set.id.starts_with("pkmn-jp-") || set.id.starts_with(TCGPLAYER_JP) {
                 continue;
             }
             let voted = votes.get(set.id.as_str()).and_then(|v| v.iter().max_by_key(|(_, n)| **n)).map(|(g, _)| *g);
@@ -861,7 +886,7 @@ impl Builder {
             .collect();
         names.sort_by_key(|(en, _)| std::cmp::Reverse(en.len()));
         for p in groups.iter().flat_map(|g| &g.products) {
-            let Some(category) = (p.product_id > latest && p.number().is_none())
+            let Some(category) = (p.product_id > latest && p.number().is_none() && !p.is_card())
                 .then(|| sealed_category(&p.name))
                 .flatten()
             else {
@@ -895,7 +920,7 @@ mod tests {
     use crate::tcgplayer_cards::TcgField;
     use pricedex_domain::TcgGame;
 
-    fn set(id: &str, name: &str, date: &str) -> CardSet {
+    pub(super) fn set(id: &str, name: &str, date: &str) -> CardSet {
         CardSet {
             id: id.into(),
             game: TcgGame::Pokemon,
@@ -908,7 +933,7 @@ mod tests {
         }
     }
 
-    fn card(id: &str, set_id: &str, number: &str, fr: &str, en: &str, image: Option<i64>) -> Card {
+    pub(super) fn card(id: &str, set_id: &str, number: &str, fr: &str, en: &str, image: Option<i64>) -> Card {
         Card {
             id: id.into(),
             game: TcgGame::Pokemon,
@@ -926,14 +951,15 @@ mod tests {
         }
     }
 
-    fn product(id: i64, name: &str, number: Option<&str>, rarity: &str) -> TcgProduct {
+    pub(super) fn product(id: i64, name: &str, number: Option<&str>, rarity: &str) -> TcgProduct {
         let field = |name: &str, value: &str| TcgField { name: name.into(), value: value.into() };
-        let mut extended_data = vec![field("Rarity", rarity)];
+        // Un scellé n'a ni rareté ni numéro.
+        let mut extended_data: Vec<TcgField> = (!rarity.is_empty()).then(|| field("Rarity", rarity)).into_iter().collect();
         extended_data.extend(number.map(|n| field("Number", n)));
         TcgProduct { product_id: id, name: name.into(), extended_data }
     }
 
-    fn group(id: u64, name: &str, products: Vec<TcgProduct>) -> Group {
+    pub(super) fn group(id: u64, name: &str, products: Vec<TcgProduct>) -> Group {
         Group {
             info: TcgcsvGroup {
                 group_id: id,
@@ -944,7 +970,7 @@ mod tests {
         }
     }
 
-    fn french_cards() -> Vec<Card> {
+    pub(super) fn french_cards() -> Vec<Card> {
         let mut seel = card("pkmn-gym1-1", "pkmn-gym1", "1/132", "Otaria d'Ondine", "Misty's Seel", None);
         seel.pokedex_number = Some(86);
         let mut koffing = card("pkmn-base1-51", "pkmn-base1", "51/102", "Smogo", "Koffing", None);
@@ -1059,9 +1085,9 @@ mod tests {
                 product(700001, "Koffing ex - 081/080", Some("081/080"), "Double Rare"),
                 product(700002, "Koffing", Some("001/080"), "Common"),
                 product(700003, "Koffing (Poke Ball Pattern)", Some("001/080"), "Common"),
-                product(700004, "M8 Booster Box", None, "None"),
+                product(700004, "M8 Booster Box", None, ""),
                 product(700005, "Code Card - M8", None, "Code Card"),
-                product(690000, "Old Promo Pack", None, "None"),
+                product(690000, "Old Promo Pack", None, ""),
             ],
         )];
         b.read_tcgplayer(&japan, &[], &HashMap::new());

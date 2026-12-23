@@ -241,6 +241,21 @@ fn optional_tokens(name: &str) -> HashSet<String> {
     out
 }
 
+/// Vrai quand un mot de Cardmarket absent de notre nom annonce un autre produit : une édition
+/// anniversaire (« 30th Celebration » n'est pas « Celebrations »), une enseigne (« Costco »), ou un
+/// carton d'une autre contenance (24 boosters sous blister chez Cardmarket, 144 chez TCGplayer).
+fn names_another_product(ours: &HashSet<String>, theirs: &HashSet<String>) -> bool {
+    let sleeved_case = ours.contains("sleeved") && ours.contains("case");
+    theirs.difference(ours).any(|w| {
+        let digits = w.chars().take_while(char::is_ascii_digit).count();
+        w == "costco" || (digits > 0 && (&w[digits..] == "th" || (sleeved_case && digits == w.len())))
+    })
+}
+
+/// Scellés dont le seul homonyme Cardmarket est un autre produit : le coffret Dracaufeu-EX de
+/// Cardmarket est celui d'Étincelles (2014), pas celui d'Évolutions (2016).
+const NOT_ON_CARDMARKET: [&str; 1] = ["XY - Evolutions — Charizard EX Box"];
+
 /// Produit Cardmarket correspondant à chaque scellé du catalogue (identifiant TCGplayer).
 ///
 /// Appariement volontairement prudent : même famille de produit, tous les mots distinctifs du
@@ -265,7 +280,7 @@ pub fn match_sealed_to_cardmarket(
     let mut out = HashMap::new();
     for s in sealed {
         let lower = s.name_en.to_lowercase();
-        if lower.contains("1st edition") || lower.contains("shadowless") {
+        if lower.contains("1st edition") || lower.contains("shadowless") || NOT_ON_CARDMARKET.contains(&s.name_en.as_str()) {
             continue;
         }
         let family = family_of_catalog(&s.category, &s.name_en);
@@ -293,7 +308,10 @@ pub fn match_sealed_to_cardmarket(
                         continue;
                     }
                     let (p, toks, fam) = &candidates[i];
-                    if !compatible(family, *fam) || !required.iter().all(|r| toks.contains(*r)) {
+                    if !compatible(family, *fam)
+                        || !required.iter().all(|r| toks.contains(*r))
+                        || names_another_product(&all, toks)
+                    {
                         continue;
                     }
                     let inter = all.intersection(toks).count() as f64;
@@ -593,6 +611,30 @@ mod tests {
             name_en: name.into(),
             category: category.into(),
         }
+    }
+
+    #[test]
+    fn a_neighbouring_sealed_product_is_not_a_match() {
+        let products = vec![
+            cm(1, "30th Celebration: Mini Tin Display", "Pokémon Tins"),
+            cm(2, "Celebrations Mini Tins: 8-Tin Display Box", "Pokémon Tins"),
+            cm(3, "Chaos Rising 24 Sleeved Booster Case", "Pokémon Booster"),
+            cm(4, "Ascended Heroes: Costco 5-Pack Mini Tins", "Pokémon Tins"),
+            cm(5, "Charizard EX Box", "Pokémon Box Set"),
+        ];
+        let ours = vec![
+            sealed("a", "Celebrations Mini Tin Display", "tin"),
+            sealed("b", "30th Celebration Mini Tin Display", "tin"),
+            // 144 boosters chez TCGplayer, 24 chez Cardmarket.
+            sealed("c", "Chaos Rising Sleeved Booster Case", "case"),
+            sealed("d", "Ascended Heroes Mini Tins 5-Pack", "tin"),
+            sealed("e", "XY - Evolutions — Charizard EX Box", "collection_box"),
+            sealed("f", "XY - Flashfire — Charizard EX Box", "collection_box"),
+        ];
+        let m = match_sealed_to_cardmarket(&ours, &products);
+        assert_eq!((m.get("a"), m.get("b")), (Some(&2), Some(&1)));
+        assert_eq!((m.get("c"), m.get("d"), m.get("e")), (None, None, None));
+        assert_eq!(m.get("f"), Some(&5));
     }
 
     #[test]

@@ -59,6 +59,13 @@ Sans vente connue, TCGplayer ne donne que des annonces. Une annonce seule n'est 
 boosters à 188 888,88 $) ; s'il y en a plusieurs, la moins chère sert de prix, et seulement si Cardmarket ne
 cote pas le produit. La valeur figée du catalogue n'est plus reprise au-delà de 1 000 €.
 
+## Scellés reliés à Cardmarket
+
+`match_sealed_to_cardmarket` (`market_sources.rs`) relie un scellé à son produit Cardmarket par son nom. Un mot
+de trop chez Cardmarket peut désigner un autre produit : « 30th Celebration » n'est pas « Celebrations »,
+« Costco » est une édition à part, et un carton « 24 Sleeved Booster » en contient 24 quand celui de
+TCGplayer en contient 144. Dans le doute, le scellé garde son prix américain.
+
 ## Lien vers la fiche Cardmarket
 
 L'adresse de chaque carte est gardée dans `crates/pricedex-importer/data/cardmarket_links.tsv` et part dans le
@@ -86,6 +93,8 @@ anglaises. Le générateur du flux les rattache lui-même, chaque jour, à leur 
    porte qu'une annonce, parfois à 95 000 €.
 4. **À défaut**, le prix de marché américain (ventes TCGplayer, copie publique tcgcsv.com), converti en euros
    et affiché comme tel (« TCGplayer, États-Unis »).
+
+Les cartes sans numéro (extensions japonaises de 2006-2008, `docs/catalogue.md`) se rattachent par leur nom seul.
 
 Relevé du 22 décembre 2026 : 29 388 cartes de plus cotées sur Cardmarket, 4 812 au prix américain. Il reste
 environ 1 600 cartes sans aucun prix, hors cartes numériques Pokémon Pocket.

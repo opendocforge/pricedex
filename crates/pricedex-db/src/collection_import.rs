@@ -685,7 +685,8 @@ impl Matcher {
             if here.is_empty() {
                 // Promos : « 123 » dans un fichier, « SWSH123 » dans le catalogue, ou l'inverse.
                 let digits = digits_of(&clues.number);
-                let same_digits = |i: &usize| digits_of(&number_key(&self.cards[*i].number).0) == digits;
+                let same_digits =
+                    |i: &usize| !digits.is_empty() && digits_of(&number_key(&self.cards[*i].number).0) == digits;
                 here = sets.iter().filter_map(|s| self.by_set.get(*s)).flatten().copied().filter(same_digits).collect();
                 here.retain(|i| clues.name.is_empty() || same_name(i));
             }

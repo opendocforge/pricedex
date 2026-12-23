@@ -19,7 +19,9 @@ Format et application : `crates/pricedex-db/src/catalog_update.rs`.
 - l'empreinte de chaque nouvelle carte, pour que le scanner la reconnaisse ;
 - les doublons retirés, avec la carte ou l'extension qui les remplace. La collection, les souhaits, les
   alertes, les ventes et les classeurs suivent ; une sauvegarde ou un autre appareil qui connaît encore
-  l'ancien identifiant est converti à l'arrivée (table `catalog_aliases`).
+  l'ancien identifiant est converti à l'arrivée (table `catalog_aliases`) ;
+- les cartes vendues à l'unité qui étaient rangées parmi les scellés (`moved_sealed`) : la fiche de scellé
+  disparaît et la collection suit vers la carte. Les versions de l'app antérieures à 0.16.0 ignorent ce champ.
 
 ## D'où elle vient
 
@@ -31,13 +33,31 @@ Format et application : `crates/pricedex-db/src/catalog_update.rs`.
 3. fusionne les extensions japonaises présentes deux fois, sous le nom de TCGdex et sous celui de TCGplayer ;
 4. corrige les cartes livrées avec l'image d'une autre (liste dans `crates/pricedex-importer/data/card_images.tsv`) et passe
    chez Scrydex les images de pokemontcg.io, dont le service ferme le 1er mars 2027 ;
-5. traduit les noms japonais à partir des cartes déjà traduites du catalogue ;
-6. télécharge l'image des nouvelles cartes le temps d'en calculer l'empreinte (elle n'est pas gardée).
+5. ajoute les cartes sans numéro et les cartes Jumbo (section suivante) ;
+6. traduit les noms japonais à partir des cartes déjà traduites du catalogue ;
+7. télécharge l'image des nouvelles cartes le temps d'en calculer l'empreinte (elle n'est pas gardée).
 
 Une mise à jour plus petite que la précédente de plus de 10 % est refusée. En cas d'échec, celle de la veille
 reste en ligne et les prix sont publiés quand même, avec un avertissement dans le journal.
 
 Pour tout recalculer sans repartir de la veille : lancer le travail à la main avec `rebuild_catalog`.
+
+## Cartes sans numéro et cartes Jumbo
+
+Code : `crates/pricedex-importer/src/catalog_builder/loose_cards.rs`. Tout vient de TCGplayer.
+
+- **Anciennes extensions japonaises** (Diamond & Pearl 2006-2008, distributeurs, City Gym, promos) : aucune
+  carte n'y porte de numéro. Le numéro reste vide au catalogue et l'app ne l'affiche pas.
+- **Énergies de base sans numéro** d'une extension numérotée : réunies dans « Énergies sans numéro », avec
+  leur extension d'origine entre parenthèses. Dans l'extension, elles fausseraient le total de cartes.
+- **Cartes Jumbo** (`pkmn-jumbo`) : nom français, espèce et illustrateur viennent de la carte d'origine (même
+  nom, même numéro) ; « (Jumbo) » suit le nom. Cardmarket n'a pas d'extension Jumbo : leur prix est celui du
+  marché américain.
+
+Jumbo, énergies et première impression japonaise de 1996 reprennent l'illustration d'autres cartes. Elles
+n'ont donc pas d'empreinte : le scanner propose la carte d'origine, et celles-ci s'ajoutent par la recherche.
+
+Un produit TCGplayer est une carte s'il a une rareté ; un scellé n'en a pas.
 
 ## Essayer sur sa machine
 

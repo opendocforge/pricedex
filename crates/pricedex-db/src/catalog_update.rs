@@ -36,6 +36,9 @@ pub struct CatalogUpdate {
     /// Cartes en double : identifiant retiré → identifiant gardé.
     #[serde(default)]
     pub merged_cards: BTreeMap<String, String>,
+    /// Cartes à l'unité rangées à tort parmi les scellés : identifiant retiré → carte.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub moved_sealed: BTreeMap<String, String>,
 }
 
 /// Extension nouvelle ou corrigée, toujours complète.
@@ -141,6 +144,16 @@ pub(crate) fn follow_merged_cards(conn: &Connection) -> Result<usize, DbError> {
             [],
         )?;
     }
+    // Un scellé devenu carte change aussi de nature.
+    for table in ["collection_entries", "price_alerts", "sold_entries"] {
+        conn.execute(
+            &format!(
+                "UPDATE {table} SET item_kind = 'card' WHERE item_kind = 'sealed' \
+                 AND catalog_id IN (SELECT new_id FROM catalog_aliases)"
+            ),
+            [],
+        )?;
+    }
     conn.execute(
         "DELETE FROM wishlist_items WHERE catalog_id IN (SELECT old_id FROM catalog_aliases)",
         [],
@@ -183,6 +196,9 @@ pub(crate) fn drop_merged_cards(conn: &Connection) -> Result<usize, DbError> {
     }
     for table in ["price_quotes WHERE item_kind = 'card' AND", "finish_quotes WHERE item_kind = 'card' AND", "market_refs WHERE"] {
         conn.execute(&format!("DELETE FROM {table} catalog_id IN (SELECT old_id FROM catalog_aliases)"), [])?;
+    }
+    for table in ["price_quotes WHERE item_kind = 'sealed' AND catalog_id", "sealed_products WHERE id"] {
+        conn.execute(&format!("DELETE FROM {table} IN (SELECT old_id FROM catalog_aliases)"), [])?;
     }
     let dropped = conn.execute("DELETE FROM cards WHERE id IN (SELECT old_id FROM catalog_aliases)", [])?;
     // Une carte restée dans l'extension retirée suit vers celle qui la remplace.
@@ -322,7 +338,7 @@ impl PriceDexDb {
             // Un double n'est retiré que si la fiche gardée existe bien : jamais de carte perdue.
             let mut kept_card = tx.prepare("SELECT 1 FROM cards WHERE id = ?1")?;
             let mut kept_set = tx.prepare("SELECT 1 FROM card_sets WHERE id = ?1")?;
-            for (old, new) in &update.merged_cards {
+            for (old, new) in update.merged_cards.iter().chain(&update.moved_sealed) {
                 if old != new && kept_card.exists(params![new])? {
                     alias.execute(params![old, new])?;
                 }
@@ -370,7 +386,8 @@ mod tests {
     use super::*;
     use chrono::Utc;
     use pricedex_domain::{
-        Card, CardCondition, CardFinish, CardLanguage, CardSet, CollectionEntry, Currency, ItemKind, TcgGame,
+        Card, CardCondition, CardFinish, CardLanguage, CardSet, CollectionEntry, Currency, ItemKind, SealedCategory,
+        SealedProduct, TcgGame,
     };
 
     fn set(id: &str, name: &str) -> CardSet {
@@ -482,6 +499,7 @@ mod tests {
                 ("jp-tcg-10".into(), "jp-ADV1-1".into()),
                 ("jp-tcg-99".into(), "fiche-inconnue".into()),
             ]),
+            moved_sealed: BTreeMap::from([("jp-sealed-7".into(), "jp-M9-1".into())]),
         }
     }
 
@@ -545,6 +563,39 @@ mod tests {
         assert!(db.list_sets(None).unwrap().iter().all(|s| s.id != "jp-tcg1"));
         // Les corrections de noms sont à reprendre : la révision est oubliée.
         assert_eq!(db.catalog_revision().unwrap(), None);
+    }
+
+    #[test]
+    fn a_card_filed_among_sealed_products_becomes_a_card() {
+        let with_misfiled = || {
+            let db = catalog();
+            let sealed = SealedProduct {
+                id: "jp-sealed-7".into(),
+                game: TcgGame::Pokemon,
+                set_id: None,
+                name_fr: "Feunnec".into(),
+                name_en: "Fennekin".into(),
+                category: SealedCategory::Tin,
+                ean_barcode: None,
+                language: CardLanguage::Jp,
+                msrp_eur_cents: None,
+            };
+            db.upsert_sealed_product(&sealed).unwrap();
+            db
+        };
+        let old = with_misfiled();
+        old.upsert_collection_entry(&CollectionEntry { item_kind: ItemKind::Sealed, ..owned("e1", "jp-sealed-7") }).unwrap();
+        let backup = old.export_user_backup().unwrap();
+        old.apply_catalog_update(&update()).unwrap();
+
+        let restored = with_misfiled();
+        restored.apply_catalog_update(&update()).unwrap();
+        restored.restore_user_backup(&backup).unwrap();
+        for db in [old, restored] {
+            let entry = db.list_collection_entries(None).unwrap().remove(0);
+            assert_eq!((entry.catalog_id.as_str(), entry.item_kind), ("jp-M9-1", ItemKind::Card));
+            assert!(db.list_sealed_products().unwrap().iter().all(|s| s.id != "jp-sealed-7"));
+        }
     }
 
     #[test]
