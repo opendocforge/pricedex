@@ -452,6 +452,7 @@
 "Compléter la page : %lld cartes, %@" = "Complete the page: %lld cards, %@";
 "Compléter la page : %lld carte, %@" = "Complete the page: %lld card, %@";
 "Souhaitée" = "Wished";
+"Case vide : %@" = "Empty pocket: %@";
 "Case vide : %@, numéro %@" = "Empty pocket: %@, number %@";
 "Ouvrir la carte" = "Open card";
 "%@ en 7 jours" = "%@ in 7 days";

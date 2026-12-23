@@ -31,7 +31,12 @@ pub struct TcgField {
 impl TcgProduct {
     /// Numéro imprimé ; absent des scellés.
     pub fn number(&self) -> Option<&str> {
-        self.field("Number")
+        self.field("Number").filter(|n| *n != "N/A")
+    }
+
+    /// Une carte à l'unité a une rareté, même sans numéro ; un scellé n'en a pas.
+    pub fn is_card(&self) -> bool {
+        self.field("Rarity").is_some_and(|r| r != "Code Card") && !self.name.contains("[Set of")
     }
 
     pub fn field(&self, name: &str) -> Option<&str> {

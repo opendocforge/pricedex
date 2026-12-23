@@ -808,7 +808,7 @@ private fun AlternativesList(
         candidates.take(4).forEach { c ->
             AlternativeRow(
                 title = c.name,
-                subtitle = listOf(c.setName, "#${c.number}", "${(c.confidence * 100).toInt()} %").filter { it.isNotBlank() }.joinToString(", "),
+                subtitle = listOfNotNull(c.setName, numberTag(c.number), "${(c.confidence * 100).toInt()} %").filter { it.isNotBlank() }.joinToString(", "),
                 imageUrl = c.imageUrl,
                 onClick = { onPick(ChosenCard(c.cardId, c.name, c.number, c.confidence)) }
             )
@@ -825,7 +825,7 @@ private fun AlternativesList(
         results.take(6).forEach { card ->
             AlternativeRow(
                 title = card.name,
-                subtitle = listOfNotNull(setNames[card.setId], "#${card.number}", card.marketPriceEurCents?.let { formatCents(it) }).joinToString(", "),
+                subtitle = listOfNotNull(setNames[card.setId], numberTag(card.number), card.marketPriceEurCents?.let { formatCents(it) }).joinToString(", "),
                 imageUrl = card.imageUrl,
                 onClick = { onPick(ChosenCard(card.id, card.name, card.number, null)) }
             )

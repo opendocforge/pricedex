@@ -118,12 +118,23 @@ struct MissingCards: Equatable {
 
 private let nameBreaks = [" à ", " de ", " du ", " des ", " et ", " of ", " and ", " & ", " : ", ": ", " – ", " - ", " ("]
 
-/// « Évolutions à Paldea » → « Évolutions » : le nom qui tient sur un dos ou un intercalaire.
+/// « Évolutions à Paldea » → « Évolutions », « Collection McDonald's 2021 » → « McDonald's 2021 » :
+/// le nom qui tient sur un dos ou un intercalaire.
 func shortSetName(_ name: String, max length: Int = 11) -> String {
-    let cuts = nameBreaks.compactMap { name.range(of: $0)?.lowerBound }
-        .filter { name.distance(from: name.startIndex, to: $0) >= 4 }
-    let head = cuts.min().map { String(name[..<$0]) } ?? name
+    let own = name.hasPrefix("Collection ") ? String(name.dropFirst("Collection ".count)) : name
+    if own.count <= length { return own }
+    let cuts = nameBreaks.compactMap { own.range(of: $0)?.lowerBound }
+        .filter { own.distance(from: own.startIndex, to: $0) >= 4 }
+    let head = cuts.min().map { String(own[..<$0]) } ?? own
     if head.count <= length { return head }
-    let word = head.split(separator: " ").first.map(String.init) ?? head
-    return word.count >= 4 ? word : head
+    // Autant de mots entiers que possible.
+    let start = head.prefix(length + 1)
+    let words = start.lastIndex(of: " ").map { String(start[..<$0]) } ?? ""
+    return words.count >= 4 ? words : head
 }
+
+/// « #4/102 », ou `nil` pour les cartes sans numéro (énergies, anciennes cartes japonaises).
+func numberTag(_ number: String) -> String? { number.isEmpty ? nil : "#\(number)" }
+
+/// « Smogo (4/102) », ou le nom seul.
+func nameWithNumber(_ name: String, _ number: String) -> String { number.isEmpty ? name : "\(name) (\(number))" }

@@ -183,7 +183,7 @@ struct CardListRow: View {
                     .font(.app(.subheadline, .semibold))
                     .foregroundStyle(Obsidian.textPrimary)
                     .lineLimit(1)
-                Text([card.number, detail].compactMap { $0 }.joined(separator: " · "))
+                Text([card.number, detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.app(.caption))
                     .foregroundStyle(Obsidian.textMuted)
                     .lineLimit(1)

@@ -1069,7 +1069,8 @@ impl PriceDexDb {
                    illustrator, pokedex_number, default_finish, image_url, visual_hash
             FROM cards
             WHERE set_id = ?1
-            ORDER BY CASE WHEN CAST(number AS INTEGER) > 0 THEN 0 ELSE 1 END, CAST(number AS INTEGER), number
+            ORDER BY CASE WHEN CAST(number AS INTEGER) > 0 THEN 0 ELSE 1 END, CAST(number AS INTEGER), number,
+                     pokedex_number IS NULL, pokedex_number, id
             "#,
         )?;
         let rows = stmt.query_map(params![set_id], row_to_card)?;

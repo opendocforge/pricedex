@@ -68,7 +68,7 @@ internal data class CardPage(
     val place: BinderPlace?
 ) {
     val priceCents: Long? get() = detail.card.marketPriceEurCents?.takeIf { it > 0L }
-    val numberLine: String get() = listOfNotNull(detail.card.number, detail.card.illustrator?.takeIf { it.isNotBlank() }).joinToString(", ")
+    val numberLine: String get() = listOfNotNull(detail.card.number, detail.card.illustrator).filter { it.isNotBlank() }.joinToString(", ")
     val rarity: String? get() = detail.card.rarity.takeIf { rarityTier(it) != RarityTier.UNKNOWN }
 }
 
@@ -139,7 +139,7 @@ internal fun BourseHero(page: CardPage, onZoom: () -> Unit) {
         Column(Modifier.weight(1f)) {
             CardName(card.name, 26.sp, FontWeight.SemiBold, (-0.7).sp, lines = 3)
             Text(
-                listOfNotNull(page.setName, page.numberLine, page.rarity).joinToString("\n"),
+                listOfNotNull(page.setName, page.numberLine, page.rarity).filter { it.isNotBlank() }.joinToString("\n"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = ObsidianPalette.TextSecondary,
                 modifier = Modifier.padding(top = 6.dp)
@@ -183,7 +183,7 @@ internal fun VitrineHero(page: CardPage, onZoom: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 CardName(card.name, 26.sp, FontWeight.Bold)
                 Text(
-                    listOfNotNull(page.setName, page.numberLine, page.rarity).joinToString("\n"),
+                    listOfNotNull(page.setName, page.numberLine, page.rarity).filter { it.isNotBlank() }.joinToString("\n"),
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
                     color = ObsidianPalette.TextSecondary,
                     modifier = Modifier.padding(top = 4.dp)
@@ -269,7 +269,7 @@ internal fun ClasseurHero(page: CardPage, onZoom: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     CardName(card.name, 28.sp, FontWeight.Bold)
                     Text(
-                        listOfNotNull(page.rarity, page.numberLine).joinToString("\n"),
+                        listOfNotNull(page.rarity, page.numberLine).filter { it.isNotBlank() }.joinToString("\n"),
                         style = MaterialTheme.typography.bodyLarge,
                         color = ObsidianPalette.TextPrimary
                     )

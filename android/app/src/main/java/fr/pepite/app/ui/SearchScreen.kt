@@ -665,11 +665,11 @@ private fun SearchCardRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = buildString {
-                        append("#${card.number}")
-                        if (card.setId.startsWith("pkmn-jp-")) append(" · JP")
-                        if (card.rarity.isNotEmpty()) append(" · ${card.rarity}")
-                    },
+                    text = listOfNotNull(
+                        numberTag(card.number),
+                        "JP".takeIf { card.setId.startsWith("pkmn-jp-") },
+                        card.rarity.takeIf { it.isNotEmpty() }
+                    ).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = ObsidianPalette.TextMuted,
                     maxLines = 1,

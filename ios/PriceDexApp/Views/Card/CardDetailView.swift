@@ -192,6 +192,7 @@ struct CardDetailSheetView: View {
         let setName = store.sets.first(where: { $0.id == other.setId })?.name ?? setCode
         let sub = [setName, other.number, other.marketPriceEurCents.map { formatEuro($0) }]
             .compactMap { $0 }
+            .filter { !$0.isEmpty }
             .joined(separator: ", ")
         return Button {
             load(other.id)
@@ -483,7 +484,7 @@ struct CardDetailSheetView: View {
     /// Ticket GitHub prérempli pour signaler une cote erronée.
     private func priceIssueURL(_ d: FfiCardDetail, shownCents: Int64?) -> URL? {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        let title = "Prix erroné : \(d.card.name) #\(d.card.number)"
+        let title = "Prix erroné : " + [d.card.name, numberTag(d.card.number)].compactMap { $0 }.joined(separator: " ")
         let body = """
         Carte : \(d.card.name)
         Identifiant : \(d.card.id)

@@ -230,7 +230,7 @@ internal fun OtherVersionRow(other: FfiCard, onClick: () -> Unit) {
                     fontWeight = FontWeight.SemiBold,
                     color = ObsidianPalette.TextPrimary
                 )
-                val sub = listOfNotNull(setCode, "#${other.number}", other.marketPriceEurCents?.let { formatEuroCents(it) }).joinToString(" · ")
+                val sub = listOfNotNull(setCode, numberTag(other.number), other.marketPriceEurCents?.let { formatEuroCents(it) }).joinToString(" · ")
                 Text(sub, style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted, maxLines = 1)
             }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = ObsidianPalette.TextMuted)
@@ -348,7 +348,7 @@ internal fun CollapsibleSection(title: String, initiallyExpanded: Boolean, conte
 /** Ticket GitHub prérempli pour signaler une cote erronée. */
 internal fun priceIssueUrl(context: Context, detail: FfiCardDetail, shownCents: Long): String {
     val card = detail.card
-    val title = context.getString(R.string.price_issue_title, card.name, card.number)
+    val title = context.getString(R.string.price_issue_title, card.name, card.number).trim(' ', '#')
     val body = context.getString(
         R.string.price_issue_body,
         card.name,

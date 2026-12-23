@@ -25,11 +25,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -42,10 +46,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import fr.pepite.app.R
 import fr.pepite.app.ui.theme.AppStyle
 import fr.pepite.app.ui.theme.ObsidianPalette
 import fr.pepite.app.ui.theme.VitrineDisplayFont
+import uniffi.pricedex_ffi.FfiCardSet
 import uniffi.pricedex_ffi.PriceDexEngine
 
 // Haut de l'onglet Collection : ce que l'on possède, présenté selon le style choisi.
@@ -405,12 +412,12 @@ private fun Shelf(owned: OwnedCollection, onOpenBinder: (SetBinder) -> Unit, onO
                 val count = owned.binders.size
                 val even = (maxWidth - 40.dp - gap * (count - 1)) / count
                 Row(
-                    Modifier.height(262.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+                    Modifier.height(306.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(gap),
                     verticalAlignment = Alignment.Bottom
                 ) {
                     owned.binders.forEachIndexed { i, binder ->
-                        Spine(binder, binder == chosen, i, even.coerceIn(56.dp, 76.dp)) { chosenId = binder.set.id }
+                        Spine(binder, binder == chosen, i, even.coerceIn(68.dp, 80.dp)) { chosenId = binder.set.id }
                     }
                 }
             }
@@ -439,7 +446,7 @@ private fun Shelf(owned: OwnedCollection, onOpenBinder: (SetBinder) -> Unit, onO
     }
 }
 
-private val SpineHeights = listOf(248, 232, 240, 222, 236)
+private val SpineHeights = listOf(290, 274, 282, 266, 278)
 
 @Composable
 private fun Spine(binder: SetBinder, active: Boolean, index: Int, width: Dp, onSelect: () -> Unit) {
@@ -451,7 +458,7 @@ private fun Spine(binder: SetBinder, active: Boolean, index: Int, width: Dp, onS
     Box(
         Modifier
             .width(width * thickness)
-            .height(if (active) 258.dp else SpineHeights[index % SpineHeights.size].dp)
+            .height(if (active) 302.dp else SpineHeights[index % SpineHeights.size].dp)
             .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
             .drawBehind {
                 drawRect(pale)
@@ -461,16 +468,19 @@ private fun Spine(binder: SetBinder, active: Boolean, index: Int, width: Dp, onS
             .selectable(selected = active, role = Role.Tab, onClick = onSelect)
             .semantics(mergeDescendants = true) { contentDescription = label }
     ) {
-        Box(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 52.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            Text(
-                shortSetName(binder.set.name, max = 14),
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = PaperInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.uprightSpine().clip(RoundedCornerShape(5.dp)).background(Paper).padding(horizontal = 10.dp, vertical = 5.dp)
-            )
+        Column(Modifier.fillMaxSize().padding(bottom = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            SpineLogo(binder.set, width * thickness - 8.dp)
+            Box(Modifier.weight(1f).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    shortSetName(binder.set.name, max = 15),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PaperInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.uprightSpine().clip(RoundedCornerShape(5.dp)).background(Paper).padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
         }
         Text(
             stringResource(R.string.in_progress_percent, binder.percent),
@@ -487,6 +497,35 @@ private fun Spine(binder: SetBinder, active: Boolean, index: Int, width: Dp, onS
         )
     }
 }
+
+/** Logo de l'extension, droit, en haut de la tranche. Rien sans logo ou sans réseau : le nom suffit. */
+@Composable
+private fun SpineLogo(set: FfiCardSet, room: Dp) {
+    var url by remember(set.logoUrl) { mutableStateOf(set.logoUrl) }
+    // Largeur sur hauteur du logo, une fois chargé.
+    var ratio by remember(set.logoUrl) { mutableStateOf<Float?>(null) }
+    val address = url ?: return
+    val shape = ratio ?: 1f
+    val tall = minOf(SpineLogoHeight - 6.dp, (room - 6.dp) / shape)
+    Box(Modifier.padding(top = 8.dp).height(SpineLogoHeight), contentAlignment = Alignment.TopCenter) {
+        AsyncImage(
+            // Taille demandée d'emblée : celle de l'étiquette n'est connue qu'une fois le logo reçu.
+            model = ImageRequest.Builder(LocalContext.current).data(address).size(512).build(),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            onSuccess = { ratio = it.painter.intrinsicSize.run { if (isSpecified && height > 0f) width / height else 3f } },
+            onError = { url = if ("/fr/" in address) address.replace("/fr/", "/en/") else null },
+            modifier = Modifier
+                .alpha(if (ratio == null) 0f else 1f)
+                .clip(RoundedCornerShape(5.dp))
+                .background(Paper)
+                .padding(3.dp)
+                .size(tall * shape, tall)
+        )
+    }
+}
+
+private val SpineLogoHeight = 46.dp
 
 /** Étiquettes de papier : les mêmes en clair et en sombre. */
 private val Paper = Color(0xFFFBFCFD)

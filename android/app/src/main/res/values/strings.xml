@@ -695,6 +695,7 @@
     <string name="change_period">Change period</string>
     <string name="curve_a11y">Value curve: %1$s</string>
     <string name="empty_pocket_a11y">Empty pocket: %1$s, number %2$s</string>
+    <string name="empty_pocket_no_number_a11y">Empty pocket: %1$s</string>
     <string name="previous_card">Previous card</string>
     <string name="next_card">Next card</string>
     <string name="previous_page">Previous page</string>

@@ -55,7 +55,8 @@ struct Cli {
 }
 
 /// Extensions TCGdex laissées de côté : mêmes illustrations que des cartes déjà au catalogue
-/// (géantes, tampon W, échantillons), que le scanner ne pourrait pas distinguer.
+/// (tampon W, échantillons), que le scanner ne pourrait pas distinguer, ou vide (« jumbo » : les
+/// cartes géantes viennent de TCGplayer, voir `loose_cards.rs`).
 const SKIPPED_SETS: [&str; 4] = ["jumbo", "wp", "sp", "rc"];
 /// Une extension bouge (traductions, images, secrètes) jusqu'à plusieurs mois après sa sortie.
 const RECENT_DAYS: i64 = 180;

@@ -195,7 +195,7 @@ fun AnalyticsCsvSheet(
                                 Column {
                                     Text(m.name, style = MaterialTheme.typography.bodyMedium, color = ObsidianPalette.TextPrimary, fontWeight = FontWeight.Medium)
                                     Text(
-                                        text = "#${m.number} · ${formatCents(m.previousCents)} → ${formatCents(m.currentCents)}",
+                                        text = listOfNotNull(numberTag(m.number), "${formatCents(m.previousCents)} → ${formatCents(m.currentCents)}").joinToString(" · "),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ObsidianPalette.TextMuted
                                     )

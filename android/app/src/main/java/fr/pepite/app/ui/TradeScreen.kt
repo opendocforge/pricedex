@@ -579,7 +579,7 @@ private fun TradeCardPicker(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(card.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ObsidianPalette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("#${card.number}", style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
+                            Text(numberTag(card.number).orEmpty(), style = MaterialTheme.typography.labelSmall, color = ObsidianPalette.TextMuted)
                         }
                         Text(
                             card.marketPriceEurCents?.let { formatMoney(it, "EUR") } ?: stringResource(R.string.trade_no_price),

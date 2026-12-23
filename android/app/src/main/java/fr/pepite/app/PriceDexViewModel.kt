@@ -340,7 +340,7 @@ class PriceDexViewModel(
                         sessionId = session.sessionId,
                         side = side,
                         catalogId = card.id,
-                        displayName = "${card.name} (${card.number})",
+                        displayName = fr.pepite.app.ui.nameWithNumber(card.name, card.number),
                         unitValueCents = value,
                         quantity = 1u
                     )

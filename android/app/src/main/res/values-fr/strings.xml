@@ -711,6 +711,7 @@
     <string name="change_period">Changer de période</string>
     <string name="curve_a11y">Courbe de la valeur : %1$s</string>
     <string name="empty_pocket_a11y">Case vide : %1$s, numéro %2$s</string>
+    <string name="empty_pocket_no_number_a11y">Case vide : %1$s</string>
     <string name="previous_card">Carte précédente</string>
     <string name="next_card">Carte suivante</string>
     <string name="previous_page">Page précédente</string>

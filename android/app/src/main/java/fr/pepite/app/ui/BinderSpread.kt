@@ -270,7 +270,8 @@ private fun Pocket(
             return@Box
         }
         val number = slot.number.substringBefore('/')
-        val label = stringResource(R.string.empty_pocket_a11y, slot.name, number)
+        val label = if (number.isBlank()) stringResource(R.string.empty_pocket_no_number_a11y, slot.name)
+            else stringResource(R.string.empty_pocket_a11y, slot.name, number)
         val state = if (wished) stringResource(R.string.wished) else ""
         val dash = if (wished) ObsidianPalette.Danger else ObsidianPalette.TextMuted.copy(alpha = 0.55f)
         Column(
@@ -301,12 +302,15 @@ private fun Pocket(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
         ) {
+            // Sans numéro (énergies, anciennes japonaises), le nom désigne la case.
             Text(
-                number,
-                fontSize = if (number.length > 5) 15.sp else 21.sp,
+                number.ifBlank { slot.name },
+                fontSize = if (number.isBlank()) 13.sp else if (number.length > 5) 15.sp else 21.sp,
                 fontWeight = FontWeight.Bold,
                 color = ObsidianPalette.TextPrimary,
-                maxLines = 1
+                textAlign = TextAlign.Center,
+                maxLines = if (number.isBlank()) 3 else 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 slot.marketPriceEurCents?.takeIf { it > 0L }?.let { formatCents(it) } ?: "—",

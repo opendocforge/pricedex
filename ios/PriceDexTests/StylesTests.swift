@@ -192,6 +192,15 @@ final class StylesContentTests: XCTestCase {
         XCTAssertEqual(shortSetName("Évolutions à Paldea"), "Évolutions")
         XCTAssertEqual(shortSetName("Destinées de Paldea"), "Destinées")
         XCTAssertEqual(shortSetName("151"), "151")
+        XCTAssertEqual(shortSetName("Collection McDonald's 2021", max: 16), "McDonald's 2021")
+        XCTAssertEqual(shortSetName("Chaos Ascendant", max: 16), "Chaos Ascendant")
+        XCTAssertEqual(shortSetName("Tempête Argentée"), "Tempête")
+    }
+
+    func testCardsWithoutNumber() {
+        XCTAssertEqual(numberTag("4/102"), "#4/102")
+        XCTAssertNil(numberTag(""))
+        XCTAssertEqual(nameWithNumber("Énergie Feu", ""), "Énergie Feu")
     }
 
     // MARK: - Courbe de l'accueil

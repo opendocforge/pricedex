@@ -306,8 +306,12 @@ impl ScanIndex {
                 (t.enough && t.score >= 0.36).then_some((idx, t.score, t.name_len))
             })
             .collect();
-        // Note brute, même au-delà de 1 : quatre indices concordants passent devant deux.
-        scored.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| b.2.cmp(&a.2)));
+        // Note brute, même au-delà de 1 : quatre indices concordants passent devant deux. À égalité,
+        // la carte d'origine passe devant sa réimpression.
+        scored.sort_by(|a, b| {
+            let reprint = |idx: usize| self.cards[idx].reprint;
+            b.1.total_cmp(&a.1).then_with(|| b.2.cmp(&a.2)).then_with(|| reprint(a.0).cmp(&reprint(b.0)))
+        });
         scored.truncate(top_k.max(1));
         scored.into_iter().map(|(idx, score, _)| self.candidate(idx, score.clamp(0.0, 0.99), true, Some(&query))).collect()
     }
@@ -493,10 +497,23 @@ const MIN_CONFIDENCE: f32 = 0.02;
 /// Extensions japonaises reprises de TCGplayer.
 const TCGPLAYER_JP: &str = "pkmn-jp-tcg";
 
-/// Séries qui réimpriment des cartes existantes avec un simple tampon ou un autre dos.
+/// Séries qui réimpriment des cartes existantes avec un simple tampon, un autre dos ou en géant
+/// (« Jumbo »), et énergies de base qu'aucun numéro ne distingue.
 fn is_stamped_reprint(set_id: &str) -> bool {
-    const REPRINTS: [&str; 7] =
-        ["pkmn-prize-pack", "pkmn-league", "pkmn-aap", "pkmn-ba22", "pkmn-deckex", "pkmn-prof", "pkmn-wcd"];
+    const REPRINTS: [&str; 12] = [
+        "pkmn-prize-pack",
+        "pkmn-league",
+        "pkmn-aap",
+        "pkmn-ba22",
+        "pkmn-deckex",
+        "pkmn-prof",
+        "pkmn-wcd",
+        "pkmn-jumbo",
+        "pkmn-fpp",
+        "pkmn-nrg",
+        "pkmn-jp-nrg",
+        "pkmn-jp-tcg23740",
+    ];
     REPRINTS.contains(&set_id)
 }
 
@@ -1355,6 +1372,18 @@ mod tests {
         assert_eq!(read("[HEADER]\nCharizard-ex PS 330\n[BODY]\nDebilidad").1, Some(CardLanguage::Es));
         assert_eq!(read("[HEADER]\nCharizard-ex\n[BODY]").1, None);
         assert_eq!(read("[HEADER]\nDracaufeu-ex\n[BODY]").1, Some(CardLanguage::Fr));
+    }
+
+    #[test]
+    fn the_original_comes_before_its_giant_reprint() {
+        let cards = vec![
+            sample_card("pkmn-jumbo-1", "pkmn-jumbo", "XY102", "Dragmara EX", "Aurorus EX", Some("5ban Graphics")),
+            sample_card("pkmn-xyp-XY102", "pkmn-xyp", "XY102", "Dragmara EX", "Aurorus EX", Some("5ban Graphics")),
+        ];
+        let idx = ScanIndex::build(&cards, &HashMap::new(), VisualIndex::embedded());
+        for text in ["[HEADER]\nDragmara EX\n[BODY]", "[HEADER]\nDragmara EX\n[BODY]\n[FOOTER]\nXY102"] {
+            assert_eq!(idx.match_text(text, 3)[0].card_id, "pkmn-xyp-XY102", "{text}");
+        }
     }
 
     fn card_named(id: &str, fr: &str, en: &str, number: &str) -> Card {

@@ -544,7 +544,7 @@ fun ScannerScreen(
                                                 centering = report
                                                 gradingRoi = roi
                                                 gradeEdgesFound = located.detected
-                                                gradedCardLabel = best?.let { "${it.name} #${it.number}" }
+                                                gradedCardLabel = best?.let { listOfNotNull(it.name, numberTag(it.number)).joinToString(" ") }
                                                 statusMessage = "G/D ${report.horizontalLeftPct.toInt()}/${report.horizontalRightPct.toInt()} · H/B ${report.verticalTopPct.toInt()}/${report.verticalBottomPct.toInt()}"
                                             }
                                             return
@@ -849,7 +849,7 @@ fun ScannerScreen(
                                 modifier = Modifier.padding(10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("${card.name} (${card.number})", color = ObsidianPalette.TextPrimary, fontSize = 12.sp)
+                                Text(nameWithNumber(card.name, card.number), color = ObsidianPalette.TextPrimary, fontSize = 12.sp)
                                 Text("${slab.company} $slabGrade", color = ObsidianPalette.Accent, fontSize = 11.sp)
                             }
                         }
