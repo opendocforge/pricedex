@@ -106,16 +106,23 @@ impl CardLanguage {
     }
 }
 
+/// Langues qui ont leurs propres fiches, et le début de leurs identifiants.
+const OWN_RECORDS: [(&str, CardLanguage); 4] = [
+    ("pkmn-jp-", CardLanguage::Jp),
+    ("pkmn-kr-", CardLanguage::Kr),
+    ("pkmn-tw-", CardLanguage::Tw),
+    ("pkmn-cn-", CardLanguage::Zh),
+];
+
 /// Langue d'une fiche (carte, extension ou scellé) qui n'existe que dans une langue, d'après son identifiant.
 /// `None` : une seule fiche pour toutes les langues occidentales, la langue est celle de l'exemplaire.
 pub fn single_language(id: &str) -> Option<CardLanguage> {
-    const PREFIXES: [(&str, CardLanguage); 4] = [
-        ("pkmn-jp-", CardLanguage::Jp),
-        ("pkmn-kr-", CardLanguage::Kr),
-        ("pkmn-tw-", CardLanguage::Tw),
-        ("pkmn-cn-", CardLanguage::Zh),
-    ];
-    PREFIXES.iter().find(|(prefix, _)| id.starts_with(prefix)).map(|(_, language)| *language)
+    OWN_RECORDS.iter().find(|(prefix, _)| id.starts_with(prefix)).map(|(_, language)| *language)
+}
+
+/// Début des identifiants d'une langue qui a ses propres fiches.
+pub fn language_prefix(language: CardLanguage) -> Option<&'static str> {
+    OWN_RECORDS.iter().find(|(_, l)| *l == language).map(|(prefix, _)| *prefix)
 }
 
 /// Version d'une carte. L'ordre est celui de l'affichage.

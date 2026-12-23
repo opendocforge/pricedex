@@ -2666,6 +2666,7 @@ mod tests {
                 version: 1,
                 generated_at: now,
                 source: "test".into(),
+                language: None,
                 entries: vec![PriceFeedEntry {
                     catalog_id: "pkmn-base1-4".into(),
                     cm_trend: Some(30_000),

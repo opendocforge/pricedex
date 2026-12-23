@@ -91,6 +91,9 @@ pub struct CardUpdate {
     /// Empreinte de l'illustration pour le scanner (64 octets, en hexadécimal).
     #[serde(rename = "g", default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<String>,
+    /// Carte japonaise de même dessin (cartes coréennes et chinoises).
+    #[serde(rename = "w", default, skip_serializing_if = "Option::is_none")]
+    pub twin: Option<String>,
 }
 
 impl CardUpdate {
@@ -128,7 +131,7 @@ pub struct CatalogUpdateStats {
 }
 
 /// Tables de l'utilisateur qui désignent une carte ou un scellé.
-const USER_REFS: &[&str] = &["collection_entries", "wishlist_items", "price_alerts", "sold_entries"];
+pub(crate) const USER_REFS: &[&str] = &["collection_entries", "wishlist_items", "price_alerts", "sold_entries"];
 
 /// Fait suivre la collection, les souhaits, les alertes et les ventes vers la fiche gardée quand la
 /// leur a été fusionnée (sauvegarde ou autre appareil resté à l'ancien catalogue).
@@ -185,6 +188,11 @@ pub(crate) fn drop_merged_cards(conn: &Connection) -> Result<usize, DbError> {
             params![old, new],
         )?;
     }
+    conn.execute(
+        "UPDATE card_twins SET twin_id = (SELECT new_id FROM catalog_aliases WHERE old_id = twin_id) \
+         WHERE twin_id IN (SELECT old_id FROM catalog_aliases)",
+        [],
+    )?;
     for table in ["market_refs", "finish_quotes"] {
         conn.execute(
             &format!(
@@ -230,6 +238,75 @@ pub(crate) fn rebuild_search(conn: &Connection) -> Result<(), DbError> {
     Ok(())
 }
 
+/// Ajoute ou corrige des extensions.
+pub(crate) fn put_sets(conn: &Connection, sets: &[SetUpdate]) -> Result<(), DbError> {
+    let mut stmt = conn.prepare(
+        "INSERT INTO card_sets (id, game, code, name_fr, name_en, series, total_cards, release_date) \
+         VALUES (?1, 'pokemon', ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(id) DO UPDATE SET \
+         code = excluded.code, name_fr = excluded.name_fr, name_en = excluded.name_en, \
+         series = excluded.series, total_cards = excluded.total_cards, \
+         release_date = COALESCE(excluded.release_date, release_date)",
+    )?;
+    for s in sets {
+        stmt.execute(params![s.id, s.code, s.name_fr, s.name_en, s.series, s.total_cards, s.release_date])?;
+    }
+    Ok(())
+}
+
+/// Ajoute des cartes, ou corrige ce qui change sur celles qui existent. Renvoie (ajoutées, corrigées).
+pub(crate) fn put_cards(conn: &Connection, cards: &[CardUpdate]) -> Result<(usize, usize), DbError> {
+    let mut change = conn.prepare(
+        "UPDATE cards SET set_id = COALESCE(?2, set_id), number = COALESCE(?3, number), \
+         name_fr = COALESCE(?4, name_fr), name_en = COALESCE(?5, name_en), \
+         name_jp = COALESCE(?6, name_jp), rarity = COALESCE(?7, rarity), \
+         illustrator = COALESCE(?8, illustrator), pokedex_number = COALESCE(?9, pokedex_number), \
+         default_finish = COALESCE(?10, default_finish), image_url = COALESCE(?11, image_url), \
+         visual_hash = COALESCE(?12, visual_hash) WHERE id = ?1",
+    )?;
+    let mut add = conn.prepare(
+        "INSERT INTO cards (id, game, set_id, number, name_fr, name_en, name_jp, rarity, illustrator, \
+         pokedex_number, default_finish, image_url, visual_hash) \
+         SELECT ?1, 'pokemon', ?2, ?3, ?4, ?5, ?6, COALESCE(?7, 'Inconnue'), ?8, ?9, \
+         COALESCE(?10, 'normal'), ?11, ?12 WHERE EXISTS (SELECT 1 FROM card_sets WHERE id = ?2)",
+    )?;
+    let mut keep_vector = conn.prepare(
+        "INSERT INTO card_vectors (card_id, vector) VALUES (?1, ?2) \
+         ON CONFLICT(card_id) DO UPDATE SET vector = excluded.vector",
+    )?;
+    let (mut added, mut changed) = (0, 0);
+    for c in cards {
+        let cells = params![
+            c.id, c.set_id, c.number, c.name_fr, c.name_en, c.name_jp, c.rarity, c.illustrator,
+            c.pokedex_number, c.finish, c.image_url, c.visual_hash
+        ];
+        if change.execute(cells)? > 0 {
+            changed += 1;
+        } else if c.is_complete() {
+            added += add.execute(cells)?;
+        }
+        if let Some(vector) = c.signature.as_deref().and_then(from_hex) {
+            keep_vector.execute(params![c.id, vector])?;
+        }
+    }
+    Ok((added, changed))
+}
+
+/// Ajoute ou corrige des scellés ; une extension inconnue les laisse sans extension.
+pub(crate) fn put_sealed(conn: &Connection, sealed: &[SealedUpdate]) -> Result<usize, DbError> {
+    let mut stmt = conn.prepare(
+        "INSERT INTO sealed_products (id, game, set_id, name_fr, name_en, category, ean_barcode, language) \
+         VALUES (?1, 'pokemon', (SELECT id FROM card_sets WHERE id = ?2), ?3, ?4, ?5, ?6, ?7) \
+         ON CONFLICT(id) DO UPDATE SET name_fr = excluded.name_fr, name_en = excluded.name_en, \
+         category = excluded.category, language = excluded.language, set_id = COALESCE(excluded.set_id, set_id), \
+         ean_barcode = COALESCE(excluded.ean_barcode, ean_barcode)",
+    )?;
+    let mut added = 0;
+    for s in sealed {
+        added += stmt.execute(params![s.id, s.set_id, s.name_fr, s.name_en, s.category, s.ean_barcode, s.language])?;
+    }
+    Ok(added)
+}
+
 fn from_hex(text: &str) -> Option<Vec<u8>> {
     let (pairs, rest) = text.as_bytes().as_chunks::<2>();
     if !rest.is_empty() {
@@ -271,68 +348,15 @@ impl PriceDexDb {
         let mut conn = self.lock()?;
         let tx = conn.transaction()?;
         {
-            let mut set_stmt = tx.prepare(
-                "INSERT INTO card_sets (id, game, code, name_fr, name_en, series, total_cards, release_date) \
-                 VALUES (?1, 'pokemon', ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(id) DO UPDATE SET \
-                 code = excluded.code, name_fr = excluded.name_fr, name_en = excluded.name_en, \
-                 series = excluded.series, total_cards = excluded.total_cards, \
-                 release_date = COALESCE(excluded.release_date, release_date)",
-            )?;
-            for s in &update.sets {
-                set_stmt.execute(params![
-                    s.id, s.code, s.name_fr, s.name_en, s.series, s.total_cards, s.release_date
-                ])?;
-            }
-            let mut change = tx.prepare(
-                "UPDATE cards SET set_id = COALESCE(?2, set_id), number = COALESCE(?3, number), \
-                 name_fr = COALESCE(?4, name_fr), name_en = COALESCE(?5, name_en), \
-                 name_jp = COALESCE(?6, name_jp), rarity = COALESCE(?7, rarity), \
-                 illustrator = COALESCE(?8, illustrator), pokedex_number = COALESCE(?9, pokedex_number), \
-                 default_finish = COALESCE(?10, default_finish), image_url = COALESCE(?11, image_url), \
-                 visual_hash = COALESCE(?12, visual_hash) WHERE id = ?1",
-            )?;
-            let mut add = tx.prepare(
-                "INSERT INTO cards (id, game, set_id, number, name_fr, name_en, name_jp, rarity, illustrator, \
-                 pokedex_number, default_finish, image_url, visual_hash) \
-                 SELECT ?1, 'pokemon', ?2, ?3, ?4, ?5, ?6, COALESCE(?7, 'Inconnue'), ?8, ?9, \
-                 COALESCE(?10, 'normal'), ?11, ?12 WHERE EXISTS (SELECT 1 FROM card_sets WHERE id = ?2)",
-            )?;
-            let mut keep_vector = tx.prepare(
-                "INSERT INTO card_vectors (card_id, vector) VALUES (?1, ?2) \
-                 ON CONFLICT(card_id) DO UPDATE SET vector = excluded.vector",
-            )?;
-            for c in &update.cards {
-                let cells = params![
-                    c.id, c.set_id, c.number, c.name_fr, c.name_en, c.name_jp, c.rarity, c.illustrator,
-                    c.pokedex_number, c.finish, c.image_url, c.visual_hash
-                ];
-                if change.execute(cells)? > 0 {
-                    stats.cards_changed += 1;
-                } else if c.is_complete() {
-                    stats.cards_added += add.execute(cells)?;
-                }
-                if let Some(vector) = c.signature.as_deref().and_then(from_hex) {
-                    keep_vector.execute(params![c.id, vector])?;
-                }
-            }
+            put_sets(&tx, &update.sets)?;
+            (stats.cards_added, stats.cards_changed) = put_cards(&tx, &update.cards)?;
             let mut rarity_stmt = tx.prepare("UPDATE cards SET rarity = ?2 WHERE id = ?1")?;
             for (rarity, cards) in &update.rarities {
                 for id in cards {
                     stats.cards_changed += rarity_stmt.execute(params![id, rarity])?;
                 }
             }
-            let mut sealed_stmt = tx.prepare(
-                "INSERT INTO sealed_products (id, game, set_id, name_fr, name_en, category, ean_barcode, language) \
-                 VALUES (?1, 'pokemon', (SELECT id FROM card_sets WHERE id = ?2), ?3, ?4, ?5, ?6, ?7) \
-                 ON CONFLICT(id) DO UPDATE SET name_fr = excluded.name_fr, name_en = excluded.name_en, \
-                 category = excluded.category, language = excluded.language, set_id = COALESCE(excluded.set_id, set_id), \
-                 ean_barcode = COALESCE(excluded.ean_barcode, ean_barcode)",
-            )?;
-            for s in &update.sealed {
-                stats.sealed_added += sealed_stmt.execute(params![
-                    s.id, s.set_id, s.name_fr, s.name_en, s.category, s.ean_barcode, s.language
-                ])?;
-            }
+            stats.sealed_added = put_sealed(&tx, &update.sealed)?;
 
             tx.execute("DELETE FROM catalog_aliases", [])?;
             let mut alias = tx.prepare("INSERT OR REPLACE INTO catalog_aliases (old_id, new_id) VALUES (?1, ?2)")?;

@@ -24,7 +24,15 @@ pub struct PriceFeed {
     pub version: u32,
     pub generated_at: DateTime<Utc>,
     pub source: String,
+    /// Langue dont ce sont les cotes, pour un fichier à part (`prices-cn.json`). Absente du flux principal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     pub entries: Vec<PriceFeedEntry>,
+}
+
+/// Où est gardée la date du dernier flux appliqué : celui d'une langue ajoutée a la sienne.
+pub(crate) fn stamp_key(language: Option<&str>) -> String {
+    language.map_or_else(|| META_KEY.to_string(), |l| format!("{META_KEY}_{l}"))
 }
 
 /// Prix d'une carte ou d'un scellé, en centimes. Champs abrégés : l=low, t=trend,
@@ -193,14 +201,14 @@ pub struct FeedApplyStats {
 impl PriceDexDb {
     /// Date du dernier flux appliqué (RFC 3339), si disponible.
     pub fn price_feed_generated_at(&self) -> Result<Option<String>, DbError> {
+        self.applied_feed(None)
+    }
+
+    fn applied_feed(&self, language: Option<&str>) -> Result<Option<String>, DbError> {
         let conn = self.lock()?;
-        conn.query_row(
-            "SELECT value FROM schema_meta WHERE key = ?1",
-            params![META_KEY],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(DbError::from)
+        conn.query_row("SELECT value FROM schema_meta WHERE key = ?1", params![stamp_key(language)], |r| r.get(0))
+            .optional()
+            .map_err(DbError::from)
     }
 
     fn has_unquoted_new_cards(&self) -> Result<bool, DbError> {
@@ -217,14 +225,15 @@ impl PriceDexDb {
     /// Idempotent : un flux déjà appliqué ou plus ancien que le dernier appliqué est ignoré.
     pub fn apply_price_feed(&self, feed: &PriceFeed) -> Result<FeedApplyStats, DbError> {
         let stamp = feed.generated_at.to_rfc3339();
+        let language = feed.language.as_deref();
         // Le même flux revient après une mise à jour du catalogue : il ne cote que les nouvelles
         // cartes, les autres l'ont déjà été.
         let mut only_new_cards = false;
-        if let Some(prev) = self.price_feed_generated_at()? {
+        if let Some(prev) = self.applied_feed(language)? {
             let is_stale = DateTime::parse_from_rfc3339(&prev)
                 .map(|dt| dt.with_timezone(&Utc) >= feed.generated_at)
                 .unwrap_or(prev == stamp);
-            only_new_cards = prev == stamp && self.has_unquoted_new_cards()?;
+            only_new_cards = language.is_none() && prev == stamp && self.has_unquoted_new_cards()?;
             if is_stale && !only_new_cards {
                 return Ok(FeedApplyStats {
                     skipped_already_applied: true,
@@ -442,9 +451,11 @@ impl PriceDexDb {
         tx.execute(
             "INSERT INTO schema_meta(key, value) VALUES (?1, ?2) \
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![META_KEY, stamp],
+            params![stamp_key(language), stamp],
         )?;
-        tx.execute("DELETE FROM schema_meta WHERE key = ?1", params![NEW_CARDS_KEY])?;
+        if language.is_none() {
+            tx.execute("DELETE FROM schema_meta WHERE key = ?1", params![NEW_CARDS_KEY])?;
+        }
         tx.commit()?;
         // Rend la place des anciens relevés (une seule fois en pratique : ensuite la base est stable).
         // Les prix sont déjà enregistrés : un téléphone trop plein pour ce ménage n'est pas une erreur.
@@ -486,6 +497,7 @@ mod tests {
             version: 1,
             generated_at: Utc::now(),
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: id.clone(),
                 cm_low: Some(19800),
@@ -538,7 +550,7 @@ mod tests {
                 })
                 .collect();
             let generated_at = Utc::now() - Duration::days(days);
-            let feed = PriceFeed { version: 1, generated_at, source: "test".into(), entries };
+            let feed = PriceFeed { version: 1, generated_at, source: "test".into(), language: None, entries };
             db.apply_price_feed(&feed).unwrap();
         };
         let count = |id: &str| db.price_history(ItemKind::Card, id, CardLanguage::Fr, None).unwrap().len();
@@ -572,7 +584,7 @@ mod tests {
         let mut entries = vec![entry.clone()];
         entry.catalog_id = "pkmn-me09-1".into();
         entries.push(entry);
-        let feed = PriceFeed { version: 1, generated_at: Utc::now(), source: "test".into(), entries };
+        let feed = PriceFeed { version: 1, generated_at: Utc::now(), source: "test".into(), language: None, entries };
         assert_eq!(db.apply_price_feed(&feed).unwrap().cards_updated, 1);
 
         let update: crate::catalog_update::CatalogUpdate = serde_json::from_str(
@@ -656,6 +668,7 @@ mod tests {
             version: 1,
             generated_at: Utc::now(),
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: card.id.clone(),
                 cm_trend: Some(2),
@@ -682,6 +695,7 @@ mod tests {
             version: 1,
             generated_at: at,
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: card.id.clone(),
                 cm_trend: Some(19),
@@ -735,7 +749,7 @@ mod tests {
                 ..Default::default()
             };
             let generated_at = Utc::now() - Duration::days(days);
-            let feed = PriceFeed { version: 1, generated_at, source: "test".into(), entries: vec![entry] };
+            let feed = PriceFeed { version: 1, generated_at, source: "test".into(), language: None, entries: vec![entry] };
             db.apply_price_feed(&feed).unwrap();
         };
         let quote = |finish| {
@@ -772,7 +786,7 @@ mod tests {
                 ..Default::default()
             };
             let generated_at = Utc::now() - Duration::days(days);
-            db.apply_price_feed(&PriceFeed { version: 1, generated_at, source: "test".into(), entries: vec![entry] })
+            db.apply_price_feed(&PriceFeed { version: 1, generated_at, source: "test".into(), language: None, entries: vec![entry] })
                 .unwrap();
             db.finish_quotes(ItemKind::Card, id, CardLanguage::Fr).unwrap().len()
         };
@@ -803,6 +817,7 @@ mod tests {
                 version: 1,
                 generated_at: Utc::now() - Duration::days(days),
                 source: "test".into(),
+                language: None,
                 entries: vec![entry],
             };
             // Le champ passe par le JSON publié, et n'y est pas quand il est vide.
@@ -841,6 +856,7 @@ mod tests {
             version: 1,
             generated_at: Utc::now(),
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: "pkmn-sealed-209437".into(),
                 cm_trend: Some(878_000),

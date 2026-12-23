@@ -465,6 +465,11 @@ fn compatible(ours: Kind, theirs: Kind) -> bool {
     }
 }
 
+/// `None` : ni un scellé, ni un lot (accessoires, codes en ligne…).
+pub fn category_of_product(product: &CmProduct) -> Option<SealedCategory> {
+    kind_of_theirs(product).map(category_of)
+}
+
 fn category_of(kind: Kind) -> SealedCategory {
     match kind {
         Kind::Display => SealedCategory::BoosterBox,

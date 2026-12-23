@@ -694,6 +694,7 @@ mod tests {
             version: 1,
             generated_at: Utc::now(),
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: "pkmn-base1-4".into(),
                 cm_trend: Some(30_000),
@@ -754,6 +755,7 @@ mod tests {
             version: 1,
             generated_at: Utc::now(),
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: "pkmn-base1-4".into(),
                 cm_trend: Some(30_000),
@@ -785,6 +787,7 @@ mod tests {
             version: 1,
             generated_at: Utc::now(),
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: "pkmn-base1-4".into(),
                 cm_trend: Some(30_000),
@@ -855,6 +858,7 @@ mod tests {
             version: 1,
             generated_at: Utc::now(),
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: "pkmn-base1-4".into(),
                 cm_trend: Some(10_000),
@@ -891,7 +895,7 @@ mod tests {
     }
 
     fn feed(entries: Vec<pricedex_db::feed::PriceFeedEntry>) -> pricedex_db::feed::PriceFeed {
-        pricedex_db::feed::PriceFeed { version: 1, generated_at: Utc::now(), source: "test".into(), entries }
+        pricedex_db::feed::PriceFeed { version: 1, generated_at: Utc::now(), source: "test".into(), language: None, entries }
     }
 
     /// Carte sans cote Cardmarket : son prix américain sert partout où la fiche le montre.

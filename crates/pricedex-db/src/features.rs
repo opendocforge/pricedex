@@ -96,7 +96,7 @@ pub struct CardMoverRecord {
 
 /// Nom de l'espèce : le plus fréquent parmi ses cartes, sans ce qui ne décrit qu'une carte
 /// (« Ectoplasma-ex », « Raichu d'Alola », « Flygon - 110/160 »).
-fn species_name<'a>(card_names: impl Iterator<Item = &'a str>) -> Option<String> {
+pub fn species_name<'a>(card_names: impl Iterator<Item = &'a str>) -> Option<String> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for name in card_names.map(without_card_details).filter(|name| !name.is_empty()) {
         *counts.entry(name).or_default() += 1;

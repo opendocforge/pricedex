@@ -59,7 +59,7 @@ pub fn is_readable(name: &str) -> bool {
     !name.chars().any(|c| ('\u{3040}'..='\u{30ff}').contains(&c) || ('\u{4e00}'..='\u{9fff}').contains(&c))
 }
 
-fn is_unknown_rarity(rarity: &str) -> bool {
+pub(crate) fn is_unknown_rarity(rarity: &str) -> bool {
     matches!(rarity.trim().to_lowercase().as_str(), "" | "inconnue" | "japonaise" | "none" | "unconfirmed" | "code card")
 }
 
@@ -78,6 +78,14 @@ fn is_parallel(name: &str) -> bool {
     name.contains("Pattern)") || name.contains("(Mirror ") || name.contains("Reverse Holofoil)")
 }
 
+/// Révision d'un fichier publié : change dès que son contenu change.
+pub(crate) fn content_revision(content: &impl serde::Serialize) -> String {
+    let content = serde_json::to_string(content).expect("un fichier publié s'écrit toujours");
+    let digest =
+        content.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    format!("{digest:016x}")
+}
+
 /// Nom et espèce déduits des cartes déjà au catalogue sous les deux langues.
 pub struct Translator {
     french: HashMap<String, String>,
@@ -90,7 +98,7 @@ pub struct Translator {
 }
 
 /// Le plus fréquent ; à égalité, le premier par ordre alphabétique (résultat stable).
-fn most_voted(votes: HashMap<String, usize>) -> Option<String> {
+pub(crate) fn most_voted<T: Ord>(votes: HashMap<T, usize>) -> Option<T> {
     votes.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(n, _)| n)
 }
 
@@ -472,11 +480,7 @@ impl Builder {
             merged_cards: self.merged_cards,
             moved_sealed: self.moved_sealed,
         };
-        let content = serde_json::to_string(&update).expect("une mise à jour s'écrit toujours");
-        let digest = content
-            .bytes()
-            .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
-        update.revision = format!("{digest:016x}");
+        update.revision = content_revision(&update);
         update
     }
 

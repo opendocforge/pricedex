@@ -1258,6 +1258,7 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
         version: PRICE_FEED_VERSION,
         generated_at,
         source: "tcgdex+cardmarket+tcgplayer".into(),
+        language: None,
         entries,
     };
     write_json(&cli.out, &feed)?;

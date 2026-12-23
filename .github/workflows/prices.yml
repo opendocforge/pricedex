@@ -45,11 +45,12 @@ jobs:
             git show FETCH_HEAD:status.json > /tmp/prev-status.json 2>/dev/null || true
             git show FETCH_HEAD:prices.json > /tmp/prev-prices.json 2>/dev/null || true
             git show FETCH_HEAD:catalog-update.json > /tmp/prev-catalog.json 2>/dev/null || true
-            for dir in history us; do
+            for dir in history us languages; do
               git archive FETCH_HEAD "$dir" 2>/dev/null | tar -x -C feed || echo "pas encore de $dir/"
             done
           fi
           if [ -d feed/us ]; then cp -r feed/us /tmp/prev-us; fi
+          if [ -d feed/languages ]; then mv feed/languages /tmp/prev-languages; fi
           ls feed
 
       - name: Télécharger le catalogue livré
@@ -149,6 +150,27 @@ jobs:
           rm -rf feed/us
           if [ -d /tmp/prev-us ]; then cp -r /tmp/prev-us feed/us; fi
 
+      # Cartes coréennes et chinoises, que l'app ajoute à la demande (docs/catalogue.md). Le programme garde
+      # lui-même le fichier de la veille pour une source en panne ; ici, on couvre le reste.
+      - name: Préparer les cartes coréennes et chinoises
+        id: languages
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          scripts/fetch-open-cards.sh /tmp/open-cards || echo "::warning::Catalogue libre indisponible"
+          previous=()
+          if [ -d /tmp/prev-languages ]; then previous=(--previous /tmp/prev-languages); fi
+          cargo run --release -p pricedex-importer --bin pricedex-langpacks -- \
+            --catalog /tmp/catalog.db --source /tmp/open-cards --cardmarket-dir /tmp/cardmarket \
+            "${previous[@]}" --out feed/languages
+
+      - name: Garder les langues de la veille
+        if: steps.languages.outcome != 'success'
+        run: |
+          echo "::warning::Cartes coréennes et chinoises non mises à jour : celles de la veille sont gardées."
+          rm -rf feed/languages
+          if [ -d /tmp/prev-languages ]; then cp -r /tmp/prev-languages feed/languages; fi
+
       - name: Publier sur la branche price-feed
         run: |
           cd feed
@@ -157,7 +179,7 @@ jobs:
           git config user.email "pricedex-bot@users.noreply.github.com"
           git add prices.json status.json trends.json history
           for f in catalog.json catalog-update.json; do if [ -s "$f" ]; then git add "$f"; fi; done
-          if [ -d us ]; then git add us; fi
+          for d in us languages; do if [ -d "$d" ]; then git add "$d"; fi; done
           git commit -q -m "prix du $(date -u +%Y-%m-%d)"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" price-feed
 

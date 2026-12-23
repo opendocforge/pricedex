@@ -4,6 +4,7 @@ pub mod csv_io;
 pub mod features;
 pub mod backup;
 pub mod feed;
+pub mod language_packs;
 pub mod market;
 pub mod multitcg;
 pub mod schema;

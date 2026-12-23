@@ -1,7 +1,9 @@
+pub mod asian_cards;
 pub mod card_match;
 pub mod cardmarket_sealed;
 pub mod cardmarket_versions;
 pub mod catalog_builder;
+pub mod chinese_cards;
 pub mod download;
 pub mod market_sources;
 pub mod tcgplayer_cards;
