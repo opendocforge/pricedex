@@ -11,6 +11,7 @@ La fiche, elle, reste celle du catalogue : même extension, même numéro, même
 par extension et par langue (environ 1 100). À relancer quand plusieurs extensions sont sorties.
 """
 import collections
+import concurrent.futures
 import json
 import re
 import sqlite3
@@ -56,15 +57,32 @@ def clean(name: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"\s*\([^)]*\)$", "", name.replace("\t", " "))).strip()
 
 
-def rule(numbers: list[str], pictured: set[str]) -> str | None:
+def exists(url: str) -> bool:
+    """TCGdex annonce des images qu'il n'a pas : celle de Mew R/128 (30 ans), par exemple."""
+    request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "card-languages/1"})
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(request, timeout=30):
+                return True
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 404):
+                return False
+        except OSError:
+            pass
+        time.sleep(2 * (attempt + 1))
+    raise SystemExit(f"TCGdex ne répond pas : {url}")
+
+
+def rule(numbers: list[str], pictured: set[str], elsewhere: bool) -> str | None:
     """« * » : toutes les cartes du catalogue ont leur image ; « -5,8 » : toutes sauf celles-là ; « +5,8 » :
-    elles seules."""
+    elles seules. Les deux premières ne valent dans l'app que pour les cartes dont l'image du catalogue vient
+    de TCGdex : une extension qui en a d'autres (`elsewhere`) a toujours la liste complète."""
     if not pictured:
         return None
     missing = [n for n in numbers if n not in pictured]
-    if not missing:
+    if not missing and not elsewhere:
         return "*"
-    if len(missing) <= len(pictured):
+    if len(missing) <= len(pictured) and not elsewhere:
         return "-" + ",".join(missing)
     return "+" + ",".join(n for n in numbers if n in pictured)
 
@@ -75,8 +93,11 @@ def main() -> None:
     cache = Path(sys.argv[2]) if len(sys.argv) == 3 else None
     if cache:
         cache.mkdir(parents=True, exist_ok=True)
-    english = dict(sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute(
-        "SELECT id, name_en FROM cards WHERE game = 'pokemon' AND id NOT LIKE 'pkmn-jp-%'"))
+    catalog = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute(
+        "SELECT id, name_en, image_url FROM cards WHERE game = 'pokemon' AND id NOT LIKE 'pkmn-jp-%'").fetchall()
+    english = {card_id: name_en for card_id, name_en, _ in catalog}
+    # Cartes dont l'image du catalogue vient d'ailleurs : TCGdex n'a pas toujours celles qu'il leur annonce.
+    unsure = {card_id for card_id, _, image in catalog if not (image or "").startswith(IMAGES)}
     numbers = collections.defaultdict(list)
     for card_id in sorted(english):
         set_id, _, number = card_id.removeprefix("pkmn-").rpartition("-")
@@ -97,7 +118,11 @@ def main() -> None:
                 usual = f"{IMAGES}/{lang}/{series}/{brief['id']}/{card['localId']}"
                 if card.get("image") == usual and card["id"] == f"{brief['id']}-{card['localId']}":
                     pictured.add(card["localId"])
-            if found_rule := rule(numbers[brief["id"]], pictured):
+            doubtful = [n for n in sorted(pictured) if f"pkmn-{brief['id']}-{n}" in unsure]
+            urls = [f"{IMAGES}/{lang}/{series}/{brief['id']}/{n}/high.webp" for n in doubtful]
+            with concurrent.futures.ThreadPoolExecutor(4) as pool:
+                pictured -= {n for n, found_one in zip(doubtful, pool.map(exists, urls)) if not found_one}
+            if found_rule := rule(numbers[brief["id"]], pictured, bool(doubtful)):
                 images.append((brief["id"], series, lang, found_rule, len(pictured)))
     names = []
     for name_en in sorted(seen):

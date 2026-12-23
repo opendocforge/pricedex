@@ -255,7 +255,7 @@ impl PriceDexEngine {
                 .map_err(|e| FfiError::Database { msg: e.to_string() })?
                 .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
             let qty = owned_map.get(&c.id).copied().unwrap_or(0);
-            let own_image = languages.get(&c.id).copied().flatten().and_then(|l| card_image_in(&c.id, l));
+            let own_image = languages.get(&c.id).copied().flatten().and_then(|l| card_image_in(&c.id, l, c.image_url.as_deref()));
             let image_url = own_image.or_else(|| self.image_shown(&c.id, c.image_url));
             slots.push(FfiBinderSlot {
                 card_id: c.id,
@@ -556,6 +556,8 @@ impl PriceDexEngine {
         let cur = Currency::from_str_code(&currency).unwrap_or(Currency::Eur);
         let p = compute_portfolio(&self.db, binder_id.as_deref(), cur, &self.fx)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let owned = self.db.list_owned_cards().map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let pictures: HashMap<String, String> = owned.into_iter().filter_map(|c| Some((c.id, c.image_url?))).collect();
         Ok(FfiPortfolioSummary {
             currency: p.currency.as_str().to_string(),
             total_items: p.total_items,
@@ -583,7 +585,7 @@ impl PriceDexEngine {
                     added_at_unix: e.added_at_unix,
                     graded_label: e.graded_label,
                     other_version: e.other_version,
-                    image_url: card_image_in(&e.catalog_id, e.language),
+                    image_url: card_image_in(&e.catalog_id, e.language, pictures.get(&e.catalog_id).map(String::as_str)),
                     catalog_id: e.catalog_id,
                 })
                 .collect(),
@@ -1224,7 +1226,8 @@ impl PriceDexEngine {
             _ => None,
         };
 
-        let image_url = self.image_shown(&card.id, card.image_url);
+        let catalog_image = card.image_url;
+        let image_url = self.image_shown(&card.id, catalog_image.clone());
         let printed: Vec<FfiPrintedCard> = PRINTED_LANGUAGES
             .into_iter()
             .filter_map(|language| {
@@ -1234,7 +1237,7 @@ impl PriceDexEngine {
                         .find(|(l, _)| *l == language)
                         .map_or_else(|| card.name_en.clone(), |(_, name)| name.to_string()),
                 };
-                let image_url = card_image_in(&card.id, language)?;
+                let image_url = card_image_in(&card.id, language, catalog_image.as_deref())?;
                 Some(FfiPrintedCard { language: language.as_str().to_string(), name, image_url })
             })
             .collect();
@@ -2036,7 +2039,7 @@ impl PriceDexEngine {
 
     /// Image à montrer dans la langue de l'app : celle du catalogue est française chaque fois qu'elle existe.
     fn image_shown(&self, card_id: &str, image_url: Option<String>) -> Option<String> {
-        self.english().then(|| card_image_in(card_id, CardLanguage::En)).flatten().or(image_url)
+        self.english().then(|| card_image_in(card_id, CardLanguage::En, image_url.as_deref())).flatten().or(image_url)
     }
 
     fn rarity_shown(&self, rarity: &str) -> String {
@@ -2131,10 +2134,11 @@ impl PriceDexEngine {
             .map(|m| {
                 let card = self.db.get_card_by_id(&m.card_id).ok().flatten();
                 let set = card.as_ref().and_then(|c| self.db.get_set(&c.set_id).ok().flatten());
-                let printed = m.language.and_then(|l| card_image_in(&m.card_id, l));
+                let catalog_image = card.and_then(|c| c.image_url);
+                let printed = m.language.and_then(|l| card_image_in(&m.card_id, l, catalog_image.as_deref()));
                 FfiScanCandidate {
                     name: self.shown_by_id(&m.card_id, m.name_fr),
-                    image_url: printed.or_else(|| self.image_shown(&m.card_id, card.and_then(|c| c.image_url))),
+                    image_url: printed.or_else(|| self.image_shown(&m.card_id, catalog_image)),
                     card_id: m.card_id,
                     number: m.number,
                     confidence: m.confidence,
