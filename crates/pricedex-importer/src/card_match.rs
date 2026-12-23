@@ -25,7 +25,8 @@ pub struct OpenCard {
     pub name: String,
 }
 
-/// Extensions du catalogue rattachées à la main : `extension \t idExpansion \t preuve`.
+/// Extensions du catalogue rattachées à la main : `extension \t idExpansion \t preuve`. Plusieurs
+/// extensions Cardmarket pour une des nôtres : `5681+5682`.
 const EXPANSIONS: &str = include_str!("../data/cardmarket_expansions.tsv");
 const CARDS: &str = include_str!("../data/cardmarket_cards.tsv");
 const LINKS: &str = include_str!("../data/cardmarket_links.tsv");
@@ -42,8 +43,14 @@ pub fn known_links() -> HashMap<&'static str, &'static str> {
     LINKS.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once('\t')).collect()
 }
 
-pub fn known_expansions() -> HashMap<&'static str, i64> {
-    two_columns(EXPANSIONS)
+pub fn known_expansions() -> HashMap<&'static str, Vec<i64>> {
+    let line = |l: &'static str| {
+        let mut cols = l.split('\t');
+        let set = cols.next()?;
+        let expansions: Result<Vec<i64>, _> = cols.next()?.split('+').map(|x| x.trim().parse()).collect();
+        Some((set, expansions.ok()?))
+    };
+    EXPANSIONS.lines().filter(|l| !l.starts_with('#')).filter_map(line).collect()
 }
 
 fn two_columns(table: &'static str) -> HashMap<&'static str, i64> {
@@ -144,11 +151,20 @@ pub fn mirror_cards(cards: &[&OpenCard]) -> HashMap<String, String> {
         .collect()
 }
 
+/// Ce qui ordonne deux cartes du même nom : leur numéro, ou leur place dans le deck (« Fire Energy (#2
+/// Charizard Stamped) »).
+fn rank(card: &OpenCard) -> &str {
+    let number = card.number.trim();
+    if number.is_empty() { card.name.split_once("(#").map_or("", |(_, place)| place) } else { number }
+}
+
 /// Associe, dans l'ordre, les cartes `xs` et les fiches `ys` d'un même nom. Quand les comptes
 /// diffèrent, deux cartes du même numéro (deux finitions du catalogue) partagent une fiche.
 fn match_places<'n>(xs: &[usize], ys: &[usize], number: impl Fn(usize) -> &'n str) -> Vec<(usize, usize)> {
     if xs.len() == ys.len() {
-        return xs.iter().copied().zip(ys.iter().copied()).collect();
+        // Sans numéro, rien ne donne l'ordre de deux cartes du même nom.
+        let ordered = xs.len() == 1 || xs.iter().all(|i| !number(*i).trim().is_empty());
+        return if ordered { xs.iter().copied().zip(ys.iter().copied()).collect() } else { Vec::new() };
     }
     let mut numbers: Vec<&str> = xs.iter().map(|i| number(*i)).collect();
     numbers.dedup();
@@ -210,6 +226,20 @@ pub fn align(cards: &[&OpenCard], products: &[&CmProduct]) -> HashMap<String, i6
         products.iter().map(|p| (*p, comparable_name(&p.name))).collect();
     b.sort_by_key(|(p, _)| p.id_product);
 
+    // « Torterra » et « Torterra LV.X » : quand les deux côtés le disent, chacun va avec le sien.
+    let level_x = |name: &str| name.to_uppercase().contains("LV.X");
+    let places = |xs: &[usize], ys: &[usize]| -> Vec<(usize, usize)> {
+        let (xs_x, xs_not): (Vec<usize>, Vec<usize>) = xs.iter().partition(|i| level_x(&a[**i].0.name));
+        let (ys_x, ys_not): (Vec<usize>, Vec<usize>) = ys.iter().partition(|j| level_x(&b[**j].0.name));
+        let rank_of = |i: usize| rank(a[i].0);
+        if xs_x.is_empty() || xs_x.len() != ys_x.len() || xs_not.len() != ys_not.len() {
+            return match_places(xs, ys, rank_of);
+        }
+        let mut pairs = match_places(&xs_x, &ys_x, rank_of);
+        pairs.extend(match_places(&xs_not, &ys_not, rank_of));
+        pairs
+    };
+
     let mut places_a: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut places_b: HashMap<&str, Vec<usize>> = HashMap::new();
     for (i, (_, n)) in a.iter().enumerate() {
@@ -263,7 +293,7 @@ pub fn align(cards: &[&OpenCard], products: &[&CmProduct]) -> HashMap<String, i6
                 let of = |v: &Option<String>| v.as_deref() == Some(name);
                 let xs: Vec<usize> = free_a.iter().copied().filter(|i| of(&a[*i].1)).collect();
                 let ys: Vec<usize> = free_b.iter().copied().filter(|j| of(&b[*j].1)).collect();
-                for (i, j) in match_places(&xs, &ys, |i| &a[i].0.number) {
+                for (i, j) in places(&xs, &ys) {
                     pair[i] = Some(j);
                     taken[j] = true;
                 }
@@ -295,7 +325,7 @@ pub fn align(cards: &[&OpenCard], products: &[&CmProduct]) -> HashMap<String, i6
             .copied()
             .filter(|j| !taken[*j])
             .collect();
-        for (i, j) in match_places(&xs, &ys, |i| &a[i].0.number) {
+        for (i, j) in places(&xs, &ys) {
             pair[i] = Some(j);
             taken[j] = true;
         }
@@ -309,12 +339,12 @@ pub fn align(cards: &[&OpenCard], products: &[&CmProduct]) -> HashMap<String, i6
 
 /// Scellés vendus hors du Japon et de l'Occident : leurs extensions portent les mêmes cartes, donc
 /// les mêmes noms, que les japonaises, à un tout autre prix.
-fn is_other_asian(sealed_name: &str) -> bool {
+pub(crate) fn is_other_asian(sealed_name: &str) -> bool {
     let code = sealed_name.split(':').next().unwrap_or("");
     let mainland = sealed_name.contains(": ")
         && (code.starts_with("CS") || code.starts_with("CBB") || code.starts_with("151C"));
     mainland
-        || ["Chinese", "S-Ch", "T-Ch", "Indonesian", "Thai", "Korean", "ID/TH"]
+        || ["Chinese", "S-Ch", "T-Ch", "Indonesian", "Thai", "Korean", "ID/TH", "Malaysia", "Philippine"]
             .iter()
             .any(|w| sealed_name.contains(w))
 }
@@ -430,7 +460,7 @@ mod tests {
     }
 
     fn product(id: i64, name: &str) -> CmProduct {
-        CmProduct { id_product: id, name: name.into(), category_name: String::new(), id_expansion: 1 }
+        CmProduct { id_product: id, name: name.into(), id_expansion: 1, ..Default::default() }
     }
 
     #[test]
@@ -530,6 +560,24 @@ mod tests {
     }
 
     #[test]
+    fn cards_without_a_number_need_something_to_tell_them_apart() {
+        let names = |cards: &[OpenCard], products: &[CmProduct]| {
+            align(&cards.iter().collect::<Vec<_>>(), &products.iter().collect::<Vec<_>>())
+        };
+        // Deux médailles identiques : rien ne dit laquelle est laquelle.
+        let medals = [card("1", "", "Victory Proof (1st)"), card("2", "", "Victory Proof (2nd)")];
+        assert!(names(&medals, &[product(1, "Victory Proof"), product(2, "Victory Proof")]).is_empty());
+        // Un deck d'initiation numérote ses cartes dans leur nom.
+        let deck = [card("1", "", "Fire Energy (#2 Charizard Stamped)"), card("2", "", "Fire Energy (#3 Charizard Stamped)")];
+        let found = names(&deck, &[product(7, "Fire Energy"), product(8, "Fire Energy")]);
+        assert_eq!((found["1"], found["2"]), (7, 8));
+        // « LV.X » d'un côté, « Lv.42 » de l'autre : l'ordre des fiches n'y change rien.
+        let mewtwo = [card("1", "", "Mewtwo LV.X"), card("2", "", "Mewtwo")];
+        let found = names(&mewtwo, &[product(1, "Mewtwo Lv.42 [Psychic]"), product(2, "Mewtwo LV.X [Giga Burn]")]);
+        assert_eq!((found["1"], found["2"]), (2, 1));
+    }
+
+    #[test]
     fn a_chinese_printing_is_never_taken_for_the_japanese_one() {
         let c = |expansion, score, sealed: &str| Candidate {
             expansion,
@@ -557,5 +605,6 @@ mod tests {
         let lines = EXPANSIONS.lines().filter(|l| !l.starts_with('#') && !l.is_empty()).count();
         assert_eq!(known.len(), lines, "ligne mal formée ou extension en double");
         assert!(known.keys().all(|k| k.starts_with("pkmn-")));
+        assert_eq!(known["pkmn-jp-tcg24175"].len(), 6, "un deck d'arène par extension Cardmarket");
     }
 }

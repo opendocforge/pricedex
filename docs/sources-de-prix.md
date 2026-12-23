@@ -6,6 +6,7 @@ Le flux quotidien (`.github/workflows/prices.yml`, binaire `pricedex-pricefeed`)
 |---|---|---|
 | TCGdex | catalogue FR / EN / JP, cotes Cardmarket et TCGplayer des cartes, `idProduct` Cardmarket | API ouverte |
 | Guide des prix Cardmarket (fichiers publics) | cotes des scellés et des cartes que TCGdex ne cote pas, historique | fichiers publiés par Cardmarket |
+| Listes de produits Cardmarket (fichiers publics) | scellés que TCGplayer n'a pas, versions Poké Ball, Master Ball et Prize Pack, cartes en chinois simplifié et leurs cotes | fichiers publiés par Cardmarket |
 | tcgcsv.com | prix TCGplayer des scellés et des cartes absents de Cardmarket | miroir public des prix TCGplayer : une copie par jour, requêtes espacées, jamais depuis l'app |
 
 ## Cotes aberrantes et cartes mal rattachées
@@ -29,14 +30,32 @@ Les règles et leurs seuils sont dans `crates/pricedex-db/src/feed.rs` (`correct
 L'app ne propose que les versions réellement imprimées, chacune avec un prix relevé : aucun coefficient.
 
 - La cote principale est celle de la version du catalogue (`t`), la reverse vient de Cardmarket (`rt`).
-- Les autres versions viennent de TCGplayer : ses sous-types (« Reverse Holofoil », « 1st Edition »…) et
-  ses fiches séparées pour les motifs (« Poke Ball Pattern », « Master Ball Pattern »…). Le champ `x` du
-  flux donne, pour chaque version, son prix en centimes de dollar ; 0 = imprimée mais aucune vente connue,
-  `{}` = une seule version, champ absent = on ne sait pas.
-- L'app convertit ces prix en euros et les signale « É.-U. ».
-- Les cartes japonaises à motif sont des cartes à part dans le catalogue : elles ne sont pas répétées ici.
+- La liste des autres versions vient de TCGplayer : ses sous-types (« Reverse Holofoil », « 1st Edition »…) et
+  ses fiches séparées pour les motifs (« Poke Ball Pattern », « Master Ball Pattern », « Mirror Foil »…). Le
+  champ `x` du flux donne, pour chaque version, son prix américain en centimes de dollar ; 0 = imprimée mais
+  aucune vente connue, `{}` = une seule version, champ absent = on ne sait pas.
+- Le champ `y` donne la cote Cardmarket, en centimes d'euro, des versions qu'on sait y retrouver. L'app la
+  prend d'abord ; sinon elle convertit le prix américain et le signale « É.-U. ».
+- Une reverse japonaise que le catalogue range déjà comme une carte à part n'est pas répétée ici.
 
-Les règles sont dans `crates/pricedex-importer/src/versions.rs`.
+Sur Cardmarket, les reverses à motif d'une extension sont dans une seconde extension, sous le nom de la carte
+simple et sans dire quel motif porte chaque fiche (table `PATTERN_EXPANSIONS`, à compléter quand une nouvelle
+extension en a). Ce sont les prix qui les départagent :
+
+- Poké Ball ou Master Ball : la Master Ball est la plus chère des deux. Vérifié sur 606 cartes : l'écart médian
+  avec le marché américain est de 3 %.
+- Symbole Énergie ou Ball : les deux valent souvent presque la même chose, et prennent alors la même cote ; si
+  l'écart est net, l'ordre est celui des prix américains ; s'il ne se lit pas là-bas, la version garde son
+  prix américain.
+- « Battle Region » et « Incandescent Arcana » n'ont que des reverses Poké Ball : c'est la colonne « reverse »
+  de la fiche.
+
+Les cartes « Prize Pack » (réimpressions au logo « Play! Pokémon ») sont reliées à la fiche de leur série : la
+carte d'origine, retrouvée par son numéro et son nom, donne le nom exact de la fiche. Une carte présente dans
+plusieurs séries prend la première, rien n'indiquant sa série sur la carte. Les énergies de base et les cartes
+dont deux tirages portent le même nom gardent leur prix américain.
+
+Les règles sont dans `crates/pricedex-importer/src/versions.rs` et `cardmarket_versions.rs`.
 
 ## Historique depuis février 2024 (marché américain)
 
@@ -61,10 +80,21 @@ cote pas le produit. La valeur figée du catalogue n'est plus reprise au-delà d
 
 ## Scellés reliés à Cardmarket
 
-`match_sealed_to_cardmarket` (`market_sources.rs`) relie un scellé à son produit Cardmarket par son nom. Un mot
-de trop chez Cardmarket peut désigner un autre produit : « 30th Celebration » n'est pas « Celebrations »,
-« Costco » est une édition à part, et un carton « 24 Sleeved Booster » en contient 24 quand celui de
-TCGplayer en contient 144. Dans le doute, le scellé garde son prix américain.
+`match_sealed` (`cardmarket_sealed.rs`) relie un scellé à son produit Cardmarket. Les deux marchés ne nomment
+pas les produits pareil (« Destined Rivals: Togekiss Premium Checklane Blister », « Destined Rivals Single Pack
+Blister [Togekiss] ») : on compare à part le contenant, le nombre de boosters et le sujet, entre produits de
+la même extension. Ce sont les cartes déjà reliées qui disent quelle extension se cache derrière un numéro.
+
+- Un mot de trop peut désigner un autre produit : « 30th Celebration » n'est pas « Celebrations », « Costco »
+  est une édition à part, un carton « 24 Sleeved Booster » en contient 24 quand celui de TCGplayer en
+  contient 144. Dans le doute, le scellé garde son prix américain.
+- Une extension n'a qu'un display et qu'un booster ordinaires de chaque côté : c'est le même produit, quelle
+  que soit la traduction du nom japonais.
+- Une cote ne compte que si un autre prix la confirme, à un facteur 3 près. Un display ancien se vend une fois
+  par an, et sa tendance peut valoir 0,02 € : la moyenne des ventes la remplace, marquée « estimation », et
+  sinon le scellé n'a pas de cote.
+
+Les produits que seul Cardmarket vend entrent au catalogue : voir `docs/catalogue.md`.
 
 ## Lien vers la fiche Cardmarket
 
@@ -83,7 +113,7 @@ TCGdex ne donne aucune cote pour les cartes japonaises et pour une partie des ca
 anglaises. Le générateur du flux les rattache lui-même, chaque jour, à leur fiche Cardmarket :
 
 1. **Extension** : `crates/pricedex-importer/data/cardmarket_expansions.tsv` associe chaque extension du
-   catalogue à une extension Cardmarket (`idExpansion`). Le fichier est relu à la main ; un scellé du même
+   catalogue à une extension Cardmarket (`idExpansion`), ou à plusieurs. Le fichier est relu à la main ; un scellé du même
    `idExpansion` donne le nom de l'extension. Une extension absente du fichier est rattachée d'office si une
    seule extension Cardmarket lui ressemble nettement ; le journal du flux dit alors « à relire ».
 2. **Carte** : même nom (en anglais, celui de TCGplayer quand le catalogue n'a que le nom japonais) et même
@@ -94,7 +124,8 @@ anglaises. Le générateur du flux les rattache lui-même, chaque jour, à leur 
 4. **À défaut**, le prix de marché américain (ventes TCGplayer, copie publique tcgcsv.com), converti en euros
    et affiché comme tel (« TCGplayer, États-Unis »).
 
-Les cartes sans numéro (extensions japonaises de 2006-2008, `docs/catalogue.md`) se rattachent par leur nom seul.
+Les cartes sans numéro (extensions japonaises de 2006-2008, `docs/catalogue.md`) se rattachent par leur nom
+seul. Plusieurs cartes du même nom restent sans lien, sauf si leur nom dit leur place dans le deck.
 
 Relevé du 22 décembre 2026 : 29 388 cartes de plus cotées sur Cardmarket, 4 812 au prix américain. Il reste
 environ 1 600 cartes sans aucun prix, hors cartes numériques Pokémon Pocket.

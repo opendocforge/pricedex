@@ -8,7 +8,7 @@ use pricedex_domain::{Card, CardLanguage, CollectionEntry, Currency, ItemKind};
 use rusqlite::{params, OptionalExtension};
 use uuid::Uuid;
 
-use crate::{record_tombstone, row_to_card, row_to_collection_entry, DbError, PriceDexDb};
+use crate::{language_rank, record_tombstone, row_to_card, row_to_collection_entry, DbError, PriceDexDb};
 
 #[derive(Debug, Clone)]
 pub struct WishlistRecord {
@@ -96,7 +96,7 @@ pub struct CardMoverRecord {
 
 /// Nom de l'espèce : le plus fréquent parmi ses cartes, sans ce qui ne décrit qu'une carte
 /// (« Ectoplasma-ex », « Raichu d'Alola », « Flygon - 110/160 »).
-fn species_name<'a>(card_names: impl Iterator<Item = &'a str>) -> Option<String> {
+pub fn species_name<'a>(card_names: impl Iterator<Item = &'a str>) -> Option<String> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for name in card_names.map(without_card_details).filter(|name| !name.is_empty()) {
         *counts.entry(name).or_default() += 1;
@@ -434,14 +434,14 @@ impl PriceDexDb {
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?)))?
             .collect::<Result<HashMap<_, _>, _>>()?;
 
-        let mut card_stmt = conn.prepare(
+        let mut card_stmt = conn.prepare(&format!(
             "SELECT id, name_fr, name_en, pokedex_number, NULLIF(image_url, '') \
              FROM cards WHERE pokedex_number IS NOT NULL AND pokedex_number > 0 \
-             ORDER BY pokedex_number ASC, \
-                      CASE WHEN set_id LIKE 'pkmn-jp-%' THEN 1 ELSE 0 END, \
+             ORDER BY pokedex_number ASC, {}, \
                       CASE WHEN image_url IS NOT NULL AND image_url != '' THEN 0 ELSE 1 END, \
                       id ASC",
-        )?;
+            language_rank("set_id")
+        ))?;
 
         struct Print {
             id: String,
@@ -642,7 +642,8 @@ impl PriceDexDb {
         }
         let pattern = format!("%{}%", q.to_lowercase());
         let conn = self.lock()?;
-        let mut stmt = conn.prepare(
+        let rank = language_rank("set_id");
+        let mut stmt = conn.prepare(&format!(
             r#"
             SELECT id, game, set_id, number, name_fr, name_en, name_jp, rarity,
                    illustrator, pokedex_number, default_finish, image_url, visual_hash
@@ -651,14 +652,14 @@ impl PriceDexDb {
                OR LOWER(name_en) LIKE ?1
                OR LOWER(COALESCE(name_jp, '')) LIKE ?1
             ORDER BY
-                CASE WHEN set_id LIKE 'pkmn-jp-%' THEN 1 ELSE 0 END,
+                {rank},
                 CASE WHEN image_url IS NOT NULL AND image_url != '' THEN 0 ELSE 1 END,
                 set_id DESC,
                 CAST(number AS INTEGER),
                 number
             LIMIT ?2
-            "#,
-        )?;
+            "#
+        ))?;
         let rows = stmt.query_map(params![pattern, limit.max(1) as i64], row_to_card)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
     }

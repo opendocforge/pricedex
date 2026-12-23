@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use crate::card_match::comparable_name;
 use crate::market_sources::TcgcsvPrice;
+use crate::versions::pattern_of;
 
 /// Catégories TCGplayer des cartes Pokémon : internationales et japonaises.
 pub const POKEMON: u32 = 3;
@@ -108,7 +109,8 @@ pub fn short_number(number: &str) -> String {
 }
 
 /// Produit d'un groupe qui correspond à une carte : même numéro, et même nom quand le nôtre se lit.
-/// Les versions à motif (« (Master Ball Pattern) ») sont d'autres cartes.
+/// Ses versions à part (« (Master Ball Pattern) », « (Mirror Foil) ») ne comptent que si elles sont
+/// seules.
 pub fn product_for_card<'a>(
     number: &str,
     name: &str,
@@ -116,13 +118,16 @@ pub fn product_for_card<'a>(
 ) -> Option<&'a TcgProduct> {
     let wanted = short_number(number);
     let ours = comparable_name(name);
-    let mut found = products.iter().filter(|p| {
-        p.number().is_some_and(|n| short_number(n) == wanted)
-            && !p.name.contains("Pattern)")
-            && (ours.is_none() || comparable_name(&p.name) == ours)
-    });
-    let first = found.next()?;
-    found.next().is_none().then_some(first)
+    let same: Vec<&TcgProduct> = products
+        .iter()
+        .filter(|p| p.number().is_some_and(|n| short_number(n) == wanted))
+        .filter(|p| !p.name.contains("Pattern)") && (ours.is_none() || comparable_name(&p.name) == ours))
+        .collect();
+    let plain: Vec<&TcgProduct> = same.iter().copied().filter(|p| pattern_of(&p.name).is_none()).collect();
+    match (plain.as_slice(), same.as_slice()) {
+        ([one], _) | ([], [one]) => Some(one),
+        _ => None,
+    }
 }
 
 /// Prix de marché d'une carte, en centimes de dollar : la version que montre le catalogue (holo ou

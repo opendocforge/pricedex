@@ -160,19 +160,8 @@ struct CardThumb: View {
     var width: CGFloat = 44
 
     var body: some View {
-        Group {
-            if let s = url, let u = URL(string: s) {
-                AsyncImage(url: u) { phase in
-                    if case .success(let img) = phase {
-                        img.resizable().scaledToFill()
-                    } else {
-                        Obsidian.surfaceElevated
-                    }
-                }
-            } else {
-                Obsidian.surfaceElevated
-            }
-        }
+        CardImage(url) { Obsidian.surfaceElevated }
+            .id(url)
         .frame(width: width, height: width * 88 / 63)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Obsidian.border, lineWidth: 0.5))

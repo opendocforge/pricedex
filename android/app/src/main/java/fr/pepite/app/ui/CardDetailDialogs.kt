@@ -20,6 +20,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,7 +48,7 @@ internal fun FieldLabel(text: String) {
 }
 
 @Composable
-internal fun Choice(label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun Choice(label: String, active: Boolean, modifier: Modifier = Modifier, description: String? = null, onClick: () -> Unit) {
     Surface(
         selected = active,
         onClick = onClick,
@@ -61,7 +63,8 @@ internal fun Choice(label: String, active: Boolean, modifier: Modifier = Modifie
                 fontSize = 12.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (active) ObsidianPalette.TextPrimary else ObsidianPalette.TextSecondary,
-                maxLines = 1
+                maxLines = 1,
+                modifier = if (description == null) Modifier else Modifier.clearAndSetSemantics { contentDescription = description }
             )
         }
     }
@@ -111,9 +114,7 @@ internal fun AddCopyDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FieldLabel(stringResource(R.string.language_free))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CARD_LANGUAGES.forEach { code -> Choice(code, language == code, Modifier.weight(1f)) { language = code } }
-                }
+                LanguageChoices(copyLanguages(card.setId, initialLanguage), language) { language = it }
                 FieldLabel(stringResource(R.string.condition))
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     detail.conditionPrices.forEach { option ->

@@ -9,9 +9,9 @@ use pricedex_db::{
     multitcg::seed_multitcg_catalog, seed::seed_pokemon_starter_catalog, PriceDexDb,
 };
 use pricedex_domain::{
-    AlertDirection, Binder, BinderMode, Card, CardCondition, CardFinish, CardLanguage,
+    card_image_in, foreign_names, single_language, AlertDirection, Binder, BinderMode, Card, CardCondition, CardFinish, CardLanguage,
     CollectionEntry, Currency, GradedInfo, GradingCompany, ItemKind, PriceAlert, PriceQuote,
-    PriceSource, TcgGame,
+    PriceSource, TcgGame, PRINTED_LANGUAGES,
 };
 use pricedex_pricing::{
     compute_portfolio, estimate_grading_roi, evaluate_price_alerts, portfolio_history, take_new_alerts,
@@ -28,6 +28,7 @@ use uuid::Uuid;
 uniffi::setup_scaffolding!();
 
 mod collection_import;
+mod language_packs;
 mod scan_sealed;
 mod set_logos;
 mod types;
@@ -172,39 +173,7 @@ impl PriceDexEngine {
             .db
             .list_owned_cards()
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        let mut out = Vec::with_capacity(cards.len());
-        for c in cards {
-            let quote = self
-                .db
-                .latest_card_quote(&c.id, c.default_finish)
-                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-            let (price_eur, sales_30d) = match quote {
-                Some(q) => (
-                    Some(
-                        self.fx
-                            .convert_minor(q.price_cents, q.currency, Currency::Eur),
-                    ),
-                    q.sales_30d,
-                ),
-                None => (None, 0),
-            };
-            out.push(FfiCard {
-                id: c.id,
-                game: c.game.as_str().to_string(),
-                set_id: c.set_id,
-                number: c.number,
-                name: self.shown(c.name_fr, &c.name_en),
-                name_en: c.name_en,
-                name_jp: c.name_jp,
-                rarity: self.rarity_shown(&c.rarity),
-                illustrator: c.illustrator,
-                pokedex_number: c.pokedex_number,
-                image_url: c.image_url,
-                market_price_eur_cents: price_eur,
-                sales_30d,
-            });
-        }
-        Ok(out)
+        cards.into_iter().map(|c| self.card_with_price(c)).collect()
     }
 
     /// Distinct cards owned per set id, computed in one query (sets with none are absent).
@@ -232,8 +201,8 @@ impl PriceDexEngine {
         cards.into_iter().map(|c| self.card_with_price(c)).collect()
     }
 
-    /// La même illustration dans l'autre langue (version japonaise d'une carte française, et
-    /// inversement), de la plus ressemblante à la moins ressemblante. Vide si rien de sûr.
+    /// La même illustration dans une autre langue : version japonaise d'une carte française et
+    /// inversement, puis coréenne et chinoises si l'utilisateur les a ajoutées. Vide si rien de sûr.
     pub fn list_card_versions(&self, card_id: String) -> Result<Vec<FfiCard>, FfiError> {
         let card = self
             .db
@@ -242,13 +211,10 @@ impl PriceDexEngine {
             .ok_or_else(|| FfiError::InvalidArgument {
                 msg: format!("carte introuvable : {card_id}"),
             })?;
-        let candidates = self
-            .db
-            .cards_sharing_name_or_dex(&card)
-            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-        versions::other_language_versions(&card, candidates, 3)
+        self.versions_of(&card)
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?
             .into_iter()
-            .map(|(c, _)| self.card_with_price(c))
+            .map(|c| self.card_with_price(c))
             .collect()
     }
 
@@ -264,8 +230,12 @@ impl PriceDexEngine {
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
 
         let mut owned_map: HashMap<String, u32> = HashMap::new();
+        // Langue des exemplaires de chaque carte ; `None` s'ils n'ont pas tous la même.
+        let mut languages: HashMap<String, Option<CardLanguage>> = HashMap::new();
         for e in entries {
             if e.item_kind == ItemKind::Card {
+                let common = languages.entry(e.catalog_id.clone()).or_insert(Some(e.language));
+                *common = common.filter(|l| *l == e.language);
                 *owned_map.entry(e.catalog_id).or_insert(0) += e.quantity;
             }
         }
@@ -285,12 +255,14 @@ impl PriceDexEngine {
                 .map_err(|e| FfiError::Database { msg: e.to_string() })?
                 .map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
             let qty = owned_map.get(&c.id).copied().unwrap_or(0);
+            let own_image = languages.get(&c.id).copied().flatten().and_then(|l| card_image_in(&c.id, l));
+            let image_url = own_image.or_else(|| self.image_shown(&c.id, c.image_url));
             slots.push(FfiBinderSlot {
                 card_id: c.id,
                 number: c.number,
                 name: self.shown(c.name_fr, &c.name_en),
                 rarity: self.rarity_shown(&c.rarity),
-                image_url: c.image_url,
+                image_url,
                 owned_quantity: qty,
                 market_price_eur_cents: price_eur,
                 rarity_tier,
@@ -601,7 +573,6 @@ impl PriceDexEngine {
                 .into_iter()
                 .map(|e| FfiPortfolioEntry {
                     entry_id: e.entry_id,
-                    catalog_id: e.catalog_id,
                     item_kind: e.item_kind.as_str().to_string(),
                     quantity: e.quantity,
                     unit_market_value_cents: e.unit_market_value_cents,
@@ -612,6 +583,8 @@ impl PriceDexEngine {
                     added_at_unix: e.added_at_unix,
                     graded_label: e.graded_label,
                     other_version: e.other_version,
+                    image_url: card_image_in(&e.catalog_id, e.language),
+                    catalog_id: e.catalog_id,
                 })
                 .collect(),
         })
@@ -1021,10 +994,10 @@ impl PriceDexEngine {
             top_movers: movers
                 .into_iter()
                 .map(|m| FfiCardMover {
-                    card_id: m.card_id,
                     name: self.shown(m.name_fr, &m.name_en),
                     number: m.number,
-                    image_url: m.image_url,
+                    image_url: self.image_shown(&m.card_id, m.image_url),
+                    card_id: m.card_id,
                     previous_cents: m.previous_cents,
                     current_cents: m.current_cents,
                     delta_percent: m.delta_percent,
@@ -1235,8 +1208,40 @@ impl PriceDexEngine {
                 .get_set(&card.set_id)
                 .map_err(|e| FfiError::Database { msg: e.to_string() })?;
             let pocket = set.is_some_and(|s| s.series.contains("Pocket"));
-            Some(if pocket { "pocket" } else { "unknown" })
+            // Aucune de nos sources ne cote ces deux langues.
+            let own_language = matches!(single_language(&card.id), Some(CardLanguage::Kr | CardLanguage::Tw));
+            Some(if pocket { "pocket" } else if own_language { "language" } else { "unknown" })
         };
+        // Un repère, jamais compté dans les totaux.
+        let japanese_reference = match no_price_reason {
+            Some("language") => self
+                .db
+                .japanese_twin(&card.id)
+                .and_then(|id| id.map_or(Ok(None), |id| self.db.get_card_by_id(&id)))
+                .map_err(|e| FfiError::Database { msg: e.to_string() })?
+                .map(|twin| self.card_with_price(twin))
+                .transpose()?,
+            _ => None,
+        };
+
+        let image_url = self.image_shown(&card.id, card.image_url);
+        let printed: Vec<FfiPrintedCard> = PRINTED_LANGUAGES
+            .into_iter()
+            .filter_map(|language| {
+                let name = match language {
+                    CardLanguage::Fr => card.name_fr.clone(),
+                    _ => foreign_names(&card.name_en)
+                        .find(|(l, _)| *l == language)
+                        .map_or_else(|| card.name_en.clone(), |(_, name)| name.to_string()),
+                };
+                let image_url = card_image_in(&card.id, language)?;
+                Some(FfiPrintedCard { language: language.as_str().to_string(), name, image_url })
+            })
+            .collect();
+        let owned_language = owned_copies.first().map(|c| c.language.clone());
+        let shown_language = owned_language
+            .filter(|l| owned_copies.iter().all(|c| c.language == *l) && printed.iter().any(|p| p.language == *l))
+            .or_else(|| printed.iter().find(|p| Some(&p.image_url) == image_url.as_ref()).map(|p| p.language.clone()));
 
         let sales_30d = fr_history.last().map(|q| q.sales_30d).unwrap_or(0);
         Ok(FfiCardDetail {
@@ -1251,7 +1256,7 @@ impl PriceDexEngine {
                 rarity: self.rarity_shown(&card.rarity),
                 illustrator: card.illustrator,
                 pokedex_number: card.pokedex_number,
-                image_url: card.image_url,
+                image_url,
                 market_price_eur_cents: reference_eur,
                 sales_30d,
             },
@@ -1268,6 +1273,9 @@ impl PriceDexEngine {
             price_recorded_at_iso: reference_quote.map(|q| q.recorded_at.to_rfc3339()),
             default_finish: card.default_finish.as_str().to_string(),
             no_price_reason: no_price_reason.map(str::to_string),
+            printed,
+            shown_language,
+            japanese_reference,
         })
     }
 
@@ -1483,6 +1491,7 @@ impl PriceDexEngine {
                 };
                 return Some(FfiTrendItem {
                     item_kind: "card".into(),
+                    image_url: self.image_shown(&c.id, c.image_url),
                     catalog_id: c.id,
                     name: self.shown(c.name_fr, &c.name_en),
                     subtitle: [set_name, c.number]
@@ -1490,7 +1499,6 @@ impl PriceDexEngine {
                         .filter(|s| !s.is_empty())
                         .collect::<Vec<_>>()
                         .join(" · "),
-                    image_url: c.image_url,
                     sealed_category: None,
                     from_cents: t.from,
                     to_cents: t.to,
@@ -1544,34 +1552,8 @@ impl PriceDexEngine {
         let mut out = Vec::new();
         for w in items {
             if let Ok(Some(c)) = self.db.get_card_by_id(&w.catalog_id) {
-                let quote = self
-                    .db
-                    .latest_card_quote(&c.id, c.default_finish)
-                    .ok()
-                    .flatten();
-                let (price_eur, sales) = match quote {
-                    Some(q) => (
-                        Some(self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur)),
-                        q.sales_30d,
-                    ),
-                    None => (None, 0),
-                };
                 out.push(FfiWishlistItem {
-                    card: FfiCard {
-                        id: c.id,
-                        game: c.game.as_str().to_string(),
-                        set_id: c.set_id,
-                        number: c.number,
-                        name: self.shown(c.name_fr, &c.name_en),
-                        name_en: c.name_en,
-                        name_jp: c.name_jp,
-                        rarity: self.rarity_shown(&c.rarity),
-                        illustrator: c.illustrator,
-                        pokedex_number: c.pokedex_number,
-                        image_url: c.image_url,
-                        market_price_eur_cents: price_eur,
-                        sales_30d: sales,
-                    },
+                    card: self.card_with_price(c)?,
                     language: w.language,
                     target_price_cents: w.target_price_cents,
                 });
@@ -1597,11 +1579,11 @@ impl PriceDexEngine {
                 let price_eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
                 out.push(FfiBinderSlot {
                     rarity_tier: self.rarity_tier_of(&c, &totals),
+                    image_url: self.image_shown(&c.id, c.image_url),
                     card_id: c.id,
                     number: c.number,
                     name: self.shown(c.name_fr, &c.name_en),
                     rarity: self.rarity_shown(&c.rarity),
-                    image_url: c.image_url,
                     owned_quantity: qty,
                     market_price_eur_cents: price_eur,
                 });
@@ -1626,8 +1608,8 @@ impl PriceDexEngine {
                     pokedex_number: s.pokedex_number,
                     name: self.shown(s.name_fr, &s.name_en),
                     name_en: s.name_en,
+                    image_url: self.image_shown(&s.representative_card_id, s.image_url),
                     representative_card_id: s.representative_card_id,
-                    image_url: s.image_url,
                     owned_quantity: s.owned_quantity,
                     total_prints: s.total_prints,
                 })
@@ -1711,39 +1693,7 @@ impl PriceDexEngine {
             .search_cards_filtered(&query, game.as_deref(), limit.max(1) as usize)
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
 
-        let mut out = Vec::with_capacity(cards.len());
-        for c in cards {
-            let quote = self
-                .db
-                .latest_card_quote(&c.id, c.default_finish)
-                .map_err(|e| FfiError::Database { msg: e.to_string() })?;
-            let (price_eur, sales_30d) = match quote {
-                Some(q) => (
-                    Some(self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur)),
-                    q.sales_30d,
-                ),
-                None => (None, 0),
-            };
-            out.push(FfiCard {
-                id: c.id,
-                game: c.game.as_str().to_string(),
-                set_id: c.set_id,
-                number: c.number,
-                name: self.shown(c.name_fr, &c.name_en),
-                name_en: c.name_en,
-                name_jp: c.name_jp,
-                rarity: self.rarity_shown(&c.rarity),
-                illustrator: c.illustrator,
-                pokedex_number: c.pokedex_number,
-                image_url: c.image_url,
-                market_price_eur_cents: price_eur,
-                sales_30d,
-            });
-            if out.len() >= limit as usize {
-                break;
-            }
-        }
-        Ok(out)
+        cards.into_iter().map(|c| self.card_with_price(c)).collect()
     }
 
     /// Master Set d'un Pokémon (ou personnage One Piece/Lorcana) sur toutes les extensions.
@@ -1774,11 +1724,11 @@ impl PriceDexEngine {
             let price_eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
             out.push(FfiBinderSlot {
                 rarity_tier: self.rarity_tier_of(&c, &totals),
+                image_url: self.image_shown(&c.id, c.image_url),
                 card_id: c.id,
                 number: c.number,
                 name: self.shown(c.name_fr, &c.name_en),
                 rarity: self.rarity_shown(&c.rarity),
-                image_url: c.image_url,
                 owned_quantity: owned,
                 market_price_eur_cents: price_eur,
             });
@@ -1930,11 +1880,11 @@ impl PriceDexEngine {
             let price_eur = quote.map(|q| self.fx.convert_minor(q.price_cents, q.currency, Currency::Eur));
             out.push(FfiBinderSlot {
                 rarity_tier: self.rarity_tier_of(&c, &totals),
+                image_url: self.image_shown(&c.id, c.image_url),
                 card_id: c.id,
                 number: c.number,
                 name: self.shown(c.name_fr, &c.name_en),
                 rarity: self.rarity_shown(&c.rarity),
-                image_url: c.image_url,
                 owned_quantity: qty,
                 market_price_eur_cents: price_eur,
             });
@@ -2050,6 +2000,7 @@ fn finish_label(finish: CardFinish, english: bool) -> &'static str {
         CardFinish::LoveBall => "Love Ball",
         CardFinish::QuickBall => "Rapide Ball",
         CardFinish::DuskBall => "Sombre Ball",
+        CardFinish::TeamRocket => "Team Rocket",
         CardFinish::Holo => "Holo",
         CardFinish::FullArt => "Full Art",
         CardFinish::AltArt => "Illustration alt.",
@@ -2081,6 +2032,11 @@ impl PriceDexEngine {
         } else {
             name_fr
         }
+    }
+
+    /// Image à montrer dans la langue de l'app : celle du catalogue est française chaque fois qu'elle existe.
+    fn image_shown(&self, card_id: &str, image_url: Option<String>) -> Option<String> {
+        self.english().then(|| card_image_in(card_id, CardLanguage::En)).flatten().or(image_url)
     }
 
     fn rarity_shown(&self, rarity: &str) -> String {
@@ -2124,6 +2080,7 @@ impl PriceDexEngine {
             None => (None, 0),
         };
         Ok(FfiCard {
+            image_url: self.image_shown(&c.id, c.image_url),
             id: c.id,
             game: c.game.as_str().to_string(),
             set_id: c.set_id,
@@ -2134,7 +2091,6 @@ impl PriceDexEngine {
             rarity: self.rarity_shown(&c.rarity),
             illustrator: c.illustrator,
             pokedex_number: c.pokedex_number,
-            image_url: c.image_url,
             market_price_eur_cents: price_eur,
             sales_30d,
         })
@@ -2146,10 +2102,15 @@ impl PriceDexEngine {
             .db
             .sample_image_url_by_set()
             .map_err(|e| FfiError::Database { msg: e.to_string() })?;
+        let twins = self
+            .db
+            .japanese_set_twins()
+            .map_err(|e| FfiError::Database { msg: e.to_string() })?;
         Ok(sets
             .into_iter()
             .map(|s| FfiCardSet {
                 logo_url: set_logos::logo_for(&s.id)
+                    .or_else(|| set_logos::asian_logo(&s.id, twins.get(&s.id), &s.series))
                     .map(str::to_string)
                     .or_else(|| samples.get(&s.id).and_then(|url| set_logo_url(url, &s.id))),
                 release_date: s.release_date.map(|d| d.to_string()),
@@ -2170,14 +2131,15 @@ impl PriceDexEngine {
             .map(|m| {
                 let card = self.db.get_card_by_id(&m.card_id).ok().flatten();
                 let set = card.as_ref().and_then(|c| self.db.get_set(&c.set_id).ok().flatten());
+                let printed = m.language.and_then(|l| card_image_in(&m.card_id, l));
                 FfiScanCandidate {
                     name: self.shown_by_id(&m.card_id, m.name_fr),
+                    image_url: printed.or_else(|| self.image_shown(&m.card_id, card.and_then(|c| c.image_url))),
                     card_id: m.card_id,
                     number: m.number,
                     confidence: m.confidence,
                     matched_by_ocr: m.matched_by_ocr,
                     language: m.language.map(|l| l.as_str().to_string()),
-                    image_url: card.and_then(|c| c.image_url),
                     set_name: set.map(|s| self.shown(s.name_fr, &s.name_en)).unwrap_or_default(),
                 }
             })
@@ -2721,6 +2683,7 @@ mod tests {
                 version: 1,
                 generated_at: now,
                 source: "test".into(),
+                language: None,
                 entries: vec![PriceFeedEntry {
                     catalog_id: "pkmn-base1-4".into(),
                     cm_trend: Some(30_000),

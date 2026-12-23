@@ -1,8 +1,8 @@
-//! Noms allemands, italiens et espagnols des cartes.
+//! Noms allemands, italiens, espagnols et portugais des cartes.
 //!
 //! Le catalogue n'a qu'une fiche pour toutes les langues d'une même impression : même extension, même
 //! numéro, même produit Cardmarket. Ces noms servent à la retrouver quand on tape, importe ou
-//! photographie « Glurak » au lieu de « Charizard ». Fichier refait par `scripts/foreign-names.py`.
+//! photographie « Glurak » au lieu de « Charizard ». Fichier refait par `scripts/card-languages.py`.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -10,17 +10,18 @@ use std::sync::LazyLock;
 use crate::CardLanguage;
 
 /// Langues du fichier, dans l'ordre de ses colonnes.
-pub const FOREIGN_LANGUAGES: [CardLanguage; 3] = [CardLanguage::De, CardLanguage::It, CardLanguage::Es];
+pub const FOREIGN_LANGUAGES: [CardLanguage; 4] =
+    [CardLanguage::De, CardLanguage::It, CardLanguage::Es, CardLanguage::Pt];
 
 /// Nom anglais → nom dans chaque langue de [`FOREIGN_LANGUAGES`] ; vide quand c'est le même.
-type Names = [&'static str; 3];
+type Names = [&'static str; 4];
 
 static NAMES: LazyLock<HashMap<&'static str, Names>> = LazyLock::new(|| {
     include_str!("../data/foreign-names.tsv")
         .lines()
         .filter_map(|line| {
             let mut cells = line.split('\t');
-            Some((cells.next()?, [cells.next()?, cells.next()?, cells.next()?]))
+            Some((cells.next()?, [cells.next()?, cells.next()?, cells.next()?, cells.next()?]))
         })
         .collect()
 });
@@ -45,7 +46,12 @@ mod tests {
         assert_eq!(foreign_names("Charizard").collect::<Vec<_>>(), [(CardLanguage::De, "Glurak")]);
         assert_eq!(
             foreign_names("Potion").collect::<Vec<_>>(),
-            [(CardLanguage::De, "Trank"), (CardLanguage::It, "Pozione"), (CardLanguage::Es, "Poción")]
+            [
+                (CardLanguage::De, "Trank"),
+                (CardLanguage::It, "Pozione"),
+                (CardLanguage::Es, "Poción"),
+                (CardLanguage::Pt, "Poção")
+            ]
         );
         assert_eq!(foreign_names("Pikachu").count(), 0);
         assert!(all_foreign_names().count() > 6_000);

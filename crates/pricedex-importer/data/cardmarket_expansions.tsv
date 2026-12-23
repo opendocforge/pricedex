@@ -1,4 +1,4 @@
-# Extension du catalogue → extension Cardmarket (idExpansion), relue à la main.
+# Extension du catalogue → extension Cardmarket (idExpansion), relue à la main ; plusieurs : 5681+5682.
 # Preuve : un scellé de cette extension Cardmarket ; « même liste de cartes » quand elle n'en a pas.
 # Pour compléter : cargo run -p pricedex-importer --example match_expansions (voir son en-tête).
 pkmn-2018sm	2404	même liste de cartes
@@ -444,7 +444,11 @@ pkmn-jp-tcg24167	5021	Base Expansion Pack Booster Box
 pkmn-jp-tcg24168	5059	Intro Pack Box
 pkmn-jp-tcg24169	5060	même liste de cartes
 pkmn-jp-tcg24174	5997	Battle Partners Deck Build Box
+pkmn-jp-tcg24175	5681+5682+5683+5684+5685+5686	Nivi City Gym Takeshi, Hanada City Gym Kasumi…
 pkmn-jp-tcg24180	4168	Pokémon Card VS Grass/Lightning Booster 
+pkmn-jp-tcg24206	3781	Expansion Sheet Series 1
+pkmn-jp-tcg24207	3781	Expansion Sheet Series 2
+pkmn-jp-tcg24208	3781	Expansion Sheet Series 3
 pkmn-jp-tcg24230	6017	Starter Set ex Steven's Beldum & Metagross ex
 pkmn-jp-tcg24231	6016	Starter Set ex Marnie's Morpeko & Grimmsnarl ex
 pkmn-jp-tcg24324	5927	Generations Start Decks: Pikachu ex & Snorlax ex
@@ -476,6 +480,7 @@ pkmn-ru1	1634	Pokémon Rumble: Game Box
 pkmn-si1	1633	Southern Islands Collection
 pkmn-sma	2514	Hidden Fates Elite Trainer Box
 pkmn-sve	5224	même liste de cartes
+pkmn-tcg-classic	5530+5531+5532	decks Florizarre, Dracaufeu et Tortank de « Trading Card Game Classic » (anglais)
 pkmn-tk-xy-b	1632	XY Trainer Kit: Bisharp and Wigglytuff
 pkmn-tk-xy-latia	1683	XY Trainer Kit: Latias and Latios
 pkmn-tk-xy-latio	1683	XY Trainer Kit: Latias and Latios

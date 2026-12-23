@@ -30,7 +30,7 @@ struct IdentifiedScan {
     /// Langue de la carte photographiée : celle que révèle le texte imprimé, sinon celle d'habitude.
     /// Choisir une autre carte dans la liste ne change pas la photo : la langue lue reste valable.
     func language(forCardId cardId: String) -> String {
-        if cardId.hasPrefix("pkmn-jp-") { return "JP" }
+        if let only = singleLanguage(cardId) { return only }
         return candidates.first { $0.cardId == cardId }?.language
             ?? candidates.compactMap(\.language).first { $0 != "JP" }
             ?? defaultAddLanguage(forCardId: cardId)
@@ -212,7 +212,7 @@ enum PhotoScanAnalysis {
             if let best {
                 roi = try? engine.estimateGradingRoi(
                     catalogId: best.cardId,
-                    language: best.cardId.hasPrefix("pkmn-jp-") ? "JP" : "FR",
+                    language: singleLanguage(best.cardId) ?? "FR",
                     company: "PSA",
                     probGrade10: report.estimatedGrade10Prob
                 )
@@ -902,6 +902,8 @@ struct ScanResultPanel: View {
     @State private var showAlternatives: Bool
     @State private var showOptions = false
     @State private var language: String
+    /// La même carte dans les langues d'Asie, qui ont chacune leur fiche : choisir la langue change de carte.
+    @State private var twins: [FfiCard] = []
     @State private var slab: SlabChoice?
     @AppStorage(RevealStyle.storageKey) private var revealStyleRaw = RevealStyle.holo.rawValue
 
@@ -943,6 +945,7 @@ struct ScanResultPanel: View {
         }
         .task(id: "\(chosen.id)#\(refreshKey)") {
             detail = try? store.engine.getCardDetail(cardId: chosen.id)
+            twins = asianTwins(chosen.id, versions: (try? store.engine.listCardVersions(cardId: chosen.id)) ?? [])
         }
         .sheet(isPresented: $showOptions) {
             if let detail {
@@ -1062,10 +1065,7 @@ struct ScanResultPanel: View {
                     candidates: scan.candidates.filter { $0.cardId != chosen.id },
                     initialQuery: scan.detectedName ?? scan.detectedNumber ?? "",
                     onPick: { picked in
-                        detail = nil
-                        finish = nil
-                        chosen = picked
-                        language = scan.language(forCardId: picked.id)
+                        choose(picked)
                         showAlternatives = false
                     }
                 )
@@ -1139,11 +1139,25 @@ struct ScanResultPanel: View {
         return copies.reduce(0) { $0 + Int($1.quantity) }
     }
 
+    private func choose(_ card: ChosenScanCard) {
+        detail = nil
+        finish = nil
+        twins = []
+        chosen = card
+        language = scan.language(forCardId: card.id)
+    }
+
     private var languageMenu: some View {
         Menu {
-            ForEach(cardLanguages, id: \.self) { code in
+            ForEach(copyLanguages(chosen.id, chosen: language), id: \.self) { code in
                 Button("\(languageFlag(code)) \(code)") {
                     language = code
+                }
+            }
+            ForEach(twins, id: \.id) { twin in
+                let code = singleLanguage(twin.id) ?? ""
+                Button("\(languageFlag(code)) \(code)") {
+                    choose(ChosenScanCard(id: twin.id, name: twin.name, number: twin.number, confidence: chosen.confidence))
                 }
             }
         } label: {

@@ -433,7 +433,7 @@ internal fun formatReleaseMonth(isoDate: String?): String? = isoDate?.let {
 }
 
 /** Drapeau de la langue d'impression dont la cote est affichée. */
-internal fun priceFlag(cardId: String): String = if (cardId.startsWith("pkmn-jp-")) "🇯🇵" else "🇫🇷"
+internal fun priceFlag(cardId: String): String = languageFlag(singleLanguage(cardId) ?: "FR")
 
 /** Cartes d'un classeur, en grille (2 à 4 colonnes) ou en liste. */
 @Composable
@@ -578,8 +578,8 @@ internal fun SetListRow(set: FfiCardSet, ownedInSet: Int, onClick: () -> Unit) {
                         )
                         val details = listOfNotNull(
                             pluralStringResource(R.plurals.set_card_count, set.totalCards.toInt(), set.totalCards.toInt()),
-                            formatReleaseMonth(set.releaseDate),
-                            if (set.id.startsWith("pkmn-jp-")) "🇯🇵" else null
+                            releaseLabel(set),
+                            singleLanguage(set.id)?.let(::languageFlag)
                         ).joinToString(" · ")
                         Text(
                             text = details,

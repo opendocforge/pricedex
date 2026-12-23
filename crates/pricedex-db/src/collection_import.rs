@@ -11,7 +11,8 @@ use std::io::Cursor;
 use calamine::{Data, Reader};
 use chrono::{NaiveDate, Utc};
 use pricedex_domain::{
-    foreign_names, Card, CardCondition, CardFinish, CardLanguage, CollectionEntry, Currency, GradedInfo, GradingCompany, ItemKind,
+    foreign_names, single_language, Card, CardCondition, CardFinish, CardLanguage, CollectionEntry, Currency, GradedInfo,
+    GradingCompany, ItemKind, PRINTED_LANGUAGES,
 };
 use uuid::Uuid;
 
@@ -438,13 +439,15 @@ struct Clues<'a> {
     sets: Vec<&'a str>,
     /// Le fichier nomme une extension, mais elle est inconnue.
     unknown_set: bool,
-    japanese: Option<bool>,
+    /// Langue écrite, quand ses cartes ont leurs propres fiches (japonais, coréen, chinois).
+    own_language: Option<CardLanguage>,
 }
 
-/// Noms français et anglais d'une carte, puis ceux qui changent en allemand, italien ou espagnol.
+/// Noms français et anglais d'une carte, puis ceux qui changent en allemand, italien, espagnol ou portugais.
 fn names_of(card: &Card) -> Vec<String> {
     let mut names = vec![fold(&card.name_fr)];
-    let foreign = foreign_names(&card.name_en).filter(|_| !is_japanese(card)).map(|(_, name)| fold(name));
+    let western = single_language(&card.set_id).is_none();
+    let foreign = foreign_names(&card.name_en).filter(|_| western).map(|(_, name)| fold(name));
     for name in std::iter::once(fold(&card.name_en)).chain(foreign) {
         if !names.contains(&name) {
             names.push(name);
@@ -578,7 +581,7 @@ impl Matcher {
         let (number, total) = number_key(number_text);
         let written_language = get(Column::Language);
         let known_language = parse_language(written_language);
-        let japanese = (!written_language.is_empty()).then(|| known_language == Some(CardLanguage::Jp));
+        let own_language = known_language.filter(|l| !PRINTED_LANGUAGES.contains(l));
         let mut sets = self.sets_named(raw_set);
         if sets.is_empty() {
             sets = self.sets_named(get(Column::SetCode));
@@ -590,7 +593,7 @@ impl Matcher {
             total,
             unknown_set: sets.is_empty() && !(raw_set.is_empty() && get(Column::SetCode).is_empty()),
             sets,
-            japanese,
+            own_language,
         };
 
         let sealed_kind = get(Column::ItemKind).eq_ignore_ascii_case("sealed");
@@ -612,13 +615,12 @@ impl Matcher {
         };
 
         let card = catalog_id.as_ref().and_then(|id| self.by_id.get(id)).map(|i| &self.cards[*i]);
-        let language = known_language
-            .unwrap_or(if card.is_some_and(is_japanese) { CardLanguage::Jp } else { CardLanguage::Fr });
-        // Une langue écrite mais inconnue : à vérifier, plutôt que française sans le dire.
-        let quality = match quality {
-            ImportMatch::Sure if !written_language.is_empty() && known_language.is_none() => ImportMatch::Check,
-            other => other,
-        };
+        let card_language = card.and_then(|c| single_language(&c.set_id));
+        let language = known_language.or(card_language).unwrap_or(CardLanguage::Fr);
+        // Une langue écrite mais inconnue, ou dont la carte n'est pas au catalogue : à vérifier.
+        let doubtful = (!written_language.is_empty() && known_language.is_none())
+            || (card.is_some() && own_language.is_some() && card_language != own_language);
+        let quality = if doubtful && quality == ImportMatch::Sure { ImportMatch::Check } else { quality };
         let finish = version
             .or_else(|| parse_finish(get(Column::Finish)))
             .or_else(|| finish_in_condition(get(Column::Condition)))
@@ -741,9 +743,9 @@ impl Matcher {
             }
         }
         // Une carte japonaise n'est proposée d'office que si le fichier le dit.
-        let japanese = clues.japanese.unwrap_or(false);
-        if found.iter().any(|i| is_japanese(&self.cards[*i]) == japanese) {
-            found.retain(|i| is_japanese(&self.cards[*i]) == japanese);
+        let rank = |i: &usize| language_rank(&self.cards[*i].set_id, clues.own_language);
+        if let Some(best) = found.iter().map(rank).min() {
+            found.retain(|i| rank(i) == best);
         }
         self.sort(&mut found, clues);
         found
@@ -751,10 +753,9 @@ impl Matcher {
 
     /// Un même code désigne parfois une extension japonaise et une internationale (« SM1 »).
     fn preferred_sets<'a>(&self, clues: &Clues<'a>) -> Vec<&'a str> {
-        let japanese = clues.japanese.unwrap_or(false);
-        let wanted: Vec<&str> =
-            clues.sets.iter().copied().filter(|s| s.starts_with("pkmn-jp-") == japanese).collect();
-        if wanted.is_empty() { clues.sets.clone() } else { wanted }
+        let rank = |set: &&str| language_rank(set, clues.own_language);
+        let best = clues.sets.iter().map(rank).min();
+        clues.sets.iter().copied().filter(|set| Some(rank(set)) == best).collect()
     }
 
     /// Parmi des cartes de même numéro et de même nom, celles qui collent au plus près à ce qui est écrit
@@ -784,8 +785,14 @@ impl Matcher {
     }
 }
 
-fn is_japanese(card: &Card) -> bool {
-    card.set_id.starts_with("pkmn-jp-")
+/// Fiches de la langue écrite d'abord (les occidentales si le fichier n'en nomme pas une autre), puis les
+/// japonaises : une carte coréenne ou chinoise y a souvent sa jumelle, de même numéro.
+fn language_rank(set_id: &str, own_language: Option<CardLanguage>) -> u8 {
+    match single_language(set_id) {
+        language if language == own_language => 0,
+        Some(CardLanguage::Jp) => 1,
+        _ => 2,
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -955,7 +962,7 @@ fn parse_date(raw: &str) -> Option<NaiveDate> {
 
 /// Langue écrite en code ou en toutes lettres (« DE », « Allemand », « German », « Deutsch »).
 fn parse_language(raw: &str) -> Option<CardLanguage> {
-    const STARTS: [(&str, CardLanguage); 19] = [
+    const STARTS: [(&str, CardLanguage); 21] = [
         ("fr", CardLanguage::Fr),
         ("en", CardLanguage::En),
         ("angl", CardLanguage::En),
@@ -968,15 +975,21 @@ fn parse_language(raw: &str) -> Option<CardLanguage> {
         ("esp", CardLanguage::Es),
         ("spa", CardLanguage::Es),
         ("ital", CardLanguage::It),
+        ("port", CardLanguage::Pt),
+        ("bra", CardLanguage::Pt),
         ("core", CardLanguage::Kr),
         ("kor", CardLanguage::Kr),
         ("chin", CardLanguage::Zh),
         ("simplified chin", CardLanguage::Zh),
-        ("traditional chin", CardLanguage::Zh),
+        ("traditional chin", CardLanguage::Tw),
         ("s chin", CardLanguage::Zh),
-        ("t chin", CardLanguage::Zh),
+        ("t chin", CardLanguage::Tw),
     ];
     let s = fold(raw);
+    // « Chinois traditionnel », « Chinese (Traditional) »…
+    if s.contains("chin") && s.contains("trad") {
+        return Some(CardLanguage::Tw);
+    }
     if matches!(s.as_str(), "us" | "uk" | "gb") {
         return Some(CardLanguage::En);
     }
@@ -1276,6 +1289,29 @@ mod tests {
                 (CardLanguage::Fr, CardFinish::Normal, ImportMatch::Check),
                 (CardLanguage::En, CardFinish::FirstEdition, ImportMatch::Sure),
                 (CardLanguage::Es, CardFinish::Holo, ImportMatch::Sure),
+            ]
+        );
+    }
+
+    /// Une carte coréenne ou chinoise est cherchée parmi les siennes, sinon rapprochée de la japonaise : à
+    /// vérifier alors, ce n'est pas la même fiche.
+    #[test]
+    fn an_asian_card_is_not_taken_for_a_western_one() {
+        let rows = read(
+            "Set,Number,Name,Language\n\
+             SV2A,6,Charizard ex,Japanese\n\
+             ,6/165,Charizard ex,Korean\n\
+             ,6/165,Charizard ex,Chinese (Traditional)\n\
+             ,6/165,Charizard ex,Portuguese\n",
+        );
+        let read: Vec<_> = rows.iter().map(|r| (r.catalog_id.as_deref(), r.language, r.quality)).collect();
+        assert_eq!(
+            read,
+            [
+                (Some("jp-6"), CardLanguage::Jp, ImportMatch::Sure),
+                (Some("jp-6"), CardLanguage::Kr, ImportMatch::Check),
+                (Some("jp-6"), CardLanguage::Tw, ImportMatch::Check),
+                (Some("sv-6"), CardLanguage::Pt, ImportMatch::Sure),
             ]
         );
     }

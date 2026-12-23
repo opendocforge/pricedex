@@ -72,7 +72,7 @@ internal fun ownedItems(
                 card?.let { setNames[it.setId] },
                 box?.let { sealedCategoryLabel(context, it.category) }
             ).joinToString(", "),
-            imageUrl = card?.imageUrl ?: box?.let { sealedImageUrl(it.id) },
+            imageUrl = entry.imageUrl ?: card?.imageUrl ?: box?.let { sealedImageUrl(it.id) },
             change = changes[priceChangeKey(entry.itemKind, entry.catalogId)]
         )
     }

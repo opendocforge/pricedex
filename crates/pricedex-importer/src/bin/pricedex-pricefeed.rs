@@ -32,10 +32,16 @@ use pricedex_importer::card_match::{
     align, base_cards, clear_match, comparable_name, known_expansions, known_links, known_products,
     mirror_cards, Expansions, OpenCard,
 };
+use pricedex_importer::cardmarket_sealed::{
+    confirm_sealed_price, match_sealed, quoted_products, sealed_quote, LinkedCard, Markets,
+};
+use pricedex_importer::cardmarket_versions::{
+    is_pattern, pattern_expansion, pattern_quotes, prize_products, prize_series, Original, PatternCard, Reprint,
+};
 use pricedex_importer::download::load_or_fetch;
 use pricedex_importer::market_sources::{
-    is_digital_only_set, match_sealed_to_cardmarket, resolve_card_products, CardRef, CmPriceEntry,
-    CmPriceGuide, CmProductList, SealedRef, TcgcsvGroup, TcgcsvList, TcgcsvPrice,
+    cents, is_digital_only_set, resolve_card_products, CardRef, CmPriceEntry, CmPriceGuide, CmProduct,
+    CmProductList, SealedRef, TcgcsvGroup, TcgcsvList, TcgcsvPrice,
     CARDMARKET_NONSINGLES_URL, CARDMARKET_PRICE_GUIDE_URL, CARDMARKET_SINGLES_URL, TCGCSV_API,
     TCGCSV_CATEGORIES,
 };
@@ -144,11 +150,6 @@ struct TcgVariant {
     product_id: Option<i64>,
     #[serde(rename = "marketPrice", default)]
     market_price: Option<f64>,
-}
-
-fn cents(v: Option<f64>) -> Option<i64> {
-    v.filter(|x| x.is_finite() && *x > 0.0)
-        .map(|x| (x * 100.0).round() as i64)
 }
 
 /// Reporte les prix Cardmarket d'une carte (TCGdex ou guide des prix, mêmes colonnes).
@@ -261,53 +262,67 @@ async fn tcgdex_entries(
 // Scellés : Cardmarket puis TCGplayer
 // ---------------------------------------------------------------------------------------------
 
+/// Fichiers publics de Cardmarket ; `singles` est vide quand leur liste n'a pas pu être lue.
+struct CardmarketFiles {
+    guide: CmPriceGuide,
+    singles: Vec<CmProduct>,
+    sealed: Vec<CmProduct>,
+}
+
+/// Relie les scellés du catalogue aux fiches Cardmarket. Se fait après les cartes : ce sont elles qui
+/// disent quelle extension se cache derrière un numéro.
 fn cardmarket_sealed(
+    files: &CardmarketFiles,
     sealed: &[SealedProduct],
-    products: &CmProductList,
-    guide: &CmPriceGuide,
+    sets: &[CardSet],
+    cards: &[Card],
+    entries: &[PriceFeedEntry],
+    market: &UsMarket,
 ) -> Vec<PriceFeedEntry> {
-    eprintln!(
-        "Cardmarket : guide du {} ({} prix), {} scellés",
-        guide.created_at.as_deref().unwrap_or("?"),
-        guide.price_guides.len(),
-        products.products.len()
-    );
+    let guide = &files.guide;
     let refs: Vec<SealedRef> = sealed
         .iter()
-        .filter(|s| s.id.starts_with("pkmn-sealed-"))
-        .map(|s| SealedRef {
-            id: s.id.clone(),
-            name_en: s.name_en.clone(),
-            category: s.category.as_str().to_string(),
+        .map(|s| SealedRef { id: s.id.clone(), name_en: s.name_en.clone(), category: s.category.as_str().to_string() })
+        .collect();
+    let set_of: HashMap<&str, &str> = cards.iter().map(|c| (c.id.as_str(), c.set_id.as_str())).collect();
+    let linked = entries.iter().filter_map(|e| {
+        Some(LinkedCard {
+            set_id: set_of.get(e.catalog_id.as_str())?,
+            cardmarket: e.cm_product_id?,
+            tcgplayer: e.tcgplayer_id,
         })
-        .collect();
-    let matches = match_sealed_to_cardmarket(&refs, &products.products);
-    let prices: HashMap<i64, _> = guide
-        .price_guides
-        .iter()
-        .map(|p| (p.id_product, p))
-        .collect();
-    let names: HashMap<i64, &str> = products
-        .products
-        .iter()
-        .map(|p| (p.id_product, p.name.as_str()))
-        .collect();
-    let mut out = Vec::new();
-    for (catalog_id, id_product) in matches {
-        let price = prices.get(&id_product);
-        out.push(PriceFeedEntry {
+    });
+    let in_catalog: HashSet<&String> = refs.iter().map(|s| &s.id).collect();
+    let found = match_sealed(&Markets {
+        sealed: &refs,
+        products: &files.sealed,
+        singles: &files.singles,
+        cards: linked.collect(),
+        set_names: sets.iter().map(|s| (s.id.as_str(), s.name_en.as_str())).collect(),
+        group_of: market.products.iter().flat_map(|(g, l)| l.iter().map(|p| (p.product_id, *g))).collect(),
+        group_names: market.group_names.iter().map(|(g, n)| (*g, n.as_str())).collect(),
+        quoted: quoted_products(guide),
+    });
+    eprintln!(
+        "Cardmarket : guide du {} ({} prix) ; scellés : {} reliés, {} douteux, {} fiches cotées sans équivalent",
+        guide.created_at.as_deref().unwrap_or("?"),
+        guide.price_guides.len(),
+        found.links.len(),
+        found.unsure,
+        found.missing.iter().filter(|p| !in_catalog.contains(&p.catalog_id())).count(),
+    );
+    let prices: HashMap<i64, &CmPriceEntry> = guide.price_guides.iter().map(|p| (p.id_product, p)).collect();
+    let names: HashMap<i64, &str> = files.sealed.iter().map(|p| (p.id_product, p.name.as_str())).collect();
+    found
+        .links
+        .into_iter()
+        .map(|(catalog_id, product)| PriceFeedEntry {
             catalog_id,
-            cm_trend: price.and_then(|p| cents(p.trend)),
-            cm_low: price.and_then(|p| cents(p.low)),
-            cm_avg1: price.and_then(|p| cents(p.avg1)),
-            cm_avg7: price.and_then(|p| cents(p.avg7)),
-            cm_avg30: price.and_then(|p| cents(p.avg30)),
-            cm_product_id: Some(id_product),
-            cm_name: names.get(&id_product).map(|n| n.to_string()),
-            ..Default::default()
-        });
-    }
-    out
+            cm_product_id: Some(product),
+            cm_name: names.get(&product).map(|n| n.to_string()),
+            ..prices.get(&product).map(|p| sealed_quote(p)).unwrap_or_default()
+        })
+        .collect()
 }
 
 /// Rend à chaque carte la bonne fiche Cardmarket quand plusieurs portent le même nom, et reprend
@@ -364,8 +379,9 @@ fn fix_card_products(
 #[derive(Default)]
 struct UsMarket {
     prices: PricesByProduct,
-    /// Groupe TCGplayer → ses produits.
+    /// Groupe TCGplayer → ses produits, et son nom.
     products: HashMap<u64, Vec<TcgProduct>>,
+    group_names: HashMap<u64, String>,
     /// Extension du catalogue → son groupe TCGplayer.
     group_of_set: HashMap<String, u64>,
 }
@@ -476,6 +492,7 @@ async fn us_market(
             out.group_of_set.insert(s.id.clone(), group);
         }
     }
+    out.group_names = groups.into_iter().map(|(_, g, name)| (g, name)).collect();
     out
 }
 
@@ -506,9 +523,14 @@ fn add_versions(entries: &mut [PriceFeedEntry], cards: &[Card], market: &UsMarke
             versions.insert(CardFinish::FirstEdition, first);
         }
         several += usize::from(!versions.is_empty());
-        // Cardmarket a une colonne « reverse » pour toutes les cartes, même celles du Set de Base.
+        // Cardmarket a une colonne « reverse » pour toutes les cartes, même celles du Set de Base. Dans les
+        // extensions dont la seule reverse est à motif (« Battle Region »), c'est la cote de ce motif.
         if !versions.contains_key(&CardFinish::ReverseHolo) {
-            e.cm_reverse_trend = None;
+            let reverse = e.cm_reverse_trend.take().filter(|_| pattern_expansion(&card.set_id).is_none());
+            let mut patterns = versions.keys().filter(|f| is_pattern(**f));
+            if let (Some(cents), Some(only), None) = (reverse, patterns.next(), patterns.next()) {
+                e.version_quotes.insert(only.as_str().to_string(), cents);
+            }
         }
         e.versions = Some(versions.into_iter().map(|(f, cents)| (f.as_str().to_string(), cents)).collect());
         if e.tp_market_usd.is_none() {
@@ -517,6 +539,133 @@ fn add_versions(entries: &mut [PriceFeedEntry], cards: &[Card], market: &UsMarke
         }
     }
     several
+}
+
+/// Cote propre à chaque reverse à motif, prise dans l'extension où Cardmarket les range. Renvoie le nombre
+/// de cartes complétées.
+fn add_pattern_quotes(entries: &mut [PriceFeedEntry], cards: &[Card], files: &CardmarketFiles) -> usize {
+    let by_id: HashMap<&str, &Card> = cards.iter().map(|c| (c.id.as_str(), c)).collect();
+    let names: HashMap<i64, &str> = files.singles.iter().map(|p| (p.id_product, p.name.as_str())).collect();
+    let prices: HashMap<i64, &CmPriceEntry> = files.guide.price_guides.iter().map(|p| (p.id_product, p)).collect();
+    // Ces cartes n'existent qu'en reverse : une fiche qui se vend aussi « normale » est autre chose.
+    let quote = |product: i64| {
+        let price = prices.get(&product).filter(|p| cents(p.avg).is_none())?;
+        let e = PriceFeedEntry {
+            cm_low: cents(price.low_holo),
+            cm_trend: cents(price.trend_holo),
+            cm_avg1: cents(price.avg1_holo),
+            cm_avg7: cents(price.avg7_holo),
+            cm_avg30: cents(price.avg30_holo),
+            ..Default::default()
+        };
+        was_sold(price).then(|| e.reference_eur_cents())?
+    };
+    let mut found: HashMap<String, BTreeMap<CardFinish, i64>> = HashMap::new();
+    let mut by_set: BTreeMap<(&str, i64), Vec<PatternCard>> = BTreeMap::new();
+    for e in entries.iter() {
+        let Some(card) = by_id.get(e.catalog_id.as_str()) else { continue };
+        let Some(expansion) = pattern_expansion(&card.set_id) else { continue };
+        let (Some(versions), Some(name)) = (&e.versions, e.cm_product_id.and_then(|p| names.get(&p))) else { continue };
+        // Au Japon, la reverse ordinaire (« Mirror Foil ») est elle aussi une fiche à part.
+        let apart = |f: &CardFinish| {
+            is_pattern(*f) || (*f == CardFinish::ReverseHolo && card.set_id.starts_with("pkmn-jp-"))
+        };
+        let versions = versions
+            .iter()
+            .filter_map(|(code, cents)| Some((CardFinish::from_str_code(code)?, *cents)))
+            .filter(|(f, _)| apart(f))
+            .collect();
+        by_set.entry((&card.set_id, expansion)).or_default().push(PatternCard {
+            id: &e.catalog_id,
+            number: &card.number,
+            product_name: name,
+            versions,
+        });
+    }
+    for ((_, expansion), list) in by_set {
+        let products: Vec<&CmProduct> = files.singles.iter().filter(|p| p.id_expansion == expansion).collect();
+        let quotes = pattern_quotes(list, &products, quote);
+        found.extend(quotes.into_iter().map(|(id, q)| (id.to_string(), q)));
+    }
+    let mut completed = 0;
+    for e in entries.iter_mut() {
+        let Some(quotes) = found.remove(&e.catalog_id).filter(|q| !q.is_empty()) else { continue };
+        completed += 1;
+        for (finish, cents) in quotes {
+            if finish == CardFinish::ReverseHolo {
+                e.cm_reverse_trend = Some(cents);
+            } else {
+                e.version_quotes.insert(finish.as_str().to_string(), cents);
+            }
+        }
+    }
+    completed
+}
+
+/// Extension du catalogue qui réunit les séries « Prize Pack ».
+const PRIZE_PACK_SET: &str = "pkmn-prize-pack";
+
+/// Relie les cartes « Prize Pack » à la fiche de leur série. Renvoie leur nombre, et la fiche de la
+/// version holo de celles qui en ont une.
+fn link_prize_packs(
+    entries: &mut Vec<PriceFeedEntry>,
+    cards: &[Card],
+    sets: &[CardSet],
+    files: &CardmarketFiles,
+) -> (usize, HashMap<String, i64>) {
+    let names: HashMap<i64, &str> = files.singles.iter().map(|p| (p.id_product, p.name.as_str())).collect();
+    let product: HashMap<&str, i64> =
+        entries.iter().filter_map(|e| Some((e.catalog_id.as_str(), e.cm_product_id?))).collect();
+    let released: HashMap<&str, _> = sets.iter().map(|s| (s.id.as_str(), s.release_date)).collect();
+    let originals: Vec<Original> = cards
+        .iter()
+        .filter(|c| !c.id.starts_with("pkmn-jp-") && c.set_id != PRIZE_PACK_SET)
+        .filter_map(|c| {
+            Some(Original {
+                number: &c.number,
+                name: &c.name_en,
+                product_name: names.get(product.get(c.id.as_str())?)?,
+                released: released.get(c.set_id.as_str()).copied().flatten(),
+            })
+        })
+        .collect();
+    let reprints: Vec<Reprint> = cards
+        .iter()
+        .filter(|c| c.set_id == PRIZE_PACK_SET)
+        .map(|c| Reprint { id: &c.id, number: &c.number, name: &c.name_en })
+        .collect();
+    let links = prize_products(&reprints, &originals, &prize_series(&files.sealed, &files.singles));
+    let prices: HashMap<i64, &CmPriceEntry> = files.guide.price_guides.iter().map(|p| (p.id_product, p)).collect();
+    let at: HashMap<String, usize> = entries.iter().enumerate().map(|(i, e)| (e.catalog_id.clone(), i)).collect();
+    let mut holo = HashMap::new();
+    for (id, link) in &links {
+        let i = at.get(*id).copied().unwrap_or_else(|| {
+            entries.push(PriceFeedEntry { catalog_id: id.to_string(), ..Default::default() });
+            entries.len() - 1
+        });
+        entries[i].cm_product_id = Some(link.product);
+        if let Some(price) = prices.get(&link.product).filter(|p| was_sold(p)) {
+            set_cardmarket_prices(&mut entries[i], price);
+            entries[i].cm_reverse_trend = None;
+        }
+        holo.extend(link.holo.map(|h| (id.to_string(), h)));
+    }
+    (links.len(), holo)
+}
+
+/// Cote de la version « Cosmos Holo » des cartes Prize Pack que TCGplayer vend sur la même fiche.
+fn add_holo_quotes(entries: &mut [PriceFeedEntry], holo: &HashMap<String, i64>, files: &CardmarketFiles) {
+    let prices: HashMap<i64, &CmPriceEntry> = files.guide.price_guides.iter().map(|p| (p.id_product, p)).collect();
+    let code = CardFinish::Holo.as_str();
+    for e in entries.iter_mut().filter(|e| e.versions.as_ref().is_some_and(|v| v.contains_key(code))) {
+        let price = holo.get(&e.catalog_id).and_then(|p| prices.get(p)).filter(|p| was_sold(p));
+        let Some(price) = price else { continue };
+        let mut own = PriceFeedEntry::default();
+        set_cardmarket_prices(&mut own, price);
+        if let Some(cents) = own.reference_eur_cents() {
+            e.version_quotes.insert(code.to_string(), cents);
+        }
+    }
 }
 
 /// Prix américain des scellés : celui des ventes, sinon des annonces pour ceux qui ne sont pas dans
@@ -601,7 +750,7 @@ fn add_open_cards(
         .into_iter()
         .filter(|(x, n)| n * 5 > index.products(*x).len())
         .map(|(x, _)| x)
-        .chain(known.values().copied())
+        .chain(known.values().flatten().copied())
         .collect();
 
     let mut added = AddedCards::default();
@@ -635,18 +784,19 @@ fn add_open_cards(
         // Sans fichier relu, il faut plusieurs noms différents pour reconnaître une extension : dix-sept
         // « Pikachu » iraient aussi bien ailleurs.
         let distinct: HashSet<_> = named.iter().filter_map(|c| comparable_name(&c.name)).collect();
-        let expansion = known.get(set.id.as_str()).copied().or_else(|| {
+        let expansions: Vec<i64> = known.get(set.id.as_str()).cloned().unwrap_or_else(|| {
             if distinct.len() < 5 {
-                return None;
+                return Vec::new();
             }
             let found = index.candidates(&refs, &taken);
             let choice = clear_match(&found, base_cards(&refs).len());
             if let Some(x) = choice {
                 eprintln!("ℹ {} ({}) rattachée d'office à l'extension Cardmarket {x} : à relire", set.id, set.name_en);
             }
-            choice
+            choice.into_iter().collect()
         });
-        let mut found = expansion.map_or_else(HashMap::new, |x| align(&refs, index.products(x)));
+        let offered: Vec<&CmProduct> = expansions.iter().flat_map(|x| index.products(*x)).copied().collect();
+        let mut found = align(&refs, &offered);
         for (id, p) in &mut found {
             *p = fixed.get(id.as_str()).copied().unwrap_or(*p);
         }
@@ -655,7 +805,7 @@ fn add_open_cards(
         let mut kept: HashSet<i64> = HashSet::new();
         for c in list {
             let product = at.get(&c.id).and_then(|i| entries[*i].cm_product_id);
-            kept.extend(product.filter(|p| expansion_of.get(p).copied() == expansion));
+            kept.extend(product.filter(|p| expansion_of.get(p).is_some_and(|x| expansions.contains(x))));
         }
 
         for card in list {
@@ -672,7 +822,7 @@ fn add_open_cards(
             }
             e.tcgplayer_id = e.tcgplayer_id.or(product_id);
 
-            let right = |p: i64| expansion.is_none() || expansion_of.get(&p).copied() == expansion;
+            let right = |p| expansions.is_empty() || expansion_of.get(&p).is_some_and(|x| expansions.contains(x));
             if e.cm_product_id.is_some_and(right) {
                 continue;
             }
@@ -945,10 +1095,9 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
             load_or_fetch(&client, cm_dir, "price_guide_6.json", CARDMARKET_PRICE_GUIDE_URL).await?;
         let nonsingles: CmProductList =
             load_or_fetch(&client, cm_dir, "products_nonsingles_6.json", CARDMARKET_NONSINGLES_URL).await?;
-        let sealed = cardmarket_sealed(&sealed, &nonsingles, &guide);
         let singles: Result<CmProductList, String> =
             load_or_fetch(&client, cm_dir, "products_singles_6.json", CARDMARKET_SINGLES_URL).await;
-        Ok::<_, String>((guide, sealed, singles, nonsingles))
+        Ok::<_, String>((guide, singles, nonsingles))
     };
     let (mut card_entries, cardmarket) = tokio::join!(tcgdex, cardmarket);
     let open = open_sets(&card_sets_list, &cards, &card_entries);
@@ -958,15 +1107,15 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
         us_market(&client, cli.tcgcsv_dir.as_deref(), &card_sets_list, &cards, &card_entries).await
     };
     eprintln!("✓ TCGplayer : {} produits cotés", market.prices.len());
-    let sealed_cm = match cardmarket {
-        Ok((guide, sealed, singles, nonsingles)) => {
-            match singles {
+    let cardmarket = match cardmarket {
+        Ok((guide, singles, nonsingles)) => {
+            match &singles {
                 Ok(singles) => {
                     let by_id: HashMap<&str, &Card> = cards.iter().map(|c| (c.id.as_str(), c)).collect();
-                    let n = fix_card_products(&mut card_entries, &by_id, &singles, &guide);
+                    let n = fix_card_products(&mut card_entries, &by_id, singles, &guide);
                     eprintln!("✓ {n} cartes rendues à la bonne fiche Cardmarket");
                     let added =
-                        add_open_cards(&mut card_entries, &open, &cards, &singles, &nonsingles, &guide, &market);
+                        add_open_cards(&mut card_entries, &open, &cards, singles, &nonsingles, &guide, &market);
                     eprintln!(
                         "✓ cartes sans cote chez TCGdex : {} cotées sur Cardmarket, {} au prix américain, \
                          {} retirées de la fiche d'une autre extension",
@@ -975,16 +1124,37 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
                 }
                 Err(e) => eprintln!("⚠ Fiches Cardmarket des cartes indisponibles : {e}"),
             }
-            sealed
+            let singles = singles.map(|l| l.products).unwrap_or_default();
+            Some(CardmarketFiles { guide, singles, sealed: nonsingles.products })
         }
         Err(e) => {
             eprintln!("⚠ Cardmarket indisponible : {e}");
-            Vec::new()
+            None
         }
     };
 
+    let prize_holo = cardmarket.as_ref().map_or_else(HashMap::new, |files| {
+        let (linked, holo) = link_prize_packs(&mut card_entries, &cards, &card_sets_list, files);
+        eprintln!("✓ {linked} cartes Prize Pack reliées à leur série");
+        holo
+    });
     let several = add_versions(&mut card_entries, &cards, &market);
     eprintln!("✓ {several} cartes imprimées en plusieurs versions");
+    if let Some(files) = &cardmarket {
+        let patterns = add_pattern_quotes(&mut card_entries, &cards, files);
+        add_holo_quotes(&mut card_entries, &prize_holo, files);
+        let quotes: usize = card_entries.iter().map(|e| e.version_quotes.len()).sum();
+        eprintln!("✓ {patterns} cartes à motif cotées à part, {quotes} versions cotées sur Cardmarket");
+    }
+    let sealed_cm = cardmarket.as_ref().map_or_else(Vec::new, |files| {
+        cardmarket_sealed(files, &sealed, &card_sets_list, &cards, &card_entries, &market)
+    });
+    // Prix de vente moyen de chaque fiche : le flux n'a pas de champ pour lui.
+    let averages: HashMap<i64, i64> = cardmarket
+        .iter()
+        .flat_map(|files| &files.guide.price_guides)
+        .filter_map(|p| Some((p.id_product, cents(p.avg)?)))
+        .collect();
 
     // Fusion par identifiant du catalogue.
     let mut merged: BTreeMap<String, PriceFeedEntry> = BTreeMap::new();
@@ -992,10 +1162,18 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
     for e in card_entries {
         merged.insert(e.catalog_id.clone(), e);
     }
-    let quoted: HashSet<&str> =
-        sealed_cm.iter().filter(|e| e.reference_eur_cents().is_some()).map(|e| e.catalog_id.as_str()).collect();
+    let average = |e: &PriceFeedEntry| averages.get(&e.cm_product_id?).copied();
+    let quoted: HashSet<&str> = sealed_cm
+        .iter()
+        .filter(|e| {
+            let mut alone = (*e).clone();
+            confirm_sealed_price(&mut alone, average(e));
+            alone.cm_trend.is_some()
+        })
+        .map(|e| e.catalog_id.as_str())
+        .collect();
     let sealed_tp = tcgplayer_sealed(&sealed, &quoted, &market);
-    let sealed_cm_count = quoted.len();
+    let sealed_linked: Vec<String> = sealed_cm.iter().map(|e| e.catalog_id.clone()).collect();
     for e in sealed_cm {
         merged.insert(e.catalog_id.clone(), e);
     }
@@ -1007,6 +1185,13 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
         });
         e.tp_market_usd = Some(usd);
         e.tcgplayer_id = sealed_tcgplayer_id(&id);
+    }
+    let mut sealed_cm_count = 0;
+    for id in &sealed_linked {
+        if let Some(e) = merged.get_mut(id) {
+            confirm_sealed_price(e, average(e));
+            sealed_cm_count += usize::from(e.cm_trend.is_some());
+        }
     }
     let links = known_links();
     let mut linked = 0;
@@ -1073,6 +1258,7 @@ async fn build_feed(cli: Cli, catalog: &Path) -> Result<(), Box<dyn std::error::
         version: PRICE_FEED_VERSION,
         generated_at,
         source: "tcgdex+cardmarket+tcgplayer".into(),
+        language: None,
         entries,
     };
     write_json(&cli.out, &feed)?;

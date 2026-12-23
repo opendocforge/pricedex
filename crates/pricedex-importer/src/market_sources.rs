@@ -66,7 +66,7 @@ pub struct CmProductList {
     pub products: Vec<CmProduct>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CmProduct {
     pub id_product: i64,
@@ -75,6 +75,14 @@ pub struct CmProduct {
     pub category_name: String,
     #[serde(default)]
     pub id_expansion: i64,
+    /// Création de la fiche : « 2026-12-18 17:39:55 ».
+    #[serde(default)]
+    pub date_added: Option<String>,
+}
+
+/// Prix en euros du guide, en centimes. Zéro veut dire « aucun ».
+pub fn cents(v: Option<f64>) -> Option<i64> {
+    v.filter(|x| x.is_finite() && *x > 0.0).map(|x| (x * 100.0).round() as i64)
 }
 
 /// Un scellé du catalogue, tel que l'appariement en a besoin.
@@ -99,7 +107,7 @@ enum Family {
     Case,
 }
 
-fn has_word(name: &str, word: &str) -> bool {
+pub(crate) fn has_word(name: &str, word: &str) -> bool {
     name.split(|c: char| !c.is_ascii_alphanumeric())
         .any(|w| w.eq_ignore_ascii_case(word))
 }
@@ -152,7 +160,7 @@ fn compatible(ours: Family, theirs: Family) -> bool {
 }
 
 /// Lettre accentuée → lettre simple (noms anglais : quelques « é » de « Pokémon »).
-fn fold_char(c: char) -> char {
+pub(crate) fn fold_char(c: char) -> char {
     match c {
         'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => 'a',
         'ç' => 'c',
@@ -601,7 +609,7 @@ mod tests {
             id_product: id,
             name: name.into(),
             category_name: category.into(),
-            id_expansion: 0,
+            ..Default::default()
         }
     }
 
@@ -691,6 +699,7 @@ mod tests {
             name: name.into(),
             category_name: "Pokémon Single".into(),
             id_expansion: 7,
+            date_added: None,
         };
         // Fiches 101 à 120 dans l'ordre des cartes 1 à 20 ; la carte 10 a une jumelle holo (90),
         // les cartes 15 et 16 sont deux « Voltorb » différents.

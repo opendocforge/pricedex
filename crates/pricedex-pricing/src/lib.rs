@@ -102,6 +102,7 @@ pub struct ValuedEntry {
     pub entry_id: String,
     pub catalog_id: String,
     pub item_kind: ItemKind,
+    pub language: CardLanguage,
     pub quantity: u32,
     pub unit_market_value_cents: i64,
     pub total_market_value_cents: i64,
@@ -275,6 +276,7 @@ fn value_with_quote(
         entry_id: entry.id.clone(),
         catalog_id: entry.catalog_id.clone(),
         item_kind: entry.item_kind,
+        language: entry.language,
         quantity: entry.quantity,
         unit_market_value_cents,
         total_market_value_cents,
@@ -692,6 +694,7 @@ mod tests {
             version: 1,
             generated_at: Utc::now(),
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: "pkmn-base1-4".into(),
                 cm_trend: Some(30_000),
@@ -752,6 +755,7 @@ mod tests {
             version: 1,
             generated_at: Utc::now(),
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: "pkmn-base1-4".into(),
                 cm_trend: Some(30_000),
@@ -783,6 +787,7 @@ mod tests {
             version: 1,
             generated_at: Utc::now(),
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: "pkmn-base1-4".into(),
                 cm_trend: Some(30_000),
@@ -853,6 +858,7 @@ mod tests {
             version: 1,
             generated_at: Utc::now(),
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: "pkmn-base1-4".into(),
                 cm_trend: Some(10_000),
@@ -889,7 +895,7 @@ mod tests {
     }
 
     fn feed(entries: Vec<pricedex_db::feed::PriceFeedEntry>) -> pricedex_db::feed::PriceFeed {
-        pricedex_db::feed::PriceFeed { version: 1, generated_at: Utc::now(), source: "test".into(), entries }
+        pricedex_db::feed::PriceFeed { version: 1, generated_at: Utc::now(), source: "test".into(), language: None, entries }
     }
 
     /// Carte sans cote Cardmarket : son prix américain sert partout où la fiche le montre.

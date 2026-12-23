@@ -37,7 +37,10 @@ class PriceAlertWorker(
             val engine = EngineHolder.getOrInit(applicationContext)
             // Le catalogue livré avec une nouvelle version s'installe à l'ouverture : la mise à jour
             // attend qu'il soit là.
-            if (!EngineHolder.needsBundledData(applicationContext)) PriceFeedClient.syncCatalog(engine)
+            if (!EngineHolder.needsBundledData(applicationContext)) {
+                PriceFeedClient.syncCatalog(engine)
+                PriceFeedClient.syncLanguages(engine)
+            }
             runCatching { PriceFeedClient.syncFromNetwork(engine) }
             notifyNewAlerts(applicationContext, engine)
             runCatching { WidgetSnapshot.refresh(applicationContext, engine) }

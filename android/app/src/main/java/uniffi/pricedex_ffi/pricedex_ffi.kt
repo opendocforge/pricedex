@@ -872,6 +872,14 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -908,6 +916,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_analyze_centering(`ptr`: Pointer,`imageBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_apply_catalog_update_json(`ptr`: Pointer,`json`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_apply_language_pack_json(`ptr`: Pointer,`json`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_apply_price_feed_json(`ptr`: Pointer,`json`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
@@ -977,6 +987,10 @@ internal interface UniffiLib : Library {
     ): Int
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_import_trade_qr_uri(`ptr`: Pointer,`qrUri`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_installed_language_packs(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_language_packs(`ptr`: Pointer,`indexJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_binders(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_list_card_versions(`ptr`: Pointer,`cardId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1029,6 +1043,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_remove_collection_entry(`ptr`: Pointer,`entryId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    fun uniffi_pricedex_ffi_fn_method_pricedexengine_remove_language_pack(`ptr`: Pointer,`language`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_remove_trade_item(`ptr`: Pointer,`sessionId`: RustBuffer.ByValue,`itemId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_method_pricedexengine_rename_binder(`ptr`: Pointer,`binderId`: RustBuffer.ByValue,`newName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1177,6 +1193,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_catalog_update_json(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_language_pack_json(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_feed_json(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_snapshot_json(
@@ -1245,6 +1263,10 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_import_trade_qr_uri(
     ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_installed_language_packs(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_language_packs(
+    ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_binders(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_list_card_versions(
@@ -1296,6 +1318,8 @@ internal interface UniffiLib : Library {
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_read_slab_label(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_language_pack(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_trade_item(
     ): Short
@@ -1356,6 +1380,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_catalog_update_json() != 27148.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_language_pack_json() != 17700.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_feed_json() != 65243.toShort()) {
@@ -1460,10 +1487,16 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_import_trade_qr_uri() != 18477.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_installed_language_packs() != 19054.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_language_packs() != 42483.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_binders() != 37367.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_card_versions() != 19453.toShort()) {
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_card_versions() != 3709.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_list_duplicates() != 18807.toShort()) {
@@ -1536,6 +1569,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry() != 1370.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_language_pack() != 16541.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_trade_item() != 5956.toShort()) {
@@ -1997,6 +2033,11 @@ public interface PriceDexEngineInterface {
     fun `applyCatalogUpdateJson`(`json`: kotlin.String): kotlin.UInt
     
     /**
+     * Ajoute ou met à jour les cartes d'une langue. Rend leur nombre.
+     */
+    fun `applyLanguagePackJson`(`json`: kotlin.String): kotlin.UInt
+    
+    /**
      * Applique le flux de prix quotidien (`prices.json` publié par GitHub Actions).
      * Retourne le nombre de cartes mises à jour (0 si ce flux était déjà appliqué).
      */
@@ -2134,11 +2175,22 @@ public interface PriceDexEngineInterface {
      */
     fun `importTradeQrUri`(`qrUri`: kotlin.String): FfiTradeBalance
     
+    /**
+     * Langues déjà ajoutées, sans avoir besoin du réseau.
+     */
+    fun `installedLanguagePacks`(): List<kotlin.String>
+    
+    /**
+     * Langues à proposer, d'après le sommaire publié (`languages/packs.json`). Vide si le sommaire vient d'une
+     * version plus récente de l'app.
+     */
+    fun `languagePacks`(`indexJson`: kotlin.String): List<FfiLanguagePack>
+    
     fun `listBinders`(): List<FfiBinder>
     
     /**
-     * La même illustration dans l'autre langue (version japonaise d'une carte française, et
-     * inversement), de la plus ressemblante à la moins ressemblante. Vide si rien de sûr.
+     * La même illustration dans une autre langue : version japonaise d'une carte française et
+     * inversement, puis coréenne et chinoises si l'utilisateur les a ajoutées. Vide si rien de sûr.
      */
     fun `listCardVersions`(`cardId`: kotlin.String): List<FfiCard>
     
@@ -2239,6 +2291,11 @@ public interface PriceDexEngineInterface {
     fun `readSlabLabel`(`text`: kotlin.String): FfiSlabLabel?
     
     fun `removeCollectionEntry`(`entryId`: kotlin.String): kotlin.Boolean
+    
+    /**
+     * Retire les cartes d'une langue, sauf celles de la collection, des souhaits et des alertes.
+     */
+    fun `removeLanguagePack`(`language`: kotlin.String)
     
     /**
      * Retire une carte de la table.
@@ -2441,6 +2498,22 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     callWithPointer {
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_apply_catalog_update_json(
+        it, FfiConverterString.lower(`json`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Ajoute ou met à jour les cartes d'une langue. Rend leur nombre.
+     */
+    @Throws(FfiException::class)override fun `applyLanguagePackJson`(`json`: kotlin.String): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_apply_language_pack_json(
         it, FfiConverterString.lower(`json`),_status)
 }
     }
@@ -2957,6 +3030,39 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     
 
     
+    /**
+     * Langues déjà ajoutées, sans avoir besoin du réseau.
+     */
+    @Throws(FfiException::class)override fun `installedLanguagePacks`(): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_installed_language_packs(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Langues à proposer, d'après le sommaire publié (`languages/packs.json`). Vide si le sommaire vient d'une
+     * version plus récente de l'app.
+     */
+    @Throws(FfiException::class)override fun `languagePacks`(`indexJson`: kotlin.String): List<FfiLanguagePack> {
+            return FfiConverterSequenceTypeFfiLanguagePack.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_language_packs(
+        it, FfiConverterString.lower(`indexJson`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(FfiException::class)override fun `listBinders`(): List<FfiBinder> {
             return FfiConverterSequenceTypeFfiBinder.lift(
     callWithPointer {
@@ -2971,8 +3077,8 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
 
     
     /**
-     * La même illustration dans l'autre langue (version japonaise d'une carte française, et
-     * inversement), de la plus ressemblante à la moins ressemblante. Vide si rien de sûr.
+     * La même illustration dans une autre langue : version japonaise d'une carte française et
+     * inversement, puis coréenne et chinoises si l'utilisateur les a ajoutées. Vide si rien de sûr.
      */
     @Throws(FfiException::class)override fun `listCardVersions`(`cardId`: kotlin.String): List<FfiCard> {
             return FfiConverterSequenceTypeFfiCard.lift(
@@ -3341,6 +3447,21 @@ open class PriceDexEngine: Disposable, AutoCloseable, PriceDexEngineInterface {
     }
     )
     }
+    
+
+    
+    /**
+     * Retire les cartes d'une langue, sauf celles de la collection, des souhaits et des alertes.
+     */
+    @Throws(FfiException::class)override fun `removeLanguagePack`(`language`: kotlin.String)
+        = 
+    callWithPointer {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_method_pricedexengine_remove_language_pack(
+        it, FfiConverterString.lower(`language`),_status)
+}
+    }
+    
     
 
     
@@ -3945,10 +4066,23 @@ data class FfiCardDetail (
      */
     var `defaultFinish`: kotlin.String, 
     /**
-     * Sans cote, pourquoi : `pocket` (carte du jeu mobile, qui ne se vend pas) ou `unknown`. `None`
-     * quand la carte a une cote.
+     * Sans cote, pourquoi : `pocket` (carte du jeu mobile, qui ne se vend pas), `language` (carte
+     * coréenne ou taïwanaise, que nos sources ne cotent pas) ou `unknown`. `None` quand la carte a une cote.
      */
-    var `noPriceReason`: kotlin.String?
+    var `noPriceReason`: kotlin.String?, 
+    /**
+     * La carte dans chaque langue dont on a l'image. Vide pour une fiche d'une seule langue.
+     */
+    var `printed`: List<FfiPrintedCard>, 
+    /**
+     * La langue à montrer d'abord : celle des exemplaires possédés s'ils sont tous dans la même, sinon
+     * celle de l'image de la fiche.
+     */
+    var `shownLanguage`: kotlin.String?, 
+    /**
+     * Pour une carte `language` : la japonaise de même dessin, dont la cote sert de repère.
+     */
+    var `japaneseReference`: FfiCard? = null
 ) {
     
     companion object
@@ -3974,6 +4108,9 @@ public object FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer<FfiCardDetai
             FfiConverterOptionalString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceTypeFfiPrintedCard.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeFfiCard.read(buf),
         )
     }
 
@@ -3991,7 +4128,10 @@ public object FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer<FfiCardDetai
             FfiConverterOptionalString.allocationSize(value.`priceSource`) +
             FfiConverterOptionalString.allocationSize(value.`priceRecordedAtIso`) +
             FfiConverterString.allocationSize(value.`defaultFinish`) +
-            FfiConverterOptionalString.allocationSize(value.`noPriceReason`)
+            FfiConverterOptionalString.allocationSize(value.`noPriceReason`) +
+            FfiConverterSequenceTypeFfiPrintedCard.allocationSize(value.`printed`) +
+            FfiConverterOptionalString.allocationSize(value.`shownLanguage`) +
+            FfiConverterOptionalTypeFfiCard.allocationSize(value.`japaneseReference`)
     )
 
     override fun write(value: FfiCardDetail, buf: ByteBuffer) {
@@ -4009,6 +4149,9 @@ public object FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer<FfiCardDetai
             FfiConverterOptionalString.write(value.`priceRecordedAtIso`, buf)
             FfiConverterString.write(value.`defaultFinish`, buf)
             FfiConverterOptionalString.write(value.`noPriceReason`, buf)
+            FfiConverterSequenceTypeFfiPrintedCard.write(value.`printed`, buf)
+            FfiConverterOptionalString.write(value.`shownLanguage`, buf)
+            FfiConverterOptionalTypeFfiCard.write(value.`japaneseReference`, buf)
     }
 }
 
@@ -4796,6 +4939,75 @@ public object FfiConverterTypeFfiImportRow: FfiConverterRustBuffer<FfiImportRow>
 
 
 /**
+ * Une langue dont les cartes s'ajoutent à la demande.
+ */
+data class FfiLanguagePack (
+    /**
+     * `KR`, `TW` ou `ZH`.
+     */
+    var `language`: kotlin.String, 
+    /**
+     * Fichiers à télécharger, à côté du sommaire. `prices` : cotes propres à cette langue.
+     */
+    var `file`: kotlin.String, 
+    var `prices`: kotlin.String?, 
+    var `sets`: kotlin.UInt, 
+    var `cards`: kotlin.UInt, 
+    var `sealed`: kotlin.UInt, 
+    var `installed`: kotlin.Boolean, 
+    /**
+     * À télécharger sans attendre : une nouvelle version est parue, ou la collection contient des cartes de
+     * cette langue que l'app ne connaît pas (sauvegarde restaurée, autre appareil).
+     */
+    var `outdated`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiLanguagePack: FfiConverterRustBuffer<FfiLanguagePack> {
+    override fun read(buf: ByteBuffer): FfiLanguagePack {
+        return FfiLanguagePack(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiLanguagePack) = (
+            FfiConverterString.allocationSize(value.`language`) +
+            FfiConverterString.allocationSize(value.`file`) +
+            FfiConverterOptionalString.allocationSize(value.`prices`) +
+            FfiConverterUInt.allocationSize(value.`sets`) +
+            FfiConverterUInt.allocationSize(value.`cards`) +
+            FfiConverterUInt.allocationSize(value.`sealed`) +
+            FfiConverterBoolean.allocationSize(value.`installed`) +
+            FfiConverterBoolean.allocationSize(value.`outdated`)
+    )
+
+    override fun write(value: FfiLanguagePack, buf: ByteBuffer) {
+            FfiConverterString.write(value.`language`, buf)
+            FfiConverterString.write(value.`file`, buf)
+            FfiConverterOptionalString.write(value.`prices`, buf)
+            FfiConverterUInt.write(value.`sets`, buf)
+            FfiConverterUInt.write(value.`cards`, buf)
+            FfiConverterUInt.write(value.`sealed`, buf)
+            FfiConverterBoolean.write(value.`installed`, buf)
+            FfiConverterBoolean.write(value.`outdated`, buf)
+    }
+}
+
+
+
+/**
  * Photo analysée : carte localisée, redressée et prête pour l'OCR et l'identification.
  */
 data class FfiLocatedCard (
@@ -5182,7 +5394,11 @@ data class FfiPortfolioEntry (
     /**
      * Reverse, 1re édition… : valeur de cette version, dont la variation n'est pas connue.
      */
-    var `otherVersion`: kotlin.Boolean = false
+    var `otherVersion`: kotlin.Boolean = false, 
+    /**
+     * Image de la carte dans la langue de cet exemplaire ; `None` : celle de sa fiche.
+     */
+    var `imageUrl`: kotlin.String? = null
 ) {
     
     companion object
@@ -5206,6 +5422,7 @@ public object FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer<FfiPortf
             FfiConverterLong.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -5221,7 +5438,8 @@ public object FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer<FfiPortf
             FfiConverterUByte.allocationSize(value.`liquidityScore`) +
             FfiConverterLong.allocationSize(value.`addedAtUnix`) +
             FfiConverterOptionalString.allocationSize(value.`gradedLabel`) +
-            FfiConverterBoolean.allocationSize(value.`otherVersion`)
+            FfiConverterBoolean.allocationSize(value.`otherVersion`) +
+            FfiConverterOptionalString.allocationSize(value.`imageUrl`)
     )
 
     override fun write(value: FfiPortfolioEntry, buf: ByteBuffer) {
@@ -5237,6 +5455,7 @@ public object FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer<FfiPortf
             FfiConverterLong.write(value.`addedAtUnix`, buf)
             FfiConverterOptionalString.write(value.`gradedLabel`, buf)
             FfiConverterBoolean.write(value.`otherVersion`, buf)
+            FfiConverterOptionalString.write(value.`imageUrl`, buf)
     }
 }
 
@@ -5586,6 +5805,51 @@ public object FfiConverterTypeFfiPricePoint: FfiConverterRustBuffer<FfiPricePoin
             FfiConverterString.write(value.`currency`, buf)
             FfiConverterString.write(value.`source`, buf)
             FfiConverterUInt.write(value.`sales30d`, buf)
+    }
+}
+
+
+
+/**
+ * Une carte dans une des langues qui partagent sa fiche.
+ */
+data class FfiPrintedCard (
+    /**
+     * Code de la langue (« DE »).
+     */
+    var `language`: kotlin.String, 
+    /**
+     * Nom écrit sur la carte.
+     */
+    var `name`: kotlin.String, 
+    var `imageUrl`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiPrintedCard: FfiConverterRustBuffer<FfiPrintedCard> {
+    override fun read(buf: ByteBuffer): FfiPrintedCard {
+        return FfiPrintedCard(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiPrintedCard) = (
+            FfiConverterString.allocationSize(value.`language`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`imageUrl`)
+    )
+
+    override fun write(value: FfiPrintedCard, buf: ByteBuffer) {
+            FfiConverterString.write(value.`language`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`imageUrl`, buf)
     }
 }
 
@@ -6610,6 +6874,38 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeFfiCard: FfiConverterRustBuffer<FfiCard?> {
+    override fun read(buf: ByteBuffer): FfiCard? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiCard.read(buf)
+    }
+
+    override fun allocationSize(value: FfiCard?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiCard.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiCard?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiCard.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeFfiFrameDetection: FfiConverterRustBuffer<FfiFrameDetection?> {
     override fun read(buf: ByteBuffer): FfiFrameDetection? {
         if (buf.get().toInt() == 0) {
@@ -6816,6 +7112,34 @@ public object FfiConverterSequenceFloat: FfiConverterRustBuffer<List<kotlin.Floa
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterFloat.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.String>> {
+    override fun read(buf: ByteBuffer): List<kotlin.String> {
+        val len = buf.getInt()
+        return List<kotlin.String>(len) {
+            FfiConverterString.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.String>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterString.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.String>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterString.write(it, buf)
         }
     }
 }
@@ -7162,6 +7486,34 @@ public object FfiConverterSequenceTypeFfiImportRow: FfiConverterRustBuffer<List<
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFfiLanguagePack: FfiConverterRustBuffer<List<FfiLanguagePack>> {
+    override fun read(buf: ByteBuffer): List<FfiLanguagePack> {
+        val len = buf.getInt()
+        return List<FfiLanguagePack>(len) {
+            FfiConverterTypeFfiLanguagePack.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiLanguagePack>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiLanguagePack.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiLanguagePack>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiLanguagePack.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFfiOwnedCopy: FfiConverterRustBuffer<List<FfiOwnedCopy>> {
     override fun read(buf: ByteBuffer): List<FfiOwnedCopy> {
         val len = buf.getInt()
@@ -7348,6 +7700,34 @@ public object FfiConverterSequenceTypeFfiPricePoint: FfiConverterRustBuffer<List
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiPricePoint.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiPrintedCard: FfiConverterRustBuffer<List<FfiPrintedCard>> {
+    override fun read(buf: ByteBuffer): List<FfiPrintedCard> {
+        val len = buf.getInt()
+        return List<FfiPrintedCard>(len) {
+            FfiConverterTypeFfiPrintedCard.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiPrintedCard>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiPrintedCard.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiPrintedCard>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiPrintedCard.write(it, buf)
         }
     }
 }

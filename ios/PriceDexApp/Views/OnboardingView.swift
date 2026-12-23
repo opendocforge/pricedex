@@ -40,7 +40,7 @@ struct OnboardingView: View {
                 case 1:
                     OnboardingStep(symbol: "character.bubble", title: "Tes cartes sont en quelle langue ?",
                                    bodyText: "Choisis la langue proposée par défaut quand tu ajoutes une carte. Tu pourras la changer à chaque ajout, et le scanner lit celle qui est imprimée sur la carte.") {
-                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(84), spacing: 10), count: 3), spacing: 10) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 10) {
                             ForEach(cardLanguages, id: \.self) { code in
                                 FilterChip(label: "\(languageFlag(code)) \(code)", active: language == code) { language = code }
                             }

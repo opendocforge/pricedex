@@ -454,9 +454,9 @@
         <item quantity="other">✓ %d cartes ajoutées !</item>
     </plurals>
     <plurals name="set_card_count">
-        <item quantity="one">%d carte</item>
-        <item quantity="many">%d cartes</item>
-        <item quantity="other">%d cartes</item>
+        <item quantity="one">%,d carte</item>
+        <item quantity="many">%,d cartes</item>
+        <item quantity="other">%,d cartes</item>
     </plurals>
 
     <!-- Scanner photo -->
@@ -495,7 +495,11 @@
     </plurals>
     <!-- Fiche carte : lot 1 -->
     <string name="see_japanese_version">Voir la version japonaise</string>
+    <string name="see_korean_version">Voir la version coréenne</string>
+    <string name="see_traditional_chinese_version">Voir la version en chinois traditionnel</string>
+    <string name="see_simplified_chinese_version">Voir la version en chinois simplifié</string>
     <string name="see_french_version">Voir la version française</string>
+    <string name="see_card_in">Voir la carte en %1$s</string>
     <string name="buy_on_cardmarket">Acheter sur Cardmarket</string>
     <string name="ebay_sold_listings">eBay vendus</string>
     <string name="source_tcgplayer_us">TCGplayer, États-Unis</string>
@@ -586,6 +590,20 @@
     <string name="family_section_main">Séries principales</string>
     <string name="family_section_special">Spéciales</string>
     <string name="family_section_japan">Japon</string>
+    <string name="family_section_korea">Corée</string>
+    <string name="family_section_taiwan">Taïwan</string>
+    <string name="family_section_china">Chine</string>
+    <string name="other_languages">Autres langues</string>
+    <string name="language_pack_kr">Cartes coréennes</string>
+    <string name="language_pack_tw">Cartes de Taïwan (chinois traditionnel)</string>
+    <string name="language_pack_zh">Cartes de Chine (chinois simplifié)</string>
+    <string name="language_pack_prices">Cotes Cardmarket, sans image</string>
+    <string name="language_pack_no_prices">Pas encore de cote : le prix japonais sert de repère</string>
+    <string name="language_pack_add">Ajouter : %s</string>
+    <string name="language_pack_remove">Retirer : %s</string>
+    <string name="language_pack_source">Cartes coréennes et taïwanaises : catalogue libre PTCG-database, licence MIT, © 2025 Weihang Ren.</string>
+    <string name="err_language_add">Ces cartes n’ont pas pu être téléchargées. Vérifie ta connexion, puis réessaie.</string>
+    <string name="err_language_remove">Ces cartes n’ont pas pu être retirées.</string>
     <string name="family_section_other">Autres jeux</string>
     <plurals name="family_owned_cards">
         <item quantity="one">%d carte</item>
@@ -685,6 +703,8 @@
     <string name="source_cardmarket_estimate">Cardmarket, estimation</string>
     <string name="price_estimate_note">La tendance du jour est faussée par une vente atypique : cette cote est la médiane des autres prix connus.</string>
     <string name="no_price_pocket">Carte du jeu mobile Pocket : elle ne se vend pas, donc pas de cote</string>
+    <string name="no_price_language">Pas encore de cote pour les cartes de cette langue</string>
+    <string name="no_price_japanese_reference">La version japonaise vaut %s : c’est un repère, il ne compte pas dans ton total.</string>
     <string name="estimate_value">Estimation (%1$s)</string>
     <string name="market_price_inline">Cote %1$s</string>
     <string name="sold_for">Vendue %1$s</string>

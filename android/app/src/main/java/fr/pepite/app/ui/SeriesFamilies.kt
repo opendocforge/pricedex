@@ -3,11 +3,17 @@ package fr.pepite.app.ui
 import fr.pepite.app.R
 import uniffi.pricedex_ffi.FfiCardSet
 
-/** Grandes sections de la Collection : séries principales, spéciales, japonaises, autres jeux. */
-internal enum class FamilySection(val titleRes: Int) {
+/**
+ * Grandes sections de la Collection : séries principales, spéciales, pays d'Asie, autres jeux. `country` ouvre
+ * le nom des séries du pays dans le catalogue (« Japon · Scarlet & Violet »).
+ */
+internal enum class FamilySection(val titleRes: Int, val country: String? = null) {
     MAIN(R.string.family_section_main),
     SPECIAL(R.string.family_section_special),
-    JAPAN(R.string.family_section_japan),
+    JAPAN(R.string.family_section_japan, "Japon"),
+    KOREA(R.string.family_section_korea, "Corée"),
+    TAIWAN(R.string.family_section_taiwan, "Taïwan"),
+    CHINA(R.string.family_section_china, "Chine"),
     OTHER(R.string.family_section_other)
 }
 
@@ -19,13 +25,13 @@ internal data class FamilyGroup(val family: SeriesFamily, val sets: List<FfiCard
 /**
  * Range une série du catalogue dans sa famille. Les petites séries d'une même époque sont réunies
  * (Base, Gym, Neo… sous « Wizards of the Coast »), les produits à part vont dans les spéciales
- * (McDonald's, kits du dresseur, POP, promos, Pocket) et les séries japonaises dans leur section.
+ * (McDonald's, kits du dresseur, POP, promos, Pocket) et les séries d'un pays d'Asie dans sa section.
  */
 internal fun seriesFamily(series: String, setId: String, otherLabel: String): SeriesFamily {
     val s = series.trim()
-    if (s.startsWith("Japon")) {
-        val name = s.removePrefix("Japon").trimStart(' ', '·').trim()
-        return SeriesFamily(name.ifBlank { s }, FamilySection.JAPAN)
+    FamilySection.entries.firstOrNull { it.country != null && s.startsWith(it.country) }?.let { section ->
+        val name = s.removePrefix(section.country.orEmpty()).trimStart(' ', '·').trim()
+        return SeriesFamily(name.ifBlank { s }, section)
     }
     if (!setId.startsWith("pkmn")) return SeriesFamily(s.ifBlank { otherLabel }, FamilySection.OTHER)
     return when (s) {
@@ -56,9 +62,19 @@ internal fun groupSetsByFamily(sets: List<FfiCardSet>, otherLabel: String): List
                 .thenByDescending { g -> g.sets.mapNotNull { it.releaseDate }.sorted().let { d -> d.getOrNull(d.size / 2) }.orEmpty() }
         )
 
+/**
+ * Date de sortie à montrer. Des extensions coréennes, on ne connaît que l'année ; des chinoises, seulement
+ * l'arrivée dans la liste Cardmarket, qui ne sert qu'à les ranger.
+ */
+internal fun releaseLabel(set: FfiCardSet): String? = when (singleLanguage(set.id)) {
+    "KR" -> set.releaseDate?.take(4)
+    "ZH" -> null
+    else -> formatReleaseMonth(set.releaseDate)
+}
+
 /** Années couvertes par une famille, « 2013–2016 » ou « 2024 ». */
 internal fun familyYears(sets: List<FfiCardSet>): String? {
-    val years = sets.mapNotNull { it.releaseDate?.take(4)?.toIntOrNull() }
+    val years = sets.filter { singleLanguage(it.id) != "ZH" }.mapNotNull { it.releaseDate?.take(4)?.toIntOrNull() }
     if (years.isEmpty()) return null
     val min = years.min()
     val max = years.max()

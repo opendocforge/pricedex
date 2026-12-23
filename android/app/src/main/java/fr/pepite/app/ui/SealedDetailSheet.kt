@@ -138,7 +138,6 @@ fun SealedDetailSheet(
                         text = buildString {
                             append(categoryLabel)
                             if (product.language.isNotBlank()) append(" · ${product.language}")
-                            if (product.id.startsWith("pkmn-jp-sealed-") && product.language != "JP") append(" · JP")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = ObsidianPalette.TextMuted,
@@ -511,22 +510,7 @@ fun SealedDetailSheet(
                     }
 
                     Text(stringResource(R.string.sealed_language), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CARD_LANGUAGES.forEach { code ->
-                            val active = selectedLang == code
-                            Surface(
-                                onClick = { selectedLang = code },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
-                            ) {
-                                Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                                    Text(code, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
-                                }
-                            }
-                        }
-                    }
+                    LanguageChoices(copyLanguages(product.id, product.language), selectedLang) { selectedLang = it }
 
                     Text(stringResource(R.string.quantity), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

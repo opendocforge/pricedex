@@ -566,6 +566,11 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func applyCatalogUpdateJson(json: String) throws  -> UInt32
     
     /**
+     * Ajoute ou met à jour les cartes d'une langue. Rend leur nombre.
+     */
+    func applyLanguagePackJson(json: String) throws  -> UInt32
+    
+    /**
      * Applique le flux de prix quotidien (`prices.json` publié par GitHub Actions).
      * Retourne le nombre de cartes mises à jour (0 si ce flux était déjà appliqué).
      */
@@ -703,11 +708,22 @@ public protocol PriceDexEngineProtocol : AnyObject {
      */
     func importTradeQrUri(qrUri: String) throws  -> FfiTradeBalance
     
+    /**
+     * Langues déjà ajoutées, sans avoir besoin du réseau.
+     */
+    func installedLanguagePacks() throws  -> [String]
+    
+    /**
+     * Langues à proposer, d'après le sommaire publié (`languages/packs.json`). Vide si le sommaire vient d'une
+     * version plus récente de l'app.
+     */
+    func languagePacks(indexJson: String) throws  -> [FfiLanguagePack]
+    
     func listBinders() throws  -> [FfiBinder]
     
     /**
-     * La même illustration dans l'autre langue (version japonaise d'une carte française, et
-     * inversement), de la plus ressemblante à la moins ressemblante. Vide si rien de sûr.
+     * La même illustration dans une autre langue : version japonaise d'une carte française et
+     * inversement, puis coréenne et chinoises si l'utilisateur les a ajoutées. Vide si rien de sûr.
      */
     func listCardVersions(cardId: String) throws  -> [FfiCard]
     
@@ -808,6 +824,11 @@ public protocol PriceDexEngineProtocol : AnyObject {
     func readSlabLabel(text: String)  -> FfiSlabLabel?
     
     func removeCollectionEntry(entryId: String) throws  -> Bool
+    
+    /**
+     * Retire les cartes d'une langue, sauf celles de la collection, des souhaits et des alertes.
+     */
+    func removeLanguagePack(language: String) throws 
     
     /**
      * Retire une carte de la table.
@@ -968,6 +989,17 @@ open func analyzeCentering(imageBytes: Data)throws  -> FfiCenteringReport {
 open func applyCatalogUpdateJson(json: String)throws  -> UInt32 {
     return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_apply_catalog_update_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(json),$0
+    )
+})
+}
+    
+    /**
+     * Ajoute ou met à jour les cartes d'une langue. Rend leur nombre.
+     */
+open func applyLanguagePackJson(json: String)throws  -> UInt32 {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_apply_language_pack_json(self.uniffiClonePointer(),
         FfiConverterString.lower(json),$0
     )
 })
@@ -1332,6 +1364,28 @@ open func importTradeQrUri(qrUri: String)throws  -> FfiTradeBalance {
 })
 }
     
+    /**
+     * Langues déjà ajoutées, sans avoir besoin du réseau.
+     */
+open func installedLanguagePacks()throws  -> [String] {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_installed_language_packs(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Langues à proposer, d'après le sommaire publié (`languages/packs.json`). Vide si le sommaire vient d'une
+     * version plus récente de l'app.
+     */
+open func languagePacks(indexJson: String)throws  -> [FfiLanguagePack] {
+    return try  FfiConverterSequenceTypeFfiLanguagePack.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_language_packs(self.uniffiClonePointer(),
+        FfiConverterString.lower(indexJson),$0
+    )
+})
+}
+    
 open func listBinders()throws  -> [FfiBinder] {
     return try  FfiConverterSequenceTypeFfiBinder.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
     uniffi_pricedex_ffi_fn_method_pricedexengine_list_binders(self.uniffiClonePointer(),$0
@@ -1340,8 +1394,8 @@ open func listBinders()throws  -> [FfiBinder] {
 }
     
     /**
-     * La même illustration dans l'autre langue (version japonaise d'une carte française, et
-     * inversement), de la plus ressemblante à la moins ressemblante. Vide si rien de sûr.
+     * La même illustration dans une autre langue : version japonaise d'une carte française et
+     * inversement, puis coréenne et chinoises si l'utilisateur les a ajoutées. Vide si rien de sûr.
      */
 open func listCardVersions(cardId: String)throws  -> [FfiCard] {
     return try  FfiConverterSequenceTypeFfiCard.lift(try rustCallWithError(FfiConverterTypeFfiError.lift) {
@@ -1590,6 +1644,16 @@ open func removeCollectionEntry(entryId: String)throws  -> Bool {
         FfiConverterString.lower(entryId),$0
     )
 })
+}
+    
+    /**
+     * Retire les cartes d'une langue, sauf celles de la collection, des souhaits et des alertes.
+     */
+open func removeLanguagePack(language: String)throws  {try rustCallWithError(FfiConverterTypeFfiError.lift) {
+    uniffi_pricedex_ffi_fn_method_pricedexengine_remove_language_pack(self.uniffiClonePointer(),
+        FfiConverterString.lower(language),$0
+    )
+}
 }
     
     /**
@@ -2529,10 +2593,23 @@ public struct FfiCardDetail {
      */
     public var defaultFinish: String
     /**
-     * Sans cote, pourquoi : `pocket` (carte du jeu mobile, qui ne se vend pas) ou `unknown`. `None`
-     * quand la carte a une cote.
+     * Sans cote, pourquoi : `pocket` (carte du jeu mobile, qui ne se vend pas), `language` (carte
+     * coréenne ou taïwanaise, que nos sources ne cotent pas) ou `unknown`. `None` quand la carte a une cote.
      */
     public var noPriceReason: String?
+    /**
+     * La carte dans chaque langue dont on a l'image. Vide pour une fiche d'une seule langue.
+     */
+    public var printed: [FfiPrintedCard]
+    /**
+     * La langue à montrer d'abord : celle des exemplaires possédés s'ils sont tous dans la même, sinon
+     * celle de l'image de la fiche.
+     */
+    public var shownLanguage: String?
+    /**
+     * Pour une carte `language` : la japonaise de même dessin, dont la cote sert de repère.
+     */
+    public var japaneseReference: FfiCard?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -2548,9 +2625,19 @@ public struct FfiCardDetail {
          * Finition du catalogue (`normal`, `holo`, `alt_art`…), proposée par défaut à l'ajout.
          */defaultFinish: String, 
         /**
-         * Sans cote, pourquoi : `pocket` (carte du jeu mobile, qui ne se vend pas) ou `unknown`. `None`
-         * quand la carte a une cote.
-         */noPriceReason: String?) {
+         * Sans cote, pourquoi : `pocket` (carte du jeu mobile, qui ne se vend pas), `language` (carte
+         * coréenne ou taïwanaise, que nos sources ne cotent pas) ou `unknown`. `None` quand la carte a une cote.
+         */noPriceReason: String?, 
+        /**
+         * La carte dans chaque langue dont on a l'image. Vide pour une fiche d'une seule langue.
+         */printed: [FfiPrintedCard], 
+        /**
+         * La langue à montrer d'abord : celle des exemplaires possédés s'ils sont tous dans la même, sinon
+         * celle de l'image de la fiche.
+         */shownLanguage: String?, 
+        /**
+         * Pour une carte `language` : la japonaise de même dessin, dont la cote sert de repère.
+         */japaneseReference: FfiCard? = nil) {
         self.card = card
         self.inWishlist = inWishlist
         self.floorEurCents = floorEurCents
@@ -2565,6 +2652,9 @@ public struct FfiCardDetail {
         self.priceRecordedAtIso = priceRecordedAtIso
         self.defaultFinish = defaultFinish
         self.noPriceReason = noPriceReason
+        self.printed = printed
+        self.shownLanguage = shownLanguage
+        self.japaneseReference = japaneseReference
     }
 }
 
@@ -2614,6 +2704,15 @@ extension FfiCardDetail: Equatable, Hashable {
         if lhs.noPriceReason != rhs.noPriceReason {
             return false
         }
+        if lhs.printed != rhs.printed {
+            return false
+        }
+        if lhs.shownLanguage != rhs.shownLanguage {
+            return false
+        }
+        if lhs.japaneseReference != rhs.japaneseReference {
+            return false
+        }
         return true
     }
 
@@ -2632,6 +2731,9 @@ extension FfiCardDetail: Equatable, Hashable {
         hasher.combine(priceRecordedAtIso)
         hasher.combine(defaultFinish)
         hasher.combine(noPriceReason)
+        hasher.combine(printed)
+        hasher.combine(shownLanguage)
+        hasher.combine(japaneseReference)
     }
 }
 
@@ -2656,7 +2758,10 @@ public struct FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer {
                 priceSource: FfiConverterOptionString.read(from: &buf), 
                 priceRecordedAtIso: FfiConverterOptionString.read(from: &buf), 
                 defaultFinish: FfiConverterString.read(from: &buf), 
-                noPriceReason: FfiConverterOptionString.read(from: &buf)
+                noPriceReason: FfiConverterOptionString.read(from: &buf), 
+                printed: FfiConverterSequenceTypeFfiPrintedCard.read(from: &buf), 
+                shownLanguage: FfiConverterOptionString.read(from: &buf), 
+                japaneseReference: FfiConverterOptionTypeFfiCard.read(from: &buf)
         )
     }
 
@@ -2675,6 +2780,9 @@ public struct FfiConverterTypeFfiCardDetail: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.priceRecordedAtIso, into: &buf)
         FfiConverterString.write(value.defaultFinish, into: &buf)
         FfiConverterOptionString.write(value.noPriceReason, into: &buf)
+        FfiConverterSequenceTypeFfiPrintedCard.write(value.printed, into: &buf)
+        FfiConverterOptionString.write(value.shownLanguage, into: &buf)
+        FfiConverterOptionTypeFfiCard.write(value.japaneseReference, into: &buf)
     }
 }
 
@@ -4265,6 +4373,143 @@ public func FfiConverterTypeFfiImportRow_lower(_ value: FfiImportRow) -> RustBuf
 
 
 /**
+ * Une langue dont les cartes s'ajoutent à la demande.
+ */
+public struct FfiLanguagePack {
+    /**
+     * `KR`, `TW` ou `ZH`.
+     */
+    public var language: String
+    /**
+     * Fichiers à télécharger, à côté du sommaire. `prices` : cotes propres à cette langue.
+     */
+    public var file: String
+    public var prices: String?
+    public var sets: UInt32
+    public var cards: UInt32
+    public var sealed: UInt32
+    public var installed: Bool
+    /**
+     * À télécharger sans attendre : une nouvelle version est parue, ou la collection contient des cartes de
+     * cette langue que l'app ne connaît pas (sauvegarde restaurée, autre appareil).
+     */
+    public var outdated: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * `KR`, `TW` ou `ZH`.
+         */language: String, 
+        /**
+         * Fichiers à télécharger, à côté du sommaire. `prices` : cotes propres à cette langue.
+         */file: String, prices: String?, sets: UInt32, cards: UInt32, sealed: UInt32, installed: Bool, 
+        /**
+         * À télécharger sans attendre : une nouvelle version est parue, ou la collection contient des cartes de
+         * cette langue que l'app ne connaît pas (sauvegarde restaurée, autre appareil).
+         */outdated: Bool) {
+        self.language = language
+        self.file = file
+        self.prices = prices
+        self.sets = sets
+        self.cards = cards
+        self.sealed = sealed
+        self.installed = installed
+        self.outdated = outdated
+    }
+}
+
+
+
+extension FfiLanguagePack: Equatable, Hashable {
+    public static func ==(lhs: FfiLanguagePack, rhs: FfiLanguagePack) -> Bool {
+        if lhs.language != rhs.language {
+            return false
+        }
+        if lhs.file != rhs.file {
+            return false
+        }
+        if lhs.prices != rhs.prices {
+            return false
+        }
+        if lhs.sets != rhs.sets {
+            return false
+        }
+        if lhs.cards != rhs.cards {
+            return false
+        }
+        if lhs.sealed != rhs.sealed {
+            return false
+        }
+        if lhs.installed != rhs.installed {
+            return false
+        }
+        if lhs.outdated != rhs.outdated {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(language)
+        hasher.combine(file)
+        hasher.combine(prices)
+        hasher.combine(sets)
+        hasher.combine(cards)
+        hasher.combine(sealed)
+        hasher.combine(installed)
+        hasher.combine(outdated)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiLanguagePack: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiLanguagePack {
+        return
+            try FfiLanguagePack(
+                language: FfiConverterString.read(from: &buf), 
+                file: FfiConverterString.read(from: &buf), 
+                prices: FfiConverterOptionString.read(from: &buf), 
+                sets: FfiConverterUInt32.read(from: &buf), 
+                cards: FfiConverterUInt32.read(from: &buf), 
+                sealed: FfiConverterUInt32.read(from: &buf), 
+                installed: FfiConverterBool.read(from: &buf), 
+                outdated: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiLanguagePack, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.language, into: &buf)
+        FfiConverterString.write(value.file, into: &buf)
+        FfiConverterOptionString.write(value.prices, into: &buf)
+        FfiConverterUInt32.write(value.sets, into: &buf)
+        FfiConverterUInt32.write(value.cards, into: &buf)
+        FfiConverterUInt32.write(value.sealed, into: &buf)
+        FfiConverterBool.write(value.installed, into: &buf)
+        FfiConverterBool.write(value.outdated, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiLanguagePack_lift(_ buf: RustBuffer) throws -> FfiLanguagePack {
+    return try FfiConverterTypeFfiLanguagePack.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiLanguagePack_lower(_ value: FfiLanguagePack) -> RustBuffer {
+    return FfiConverterTypeFfiLanguagePack.lower(value)
+}
+
+
+/**
  * Photo analysée : carte localisée, redressée et prête pour l'OCR et l'identification.
  */
 public struct FfiLocatedCard {
@@ -5026,6 +5271,10 @@ public struct FfiPortfolioEntry {
      * Reverse, 1re édition… : valeur de cette version, dont la variation n'est pas connue.
      */
     public var otherVersion: Bool
+    /**
+     * Image de la carte dans la langue de cet exemplaire ; `None` : celle de sa fiche.
+     */
+    public var imageUrl: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5038,7 +5287,10 @@ public struct FfiPortfolioEntry {
          */gradedLabel: String?, 
         /**
          * Reverse, 1re édition… : valeur de cette version, dont la variation n'est pas connue.
-         */otherVersion: Bool = false) {
+         */otherVersion: Bool = false, 
+        /**
+         * Image de la carte dans la langue de cet exemplaire ; `None` : celle de sa fiche.
+         */imageUrl: String? = nil) {
         self.entryId = entryId
         self.catalogId = catalogId
         self.itemKind = itemKind
@@ -5051,6 +5303,7 @@ public struct FfiPortfolioEntry {
         self.addedAtUnix = addedAtUnix
         self.gradedLabel = gradedLabel
         self.otherVersion = otherVersion
+        self.imageUrl = imageUrl
     }
 }
 
@@ -5094,6 +5347,9 @@ extension FfiPortfolioEntry: Equatable, Hashable {
         if lhs.otherVersion != rhs.otherVersion {
             return false
         }
+        if lhs.imageUrl != rhs.imageUrl {
+            return false
+        }
         return true
     }
 
@@ -5110,6 +5366,7 @@ extension FfiPortfolioEntry: Equatable, Hashable {
         hasher.combine(addedAtUnix)
         hasher.combine(gradedLabel)
         hasher.combine(otherVersion)
+        hasher.combine(imageUrl)
     }
 }
 
@@ -5132,7 +5389,8 @@ public struct FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer {
                 liquidityScore: FfiConverterUInt8.read(from: &buf), 
                 addedAtUnix: FfiConverterInt64.read(from: &buf), 
                 gradedLabel: FfiConverterOptionString.read(from: &buf), 
-                otherVersion: FfiConverterBool.read(from: &buf)
+                otherVersion: FfiConverterBool.read(from: &buf), 
+                imageUrl: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -5149,6 +5407,7 @@ public struct FfiConverterTypeFfiPortfolioEntry: FfiConverterRustBuffer {
         FfiConverterInt64.write(value.addedAtUnix, into: &buf)
         FfiConverterOptionString.write(value.gradedLabel, into: &buf)
         FfiConverterBool.write(value.otherVersion, into: &buf)
+        FfiConverterOptionString.write(value.imageUrl, into: &buf)
     }
 }
 
@@ -5869,6 +6128,95 @@ public func FfiConverterTypeFfiPricePoint_lift(_ buf: RustBuffer) throws -> FfiP
 #endif
 public func FfiConverterTypeFfiPricePoint_lower(_ value: FfiPricePoint) -> RustBuffer {
     return FfiConverterTypeFfiPricePoint.lower(value)
+}
+
+
+/**
+ * Une carte dans une des langues qui partagent sa fiche.
+ */
+public struct FfiPrintedCard {
+    /**
+     * Code de la langue (« DE »).
+     */
+    public var language: String
+    /**
+     * Nom écrit sur la carte.
+     */
+    public var name: String
+    public var imageUrl: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Code de la langue (« DE »).
+         */language: String, 
+        /**
+         * Nom écrit sur la carte.
+         */name: String, imageUrl: String) {
+        self.language = language
+        self.name = name
+        self.imageUrl = imageUrl
+    }
+}
+
+
+
+extension FfiPrintedCard: Equatable, Hashable {
+    public static func ==(lhs: FfiPrintedCard, rhs: FfiPrintedCard) -> Bool {
+        if lhs.language != rhs.language {
+            return false
+        }
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.imageUrl != rhs.imageUrl {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(language)
+        hasher.combine(name)
+        hasher.combine(imageUrl)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiPrintedCard: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiPrintedCard {
+        return
+            try FfiPrintedCard(
+                language: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                imageUrl: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiPrintedCard, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.language, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.imageUrl, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPrintedCard_lift(_ buf: RustBuffer) throws -> FfiPrintedCard {
+    return try FfiConverterTypeFfiPrintedCard.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPrintedCard_lower(_ value: FfiPrintedCard) -> RustBuffer {
+    return FfiConverterTypeFfiPrintedCard.lower(value)
 }
 
 
@@ -7571,6 +7919,30 @@ fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeFfiCard: FfiConverterRustBuffer {
+    typealias SwiftType = FfiCard?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFfiCard.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFfiCard.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeFfiFrameDetection: FfiConverterRustBuffer {
     typealias SwiftType = FfiFrameDetection?
 
@@ -7733,6 +8105,31 @@ fileprivate struct FfiConverterSequenceFloat: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterFloat.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
+    typealias SwiftType = [String]
+
+    public static func write(_ value: [String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterString.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [String]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterString.read(from: &buf))
         }
         return seq
     }
@@ -8041,6 +8438,31 @@ fileprivate struct FfiConverterSequenceTypeFfiImportRow: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiLanguagePack: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiLanguagePack]
+
+    public static func write(_ value: [FfiLanguagePack], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiLanguagePack.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiLanguagePack] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiLanguagePack]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiLanguagePack.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiOwnedCopy: FfiConverterRustBuffer {
     typealias SwiftType = [FfiOwnedCopy]
 
@@ -8208,6 +8630,31 @@ fileprivate struct FfiConverterSequenceTypeFfiPricePoint: FfiConverterRustBuffer
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeFfiPricePoint.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiPrintedCard: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiPrintedCard]
+
+    public static func write(_ value: [FfiPrintedCard], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiPrintedCard.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiPrintedCard] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiPrintedCard]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiPrintedCard.read(from: &buf))
         }
         return seq
     }
@@ -8559,6 +9006,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_catalog_update_json() != 27148) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_language_pack_json() != 17700) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_apply_price_feed_json() != 65243) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8661,10 +9111,16 @@ private var initializationResult: InitializationResult = {
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_import_trade_qr_uri() != 18477) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_installed_language_packs() != 19054) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_language_packs() != 42483) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_binders() != 37367) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_card_versions() != 19453) {
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_card_versions() != 3709) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_list_duplicates() != 18807) {
@@ -8737,6 +9193,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_collection_entry() != 1370) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_language_pack() != 16541) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_remove_trade_item() != 5956) {

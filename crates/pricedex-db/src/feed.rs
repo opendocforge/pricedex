@@ -24,7 +24,15 @@ pub struct PriceFeed {
     pub version: u32,
     pub generated_at: DateTime<Utc>,
     pub source: String,
+    /// Langue dont ce sont les cotes, pour un fichier à part (`prices-cn.json`). Absente du flux principal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     pub entries: Vec<PriceFeedEntry>,
+}
+
+/// Où est gardée la date du dernier flux appliqué : celui d'une langue ajoutée a la sienne.
+pub(crate) fn stamp_key(language: Option<&str>) -> String {
+    language.map_or_else(|| META_KEY.to_string(), |l| format!("{META_KEY}_{l}"))
 }
 
 /// Prix d'une carte ou d'un scellé, en centimes. Champs abrégés : l=low, t=trend,
@@ -67,6 +75,9 @@ pub struct PriceFeedEntry {
     /// sans vente connue). Vide : la carte n'existe qu'en une version. Absent : on ne sait pas.
     #[serde(rename = "x", default, skip_serializing_if = "Option::is_none")]
     pub versions: Option<BTreeMap<String, i64>>,
+    /// Cotes Cardmarket des versions qui ont leur propre fiche (code de finition → centimes d'euro).
+    #[serde(rename = "y", default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub version_quotes: BTreeMap<String, i64>,
     /// `true` : la tendance publiée par Cardmarket était aberrante, `t` contient la médiane des
     /// autres prix (voir [`PriceFeedEntry::correct_outliers`]).
     #[serde(rename = "e", default, skip_serializing_if = "std::ops::Not::not")]
@@ -190,14 +201,14 @@ pub struct FeedApplyStats {
 impl PriceDexDb {
     /// Date du dernier flux appliqué (RFC 3339), si disponible.
     pub fn price_feed_generated_at(&self) -> Result<Option<String>, DbError> {
+        self.applied_feed(None)
+    }
+
+    fn applied_feed(&self, language: Option<&str>) -> Result<Option<String>, DbError> {
         let conn = self.lock()?;
-        conn.query_row(
-            "SELECT value FROM schema_meta WHERE key = ?1",
-            params![META_KEY],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(DbError::from)
+        conn.query_row("SELECT value FROM schema_meta WHERE key = ?1", params![stamp_key(language)], |r| r.get(0))
+            .optional()
+            .map_err(DbError::from)
     }
 
     fn has_unquoted_new_cards(&self) -> Result<bool, DbError> {
@@ -214,14 +225,15 @@ impl PriceDexDb {
     /// Idempotent : un flux déjà appliqué ou plus ancien que le dernier appliqué est ignoré.
     pub fn apply_price_feed(&self, feed: &PriceFeed) -> Result<FeedApplyStats, DbError> {
         let stamp = feed.generated_at.to_rfc3339();
+        let language = feed.language.as_deref();
         // Le même flux revient après une mise à jour du catalogue : il ne cote que les nouvelles
         // cartes, les autres l'ont déjà été.
         let mut only_new_cards = false;
-        if let Some(prev) = self.price_feed_generated_at()? {
+        if let Some(prev) = self.applied_feed(language)? {
             let is_stale = DateTime::parse_from_rfc3339(&prev)
                 .map(|dt| dt.with_timezone(&Utc) >= feed.generated_at)
                 .unwrap_or(prev == stamp);
-            only_new_cards = prev == stamp && self.has_unquoted_new_cards()?;
+            only_new_cards = language.is_none() && prev == stamp && self.has_unquoted_new_cards()?;
             if is_stale && !only_new_cards {
                 return Ok(FeedApplyStats {
                     skipped_already_applied: true,
@@ -391,48 +403,44 @@ impl PriceDexDb {
                     stats.quotes_inserted += 1;
                     touched = true;
                 }
-                if let Some(rev) = e.cm_reverse_trend.filter(|c| *c > 0) {
-                    if kind == card && finish != reverse {
-                        upsert_finish.execute(params![
-                            card,
-                            e.catalog_id,
-                            fr,
-                            reverse,
-                            trend_src,
-                            rev,
-                            eur,
-                            now.to_rfc3339()
-                        ])?;
-                        stats.quotes_inserted += 1;
-                        touched = true;
-                    }
-                }
-                if let Some(versions) = e.versions.as_ref().filter(|_| kind == card) {
-                    // Les codes d'une version plus récente du flux sont ignorés.
-                    let known: Vec<(&str, i64)> = versions
+                // Les codes d'une version plus récente du flux sont ignorés.
+                let known = |quotes: &BTreeMap<String, i64>| -> Vec<(&str, i64)> {
+                    quotes
                         .iter()
                         .filter_map(|(code, cents)| Some((CardFinish::from_str_code(code)?.as_str(), *cents)))
                         .filter(|(code, _)| *code != finish)
-                        .collect();
-                    let codes: Vec<&str> = known.iter().map(|(code, _)| *code).collect();
-                    versions_stmt.execute(params![e.catalog_id, codes.join(",")])?;
-                    forget_versions.execute(params![card, e.catalog_id, en])?;
-                    if !e.cm_reverse_trend.is_some_and(|c| c > 0) {
-                        forget_versions.execute(params![card, e.catalog_id, fr])?;
+                        .collect()
+                };
+                let mut version_quotes: Vec<(&str, &str, i64, &str, &str)> = Vec::new();
+                if kind == card {
+                    if let Some(versions) = &e.versions {
+                        let printed = known(versions);
+                        let codes: Vec<&str> = printed.iter().map(|(code, _)| *code).collect();
+                        versions_stmt.execute(params![e.catalog_id, codes.join(",")])?;
+                        for language in [en, fr] {
+                            forget_versions.execute(params![card, e.catalog_id, language])?;
+                        }
+                        version_quotes.extend(printed.into_iter().map(|(code, cents)| (en, code, cents, usd, tp_src)));
                     }
-                    for (code, cents) in known.into_iter().filter(|(_, cents)| *cents > 0) {
-                        upsert_finish.execute(params![
-                            card,
-                            e.catalog_id,
-                            en,
-                            code,
-                            tp_src,
-                            cents,
-                            usd,
-                            now.to_rfc3339()
-                        ])?;
-                        stats.quotes_inserted += 1;
+                    if let Some(rev) = e.cm_reverse_trend.filter(|_| finish != reverse) {
+                        version_quotes.push((fr, reverse, rev, eur, trend_src));
                     }
+                    let own = known(&e.version_quotes);
+                    version_quotes.extend(own.into_iter().map(|(code, cents)| (fr, code, cents, eur, trend_src)));
+                }
+                for (language, code, cents, currency, src) in version_quotes.into_iter().filter(|q| q.2 > 0) {
+                    upsert_finish.execute(params![
+                        card,
+                        e.catalog_id,
+                        language,
+                        code,
+                        src,
+                        cents,
+                        currency,
+                        now.to_rfc3339()
+                    ])?;
+                    stats.quotes_inserted += 1;
+                    touched |= language == fr;
                 }
                 if touched {
                     stats.cards_updated += 1;
@@ -443,9 +451,11 @@ impl PriceDexDb {
         tx.execute(
             "INSERT INTO schema_meta(key, value) VALUES (?1, ?2) \
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![META_KEY, stamp],
+            params![stamp_key(language), stamp],
         )?;
-        tx.execute("DELETE FROM schema_meta WHERE key = ?1", params![NEW_CARDS_KEY])?;
+        if language.is_none() {
+            tx.execute("DELETE FROM schema_meta WHERE key = ?1", params![NEW_CARDS_KEY])?;
+        }
         tx.commit()?;
         // Rend la place des anciens relevés (une seule fois en pratique : ensuite la base est stable).
         // Les prix sont déjà enregistrés : un téléphone trop plein pour ce ménage n'est pas une erreur.
@@ -487,6 +497,7 @@ mod tests {
             version: 1,
             generated_at: Utc::now(),
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: id.clone(),
                 cm_low: Some(19800),
@@ -539,7 +550,7 @@ mod tests {
                 })
                 .collect();
             let generated_at = Utc::now() - Duration::days(days);
-            let feed = PriceFeed { version: 1, generated_at, source: "test".into(), entries };
+            let feed = PriceFeed { version: 1, generated_at, source: "test".into(), language: None, entries };
             db.apply_price_feed(&feed).unwrap();
         };
         let count = |id: &str| db.price_history(ItemKind::Card, id, CardLanguage::Fr, None).unwrap().len();
@@ -573,7 +584,7 @@ mod tests {
         let mut entries = vec![entry.clone()];
         entry.catalog_id = "pkmn-me09-1".into();
         entries.push(entry);
-        let feed = PriceFeed { version: 1, generated_at: Utc::now(), source: "test".into(), entries };
+        let feed = PriceFeed { version: 1, generated_at: Utc::now(), source: "test".into(), language: None, entries };
         assert_eq!(db.apply_price_feed(&feed).unwrap().cards_updated, 1);
 
         let update: crate::catalog_update::CatalogUpdate = serde_json::from_str(
@@ -657,6 +668,7 @@ mod tests {
             version: 1,
             generated_at: Utc::now(),
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: card.id.clone(),
                 cm_trend: Some(2),
@@ -683,6 +695,7 @@ mod tests {
             version: 1,
             generated_at: at,
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: card.id.clone(),
                 cm_trend: Some(19),
@@ -736,7 +749,7 @@ mod tests {
                 ..Default::default()
             };
             let generated_at = Utc::now() - Duration::days(days);
-            let feed = PriceFeed { version: 1, generated_at, source: "test".into(), entries: vec![entry] };
+            let feed = PriceFeed { version: 1, generated_at, source: "test".into(), language: None, entries: vec![entry] };
             db.apply_price_feed(&feed).unwrap();
         };
         let quote = |finish| {
@@ -773,7 +786,7 @@ mod tests {
                 ..Default::default()
             };
             let generated_at = Utc::now() - Duration::days(days);
-            db.apply_price_feed(&PriceFeed { version: 1, generated_at, source: "test".into(), entries: vec![entry] })
+            db.apply_price_feed(&PriceFeed { version: 1, generated_at, source: "test".into(), language: None, entries: vec![entry] })
                 .unwrap();
             db.finish_quotes(ItemKind::Card, id, CardLanguage::Fr).unwrap().len()
         };
@@ -782,6 +795,44 @@ mod tests {
         assert_eq!(apply(2, 1, None, Some(BTreeMap::new())), 0);
         assert_eq!(apply(1, 1, Some(600), None), 1);
         assert_eq!(apply(0, 2, None, None), 0);
+    }
+
+    /// Une version que Cardmarket vend sur sa propre fiche prend sa cote en euros ; le prix américain ne
+    /// sert qu'à défaut.
+    #[test]
+    fn a_version_prefers_its_own_cardmarket_quote() {
+        let db = PriceDexDb::open_in_memory().unwrap();
+        seed_pokemon_starter_catalog(&db).unwrap();
+        let id = "pkmn-base1-4";
+        let apply = |days: i64, euros: &[(&str, i64)]| {
+            let map = |list: &[(&str, i64)]| list.iter().map(|(c, v)| (c.to_string(), *v)).collect::<BTreeMap<_, _>>();
+            let entry = PriceFeedEntry {
+                catalog_id: id.into(),
+                cm_trend: Some(100),
+                versions: Some(map(&[("poke_ball", 250), ("master_ball", 4_500)])),
+                version_quotes: map(euros),
+                ..Default::default()
+            };
+            let feed = PriceFeed {
+                version: 1,
+                generated_at: Utc::now() - Duration::days(days),
+                source: "test".into(),
+                language: None,
+                entries: vec![entry],
+            };
+            // Le champ passe par le JSON publié, et n'y est pas quand il est vide.
+            let json = serde_json::to_string(&feed).unwrap();
+            assert_eq!(json.contains("\"y\""), !euros.is_empty());
+            db.apply_price_feed_json(&json).unwrap();
+            [CardFinish::PokeBall, CardFinish::MasterBall].map(|finish| {
+                let q = db.latest_price_quote(ItemKind::Card, id, CardLanguage::Fr, finish, None).unwrap().unwrap();
+                (q.price_cents, q.currency)
+            })
+        };
+        let both = apply(1, &[("poke_ball", 120), ("master_ball", 3_300), ("3d", 9)]);
+        assert_eq!(both, [(120, Currency::Eur), (3_300, Currency::Eur)]);
+        // Cote disparue du flux : retour au prix américain, pas à la cote de la veille.
+        assert_eq!(apply(0, &[("poke_ball", 130)]), [(130, Currency::Eur), (4_500, Currency::Usd)]);
     }
 
     #[test]
@@ -805,6 +856,7 @@ mod tests {
             version: 1,
             generated_at: Utc::now(),
             source: "test".into(),
+            language: None,
             entries: vec![PriceFeedEntry {
                 catalog_id: "pkmn-sealed-209437".into(),
                 cm_trend: Some(878_000),

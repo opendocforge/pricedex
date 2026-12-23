@@ -88,7 +88,7 @@ internal fun ObsidianSearchScreen(
             }
         val ordered = if (activeCategory == null && terms.isEmpty()) {
             base.sortedWith(
-                compareBy<FfiSealedProduct> { if (it.id.startsWith("pkmn-jp-sealed-")) 1 else 0 }
+                compareBy<FfiSealedProduct> { if (singleLanguage(it.id) != null) 1 else 0 }
                     .thenBy { if (it.category == "case") 1 else 0 }
             )
         } else {
@@ -195,13 +195,7 @@ internal fun ObsidianSearchScreen(
         // Filtres par jeu (actifs pour Tout, Cartes ET Scellés)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(
-                listOf<Pair<String?, String>>(
-                    null to context.getString(R.string.filter_all_games),
-                    "pokemon" to "Pokémon",
-                    "pokemon_jp" to "Pokémon JP",
-                    "one_piece" to "One Piece",
-                    "lorcana" to "Lorcana"
-                )
+                listOf<Pair<String?, String>>(null to context.getString(R.string.filter_all_games)) + catalogFilters(sets)
             ) { (code, label) ->
                 val active = selectedGame == code
                 Surface(
@@ -417,11 +411,10 @@ internal fun ObsidianSearchScreen(
                     }
                     // Par famille (XY, McDonald's…) puis par extension : les familles sont repliées,
                     // un tap les ouvre ; pendant une recherche, tout est ouvert.
-                    val japanLabel = stringResource(R.string.family_section_japan)
-                    val familyOfSet = remember(sets, otherLabel, japanLabel) {
+                    val familyOfSet = remember(sets, otherLabel, context) {
                         sets.associate { set ->
                             val family = seriesFamily(set.series, set.id, otherLabel)
-                            set.id to if (family.section == FamilySection.JAPAN) "${family.name} · $japanLabel" else family.name
+                            set.id to if (family.section.country != null) "${family.name} · ${context.getString(family.section.titleRes)}" else family.name
                         }
                     }
                     val byFamily = remember(groups, familyOfSet) { groups.orEmpty().groupBy { familyOfSet[it.key] ?: otherLabel } }
@@ -530,22 +523,7 @@ internal fun ObsidianSearchScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(stringResource(R.string.sealed_language), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CARD_LANGUAGES.forEach { code ->
-                            val active = sealedLang == code
-                            Surface(
-                                onClick = { sealedLang = code },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (active) ObsidianPalette.AccentTint else ObsidianPalette.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (active) ObsidianPalette.Accent else ObsidianPalette.Border)
-                            ) {
-                                Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                                    Text(code, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) ObsidianPalette.Accent else ObsidianPalette.TextSecondary)
-                                }
-                            }
-                        }
-                    }
+                    LanguageChoices(copyLanguages(prod.id, prod.language), sealedLang) { sealedLang = it }
 
                     Text(stringResource(R.string.quantity), fontSize = 11.sp, color = ObsidianPalette.TextMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -667,7 +645,7 @@ private fun SearchCardRow(
                 Text(
                     text = listOfNotNull(
                         numberTag(card.number),
-                        "JP".takeIf { card.setId.startsWith("pkmn-jp-") },
+                        singleLanguage(card.setId),
                         card.rarity.takeIf { it.isNotEmpty() }
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
@@ -740,7 +718,7 @@ private fun SearchSealedRow(
                 Text(
                     text = buildString {
                         append(sealedCategoryLabel(context, product.category))
-                        if (product.id.startsWith("pkmn-jp-sealed-")) append(" · JP")
+                        singleLanguage(product.id)?.let { append(" · $it") }
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = ObsidianPalette.TextMuted,
@@ -778,7 +756,8 @@ private fun SearchSealedRow(
 
 
 private fun sealedGameCode(sealedId: String): String = when {
-    sealedId.startsWith("pkmn-jp-sealed-") -> "pokemon_jp"
+    sealedId.startsWith("pkmn-jp-") -> "pokemon_jp"
+    sealedId.startsWith("pkmn-cn-") -> "pokemon_cn"
     sealedId.startsWith("op-sealed-") || sealedId.startsWith("sealed-op") -> "one_piece"
     sealedId.startsWith("lorcana-sealed-") || sealedId.startsWith("sealed-lorcana") -> "lorcana"
     else -> "pokemon"
@@ -859,21 +838,8 @@ internal fun groupSealedBySet(
         .sortedByDescending { setById[it.key]?.releaseDate.orEmpty() }
         .map { (id, list) ->
             val set = setById.getValue(id)
-            SealedGroup(id, set.name, formatReleaseMonth(set.releaseDate), list)
+            SealedGroup(id, set.name, releaseLabel(set), list)
         }
     return if (others.isEmpty()) groups else groups + SealedGroup("other", otherLabel, null, others)
 }
 
-/** Langues proposées pour une carte ou un scellé, dans l'ordre des choix. */
-internal val CARD_LANGUAGES = listOf("FR", "EN", "JP", "DE", "IT", "ES")
-
-/** Drapeau d'une langue de carte ou de produit. */
-internal fun languageFlag(code: String): String = when (code.uppercase()) {
-    "JP", "JA" -> "🇯🇵"
-    "EN" -> "🇬🇧"
-    "FR" -> "🇫🇷"
-    "DE" -> "🇩🇪"
-    "IT" -> "🇮🇹"
-    "ES" -> "🇪🇸"
-    else -> code.uppercase()
-}

@@ -341,7 +341,7 @@ internal fun CameraPermissionPrompt(onRequestPermission: () -> Unit, modifier: M
  * carte dans la liste ne change pas la photo : la langue lue reste valable.
  */
 internal fun scannedLanguage(cardId: String, candidates: List<FfiScanCandidate>, usual: String): String {
-    if (cardId.startsWith("pkmn-jp-")) return "JP"
+    singleLanguage(cardId)?.let { return it }
     val own = candidates.firstOrNull { it.cardId == cardId }?.language
     return own ?: candidates.firstNotNullOfOrNull { c -> c.language?.takeIf { it != "JP" } } ?: usual
 }
@@ -369,8 +369,12 @@ internal fun ScanResultPanel(
     var addError by remember(chosen.id) { mutableStateOf<String?>(null) }
     var slab by remember(outcome) { mutableStateOf(outcome.slab?.toChoice()) }
 
+    // La même carte dans les langues d'Asie, qui ont chacune leur fiche : choisir la langue change de carte.
+    var twins by remember(chosen.id) { mutableStateOf<List<FfiCard>>(emptyList()) }
+
     LaunchedEffect(chosen.id) {
         detail = onEngine { runCatching { engine.getCardDetail(chosen.id) }.getOrNull() }
+        twins = onEngine { runCatching { asianTwins(chosen.id, engine.listCardVersions(chosen.id)) }.getOrDefault(emptyList()) }
     }
     LaunchedEffect(Unit) {
         setNames = onEngine { runCatching { engine.listSets().associate { it.id to it.name } }.getOrDefault(emptyMap()) }
@@ -530,7 +534,7 @@ internal fun ScanResultPanel(
             modifier = Modifier.fillMaxWidth()
         )
         Text(
-            text = listOfNotNull(card?.setId?.let { setNames[it] ?: it.removePrefix("pkmn-").uppercase() }, "#${card?.number ?: chosen.number}", card?.rarity?.takeIf { it.isNotBlank() })
+            text = listOfNotNull(card?.setId?.let { setNames[it] ?: it.removePrefix("pkmn-").uppercase() }, numberTag(card?.number ?: chosen.number), card?.rarity?.takeIf { it.isNotBlank() })
                 .joinToString(" · "),
             style = MaterialTheme.typography.bodyMedium,
             color = ObsidianPalette.TextSecondary,
@@ -560,11 +564,21 @@ internal fun ScanResultPanel(
                     Modifier.clip(RoundedCornerShape(50)).clickable(onClickLabel = stringResource(R.string.language_free)) { languageMenu = true }
                 )
                 DropdownMenu(languageMenu, onDismissRequest = { languageMenu = false }, containerColor = ObsidianPalette.Surface) {
-                    CARD_LANGUAGES.forEach { code ->
+                    copyLanguages(chosen.id, language).forEach { code ->
                         DropdownMenuItem(
-                            text = { Text(code, color = ObsidianPalette.TextPrimary) },
+                            text = { Text("${languageFlag(code)} $code", color = ObsidianPalette.TextPrimary) },
                             onClick = {
                                 chosenLanguage = code
+                                languageMenu = false
+                            }
+                        )
+                    }
+                    twins.forEach { twin ->
+                        val code = singleLanguage(twin.id).orEmpty()
+                        DropdownMenuItem(
+                            text = { Text("${languageFlag(code)} $code", color = ObsidianPalette.TextPrimary) },
+                            onClick = {
+                                chosen = ChosenCard(twin.id, twin.name, twin.number, chosen.confidence)
                                 languageMenu = false
                             }
                         )

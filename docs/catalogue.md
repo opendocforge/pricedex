@@ -22,6 +22,7 @@ Format et application : `crates/pricedex-db/src/catalog_update.rs`.
   l'ancien identifiant est converti à l'arrivée (table `catalog_aliases`) ;
 - les cartes vendues à l'unité qui étaient rangées parmi les scellés (`moved_sealed`) : la fiche de scellé
   disparaît et la collection suit vers la carte. Les versions de l'app antérieures à 0.16.0 ignorent ce champ.
+  Un scellé peut aussi y en remplacer un autre (à partir de 0.17.0).
 
 ## D'où elle vient
 
@@ -34,8 +35,9 @@ Format et application : `crates/pricedex-db/src/catalog_update.rs`.
 4. corrige les cartes livrées avec l'image d'une autre (liste dans `crates/pricedex-importer/data/card_images.tsv`) et passe
    chez Scrydex les images de pokemontcg.io, dont le service ferme le 1er mars 2027 ;
 5. ajoute les cartes sans numéro et les cartes Jumbo (section suivante) ;
-6. traduit les noms japonais à partir des cartes déjà traduites du catalogue ;
-7. télécharge l'image des nouvelles cartes le temps d'en calculer l'empreinte (elle n'est pas gardée).
+6. ajoute les scellés que seul Cardmarket vend, et corrige ceux du catalogue livré (section « Scellés ») ;
+7. traduit les noms japonais à partir des cartes déjà traduites du catalogue ;
+8. télécharge l'image des nouvelles cartes le temps d'en calculer l'empreinte (elle n'est pas gardée).
 
 Une mise à jour plus petite que la précédente de plus de 10 % est refusée. En cas d'échec, celle de la veille
 reste en ligne et les prix sont publiés quand même, avec un avertissement dans le journal.
@@ -59,12 +61,63 @@ n'ont donc pas d'empreinte : le scanner propose la carte d'origine, et celles-ci
 
 Un produit TCGplayer est une carte s'il a une rareté ; un scellé n'en a pas.
 
+## Scellés
+
+Cardmarket vend un millier de produits que TCGplayer n'a pas : displays de 18 boosters, tins européennes,
+planches japonaises… Ils entrent au catalogue avec le numéro de leur fiche (`pkmn-sealed-cm271439`).
+
+- Seuls les produits dont le prix tient debout, et qui ne ressemblent à aucun scellé du catalogue.
+- Pas avant 30 jours : TCGplayer a souvent le même produit quelques jours plus tard. S'il l'ajoute après,
+  sa fiche (image, code-barres) prend la suite et la collection suit.
+- Pas les produits chinois, coréens, indonésiens et thaïs, que Cardmarket ne signale pas toujours : une
+  extension récente sans carte « code en ligne » et sans carte de notre catalogue est écartée.
+- La catégorie des scellés du catalogue livré est relue d'après leur nom (« Booster Pack » était rangé parmi
+  les « Tins »), et les noms français fautifs sont réparés.
+
+## Cartes coréennes et chinoises
+
+Elles ne sont pas dans le catalogue livré : l'utilisateur les ajoute, langue par langue, depuis Collection
+(« Autres langues »). Le même travail quotidien publie dans `languages/`, sur la branche `price-feed` :
+
+- `packs.json` : le sommaire, avec la révision de chaque langue et son nombre de cartes ;
+- `pack-kr.json`, `pack-tw.json`, `pack-cn.json` : extensions, cartes et scellés de la langue ;
+- `prices-cn.json` : cotes en euros des cartes en chinois simplifié ;
+- `LICENSE-PTCG-database.txt` : la licence du catalogue libre, qui doit accompagner ses données.
+
+À chaque synchronisation, l'app met à jour les langues installées dont la révision a changé. Elle installe
+aussi une langue que la collection contient déjà (sauvegarde restaurée, autre appareil). Retirer une langue
+garde les cartes de la collection, des souhaits et des alertes.
+
+| Langue | Source | Cote |
+|---|---|---|
+| Coréen, chinois traditionnel | [PTCG-database](https://github.com/type-null/PTCG-database) (licence MIT) | aucune ; celle de la carte japonaise de même dessin sert de repère et ne compte pas dans le total |
+| Chinois simplifié | listes publiques de Cardmarket | Cardmarket ; ni numéro ni image |
+
+Code : `crates/pricedex-importer/src/asian_cards.rs` et `chinese_cards.rs`, programme `pricedex-langpacks`,
+format `crates/pricedex-db/src/language_packs.rs`. Une source en panne, ou qui rend 10 % de cartes en moins,
+laisse le fichier de la veille en place.
+
+Le nom français vient de l'espèce ou de la carte japonaise. Quand une extension ou un Dresseur n'a pas de nom,
+le journal du travail le signale ; il s'ajoute à la main dans `crates/pricedex-importer/data/` :
+
+- `asian_sets.tsv` : noms des extensions coréennes et taïwanaises ;
+- `asian_trainers.tsv` : noms des Dresseurs, Objets et Énergies ;
+- `chinese_sets.tsv` : extensions en chinois simplifié que Cardmarket ne nomme pas.
+
+```bash
+scripts/fetch-open-cards.sh /tmp/open-cards
+cargo run --release -p pricedex-importer --bin pricedex-langpacks -- \
+  --catalog /tmp/catalog.db --source /tmp/open-cards --cardmarket-dir /tmp/cardmarket --out /tmp/languages
+```
+
 ## Essayer sur sa machine
 
 ```bash
 scripts/fetch-catalog.sh --out /tmp/catalog.db
 cargo run --release -p pricedex-importer --bin pricedex-catalogupdate -- \
-  --catalog /tmp/catalog.db --tcgcsv-dir /tmp/tcgcsv --out /tmp/catalog-update.json
+  --catalog /tmp/catalog.db --tcgcsv-dir /tmp/tcgcsv --cardmarket-dir /tmp/cardmarket \
+  --previous-feed prices.json --out /tmp/catalog-update.json
 ```
 
-Le catalogue passé en paramètre est modifié sur place : travailler sur une copie.
+`prices.json` est le flux de la veille (branche `price-feed`) : il dit quelle carte correspond à quelle fiche
+Cardmarket. Le catalogue passé en paramètre est modifié sur place : travailler sur une copie.

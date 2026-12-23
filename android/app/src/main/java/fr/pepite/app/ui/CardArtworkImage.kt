@@ -33,7 +33,7 @@ import fr.pepite.app.ui.theme.ObsidianPalette
 /**
  * Displays TCG card artwork with:
  * - Fast thumbnail resolution (`/low.webp` on TCGdex when `thumbnail = true`)
- * - Automatic runtime fallback chain (FR -> EN, low -> high) if a CDN variant returns 404
+ * - Automatic runtime fallback chain (other languages, low -> high) if a CDN variant returns 404
  * - Clean Obsidian placeholder shown ONLY while loading or when unavailable (never bleeding through semi-transparent images)
  */
 @Composable
@@ -130,34 +130,17 @@ fun CardArtworkImage(
     }
 }
 
-/** Adresses à essayer dans l'ordre : petite puis grande, français puis anglais. */
+private val TCGDEX_IMAGE = Regex("^(https://assets\\.tcgdex\\.net/)([a-z]{2})(/.+)/high\\.webp$")
+
+/** Adresses à essayer dans l'ordre : la langue demandée, puis l'anglais et le français ; petite puis grande. */
 internal fun cardImageCandidates(rawUrl: String?, thumbnail: Boolean): List<String> {
     val trimmed = rawUrl?.trim().orEmpty()
     if (trimmed.isEmpty()) return emptyList()
-
-    val urls = LinkedHashSet<String>()
-    val isTcgdex = trimmed.contains("assets.tcgdex.net/")
-    if (isTcgdex && thumbnail && trimmed.endsWith("/high.webp")) {
-        urls.add(trimmed.removeSuffix("/high.webp") + "/low.webp")
-    }
-    urls.add(trimmed)
-
-    if (isTcgdex && trimmed.contains("/fr/")) {
-        val enUrl = trimmed.replace("/fr/", "/en/")
-        if (thumbnail && enUrl.endsWith("/high.webp")) {
-            urls.add(enUrl.removeSuffix("/high.webp") + "/low.webp")
-        }
-        urls.add(enUrl)
-    }
-
-    if (isTcgdex && trimmed.endsWith("/high.webp")) {
-        urls.add(trimmed.removeSuffix("/high.webp") + "/high.png")
-        if (trimmed.contains("/fr/")) {
-            urls.add(trimmed.replace("/fr/", "/en/").removeSuffix("/high.webp") + "/high.png")
-        }
-    }
-
-    return urls.toList()
+    val (host, language, card) = TCGDEX_IMAGE.find(trimmed)?.destructured ?: return listOf(trimmed)
+    // Seules les cartes occidentales existent dans plusieurs langues sous la même adresse.
+    val languages = if (language == "ja") listOf(language) else listOf(language, "en", "fr").distinct()
+    val sizes = if (thumbnail) listOf("low.webp", "high.webp") else listOf("high.webp")
+    return languages.flatMap { l -> sizes.map { "$host$l$card/$it" } } + languages.take(2).map { "$host$it$card/high.png" }
 }
 
 /**

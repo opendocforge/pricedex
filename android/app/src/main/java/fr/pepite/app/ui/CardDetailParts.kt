@@ -174,7 +174,16 @@ internal fun priceProvenance(
 /** Pourquoi une carte n'a pas de cote (voir `no_price_reason` côté moteur). */
 internal fun noPriceText(reason: String?): Int = when (reason) {
     "pocket" -> R.string.no_price_pocket
+    "language" -> R.string.no_price_language
     else -> R.string.no_price_recorded
+}
+
+/** La même explication, avec la cote de la version japonaise comme repère quand elle existe. */
+@Composable
+internal fun noPriceMessage(detail: FfiCardDetail): String {
+    val reason = stringResource(noPriceText(detail.noPriceReason))
+    val reference = detail.japaneseReference?.marketPriceEurCents ?: return reason
+    return reason + ". " + stringResource(R.string.no_price_japanese_reference, formatEuroCents(reference))
 }
 
 /** Rang de rareté, d'après les libellés FR/EN/JP du catalogue. */
@@ -202,8 +211,9 @@ private val GoldGradient = listOf(Color(0xFFF6E27A), Color(0xFFC9A227), Color(0x
 /** « Voir la version japonaise » : même illustration, autre impression. */
 @Composable
 internal fun OtherVersionRow(other: FfiCard, onClick: () -> Unit) {
-    val japanese = other.setId.startsWith("pkmn-jp-")
-    val setCode = if (japanese) other.setId.removePrefix("pkmn-jp-") else other.setId.removePrefix("pkmn-").uppercase()
+    val language = singleLanguage(other.setId)
+    // « pkmn-jp-SV2a » → « SV2a », « pkmn-sv03.5 » → « SV03.5 ».
+    val setCode = if (language == null) other.setId.removePrefix("pkmn-").uppercase() else other.setId.substringAfter('-').substringAfter('-')
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -225,7 +235,15 @@ internal fun OtherVersionRow(other: FfiCard, onClick: () -> Unit) {
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    stringResource(if (japanese) R.string.see_japanese_version else R.string.see_french_version),
+                    stringResource(
+                        when (language) {
+                            "JP" -> R.string.see_japanese_version
+                            "KR" -> R.string.see_korean_version
+                            "TW" -> R.string.see_traditional_chinese_version
+                            "ZH" -> R.string.see_simplified_chinese_version
+                            else -> R.string.see_french_version
+                        }
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = ObsidianPalette.TextPrimary

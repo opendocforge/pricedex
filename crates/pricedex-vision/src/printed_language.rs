@@ -3,15 +3,14 @@
 
 use pricedex_domain::CardLanguage;
 
-/// Langues reconnues. La dernière, le portugais, n'est pas suivie par l'app : elle n'est là que pour ne
-/// pas prendre une carte portugaise pour une espagnole.
-const LANGUAGES: [Option<CardLanguage>; 6] = [
-    Some(CardLanguage::Fr),
-    Some(CardLanguage::En),
-    Some(CardLanguage::De),
-    Some(CardLanguage::It),
-    Some(CardLanguage::Es),
-    None,
+/// Langues reconnues, dans l'ordre des bits ci-dessous.
+const LANGUAGES: [CardLanguage; 6] = [
+    CardLanguage::Fr,
+    CardLanguage::En,
+    CardLanguage::De,
+    CardLanguage::It,
+    CardLanguage::Es,
+    CardLanguage::Pt,
 ];
 const FR: u8 = 1;
 const EN: u8 = 1 << 1;
@@ -76,7 +75,7 @@ impl LanguageCues {
         let mut scores = self.0;
         let mut names = 0u8;
         for language in named_in {
-            if let Some(i) = LANGUAGES.iter().position(|l| *l == Some(language)) {
+            if let Some(i) = LANGUAGES.iter().position(|l| *l == language) {
                 names |= 1 << i;
             }
         }
@@ -84,7 +83,7 @@ impl LanguageCues {
         let best = scores.iter().copied().max().unwrap_or(0);
         let mut first = (0..scores.len()).filter(|i| scores[*i] == best);
         let winner = first.next()?;
-        if best < 2 || first.next().is_some() { None } else { LANGUAGES[winner] }
+        (best >= 2 && first.next().is_none()).then_some(LANGUAGES[winner])
     }
 }
 
@@ -113,8 +112,8 @@ mod tests {
         assert_eq!(language("KP120 Schwäche Resistenz Rückzug", &[]), Some(De));
         assert_eq!(language("PS 120 Debolezza Resistenza Ritirata", &[]), Some(It));
         assert_eq!(language("PS 120 Debilidad Resistencia Retirada", &[]), Some(Es));
-        // Portugais : pas une langue de l'app, et surtout pas de l'espagnol.
-        assert_eq!(language("PS 120 Fraqueza Resistência Recuo Habilidade", &[]), None);
+        // Surtout pas de l'espagnol.
+        assert_eq!(language("PS 120 Fraqueza Resistência Recuo Habilidade", &[]), Some(Pt));
     }
 
     #[test]
@@ -122,10 +121,10 @@ mod tests {
         use CardLanguage::*;
         assert_eq!(language("Faiblessc PV120", &[]), Some(Fr));
         assert_eq!(language("199/165", &[]), None);
-        assert_eq!(language("Pikachu", &[Fr, En, De, It, Es]), None);
+        assert_eq!(language("Pikachu", &[Fr, En, De, It, Es, Pt]), None);
         assert_eq!(language("Dracaufeu", &[Fr]), Some(Fr));
-        // « Charizard » s'écrit pareil en anglais, en italien et en espagnol.
-        assert_eq!(language("Charizard", &[En, It, Es]), None);
-        assert_eq!(language("Charizard HP 330", &[En, It, Es]), Some(En));
+        // « Charizard » s'écrit pareil en anglais, en italien, en espagnol et en portugais.
+        assert_eq!(language("Charizard", &[En, It, Es, Pt]), None);
+        assert_eq!(language("Charizard HP 330", &[En, It, Es, Pt]), Some(En));
     }
 }
