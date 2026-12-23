@@ -139,16 +139,24 @@ def letters(text):
     return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower())
 
 
+def named(path, name):
+    """L'adresse porte-t-elle un mot du nom ? Le relais envoie Whirlipede sur la fiche d'un Venipede."""
+    words = [w for w in re.findall(r"[^\W\d_]+", name) if len(w) > 3] or [name]
+    return any(letters(w) in letters(path.split("/")[1]) for w in words)
+
+
 def main():
     db = sqlite3.connect(f"file:{pathlib.Path(sys.argv[1]).resolve()}?mode=ro", uri=True)
     cache = pathlib.Path(sys.argv[2])
     wanted = {}
     # Cartes dont aucune autre de l'extension ne porte le nom.
     alone = {}
+    called = {}
     for set_id, theirs in sorted(match_sets(db, fetch(cache, "sets/en.json"))):
         cards = fetch(cache, f"cards/en/{theirs}.json")
         ids = {c["number"]: c["id"] for c in cards}
         names = [letters(c["name"]) for c in cards]
+        called.update({c["id"]: c["name"] for c in cards})
         alone.update({c["id"]: n for c, n in zip(cards, names) if names.count(n) == 1})
         for card_id, number in db.execute("SELECT id, number FROM cards WHERE set_id = ?", (set_id,)):
             if short(number) in ids:
@@ -169,7 +177,8 @@ def main():
                 print(f"{done}/{len(todo)}, sans réponse : {silent}", flush=True)
     kept = {
         c: known[p] for c, (p, n) in wanted.items()
-        if known.get(p) and (numbered(known[p], n) or alone.get(p) == letters(known[p].split("/")[1]))
+        if known.get(p) and named(known[p], called[p])
+        and (numbered(known[p], n) or alone.get(p) == letters(known[p].split("/")[1]))
     }
     # Deux cartes différentes de pokemontcg.io sur la même fiche : l'une est mal reliée, sans qu'on
     # sache laquelle.
