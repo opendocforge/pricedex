@@ -1,7 +1,10 @@
-# Catalogue des cartes embarqué dans les apps (SQLite, ~26 Mo) : trop gros pour le dépôt, il est
-# publié en pièce jointe d'une release GitHub et téléchargé à la construction, empreinte vérifiée.
+# Catalogue des cartes embarqué dans les apps (SQLite, ~26 Mo) : trop gros pour la version
+# principale, il est rangé dans une branche à part, un dossier par version (<branch>/<tag>/<file>),
+# et téléchargé à la construction, empreinte vérifiée. Ne pas supprimer cette branche.
+# Tant qu'une copie à la bonne empreinte est aussi dans les apps, rien n'est téléchargé.
 # Ne pas modifier à la main : scripts/publish-catalog.sh met ce fichier à jour.
 repo=opendocforge/pricedex
+branch=catalogue
 tag=catalog-2026-12-21
 file=pricedex-catalog.db
 sha256=c80f63f84501b3c3ce169965dbb1857fa24920417a0c1dc055e426feabfdbb14

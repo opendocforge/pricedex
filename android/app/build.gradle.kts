@@ -133,8 +133,8 @@ dependencies {
 }
 
 // Catalogue des cartes embarqué (assets/pricedex-catalog.db) : décrit par catalog/catalog.lock à la
-// racine du dépôt, publié en pièce jointe d'une release GitHub. S'il manque, ou s'il n'a pas la
-// bonne empreinte, il est téléchargé et vérifié (SHA-256) avant la construction.
+// racine du dépôt, rangé dans la branche « catalogue ». S'il manque, ou s'il n'a pas la bonne
+// empreinte, il est téléchargé et vérifié (SHA-256) avant la construction.
 val fetchCatalog by tasks.registering {
     val lockFile = rootProject.file("../catalog/catalog.lock")
     val target = file("src/main/assets/pricedex-catalog.db")
@@ -158,7 +158,8 @@ val fetchCatalog by tasks.registering {
             return digest.digest().joinToString("") { "%02x".format(it) }
         }
         if (target.exists() && sha256(target) == expected) return@doLast
-        val url = "https://github.com/${lock.getValue("repo")}/releases/download/${lock.getValue("tag")}/${lock.getValue("file")}"
+        val url = listOf("https://raw.githubusercontent.com", lock.getValue("repo"), lock.getValue("branch"), lock.getValue("tag"), lock.getValue("file"))
+            .joinToString("/")
         logger.lifecycle("Téléchargement du catalogue : $url")
         val tmp = File(temporaryDir, "pricedex-catalog.db")
         URI(url).toURL().openStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
