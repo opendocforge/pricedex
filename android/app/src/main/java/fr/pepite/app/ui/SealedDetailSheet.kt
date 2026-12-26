@@ -67,7 +67,7 @@ fun SealedDetailSheet(
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    val imageUrl = remember(product.id) { buildSealedArtworkUrl(product.id) }
+    val imageUrl = remember(product.id) { sealedImageUrl(product.id) }
     val categoryLabel = remember(product.category) { sealedCategoryLabel(context, product.category) }
     // Courbe et cote du jour (Cardmarket, sinon TCGplayer converti, sinon valeur figée du catalogue).
     var chartInfo by remember(product.id) { mutableStateOf<FfiPriceChart?>(null) }
@@ -132,7 +132,7 @@ fun SealedDetailSheet(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = ObsidianPalette.TextPrimary,
-                        maxLines = 2,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
@@ -216,41 +216,12 @@ fun SealedDetailSheet(
                 }
 
                 if (activeTab == 0) {
-                    // Grande image du produit scellé (tap pour agrandir plein écran)
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.76f)
-                                .widthIn(max = 288.dp)
-                                .aspectRatio(1f)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(ObsidianPalette.SurfaceElevated)
-                                .border(1.dp, ObsidianPalette.Accent.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
-                                .clickable { showFullscreenImage = true }
-                        ) {
-                            CardArtworkImage(
-                                imageUrl = imageUrl,
-                                cardName = product.name,
-                                cardNumber = "BOX",
-                                thumbnail = false,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = ObsidianPalette.Background.copy(alpha = 0.8f),
-                                border = BorderStroke(0.5.dp, ObsidianPalette.Accent.copy(alpha = 0.5f)),
-                                modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.sealed_caps),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.8.sp,
-                                    color = ObsidianPalette.Accent,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
+                    // Le produit entier, posé sur son ombre (toucher pour l'agrandir).
+                    BoxWithConstraints(
+                        modifier = Modifier.fillMaxWidth().height(268.dp).clickable { showFullscreenImage = true },
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        StandingProduct(imageUrl, product.name, maxWidth * 0.86f, 244.dp, Modifier.padding(bottom = 16.dp))
                     }
 
                     // Cote Marché + Courbe
@@ -313,7 +284,8 @@ fun SealedDetailSheet(
                     }
 
                     // Liens directs marchés (Cardmarket, eBay Vendus, Vinted)
-                    val encodedQuery = Uri.encode(product.name)
+                    // Une caisse se cherche sous son nom anglais, celui des annonces : « Caisse de 10 : … » n'y trouve rien.
+                    val encodedQuery = Uri.encode(if (product.category == "case") product.nameEn else product.name)
                     // Cardmarket : fiche exacte du produit quand le flux de prix l'a reliée, sinon recherche.
                     MarketLinkButtons(marketLinks)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -688,22 +660,14 @@ fun SealedDetailSheet(
                     .padding(20.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.92f)
-                        .aspectRatio(1f)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(ObsidianPalette.SurfaceElevated)
-                        .border(1.dp, ObsidianPalette.Accent.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
-                ) {
-                    CardArtworkImage(
-                        imageUrl = imageUrl,
-                        cardName = product.name,
-                        cardNumber = "BOX",
-                        thumbnail = false,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                CardArtworkImage(
+                    imageUrl = imageUrl,
+                    cardName = product.name,
+                    cardNumber = "",
+                    thumbnail = false,
+                    product = true,
+                    modifier = Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.8f)
+                )
                 IconButton(
                     onClick = { showFullscreenImage = false },
                     modifier = Modifier
@@ -761,11 +725,4 @@ private fun SealedInfoRow(label: String, value: String) {
             overflow = TextOverflow.Ellipsis
         )
     }
-}
-
-internal fun buildSealedArtworkUrl(sealedId: String): String? {
-    val tail = sealedId.substringAfterLast('-', "")
-    return if (tail.length >= 4 && tail.all { it.isDigit() }) {
-        "https://tcgplayer-cdn.tcgplayer.com/product/${tail}_in_400x400.jpg"
-    } else null
 }

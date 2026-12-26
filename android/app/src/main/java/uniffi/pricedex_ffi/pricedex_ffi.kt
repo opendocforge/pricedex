@@ -882,6 +882,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -1073,6 +1075,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_pricedex_ffi_fn_func_card_tone(`rgba`: RustBuffer.ByValue,`width`: Int,`dark`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_pricedex_ffi_fn_func_cut_out_product(`rgba`: RustBuffer.ByValue,`width`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun ffi_pricedex_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun ffi_pricedex_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1186,6 +1190,8 @@ internal interface UniffiLib : Library {
     fun ffi_pricedex_ffi_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_pricedex_ffi_checksum_func_card_tone(
+    ): Short
+    fun uniffi_pricedex_ffi_checksum_func_cut_out_product(
     ): Short
     fun uniffi_pricedex_ffi_checksum_method_pricedexengine_add_card_to_collection(
     ): Short
@@ -1371,6 +1377,9 @@ private fun uniffiCheckContractApiVersion(lib: UniffiLib) {
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_pricedex_ffi_checksum_func_card_tone() != 28879.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_pricedex_ffi_checksum_func_cut_out_product() != 17942.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_pricedex_ffi_checksum_method_pricedexengine_add_card_to_collection() != 12475.toShort()) {
@@ -4657,6 +4666,45 @@ public object FfiConverterTypeFfiConditionPrice: FfiConverterRustBuffer<FfiCondi
 
 
 /**
+ * Photo d'un produit scellé, sans son fond (voir `cut_out_product`).
+ */
+data class FfiCutOut (
+    var `rgba`: kotlin.ByteArray, 
+    var `width`: kotlin.UInt, 
+    var `height`: kotlin.UInt
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiCutOut: FfiConverterRustBuffer<FfiCutOut> {
+    override fun read(buf: ByteBuffer): FfiCutOut {
+        return FfiCutOut(
+            FfiConverterByteArray.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiCutOut) = (
+            FfiConverterByteArray.allocationSize(value.`rgba`) +
+            FfiConverterUInt.allocationSize(value.`width`) +
+            FfiConverterUInt.allocationSize(value.`height`)
+    )
+
+    override fun write(value: FfiCutOut, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`rgba`, buf)
+            FfiConverterUInt.write(value.`width`, buf)
+            FfiConverterUInt.write(value.`height`, buf)
+    }
+}
+
+
+
+/**
  * Carte repérée sur une image de l'aperçu caméra.
  */
 data class FfiFrameDetection (
@@ -7090,6 +7138,38 @@ public object FfiConverterOptionalTypeFfiCard: FfiConverterRustBuffer<FfiCard?> 
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeFfiCutOut: FfiConverterRustBuffer<FfiCutOut?> {
+    override fun read(buf: ByteBuffer): FfiCutOut? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiCutOut.read(buf)
+    }
+
+    override fun allocationSize(value: FfiCutOut?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiCutOut.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiCutOut?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiCutOut.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeFfiFrameDetection: FfiConverterRustBuffer<FfiFrameDetection?> {
     override fun read(buf: ByteBuffer): FfiFrameDetection? {
         if (buf.get().toInt() == 0) {
@@ -8361,6 +8441,19 @@ public object FfiConverterMapStringUInt: FfiConverterRustBuffer<Map<kotlin.Strin
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_func_card_tone(
         FfiConverterByteArray.lower(`rgba`),FfiConverterUInt.lower(`width`),FfiConverterBoolean.lower(`dark`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Photo d'un produit scellé sans son fond blanc, recadrée au plus près (pixels RGBA, couleurs non
+         * multipliées par l'opacité). Rien quand la photo n'a pas de fond blanc : elle se montre telle quelle.
+         */ fun `cutOutProduct`(`rgba`: kotlin.ByteArray, `width`: kotlin.UInt): FfiCutOut? {
+            return FfiConverterOptionalTypeFfiCutOut.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_pricedex_ffi_fn_func_cut_out_product(
+        FfiConverterByteArray.lower(`rgba`),FfiConverterUInt.lower(`width`),_status)
 }
     )
     }

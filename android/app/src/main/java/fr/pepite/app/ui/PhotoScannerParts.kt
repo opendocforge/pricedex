@@ -851,7 +851,7 @@ private fun AlternativesList(
 }
 
 @Composable
-internal fun AlternativeRow(title: String, subtitle: String, imageUrl: String?, onClick: () -> Unit) {
+internal fun AlternativeRow(title: String, subtitle: String, imageUrl: String?, product: Boolean = false, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
@@ -865,6 +865,7 @@ internal fun AlternativeRow(title: String, subtitle: String, imageUrl: String?, 
                 cardName = title,
                 cardNumber = "",
                 thumbnail = true,
+                product = product,
                 modifier = Modifier.width(40.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(4.dp))
             )
             Column(Modifier.weight(1f).padding(start = 12.dp)) {

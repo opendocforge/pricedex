@@ -118,6 +118,7 @@ private fun ScannedThumbnail(card: ScannedCard) {
         cardName = card.name,
         cardNumber = "",
         thumbnail = true,
+        product = card.sealed,
         modifier = Modifier.width(32.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(4.dp))
     )
 }

@@ -159,4 +159,31 @@ final class EnglishTests: XCTestCase {
     func testPrivacyManifestIsInTheApp() {
         XCTAssertNotNil(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
     }
+
+    func testLargeProductPhotoComesFirst() {
+        let small = "https://tcgplayer-cdn.tcgplayer.com/product/543210_in_400x400.jpg"
+        let large = "https://tcgplayer-cdn.tcgplayer.com/product/543210_in_1000x1000.jpg"
+        XCTAssertEqual(productPhotoCandidates(small, large: true).map(\.absoluteString), [large, small])
+        XCTAssertEqual(productPhotoCandidates(small, large: false).map(\.absoluteString), [small])
+        XCTAssertTrue(productPhotoCandidates(nil, large: true).isEmpty)
+    }
+
+    /// Un carré rouge sur fond blanc : le fond s'en va, le produit garde ses couleurs.
+    func testProductPhotoLosesItsWhiteBackground() throws {
+        let side = 200
+        var pixels = Data(repeating: 255, count: side * side * 4)
+        for y in 60..<140 {
+            for x in 50..<150 {
+                let at = (y * side + x) * 4
+                pixels[at] = 200
+                pixels[at + 1] = 20
+                pixels[at + 2] = 30
+            }
+        }
+        let cut = try XCTUnwrap(cutOutProduct(rgba: pixels, width: UInt32(side)))
+        XCTAssertEqual(Double(cut.width), 100, accuracy: 4)
+        XCTAssertEqual(Double(cut.height), 80, accuracy: 4)
+        let middle = (Int(cut.height) / 2 * Int(cut.width) + Int(cut.width) / 2) * 4
+        XCTAssertEqual(Array(cut.rgba[middle..<middle + 4]), [200, 20, 30, 255])
+    }
 }

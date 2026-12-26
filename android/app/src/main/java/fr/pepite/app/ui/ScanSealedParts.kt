@@ -121,7 +121,7 @@ internal fun SealedResultPanel(
                         cardId = product.id,
                         name = product.name,
                         description = context.getString(R.string.scan_sealed_kind),
-                        imageUrl = buildSealedArtworkUrl(product.id),
+                        imageUrl = sealedImageUrl(product.id),
                         quantity = 1,
                         unitCents = product.marketPriceEurCents,
                         sealed = true
@@ -150,11 +150,13 @@ internal fun SealedResultPanel(
             }
         }
     ) {
-        AsyncImage(
-            model = buildSealedArtworkUrl(product.id),
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.align(Alignment.CenterHorizontally).height(if (showOthers) 120.dp else 190.dp).clip(RoundedCornerShape(12.dp))
+        CardArtworkImage(
+            imageUrl = sealedImageUrl(product.id),
+            cardName = product.name,
+            cardNumber = "",
+            thumbnail = false,
+            product = true,
+            modifier = Modifier.fillMaxWidth().height(if (showOthers) 120.dp else 190.dp)
         )
         Spacer(Modifier.height(12.dp))
         Text(
@@ -195,7 +197,8 @@ internal fun SealedResultPanel(
                     AlternativeRow(
                         title = other.product.name,
                         subtitle = other.product.marketPriceEurCents?.let { formatCents(it) } ?: stringResource(R.string.scan_no_price),
-                        imageUrl = buildSealedArtworkUrl(other.product.id),
+                        imageUrl = sealedImageUrl(other.product.id),
+                        product = true,
                         onClick = {
                             chosen = other
                             showOthers = false

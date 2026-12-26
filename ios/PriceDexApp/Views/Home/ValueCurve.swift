@@ -55,7 +55,7 @@ struct ValueCurve: View {
                     Circle().fill(color).frame(width: 5.2, height: 5.2).position(x: x, y: y)
                     OwnedArtwork(item: spot.item, cornerRadius: 3, showsName: false)
                         .frame(width: Self.pin.width, height: Self.pin.height)
-                        .overlay(RoundedRectangle(cornerRadius: 3).stroke(Obsidian.background, lineWidth: 1))
+                        .overlay { if spot.item.isCard { RoundedRectangle(cornerRadius: 3).stroke(Obsidian.background, lineWidth: 1) } }
                         .position(x: x, y: y - Self.stem - Self.pin.height / 2)
                 }
             }
@@ -100,28 +100,31 @@ struct TrendLine: View {
     }
 }
 
-/// Visuel d'un objet au format carte : une carte remplit le cadre, un coffret s'y pose en entier.
+/// Visuel d'un objet au format carte : une carte remplit le cadre, un produit scellé s'y pose en entier.
+/// En petit (sans nom), le produit se passe de fond.
 struct OwnedArtwork: View {
     let item: OwnedItem
     var cornerRadius: CGFloat = 8
     var showsName = true
 
     var body: some View {
-        Obsidian.surfaceElevated
+        let framed = item.isCard || showsName
+        let ground = framed ? Obsidian.surfaceElevated : Color.clear
+        ground
             .aspectRatio(63.0 / 88.0, contentMode: .fit)
             .overlay {
                 if item.isCard {
                     CardImage(item.imageUrl) { name }.id(item.imageUrl)
-                } else if let s = item.imageUrl, let url = URL(string: s) {
-                    AsyncImage(url: url) { phase in
-                        if case .success(let image) = phase {
-                            image.resizable().scaledToFit().padding(4)
+                } else if framed {
+                    ProductPhoto(item.imageUrl, large: cornerRadius >= 8) { photo in
+                        if let photo {
+                            Image(uiImage: photo).resizable().scaledToFit().padding(cornerRadius * 1.3)
                         } else {
                             name
                         }
                     }
                 } else {
-                    name
+                    ProductImage(url: item.imageUrl)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius))

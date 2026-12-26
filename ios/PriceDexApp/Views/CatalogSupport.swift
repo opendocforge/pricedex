@@ -310,14 +310,23 @@ struct CardImage<Missing: View>: View {
     }
 }
 
-/// Vignette de carte au format 63×88 qui remplit la largeur disponible.
+/// Vignette de carte au format 63×88 qui remplit la largeur disponible ; un produit scellé s'y montre entier.
 struct CardArtwork: View {
     let url: String?
     var name: String = ""
     var dimmed: Bool = false
     var cornerRadius: CGFloat = 6
+    var product = false
 
     var body: some View {
+        if product {
+            Color.clear.aspectRatio(63.0 / 88.0, contentMode: .fit).overlay { ProductImage(url: url) }
+        } else {
+            card
+        }
+    }
+
+    private var card: some View {
         Obsidian.surfaceElevated
             .aspectRatio(63.0 / 88.0, contentMode: .fit)
             .overlay {
@@ -345,7 +354,7 @@ func sealedCategoryLabel(_ code: String) -> String {
     case "collection_box": tr("Coffret Collection")
     case "tin": tr("Pokébox / Tin")
     case "blister": "Booster / Blister / Deck"
-    case "case": tr("Case scellée")
+    case "case": tr("Caisse scellée")
     default: tr("Produit scellé")
     }
 }

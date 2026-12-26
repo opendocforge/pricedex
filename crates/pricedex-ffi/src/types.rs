@@ -352,6 +352,14 @@ pub struct FfiPortfolioPoint {
     pub invested_cents: i64,
 }
 
+/// Photo d'un produit scellé, sans son fond (voir `cut_out_product`).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiCutOut {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
 /// Couleurs du style « Vitrine », tirées de la carte montrée (0xRRGGBB).
 #[derive(Debug, Clone, Copy, uniffi::Record)]
 pub struct FfiCardTone {

@@ -23,7 +23,7 @@ struct CatalogView: View {
         ("collection_box", "Coffrets"),
         ("tin", "Pokébox / Tins"),
         ("blister", "Boosters / Decks"),
-        ("case", "Cases"),
+        ("case", "Caisses"),
     ]
 
     private var filteredSealed: [FfiSealedProduct] {
@@ -221,22 +221,7 @@ struct CatalogView: View {
 
     private func sealedRow(_ product: FfiSealedProduct) -> some View {
         HStack(spacing: 12) {
-            ZStack {
-                Obsidian.surfaceElevated
-                if let s = sealedImageUrl(product.id), let u = URL(string: s) {
-                    AsyncImage(url: u) { phase in
-                        if case .success(let img) = phase {
-                            img.resizable().scaledToFit()
-                        } else {
-                            Image(systemName: "shippingbox").foregroundStyle(Obsidian.textMuted)
-                        }
-                    }
-                } else {
-                    Image(systemName: "shippingbox").foregroundStyle(Obsidian.textMuted)
-                }
-            }
-            .frame(width: 48, height: 48)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            SealedThumb(sealedId: product.id, size: 56)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(product.name)

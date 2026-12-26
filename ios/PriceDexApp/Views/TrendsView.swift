@@ -231,23 +231,9 @@ struct SealedThumb: View {
     var size: CGFloat = 52
 
     var body: some View {
-        ZStack {
-            Obsidian.surfaceElevated
-            if let s = sealedImageUrl(sealedId), let u = URL(string: s) {
-                AsyncImage(url: u) { phase in
-                    if case .success(let img) = phase {
-                        img.resizable().scaledToFit()
-                    } else {
-                        Image(systemName: "shippingbox").foregroundStyle(Obsidian.textMuted)
-                    }
-                }
-            } else {
-                Image(systemName: "shippingbox").foregroundStyle(Obsidian.textMuted)
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .accessibilityHidden(true)
+        ProductImage(url: sealedImageUrl(sealedId))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 
@@ -270,22 +256,27 @@ struct SealedDetailSheetView: View {
             ScrollView {
                 if let p = product {
                     VStack(alignment: .leading, spacing: 16) {
-                        HStack(alignment: .top, spacing: 14) {
-                            SealedThumb(sealedId: p.id, size: 96)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(p.name)
-                                    .font(.app(.headline))
-                                    .foregroundStyle(Obsidian.textPrimary)
-                                Text("\(languageFlag(p.language)) \(sealedCategoryLabel(p.category))")
-                                    .font(.app(.caption))
-                                    .foregroundStyle(Obsidian.textMuted)
-                                if let price = p.marketPriceEurCents {
-                                    Text(p.marketPriceIsEstimate ? "≈ \(formatEuro(price))" : formatEuro(price))
-                                        .font(.app(size: 24, .bold))
-                                        .monospacedDigit()
-                                        .foregroundStyle(p.marketPriceIsEstimate ? Obsidian.textSecondary : Obsidian.gain)
-                                    ConfidenceLine(confidence: p.priceConfidence)
-                                }
+                        // Le produit entier, posé sur son ombre.
+                        ProductPhoto(sealedImageUrl(p.id), large: true) { photo in
+                            StandingProduct(photo: photo, room: CGSize(width: 300, height: 230))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 230, alignment: .bottom)
+                                .padding(.bottom, 14)
+                        }
+                        .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(p.name)
+                                .font(.app(.title3, .bold))
+                                .foregroundStyle(Obsidian.textPrimary)
+                            Text("\(languageFlag(p.language)) \(sealedCategoryLabel(p.category))")
+                                .font(.app(.caption))
+                                .foregroundStyle(Obsidian.textMuted)
+                            if let price = p.marketPriceEurCents {
+                                Text(p.marketPriceIsEstimate ? "≈ \(formatEuro(price))" : formatEuro(price))
+                                    .font(.app(size: 24, .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(p.marketPriceIsEstimate ? Obsidian.textSecondary : Obsidian.gain)
+                                ConfidenceLine(confidence: p.priceConfidence)
                             }
                         }
                         if let fb = feedback {

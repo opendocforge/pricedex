@@ -1423,12 +1423,13 @@ struct ScanAlternativeRow: View {
     let title: String
     let subtitle: String
     let imageUrl: String?
+    var product = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                CardArtwork(url: imageUrl, cornerRadius: 4)
+                CardArtwork(url: imageUrl, cornerRadius: 4, product: product)
                     .frame(width: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: title)

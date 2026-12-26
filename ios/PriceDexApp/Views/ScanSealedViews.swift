@@ -87,14 +87,9 @@ struct SealedResultPanel: View {
     private func summary(_ candidate: FfiSealedCandidate) -> some View {
         let product = candidate.product
         return VStack(spacing: 0) {
-            AsyncImage(url: sealedImageUrl(product.id).flatMap(URL.init(string:))) { image in
-                image.resizable().scaledToFit()
-            } placeholder: {
-                RoundedRectangle(cornerRadius: 12).fill(Obsidian.surfaceElevated)
-            }
-            .frame(height: showOthers ? 120 : 190)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .accessibilityHidden(true)
+            ProductImage(url: sealedImageUrl(product.id), large: true)
+                .frame(height: showOthers ? 120 : 190)
+                .accessibilityHidden(true)
 
             Text(verbatim: product.name)
                 .font(.app(.title3, .bold))
@@ -131,7 +126,8 @@ struct SealedResultPanel: View {
                         ScanAlternativeRow(
                             title: other.name,
                             subtitle: other.marketPriceEurCents.map(formatEuro) ?? tr("sans prix"),
-                            imageUrl: sealedImageUrl(other.id)
+                            imageUrl: sealedImageUrl(other.id),
+                            product: true
                         ) {
                             chosen = index
                             showOthers = false

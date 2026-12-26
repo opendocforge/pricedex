@@ -57,6 +57,14 @@ pub fn card_tone(rgba: Vec<u8>, width: u32, dark: bool) -> FfiCardTone {
     FfiCardTone { ground: tone.ground, glow: tone.glow }
 }
 
+/// Photo d'un produit scellé sans son fond blanc, recadrée au plus près (pixels RGBA, couleurs non
+/// multipliées par l'opacité). Rien quand la photo n'a pas de fond blanc : elle se montre telle quelle.
+#[uniffi::export]
+pub fn cut_out_product(rgba: Vec<u8>, width: u32) -> Option<FfiCutOut> {
+    let cut = pricedex_vision::cut_out_product(&rgba, width as usize)?;
+    Some(FfiCutOut { width: cut.width as u32, height: cut.height as u32, rgba: cut.rgba })
+}
+
 #[uniffi::export]
 impl PriceDexEngine {
     #[uniffi::constructor]
@@ -1520,8 +1528,8 @@ impl PriceDexEngine {
             let p = self.db.get_sealed_product(&t.catalog_id).ok().flatten()?;
             Some(FfiTrendItem {
                 item_kind: "sealed".into(),
+                name: self.sealed_name(&p),
                 catalog_id: p.id,
-                name: self.shown(p.name_fr, &p.name_en),
                 subtitle: String::new(),
                 image_url: None,
                 sealed_category: Some(p.category.as_str().to_string()),

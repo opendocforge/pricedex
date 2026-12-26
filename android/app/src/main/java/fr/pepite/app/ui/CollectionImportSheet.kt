@@ -312,10 +312,11 @@ private fun ReadyRow(row: FfiImportRow, kept: Boolean, onToggle: () -> Unit) {
             .padding(vertical = 8.dp)
     ) {
         CardArtworkImage(
-            imageUrl = item.imageUrl,
+            imageUrl = item.imageUrl ?: sealedImageUrl(item.catalogId).takeIf { item.itemKind != "card" },
             cardName = "",
             cardNumber = "",
             compactPlaceholder = true,
+            product = item.itemKind != "card",
             modifier = Modifier.width(36.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(4.dp))
         )
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -355,9 +356,10 @@ private fun CheckRow(row: FfiImportRow, onChoose: (FfiImportItem) -> Unit) {
                         .clearAndSetSemantics { contentDescription = label }
                 ) {
                     CardArtworkImage(
-                        imageUrl = item.imageUrl,
+                        imageUrl = item.imageUrl ?: sealedImageUrl(item.catalogId).takeIf { item.itemKind != "card" },
                         cardName = item.name,
                         cardNumber = "",
+                        product = item.itemKind != "card",
                         modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(RoundedCornerShape(6.dp))
                     )
                     Text(

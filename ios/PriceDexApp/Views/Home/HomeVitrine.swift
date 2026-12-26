@@ -84,12 +84,14 @@ private struct Showcase: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 0) {
                     ForEach(Array(data.items.enumerated()), id: \.element.id) { position, item in
-                        ShowcasePage(
-                            item: item,
-                            price: data.privacy ? "•••" : formatGalleryPrice(item.valueCents, currency: data.currency),
-                            leansLeft: position.isMultiple(of: 2),
-                            onOpen: { onOpen(item) }
-                        )
+                        let price = data.privacy ? "•••" : formatGalleryPrice(item.valueCents, currency: data.currency)
+                        Group {
+                            if item.isCard {
+                                ShowcasePage(item: item, price: price, leansLeft: position.isMultiple(of: 2), onOpen: { onOpen(item) })
+                            } else {
+                                ShelfPage(item: item, price: price, onOpen: { onOpen(item) })
+                            }
+                        }
                         .containerRelativeFrame([.horizontal, .vertical])
                     }
                 }
@@ -101,12 +103,15 @@ private struct Showcase: View {
             .overlay(alignment: .leading) { arrow("chevron.left", "Carte précédente", to: index - 1) }
             .overlay(alignment: .trailing) { arrow("chevron.right", "Carte suivante", to: index + 1) }
 
+            // Le nom d'un scellé est long : deux lignes, réservées d'avance pour que la vitrine ne bouge pas en balayant.
             Text(verbatim: current.title)
-                .font(.app(size: 26, .bold))
+                .font(.app(size: current.isCard ? 26 : 21, .bold))
                 .foregroundStyle(Obsidian.textPrimary)
-                .lineLimit(1)
+                .multilineTextAlignment(.center)
+                .lineLimit(current.isCard ? 1 : 2)
                 .minimumScaleFactor(0.7)
                 .padding(.horizontal, 24)
+                .frame(minHeight: data.items.allSatisfy(\.isCard) ? nil : 54)
                 .accessibilityAddTraits(.isHeader)
             Text(verbatim: line(current))
                 .font(.app(.body)).monospacedDigit()
@@ -167,14 +172,7 @@ private struct ShowcasePage: View {
             ZStack {
                 GiantPrice(text: price, color: glow, width: geo.size.width, maxHeight: geo.size.height * 0.46)
                     .frame(maxHeight: .infinity, alignment: .top)
-                    // Le prix glisse moins vite que la carte : il reste derrière elle.
-                    .visualEffect { content, proxy in
-                        let x = proxy.frame(in: .scrollView(axis: .horizontal)).minX
-                        let away = Double(min(abs(x) / max(proxy.size.width, 1), 1))
-                        return content
-                            .offset(x: x * -0.35)
-                            .opacity(1.0 - away)
-                    }
+                    .slidesBehind()
                 Button(action: onOpen) {
                     OwnedArtwork(item: item, cornerRadius: 12)
                         .frame(width: height * 63 / 88, height: height)
@@ -187,6 +185,19 @@ private struct ShowcasePage: View {
                 .padding(.bottom, 18)
             }
             .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+}
+
+extension View {
+    /// Le prix glisse moins vite que l'objet : il reste derrière lui.
+    func slidesBehind() -> some View {
+        visualEffect { content, proxy in
+            let x = proxy.frame(in: .scrollView(axis: .horizontal)).minX
+            let away = Double(min(abs(x) / max(proxy.size.width, 1), 1))
+            return content
+                .offset(x: x * -0.35)
+                .opacity(1.0 - away)
         }
     }
 }
@@ -208,10 +219,20 @@ struct GiantPrice: View {
             .accessibilityHidden(true)
     }
 
+    /// Où le bas des chiffres se fait recouvrir, depuis le haut du texte : un huitième de leur hauteur passe derrière.
+    static func digitsBottom(of text: String, width: CGFloat, maxHeight: CGFloat) -> CGFloat {
+        let font = displayFont(size(of: text, width: width - 24, maxHeight: maxHeight))
+        return font.ascender - font.capHeight / 8
+    }
+
+    private static func displayFont(_ size: CGFloat) -> UIFont {
+        UIFont(name: AppFont.display, size: size) ?? .systemFont(ofSize: size, weight: .black)
+    }
+
     /// Plus grande taille qui tient dans la largeur et la hauteur données.
     static func size(of text: String, width: CGFloat, maxHeight: CGFloat) -> CGFloat {
         let reference: CGFloat = 100
-        let font = UIFont(name: AppFont.display, size: reference) ?? .systemFont(ofSize: reference, weight: .black)
+        let font = displayFont(reference)
         let measured = (text as NSString).size(withAttributes: [.font: font]).width
         return max(min(reference * width / max(measured, 1), maxHeight), 1)
     }
