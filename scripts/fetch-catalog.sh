@@ -50,7 +50,7 @@ trap 'rm -f "$tmp"' EXIT
 if [ -n "$src" ]; then
   cp "$src" "$tmp"
 else
-  echo "Téléchargement du catalogue $tag…"
+  echo "Téléchargement du catalogue ${tag}…"
   curl -fsSL --retry 4 --retry-delay 5 -o "$tmp" "$url"
   got=$(sha256_of "$tmp")
   if [ "$got" != "$sha" ]; then
