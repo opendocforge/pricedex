@@ -1,7 +1,6 @@
 # Catalogue des cartes embarqué dans les apps (SQLite, ~26 Mo) : trop gros pour la version
 # principale, il est rangé dans une branche à part, un dossier par version (<branch>/<tag>/<file>),
 # et téléchargé à la construction, empreinte vérifiée. Ne pas supprimer cette branche.
-# Tant qu'une copie à la bonne empreinte est aussi dans les apps, rien n'est téléchargé.
 # Ne pas modifier à la main : scripts/publish-catalog.sh met ce fichier à jour.
 repo=opendocforge/pricedex
 branch=catalogue

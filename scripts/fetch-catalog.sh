@@ -39,8 +39,7 @@ for t in "${targets[@]}"; do
 done
 [ ${#missing[@]} -eq 0 ] && exit 0
 
-# Une copie déjà présente dans le dépôt (Android ou iOS) avec la bonne empreinte évite le
-# téléchargement.
+# Une copie déjà téléchargée pour l'autre app, avec la bonne empreinte, évite le téléchargement.
 src=""
 for c in android/app/src/main/assets/pricedex-catalog.db ios/PriceDexApp/Resources/pricedex-catalog.db; do
   if [ -f "$c" ] && [ "$(sha256_of "$c")" = "$sha" ]; then src="$c"; break; fi
