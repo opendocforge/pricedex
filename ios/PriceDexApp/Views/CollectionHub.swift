@@ -126,10 +126,12 @@ private struct OwnedRow: View {
         HStack(spacing: 12) {
             OwnedArtwork(item: item, cornerRadius: 3, showsName: false).frame(width: 44, height: 61)
             VStack(alignment: .leading, spacing: 2) {
+                // Le nom d'un scellé commence par son extension : ce qu'il est vient après.
                 Text(verbatim: item.title).font(.app(.headline, .semibold)).foregroundStyle(Obsidian.textPrimary)
+                    .lineLimit(item.isCard ? 1 : 3)
                 Text(verbatim: item.subtitle).font(.app(.footnote)).foregroundStyle(Obsidian.textMuted)
+                    .lineLimit(1)
             }
-            .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             if !item.trend.isEmpty {
                 TrendLine(values: item.trend, color: item.deltaPercent.map(gainColor) ?? Obsidian.textMuted).frame(width: 48, height: 26)

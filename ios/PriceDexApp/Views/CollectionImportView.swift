@@ -260,7 +260,7 @@ struct CollectionImportView: View {
             let quantity = review.rows[index].quantity
             Button { self.review?.toggle(index) } label: {
                 HStack(spacing: 12) {
-                    CardArtwork(url: item.imageUrl, cornerRadius: 4)
+                    CardArtwork(url: item.pictureUrl, cornerRadius: 4, product: item.itemKind != "card")
                         .frame(width: 36)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: quantity > 1 ? "\(item.name) ×\(quantity)" : item.name)
@@ -298,7 +298,7 @@ struct CollectionImportView: View {
                     ForEach(review?.rows[index].candidates ?? [], id: \.catalogId) { item in
                         Button { review?.choose(item, for: index) } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                CardArtwork(url: item.imageUrl, name: item.name)
+                                CardArtwork(url: item.pictureUrl, name: item.name, product: item.itemKind != "card")
                                 Text(verbatim: item.origin.isEmpty ? item.name : item.origin)
                                     .font(.app(.footnote))
                                     .foregroundStyle(Obsidian.textSecondary)
@@ -352,4 +352,9 @@ struct CollectionImportView: View {
         .multilineTextAlignment(.center)
         .padding(24)
     }
+}
+
+private extension FfiImportItem {
+    /// Le catalogue n'a pas d'image pour un scellé : son adresse se déduit de l'identifiant.
+    var pictureUrl: String? { imageUrl ?? (itemKind == "card" ? nil : sealedImageUrl(catalogId)) }
 }

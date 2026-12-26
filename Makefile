@@ -12,7 +12,7 @@ build:
 server:
 	PRICEDEX_ALLOW_MEMORY_ACCOUNTS=1 cargo run -p pricedex-server
 
-# Catalogue embarqué dans les apps (release GitHub décrite par catalog/catalog.lock).
+# Catalogue embarqué dans les apps (branche « catalogue », version décrite par catalog/catalog.lock).
 catalog:
 	scripts/fetch-catalog.sh
 

@@ -3766,6 +3766,83 @@ public func FfiConverterTypeFfiConditionPrice_lower(_ value: FfiConditionPrice) 
 
 
 /**
+ * Photo d'un produit scellé, sans son fond (voir `cut_out_product`).
+ */
+public struct FfiCutOut {
+    public var rgba: Data
+    public var width: UInt32
+    public var height: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(rgba: Data, width: UInt32, height: UInt32) {
+        self.rgba = rgba
+        self.width = width
+        self.height = height
+    }
+}
+
+
+
+extension FfiCutOut: Equatable, Hashable {
+    public static func ==(lhs: FfiCutOut, rhs: FfiCutOut) -> Bool {
+        if lhs.rgba != rhs.rgba {
+            return false
+        }
+        if lhs.width != rhs.width {
+            return false
+        }
+        if lhs.height != rhs.height {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(rgba)
+        hasher.combine(width)
+        hasher.combine(height)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiCutOut: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiCutOut {
+        return
+            try FfiCutOut(
+                rgba: FfiConverterData.read(from: &buf), 
+                width: FfiConverterUInt32.read(from: &buf), 
+                height: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiCutOut, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.rgba, into: &buf)
+        FfiConverterUInt32.write(value.width, into: &buf)
+        FfiConverterUInt32.write(value.height, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiCutOut_lift(_ buf: RustBuffer) throws -> FfiCutOut {
+    return try FfiConverterTypeFfiCutOut.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiCutOut_lower(_ value: FfiCutOut) -> RustBuffer {
+    return FfiConverterTypeFfiCutOut.lower(value)
+}
+
+
+/**
  * Carte repérée sur une image de l'aperçu caméra.
  */
 public struct FfiFrameDetection {
@@ -8268,6 +8345,30 @@ fileprivate struct FfiConverterOptionTypeFfiCard: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeFfiCutOut: FfiConverterRustBuffer {
+    typealias SwiftType = FfiCutOut?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFfiCutOut.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFfiCutOut.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeFfiFrameDetection: FfiConverterRustBuffer {
     typealias SwiftType = FfiFrameDetection?
 
@@ -9370,6 +9471,18 @@ public func cardTone(rgba: Data, width: UInt32, dark: Bool) -> FfiCardTone {
     )
 })
 }
+/**
+ * Photo d'un produit scellé sans son fond blanc, recadrée au plus près (pixels RGBA, couleurs non
+ * multipliées par l'opacité). Rien quand la photo n'a pas de fond blanc : elle se montre telle quelle.
+ */
+public func cutOutProduct(rgba: Data, width: UInt32) -> FfiCutOut? {
+    return try!  FfiConverterOptionTypeFfiCutOut.lift(try! rustCall() {
+    uniffi_pricedex_ffi_fn_func_cut_out_product(
+        FfiConverterData.lower(rgba),
+        FfiConverterUInt32.lower(width),$0
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -9387,6 +9500,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.contractVersionMismatch
     }
     if (uniffi_pricedex_ffi_checksum_func_card_tone() != 28879) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_pricedex_ffi_checksum_func_cut_out_product() != 17942) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_pricedex_ffi_checksum_method_pricedexengine_add_card_to_collection() != 12475) {

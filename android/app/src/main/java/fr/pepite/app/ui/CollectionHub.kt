@@ -225,6 +225,7 @@ private fun OwnedRow(item: OwnedItem, owned: OwnedCollection, onRemove: (OwnedIt
             cardName = item.name,
             cardNumber = item.number,
             compactPlaceholder = true,
+            product = !item.isCard,
             modifier = Modifier.size(44.dp, 61.dp).clip(RoundedCornerShape(3.dp))
         )
         Column(Modifier.weight(1f)) {
@@ -232,7 +233,8 @@ private fun OwnedRow(item: OwnedItem, owned: OwnedCollection, onRemove: (OwnedIt
                 item.title,
                 style = MaterialTheme.typography.titleMedium,
                 color = ObsidianPalette.TextPrimary,
-                maxLines = 1,
+                // Le nom d'un scellé commence par son extension : ce qu'il est vient après.
+                maxLines = if (item.isCard) 1 else 3,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
@@ -382,7 +384,10 @@ private fun WallCard(item: OwnedItem, owned: OwnedCollection, onRemove: (OwnedIt
             cardName = item.title,
             cardNumber = item.number,
             thumbnail = !big,
-            modifier = Modifier.fillMaxSize()
+            product = !item.isCard,
+            // Un produit garde sa forme, sur un fond qui l'aligne avec les cartes du mur.
+            modifier = if (item.isCard) Modifier.fillMaxSize()
+            else Modifier.fillMaxSize().background(ObsidianPalette.SurfaceElevated).padding(if (big) 16.dp else 8.dp)
         )
         if (!owned.privacy && item.entry.totalMarketValueCents > 0L) {
             Row(

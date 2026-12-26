@@ -154,6 +154,7 @@ internal fun ValueCurve(
                 cardName = item.name,
                 cardNumber = item.number,
                 compactPlaceholder = true,
+                product = !item.isCard,
                 modifier = Modifier
                     .offset {
                         IntOffset(
@@ -163,7 +164,7 @@ internal fun ValueCurve(
                     }
                     .size(pinWidth, pinHeight)
                     .clip(RoundedCornerShape(3.dp))
-                    .border(1.dp, ObsidianPalette.Background, RoundedCornerShape(3.dp))
+                    .then(if (item.isCard) Modifier.border(1.dp, ObsidianPalette.Background, RoundedCornerShape(3.dp)) else Modifier)
             )
         }
     }

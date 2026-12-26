@@ -261,11 +261,12 @@ private fun TrendRow(item: FfiTrendItem, onClick: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             CardArtworkImage(
-                imageUrl = item.imageUrl ?: if (sealed) buildSealedArtworkUrl(item.catalogId) else null,
+                imageUrl = item.imageUrl ?: if (sealed) sealedImageUrl(item.catalogId) else null,
                 cardName = item.name,
                 cardNumber = if (sealed) "BOX" else "",
                 thumbnail = true,
                 compactPlaceholder = true,
+                product = sealed,
                 modifier = (if (sealed) Modifier.size(52.dp) else Modifier.width(44.dp).height(61.dp)).clip(RoundedCornerShape(6.dp))
             )
             Column(modifier = Modifier.weight(1f)) {

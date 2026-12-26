@@ -35,6 +35,9 @@ import fr.pepite.app.ui.theme.ObsidianPalette
  * - Fast thumbnail resolution (`/low.webp` on TCGdex when `thumbnail = true`)
  * - Automatic runtime fallback chain (other languages, low -> high) if a CDN variant returns 404
  * - Clean Obsidian placeholder shown ONLY while loading or when unavailable (never bleeding through semi-transparent images)
+ *
+ * [product] : l'image est celle d'un produit scellé. Elle se montre entière et sans son fond blanc, au lieu de
+ * remplir le cadre d'une carte.
  */
 @Composable
 fun CardArtworkImage(
@@ -44,10 +47,11 @@ fun CardArtworkImage(
     modifier: Modifier = Modifier,
     imageAlpha: Float = 1f,
     thumbnail: Boolean = true,
-    compactPlaceholder: Boolean = false
+    compactPlaceholder: Boolean = false,
+    product: Boolean = false
 ) {
-    val candidates = remember(imageUrl, thumbnail) {
-        cardImageCandidates(imageUrl, thumbnail)
+    val candidates = remember(imageUrl, thumbnail, product) {
+        if (product) productPhotoCandidates(imageUrl, thumbnail) else cardImageCandidates(imageUrl, thumbnail)
     }
     var candidateIdx by remember(imageUrl, thumbnail) { mutableIntStateOf(0) }
     var imageLoaded by remember(imageUrl, thumbnail) { mutableStateOf(false) }
@@ -57,7 +61,7 @@ fun CardArtworkImage(
     val context = LocalContext.current
 
     Box(
-        modifier = modifier.background(ObsidianPalette.SurfaceElevated),
+        modifier = if (product && imageLoaded) modifier else modifier.background(ObsidianPalette.SurfaceElevated),
         contentAlignment = Alignment.Center
     ) {
         if (!imageLoaded) {
@@ -104,16 +108,17 @@ fun CardArtworkImage(
         }
 
         if (activeUrl != null && !allFailed) {
-            val request = remember(activeUrl) {
+            val request = remember(activeUrl, product) {
                 ImageRequest.Builder(context)
                     .data(activeUrl)
                     .crossfade(true)
+                    .apply { if (product) transformations(ProductCutout) }
                     .build()
             }
             AsyncImage(
                 model = request,
                 contentDescription = cardName,
-                contentScale = ContentScale.Crop,
+                contentScale = if (product) ContentScale.Fit else ContentScale.Crop,
                 onSuccess = { imageLoaded = true },
                 onError = {
                     if (candidateIdx + 1 < candidates.size) {

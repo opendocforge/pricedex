@@ -682,6 +682,11 @@ RustBuffer uniffi_pricedex_ffi_fn_method_pricedexengine_us_history_path(void*_No
 RustBuffer uniffi_pricedex_ffi_fn_func_card_tone(RustBuffer rgba, uint32_t width, int8_t dark, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_FN_FUNC_CUT_OUT_PRODUCT
+#define UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_FN_FUNC_CUT_OUT_PRODUCT
+RustBuffer uniffi_pricedex_ffi_fn_func_cut_out_product(RustBuffer rgba, uint32_t width, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_FFI_PRICEDEX_FFI_RUSTBUFFER_ALLOC
 #define UNIFFI_FFIDEF_FFI_PRICEDEX_FFI_RUSTBUFFER_ALLOC
 RustBuffer ffi_pricedex_ffi_rustbuffer_alloc(uint64_t size, RustCallStatus *_Nonnull out_status
@@ -965,6 +970,12 @@ void ffi_pricedex_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus 
 #ifndef UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_CHECKSUM_FUNC_CARD_TONE
 #define UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_CHECKSUM_FUNC_CARD_TONE
 uint16_t uniffi_pricedex_ffi_checksum_func_card_tone(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_CHECKSUM_FUNC_CUT_OUT_PRODUCT
+#define UNIFFI_FFIDEF_UNIFFI_PRICEDEX_FFI_CHECKSUM_FUNC_CUT_OUT_PRODUCT
+uint16_t uniffi_pricedex_ffi_checksum_func_cut_out_product(void
     
 );
 #endif

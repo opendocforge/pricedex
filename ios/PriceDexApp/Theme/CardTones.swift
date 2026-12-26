@@ -29,17 +29,7 @@ final class CardTones {
     private nonisolated static func tone(of data: Data) -> VitrineTone? {
         guard let image = UIImage(data: data)?.cgImage else { return nil }
         let width = 72, height = 100
-        var pixels = Data(count: width * height * 4)
-        // Rouge, vert, bleu, opacité : l'ordre attendu par le moteur.
-        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
-            guard let context = CGContext(
-                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ) else { return false }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-            return true
-        }
-        guard drawn else { return nil }
+        guard let pixels = rgbaPixels(image, width: width, height: height) else { return nil }
         let light = cardTone(rgba: pixels, width: UInt32(width), dark: false)
         let dark = cardTone(rgba: pixels, width: UInt32(width), dark: true)
         return VitrineTone(lightGround: light.ground, lightGlow: light.glow, darkGround: dark.ground, darkGlow: dark.glow)

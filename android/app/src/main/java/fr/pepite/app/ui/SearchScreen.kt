@@ -101,7 +101,7 @@ internal fun ObsidianSearchScreen(
         val q = query.trim().lowercase()
         q.isNotEmpty() && listOf(
             "etb", "display", "demi-display", "coffret", "bundle", "tin", "pokébox", "pokebox",
-            "booster", "case", "tripack", "duopack", "box", "upc", "spc", "scellé", "scelle",
+            "booster", "case", "caisse", "tripack", "duopack", "box", "upc", "spc", "scellé", "scelle",
             "trove", "deck", "blister", "valisette", "calendrier"
         ).any { q.contains(it) }
     }
@@ -704,6 +704,7 @@ private fun SearchSealedRow(
                 cardNumber = "BOX",
                 thumbnail = true,
                 compactPlaceholder = true,
+                product = true,
                 modifier = Modifier
                     .width(56.dp)
                     .height(64.dp)

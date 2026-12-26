@@ -4,6 +4,7 @@ mod printed_language;
 pub mod rectify;
 pub mod sealed_index;
 pub mod slab_label;
+pub mod cutout;
 pub mod tone;
 pub mod visual_index;
 
@@ -21,6 +22,7 @@ pub use visual_index::{locate_guided, locate_guided_in, locate_product, stored_s
 pub use rectify::{rectify_card_perspective, CardQuad, Point2f};
 pub use sealed_index::{SealedIndex, SealedMatch, SealedName};
 pub use slab_label::{read_slab_label, slab_label_view, SlabLabel};
+pub use cutout::{cut_out_product, CutOut};
 pub use tone::{card_tone, CardTone};
 
 #[derive(Debug, Error)]

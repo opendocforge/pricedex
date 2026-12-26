@@ -104,7 +104,6 @@
     <string name="mark_sold_m">Mark as sold</string>
     <string name="fees_short_eur">Postage / commission fees (€)</string>
     <string name="confirm_sale">Confirm sale</string>
-    <string name="sealed_caps">SEALED</string>
     <string name="sealed_no_recent_price">No recent price: value recorded when the product was added to the catalogue. Check the price on Cardmarket.</string>
     <string name="market_trend">Market trend</string>
     <string name="product_info_caps">PRODUCT INFORMATION</string>

@@ -104,7 +104,6 @@
     <string name="mark_sold_m">Marquer comme vendu</string>
     <string name="fees_short_eur">Frais port / commission (€)</string>
     <string name="confirm_sale">Confirmer la vente</string>
-    <string name="sealed_caps">SCELLÉ</string>
     <string name="sealed_no_recent_price">Aucune cote récente : valeur relevée à l\'ajout au catalogue. Vérifie le prix sur Cardmarket.</string>
     <string name="market_trend">Tendance marché</string>
     <string name="product_info_caps">INFORMATIONS PRODUIT</string>
@@ -322,7 +321,7 @@
     <string name="sealed_collection_box">Coffret Collection</string>
     <string name="sealed_tin">Pokébox / Tin</string>
     <string name="sealed_blister">Booster / Blister / Deck</string>
-    <string name="sealed_case">Case scellée</string>
+    <string name="sealed_case">Caisse scellée</string>
     <string name="sealed_other">Produit scellé</string>
     <string name="csv_export_subject">Collection Pépite (CSV)</string>
     <string name="csv_export_chooser">Exporter ma collection CSV</string>
@@ -352,7 +351,7 @@
     <string name="sealed_filter_boxes">Coffrets</string>
     <string name="sealed_filter_tins">Pokébox / Tins</string>
     <string name="sealed_filter_blisters">Boosters / Decks</string>
-    <string name="sealed_filter_cases">Cases</string>
+    <string name="sealed_filter_cases">Caisses</string>
     <string name="search_sealed_header">COFFRETS &amp; SCELLÉS (%1$d)</string>
     <string name="see_all_arrow">Voir tout →</string>
     <string name="search_cards_header">CARTES (%1$s)</string>

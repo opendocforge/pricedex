@@ -32,9 +32,59 @@ final class StyleScreens: XCTestCase {
                 )
             }
         }
+        try await drawSealed(in: folder, store: store, nav: nav)
         appearance.setStyle(.bourse)
         appearance.setDark(false)
         nav.tab = 0
+    }
+
+    /// Des scellés de formes différentes (caisse, display haut, coffret large) : posés sur l'étagère de l'accueil,
+    /// entiers dans la collection et sur leur fiche. Retirés ensuite.
+    private func drawSealed(in folder: String, store: PriceDexStore, nav: AppNavigation) async throws {
+        Appearance.shared.setStyle(.vitrine)
+        Appearance.shared.setDark(false)
+        let wanted = ["pkmn-sealed-648466", "pkmn-sealed-242436", "pkmn-sealed-199466"]
+        let entries = try wanted.map { id in
+            try store.engine.addSealedToCollection(input: FfiAddSealedRequest(
+                catalogId: id, language: "FR", quantity: 1, purchasePriceCents: 10_000, purchaseCurrency: "EUR", notes: nil
+            ))
+        }
+        store.refreshPortfolio()
+        let all = store.ownedItems
+        let sealed = wanted.compactMap { id in all.first { $0.entry.catalogId == id } }
+        XCTAssertEqual(sealed.count, wanted.count)
+        for (rank, item) in sealed.enumerated() {
+            await CardTones.shared.load(item.imageUrl)
+            let price = formatGalleryPrice(item.valueCents, currency: "EUR")
+            try await draw(
+                "\(folder)/scelle-\(rank + 1)-etagere.png",
+                ScrollView(.horizontal) {
+                    ShelfPage(item: item, price: price, onOpen: {}).containerRelativeFrame([.horizontal, .vertical])
+                }
+                .background(Obsidian.background),
+                height: 520
+            )
+        }
+        nav.tab = 0
+        try await draw("\(folder)/scelle-accueil.png", ContentView().environmentObject(store).environmentObject(nav))
+        for style in AppStyle.allCases {
+            Appearance.shared.setStyle(style)
+            try await draw(
+                "\(folder)/scelle-\(style.rawValue)-objets.png",
+                ScrollView {
+                    VStack(spacing: 20) {
+                        HStack(spacing: 8) { ForEach(sealed) { OwnedArtwork(item: $0, cornerRadius: 7) } }
+                        HStack(spacing: 8) { ForEach(sealed) { OwnedArtwork(item: $0, cornerRadius: 3, showsName: false).frame(width: 44, height: 61) } }
+                        ForEach(sealed) { ScanAlternativeRow(title: $0.title, subtitle: $0.subtitle, imageUrl: $0.imageUrl, product: true) {} }
+                    }
+                    .padding(16)
+                }
+                .background(Obsidian.background)
+            )
+            try await draw("\(folder)/scelle-\(style.rawValue)-fiche.png", SealedDetailSheetView(sealedId: wanted[0]).environmentObject(store))
+        }
+        for entry in entries { _ = try store.engine.removeCollectionEntry(entryId: entry) }
+        store.refreshPortfolio()
     }
 
     /// Écrans qu'on n'atteint qu'avec un appareil photo ou un fichier, et l'index des espèces.

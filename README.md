@@ -21,7 +21,7 @@ Application TCG nouvelle génération (Pokémon TCG en neuf langues + architectu
 ## Commandes rapides
 
 ```bash
-# Catalogue des cartes embarqué dans les apps (release GitHub décrite par catalog/catalog.lock,
+# Catalogue des cartes embarqué dans les apps (branche « catalogue », version décrite par catalog/catalog.lock,
 # empreinte SHA-256 vérifiée) : à lancer une fois avant de construire l'app iOS.
 # Le build Android et la CI le récupèrent seuls.
 make catalog

@@ -11,7 +11,7 @@ struct ScanSessionStrip: View {
             HStack(spacing: 12) {
                 Button(action: onOpen) {
                     HStack(spacing: 12) {
-                        CardArtwork(url: last.imageUrl, cornerRadius: 4)
+                        CardArtwork(url: last.imageUrl, cornerRadius: 4, product: last.isSealed)
                             .frame(width: 32)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(verbatim: last.name)
@@ -102,7 +102,7 @@ struct ScanSessionSheet: View {
                 }
             } label: {
                 HStack(spacing: 12) {
-                    CardArtwork(url: card.imageUrl, cornerRadius: 4)
+                    CardArtwork(url: card.imageUrl, cornerRadius: 4, product: card.isSealed)
                         .frame(width: 32)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: card.quantity > 1 ? "\(card.name) ×\(card.quantity)" : card.name)

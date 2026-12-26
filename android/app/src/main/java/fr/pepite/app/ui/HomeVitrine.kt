@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -131,13 +132,13 @@ private fun Showcase(data: HomeData, actions: HomeActions, modifier: Modifier) {
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 val item = items[page]
-                ShowcasePage(
-                    item = item,
-                    price = if (data.privacy) "•••" else formatGalleryPrice(item.entry.totalMarketValueCents, data.currency),
-                    leansLeft = page % 2 == 0,
-                    offset = { (pager.currentPage - page) + pager.currentPageOffsetFraction },
-                    onOpen = { actions.onOpenItem(item) }
-                )
+                val price = if (data.privacy) "•••" else formatGalleryPrice(item.entry.totalMarketValueCents, data.currency)
+                val offset = { (pager.currentPage - page) + pager.currentPageOffsetFraction }
+                if (item.isCard) {
+                    ShowcasePage(item, price, leansLeft = page % 2 == 0, offset = offset, onOpen = { actions.onOpenItem(item) })
+                } else {
+                    ShelfPage(item, price, slide = offset, onOpen = { actions.onOpenItem(item) })
+                }
             }
             // Pour qui ne balaie pas (lecteur d'écran, tremblements) : deux flèches.
             ArrowButton(true, pager.currentPage > 0, Modifier.align(Alignment.CenterStart)) {
@@ -147,15 +148,23 @@ private fun Showcase(data: HomeData, actions: HomeActions, modifier: Modifier) {
                 scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
             }
         }
-        Text(
-            current.title,
-            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold),
-            color = Color.White,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).semantics { heading() }
-        )
+        // Le nom d'un scellé est long : deux lignes, réservées d'avance pour que la vitrine ne bouge pas en balayant.
+        val titleHeight = with(LocalDensity.current) { (if (items.all { it.isCard }) 30.sp else 52.sp).toDp() }
+        Box(Modifier.fillMaxWidth().height(titleHeight).padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+            Text(
+                current.title,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontSize = if (current.isCard) 26.sp else 21.sp,
+                    lineHeight = if (current.isCard) 30.sp else 25.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                maxLines = if (current.isCard) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() }
+            )
+        }
         Text(
             showcaseLine(current, data),
             style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
@@ -203,11 +212,7 @@ private fun ShowcasePage(item: OwnedItem, price: String, leansLeft: Boolean, off
             maxHeight = maxHeight * 0.46f,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                // Le prix glisse moins vite que la carte : il reste derrière elle.
-                .graphicsLayer {
-                    translationX = offset() * size.width * 0.35f
-                    alpha = (1f - kotlin.math.abs(offset())).coerceIn(0f, 1f)
-                }
+                .graphicsLayer { slidePrice(offset()) }
         )
         CardArtworkImage(
             imageUrl = item.imageUrl,
@@ -224,6 +229,12 @@ private fun ShowcasePage(item: OwnedItem, price: String, leansLeft: Boolean, off
                 .clickable(onClick = onOpen)
         )
     }
+}
+
+/** Le prix glisse moins vite que l'objet : il reste derrière lui. */
+internal fun GraphicsLayerScope.slidePrice(offset: Float) {
+    translationX = offset * size.width * 0.35f
+    alpha = (1f - kotlin.math.abs(offset)).coerceIn(0f, 1f)
 }
 
 internal const val CARD_RATIO = 88f / 63f

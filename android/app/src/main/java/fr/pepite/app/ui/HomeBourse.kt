@@ -1,5 +1,6 @@
 package fr.pepite.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -131,7 +132,9 @@ private fun LargeCard(item: OwnedItem, data: HomeData, onOpen: () -> Unit, onRem
             cardName = item.name,
             cardNumber = item.number,
             thumbnail = false,
+            product = !item.isCard,
             modifier = Modifier.size(160.dp, 223.dp).clip(RoundedCornerShape(8.dp))
+                .then(if (item.isCard) Modifier else Modifier.background(ObsidianPalette.SurfaceElevated).padding(12.dp))
         )
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")

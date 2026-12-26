@@ -3,7 +3,7 @@
 FROM rust:1-bookworm AS build
 WORKDIR /src
 COPY . .
-# Catalogue des cartes : copie du dépôt si présente, sinon release GitHub (empreinte vérifiée).
+# Catalogue des cartes : copie du dépôt si présente, sinon branche « catalogue » (empreinte vérifiée).
 RUN scripts/fetch-catalog.sh --out /src/pricedex-catalog.db
 RUN cargo build --release -p pricedex-server
 

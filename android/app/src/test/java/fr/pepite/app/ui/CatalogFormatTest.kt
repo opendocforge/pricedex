@@ -57,4 +57,14 @@ class CatalogFormatTest {
         assertNull(sealedImageUrl("pkmn-sealed-sv03-etb"))
         assertNull(sealedImageUrl("pkmn-sealed-123"))
     }
+
+    @Test
+    fun `la grande photo d'un produit passe d'abord, la petite reste en secours`() {
+        val small = "https://tcgplayer-cdn.tcgplayer.com/product/543210_in_400x400.jpg"
+        val large = "https://tcgplayer-cdn.tcgplayer.com/product/543210_in_1000x1000.jpg"
+        assertEquals(listOf(large, small), productPhotoCandidates(small, thumbnail = false))
+        assertEquals(listOf(small), productPhotoCandidates(small, thumbnail = true))
+        assertEquals(listOf("https://exemple.fr/coffret.png"), productPhotoCandidates("https://exemple.fr/coffret.png", thumbnail = false))
+        assertEquals(emptyList<String>(), productPhotoCandidates(null, thumbnail = false))
+    }
 }
