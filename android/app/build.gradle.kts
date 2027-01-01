@@ -119,7 +119,7 @@ dependencies {
     implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
 
     // ZXing Core for generating scannable QR codes in Trade Mode
-    implementation("com.google.zxing:core:3.5.4")
+    implementation("com.google.zxing:core:3.6.0")
 
     // Tests unitaires JVM (logique pure : formatage, rangement des extensions) : gradle testDebugUnitTest
     testImplementation("junit:junit:4.13.2")
